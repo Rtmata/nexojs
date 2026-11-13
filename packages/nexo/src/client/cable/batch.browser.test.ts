@@ -53,10 +53,9 @@ for (const [name, launch, skip] of glEngines) {
 
     test('4 000 quads in four textures are one draw call', async () => {
       expect(await play(page, 'picture')).toBe(1)
-      if (name === 'chromium')
-        await page.screenshot({
-          path: process.env.BATCH_PICTURE ?? '/dev/null',
-        })
+      const picture = process.env.BATCH_PICTURE // a path, to look at the picture
+      if (picture && name === 'chromium')
+        await page.screenshot({ path: picture })
     })
   })
 }
