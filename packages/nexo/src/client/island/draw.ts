@@ -1,8 +1,9 @@
 import { batchFor, drawActive, type Renderer } from './renderer'
+import type { StencilStep } from './backend'
 import { drawBitmapText, drawText } from './text-draw'
 import { apply, local, times, type Matrix } from './matrix'
 import type { Graphics } from './graphics'
-import type { Node } from './nodes'
+import type { BlendMode, Mask, Node } from './nodes'
 import { meshesOf } from './vector/mesh'
 import { cornersOf, piecesOf, type Leaf } from './shapes'
 import { stripOf, type FlatTriangles } from './strip'
@@ -22,9 +23,9 @@ export function draw(
 ): void {
   const r = view.resolution
   view.target = options.target
-  visit(view, node, [r, 0, 0, r, 0, 0], 1) // the scene in CSS pixels, drawn in real ones
+  visit(view, node, [r, 0, 0, r, 0, 0], 1, 'normal') // the scene in CSS pixels, drawn in real ones
   drawActive(view)
-  view.active = null
+  Object.assign(view, { active: null, level: 0, inverted: 0 })
 }
 
 function visit(
@@ -32,13 +33,78 @@ function visit(
   node: Node,
   parent: Matrix,
   parentAlpha: number,
+  parentBlend: Exclude<BlendMode, 'inherit'>,
 ): void {
   if (!node.visible) return
   const world = times(parent, local(node))
-  const alpha = parentAlpha * node.alpha
-  if (node.kind !== 'group')
-    return DRAWERS[node.kind](view, node as never, world, alpha)
-  for (const child of byZ(node.children)) visit(view, child, world, alpha)
+  const blend = node.blendMode === 'inherit' ? parentBlend : node.blendMode
+  const inside = () =>
+    drawNode(view, node, world, parentAlpha * node.alpha, blend)
+  if (node.mask && !view.masking) masked(view, node.mask, world, inside)
+  else inside()
+}
+
+/** A leaf with its blend and the mask state now; a group's children in z order. */
+function drawNode(
+  view: Renderer,
+  node: Node,
+  world: Matrix,
+  alpha: number,
+  blend: Exclude<BlendMode, 'inherit'>,
+): void {
+  if (node.kind === 'group') {
+    for (const child of byZ(node.children))
+      visit(view, child, world, alpha, blend)
+    return
+  }
+  view.wanted = {
+    blend: view.masking ? 'normal' : blend,
+    stencil: stencilNow(view),
+  }
+  DRAWERS[node.kind](view, node as never, world, alpha)
+}
+
+/** Writing a mask, how; inside masks, test the level shown; else no stencil at all. */
+function stencilNow(view: Renderer) {
+  if (view.masking) return view.masking
+  const open = view.level > 0 || view.inverted > 0
+  return open ? ({ mode: 'test', level: view.level } as const) : undefined
+}
+
+/**
+ * Draws `inside` through a mask: its shape raises the stencil a level
+ * where it covers, `inside` is drawn where the level is the one shown
+ * (the next one; the same one, outside the shape, for an inverse mask),
+ * and the shape lowers the level again after.
+ */
+function masked(
+  view: Renderer,
+  mask: Mask,
+  world: Matrix,
+  inside: () => void,
+): void {
+  if (view.inverted > 0) throw new Error(INSIDE_INVERSE)
+  const shown = view.level
+  writeMask(view, mask.node, world, { mode: 'increment', level: shown })
+  mask.inverse ? view.inverted++ : view.level++
+  inside()
+  mask.inverse ? view.inverted-- : view.level--
+  writeMask(view, mask.node, world, { mode: 'decrement', level: shown + 1 })
+}
+
+const INSIDE_INVERSE =
+  "island: a mask inside an inverse mask isn't supported; put the inverse mask innermost"
+
+/** The mask node's leaves, drawn into the stencil only, in the masked node's space. */
+function writeMask(
+  view: Renderer,
+  node: Node,
+  world: Matrix,
+  step: StencilStep,
+): void {
+  view.masking = step
+  visit(view, node, world, 1, 'normal')
+  view.masking = undefined
 }
 
 type Drawer = (

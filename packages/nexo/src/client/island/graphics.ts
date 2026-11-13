@@ -1,4 +1,4 @@
-import type { Common } from './nodes'
+import { COMMON, type Common } from './nodes'
 import type { Command } from './vector/path'
 import type { StrokeStyle } from './vector/stroke'
 
@@ -31,17 +31,6 @@ export interface Graphics extends Common {
   drawn: Drawn[]
   version: number
 }
-
-const COMMON = (): Common => ({
-  x: 0,
-  y: 0,
-  rotation: 0,
-  scaleX: 1,
-  scaleY: 1,
-  alpha: 1,
-  visible: true,
-  z: 0,
-})
 
 /**
  * An empty graphics node: write a path, then `fill` or `stroke` it.

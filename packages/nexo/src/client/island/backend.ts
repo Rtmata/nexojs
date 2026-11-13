@@ -22,8 +22,11 @@ export interface QuadBackend<
     texture: Picture | null,
     triangles: TriangleSet,
   ): void
-  /** `target`: wherever the backend can draw instead of the surface (cable's framebuffer). */
-  flush(batch: Batch, options?: { target?: unknown }): void
+  /**
+   * `target`: wherever the backend can draw instead of the surface (cable's
+   * framebuffer); `blend`: how it mixes; `stencil`: its part in a mask.
+   */
+  flush(batch: Batch, options?: Flush): void
   /** A texture from pixels the browser drew (text, a font atlas). */
   texture(
     gpu: Gpu,
@@ -34,6 +37,23 @@ export interface QuadBackend<
   upload(gpu: Gpu, texture: Picture, source: TexImageSource): void
   /** The batch fragment for signed-distance glyphs, in the backend's language: island holds none. */
   readonly SDF_FRAGMENT: string
+}
+
+/** How a flush draws, as island asks it: where, mixed how, and its part in a mask. */
+export interface Flush {
+  readonly target?: unknown
+  readonly blend?: 'normal' | 'add' | 'multiply' | 'screen' | 'erase'
+  readonly stencil?: StencilStep
+}
+
+/**
+ * A draw's part in a stencil mask: `increment` turns level `level` into
+ * `level + 1` where drawn, `decrement` the reverse (both drawing no
+ * colour), `test` draws only where the level is `level`.
+ */
+export interface StencilStep {
+  readonly mode: 'increment' | 'decrement' | 'test'
+  readonly level: number
 }
 
 /** What island reads of a texture: its size. cable's textures have it. */

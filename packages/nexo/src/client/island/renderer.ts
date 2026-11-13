@@ -1,4 +1,4 @@
-import type { QuadBackend } from './backend'
+import type { Flush, QuadBackend, StencilStep } from './backend'
 
 /** The batches a scene draws with: plain textures, and signed-distance text. */
 export type BatchKind = 'plain' | 'sdf'
@@ -18,6 +18,21 @@ export interface Renderer {
   active: BatchKind | null
   /** Where the draw under way goes. */
   target: unknown
+  /** How the leaves about to be drawn mix and mask; a change draws the batch first. */
+  wanted: DrawState
+  /** How what the active batch holds will be drawn. */
+  held: DrawState
+  /** The stencil level shown now (0: no mask), and how many inverse masks are open. */
+  level: number
+  inverted: number
+  /** While a mask's shape is written into the stencil: how. */
+  masking: StencilStep | undefined
+}
+
+/** How a batch is drawn: its blend, and its part in a mask. */
+export interface DrawState {
+  blend: NonNullable<Flush['blend']>
+  stencil: StencilStep | undefined
 }
 
 export interface RendererOptions<Gpu> {
@@ -50,25 +65,36 @@ export function renderer<Gpu>(
 /** A renderer's own state before its first draw. */
 function nothingYet() {
   const active = null as BatchKind | null
+  const plain = (): DrawState => ({ blend: 'normal', stencil: undefined })
   return {
     batches: new Map(),
     made: new WeakMap<object, unknown>(),
-    active,
-    target: undefined,
+    ...{ active, target: undefined, wanted: plain(), held: plain() },
+    ...{ level: 0, inverted: 0, masking: undefined },
   }
 }
 
 /** The batch of `kind`, after drawing the one in use if it's another kind. */
 export function batchFor(view: Renderer, kind: BatchKind): unknown {
-  if (view.active !== kind) drawActive(view)
+  if (view.active !== kind || !same(view.held, view.wanted)) drawActive(view)
   view.active = kind
+  view.held = { ...view.wanted }
   return view.batches.get(kind) ?? madeBatch(view, kind)
+}
+
+function same(a: DrawState, b: DrawState): boolean {
+  const [s, t] = [a.stencil, b.stencil]
+  const stencils =
+    s === t || (!!s && !!t && s.mode === t.mode && s.level === t.level)
+  return a.blend === b.blend && stencils
 }
 
 /** Draws what the batch in use holds, into the draw's target. */
 export function drawActive(view: Renderer): void {
   if (view.active === null) return
-  view.backend.flush(view.batches.get(view.active), { target: view.target })
+  const { blend, stencil } = view.held
+  const options = { target: view.target, blend, stencil }
+  view.backend.flush(view.batches.get(view.active), options)
 }
 
 function madeBatch(view: Renderer, kind: BatchKind): unknown {

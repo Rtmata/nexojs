@@ -40,7 +40,7 @@ function contextOf(
   options: CableOptions,
 ): WebGL2RenderingContext {
   const antialias = options.antialias ?? false
-  const attributes = { antialias, premultipliedAlpha: true }
+  const attributes = { antialias, premultipliedAlpha: true, stencil: true } // stencil: masks
   const gl = surface.getContext('webgl2', attributes)
   if (gl) return gl as WebGL2RenderingContext
   throw new Error(

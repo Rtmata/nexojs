@@ -6,7 +6,8 @@ export type Color = readonly [number, number, number, number]
 
 /**
  * Fills the surface, or a framebuffer, with one colour (premultiplied:
- * a half-transparent red is `[0.5, 0, 0, 0.5]`).
+ * a half-transparent red is `[0.5, 0, 0, 0.5]`), and empties its stencil
+ * (every mask level back to 0).
  *
  *   clear(gpu, [0, 0, 0, 1])
  */
@@ -18,5 +19,6 @@ export function clear(
   const { gl } = gpu
   aim(gpu, options.target)
   gl.clearColor(...color)
-  gl.clear(gl.COLOR_BUFFER_BIT)
+  gl.clearStencil(0)
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT)
 }

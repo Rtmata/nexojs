@@ -18,6 +18,29 @@ export interface Common extends Placement {
   visible: boolean
   /** Higher draws over lower among siblings; equal ones keep the order they were added in. */
   z: number
+  /** How it mixes with what's below: `inherit` (the default) takes its group's, `normal` at the top. */
+  blendMode: BlendMode
+  /** A shape that shows only what's inside it (or, `inverse`, outside it): none by default. */
+  mask: Mask | null
+}
+
+/**
+ * How a node mixes with what's below, as Pixi names them: `normal` lays
+ * it over, `add` adds light, `multiply` darkens, `screen` lightens,
+ * `erase` cuts its shape out; `inherit` takes its group's.
+ */
+export type BlendMode =
+  'inherit' | 'normal' | 'add' | 'multiply' | 'screen' | 'erase'
+
+/**
+ * A shape mask: `node`'s shape (every leaf in it; a sprite counts as its
+ * rectangle) hides what's outside it, or with `inverse` what's inside.
+ * The mask node isn't drawn as itself and needn't be in the tree; it is
+ * placed in the masked node's own space, so it moves with it.
+ */
+export interface Mask {
+  readonly node: Node
+  readonly inverse?: boolean
 }
 
 /** A rectangle of a texture: `[x, y, width, height]` in the texture's pixels. */
@@ -80,6 +103,8 @@ export const COMMON = (): Common => ({
   alpha: 1,
   visible: true,
   z: 0,
+  blendMode: 'inherit',
+  mask: null,
 })
 
 /** What a leaf starts with: in place, its pivot at the top left. */

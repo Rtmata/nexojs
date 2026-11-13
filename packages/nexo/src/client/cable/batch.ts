@@ -3,6 +3,13 @@ import type { Color } from './clear'
 import { aim, type Framebuffer } from './framebuffer'
 import { program, type Program } from './program'
 import { setUniformValues, type UniformValue } from './render'
+import {
+  resetState,
+  useBlend,
+  useStencil,
+  type BlendMode,
+  type Stencil,
+} from './state'
 import { texture, type Texture } from './texture'
 
 /** Floats per vertex: x, y, u, v, the tint's r, g, b, a, and which texture. */
@@ -180,6 +187,10 @@ export interface FlushOptions {
   readonly target?: Framebuffer
   /** Values for the batch's own fragment shader's uniforms, by name. */
   readonly uniforms?: Readonly<Record<string, UniformValue>>
+  /** How it mixes with what's there: `normal` by default. */
+  readonly blend?: BlendMode
+  /** Its part in a stencil mask: none by default. */
+  readonly stencil?: Stencil
 }
 
 /** Draws what was added, into the surface or `target`, and empties the batch. */
@@ -257,9 +268,21 @@ function draw(
   gl.uniform2f(resolution.location, width, height)
   setUniformValues(gl, source.program, options.uniforms ?? {})
   bindUnits(gl, source)
+  drawWith(gl, source, options)
+}
+
+/** The draw call, under the blend and stencil asked for, then back to the plain state. */
+function drawWith(
+  gl: WebGL2RenderingContext,
+  source: Batch,
+  options: FlushOptions,
+): void {
+  useBlend(gl, options.blend)
+  useStencil(gl, options.stencil)
   gl.bindVertexArray(source.vertexArray)
   gl.drawElements(gl.TRIANGLES, source.indices, gl.UNSIGNED_INT, 0)
   gl.bindVertexArray(null)
+  resetState(gl)
 }
 
 function bindUnits(gl: WebGL2RenderingContext, source: Batch): void {

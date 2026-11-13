@@ -1,0 +1,102 @@
+import { expect, test } from 'bun:test'
+import type { Flush, QuadBackend } from './backend'
+import { draw } from './draw'
+import { group, sprite } from './nodes'
+import { renderer } from './renderer'
+import { add } from './tree'
+
+/** A backend that keeps, per flush, how many quads it held and how it was asked to draw. */
+function recording() {
+  const flushes: { quads: number; options: Flush }[] = []
+  let quads = 0
+  const backend: QuadBackend<null> = {
+    batch: () => ({}),
+    addQuad: () => void quads++,
+    addTriangles: () => {},
+    flush: (_batch, options = {}) => {
+      flushes.push({ quads, options })
+      quads = 0
+    },
+    texture: () => ({ width: 1, height: 1 }),
+    upload: () => {},
+    SDF_FRAGMENT: '',
+  }
+  return { view: renderer(null, { ...life, backend }), flushes }
+}
+
+const life = { signal: new AbortController().signal }
+const box = { width: 10, height: 10 }
+const steps = (flushes: { options: Flush }[]) =>
+  flushes.map((f) => f.options.stencil ?? null)
+
+test('a group passes its blend down; a change of blend draws the batch first', () => {
+  const { view, flushes } = recording()
+  const stage = group()
+  const glow = group({ blendMode: 'add' })
+  add(stage, sprite(box), life)
+  add(stage, glow, life)
+  add(glow, sprite(box), life)
+  add(glow, sprite(box, { blendMode: 'normal' }), life)
+  draw(view, stage)
+  expect(flushes.map((f) => [f.quads, f.options.blend])).toEqual([
+    [1, 'normal'],
+    [1, 'add'],
+    [1, 'normal'],
+  ])
+})
+
+test('a mask: its shape raises the level, the content tests it, the shape lowers it', () => {
+  const { view, flushes } = recording()
+  const stage = group()
+  const card = sprite(box, { mask: { node: sprite(box) } })
+  add(stage, card, life)
+  draw(view, stage)
+  expect(steps(flushes)).toEqual([
+    { mode: 'increment', level: 0 },
+    { mode: 'test', level: 1 },
+    { mode: 'decrement', level: 1 },
+  ])
+})
+
+test('nested masks go a level deeper, and come back in order', () => {
+  const { view, flushes } = recording()
+  const outer = group({ mask: { node: sprite(box) } })
+  add(outer, sprite(box, { mask: { node: sprite(box) } }), life)
+  draw(view, outer)
+  expect(steps(flushes)).toEqual([
+    { mode: 'increment', level: 0 },
+    { mode: 'increment', level: 1 },
+    { mode: 'test', level: 2 },
+    { mode: 'decrement', level: 2 },
+    { mode: 'decrement', level: 1 },
+  ])
+})
+
+test('an inverse mask draws where its shape did not raise the level', () => {
+  const { view, flushes } = recording()
+  draw(view, sprite(box, { mask: { node: sprite(box), inverse: true } }))
+  expect(steps(flushes)).toEqual([
+    { mode: 'increment', level: 0 },
+    { mode: 'test', level: 0 },
+    { mode: 'decrement', level: 1 },
+  ])
+})
+
+test('a mask inside an inverse mask is refused, saying how to order them', () => {
+  const { view } = recording()
+  const outer = group({ mask: { node: sprite(box), inverse: true } })
+  add(outer, sprite(box, { mask: { node: sprite(box) } }), life)
+  expect(() => draw(view, outer)).toThrow(
+    'island: a mask inside an inverse mask',
+  )
+})
+
+test('a mask is written with normal blend, whatever the masked node mixes with', () => {
+  const { view, flushes } = recording()
+  draw(view, sprite(box, { blendMode: 'add', mask: { node: sprite(box) } }))
+  expect(flushes.map((f) => f.options.blend)).toEqual([
+    'normal',
+    'add',
+    'normal',
+  ])
+})
