@@ -69,7 +69,7 @@ Every piece takes a `signal`: aborting it stops what the piece started. Nothing 
 
 ## tween
 
-`tween(target, initial, options)` is a value that lives over time. Each `set(next)` is exactly `animate` from where it is now to `next`, and returns that animation. A spring keeps the speed it had, so a new target in the middle doesn't jolt. `follow(source, { …, signal })` is a signal that follows another through a tween: the one piece that uses connector. Its `signal` is required: the watch on `source` lives until it aborts.
+`tween(target, initial, options)` is a value that lives over time. Each `set(next)` is exactly `animate` from where it is now to `next`, and returns that animation. A spring keeps the speed it had, so a new target in the middle doesn't jolt. `follow(source, { reactivity, …, signal })` is a signal that follows another through a tween. The signals library arrives as `reactivity` (`import * as connector from '@nexoamigos/nexo/connector'`): theater imports none. Its `signal` is required: the watch on `source` lives until it aborts.
 
 ## Curves: easings and springs
 

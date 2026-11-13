@@ -1,4 +1,4 @@
-import { reducedMotion } from '../../theater/reduce'
+import { reducedMotion } from '../../motion/reduce'
 import { panel } from '../panel'
 import { number, string } from '../params'
 import { emit } from './hold'

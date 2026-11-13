@@ -10,7 +10,7 @@ import {
   type SequenceItem,
   type SequenceOptions,
 } from './sequence'
-import { speedOf } from './speed'
+import { speedOf } from '../motion/speed'
 import { listOf, type Targets } from './targets'
 import {
   isValueCall,

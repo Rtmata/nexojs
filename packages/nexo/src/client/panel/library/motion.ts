@@ -1,9 +1,9 @@
 /**
- * Shared by the effect panels: waiting for animations — theater's pieces
- * underneath (panels wrap theater), so the rule is written once —
- * and speaking text.
+ * Shared by the effect panels: waiting for animations (the same rule
+ * theater's pieces follow, from the internal motion helpers, so it is
+ * written once) and speaking text.
  */
-import { finished } from '../../theater/finished'
+import { finished } from '../../motion/finished'
 import { FIXED_WAIT } from '../../settle/settle'
 import { hideVisually } from './visually-hidden'
 
@@ -16,7 +16,7 @@ export function atMost<T>(promise: Promise<T>): Promise<T | void> {
   return Promise.race([promise, cap]).finally(() => clearTimeout(timer))
 }
 
-/** The element's animations (its subtree's too) finished, or none to wait for: theater's `finished`. */
+/** The element's animations (its subtree's too) finished, or none to wait for. */
 export function animationsDone(el: Element): Promise<void> {
   return finished(el, { subtree: true })
 }

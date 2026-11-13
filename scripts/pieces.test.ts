@@ -19,7 +19,7 @@ const CASES: [module: string, piece: string, name: string][] = [
   ['client/boat/index.ts', 'client/boat/pieces/sources.ts', 'historyUrl'],
   ['shared/terminal/index.ts', 'shared/terminal/pieces/http.ts', 'http'],
   ['client/panel/index.ts', 'client/panel/pieces/tabs.ts', 'tabs'],
-  ['client/panel/index.ts', 'client/panel/pieces/drag.ts', 'drag'],
+  ['client/panel/index.ts', 'client/panel/pieces/drag.ts', 'dragPanel'],
   ['client/theater/index.ts', 'client/theater/pieces/animate.ts', 'animate'],
   ['client/theater/index.ts', 'client/theater/pieces/scroll.ts', 'scroll'],
   [

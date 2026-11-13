@@ -25,6 +25,7 @@ describe.skipIf(!chrome)('follow, scrollTo, smoothWheel in Chrome', () => {
       const w = window as any
       w.price = w.theater.connectorSignal(0)
       w.smooth = w.theater.follow(w.price, {
+        reactivity: w.theater.connector,
         signal: new AbortController().signal,
         duration: 200,
         easing: 'linear',

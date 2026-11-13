@@ -1,6 +1,6 @@
 import type { AnimateOptions } from '../../shared/theater/options'
 import type { SpringOptions } from '../../shared/theater/spring'
-import { recentOf, speed, type Sample } from '../../shared/theater/velocity'
+import { recentOf, speed, type Sample } from '../motion/velocity'
 import { animate } from './animate'
 import { elasticOf, GestureMotion } from './gesture'
 import type { Playback } from './playback'

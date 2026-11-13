@@ -1,4 +1,4 @@
-import { recentOf, speed, type Sample } from '../../shared/theater/velocity'
+import { recentOf, speed, type Sample } from './velocity'
 
 /** What a track tells: each move, and its end (released, or cancelled by the browser). */
 export interface TrackEvents {

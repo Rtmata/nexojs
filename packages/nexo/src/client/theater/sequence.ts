@@ -14,7 +14,7 @@ import { animateElement, settle } from './element'
 import { AnimationGroup } from './group'
 import type { Keyframes } from './keyframes'
 import { writerOf, type Playback, type ValueTarget } from './playback'
-import { speedOf } from './speed'
+import { speedOf } from '../motion/speed'
 import { listOf, type Targets } from './targets'
 import { isValueCall, startValue, valueTrack, type Track } from './value'
 

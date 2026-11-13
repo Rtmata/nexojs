@@ -1,5 +1,5 @@
 import { frames } from './frame'
-import { reducedMotion } from './reduce'
+import { reducedMotion } from '../motion/reduce'
 import { pageScroller } from './scroll'
 
 export interface SmoothWheelOptions {

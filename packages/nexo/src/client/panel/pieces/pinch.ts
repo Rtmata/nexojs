@@ -1,2 +1,3 @@
 /** The `pinch` panel: its own import path. */
-export { pinch } from '../library/pinch'
+export { pinchPanel } from '../library/pinch'
+export type { PinchPiece } from '../library/pinch'

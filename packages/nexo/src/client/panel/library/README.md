@@ -401,9 +401,30 @@ APG Window Splitter: a separator that resizes the pane its `aria-controls` names
 
 The panel writes `--splitter-size` (px) on the container and keeps `aria-valuenow` as the pane's share of it (0–100). Drag it, or: ← → (↑ ↓ with `data-splitter-orientation="horizontal"`, panes stacked) by `data-splitter-step` px (10; ×10 with Shift), Home / End to `data-splitter-min` / `-max` (px; max defaults to the container), Enter collapses the pane (`data-collapsed`) and restores it. `splitter:resize` carries `{ size, value }`.
 
-## reveal, parallax, drag, pinch (theater's pieces as markup)
+## reveal, parallax, drag, pinch (motion pieces as markup)
 
-The markup layer over theater: each wraps the piece of the same name, with its fallback, reduced motion and signal.
+The markup layer over motion pieces: each panel takes the piece it wraps as a value (theater's, or any with the same shape), with that piece's fallback, reduced motion and signal. panel imports no motion module.
+
+```ts
+import { drag } from '@nexoamigos/nexo/theater/drag'
+import { inView } from '@nexoamigos/nexo/theater/in-view'
+import { parallax } from '@nexoamigos/nexo/theater/parallax'
+import { pinch } from '@nexoamigos/nexo/theater/pinch'
+import {
+  dragPanel,
+  parallaxPanel,
+  pinchPanel,
+  registry,
+  revealPanel,
+} from '@nexoamigos/nexo/panel'
+
+const panels = registry({
+  reveal: revealPanel(inView),
+  parallax: parallaxPanel(parallax),
+  drag: dragPanel(drag),
+  pinch: pinchPanel(pinch),
+})
+```
 
 ```html
 <!-- data-in-view while it is in view: CSS animates its arrival -->

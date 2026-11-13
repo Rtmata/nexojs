@@ -7,8 +7,8 @@ import {
 } from '../../shared/theater/options'
 import { onAbortUntil } from '../settle/abort'
 import { applyJumps, splitForReduce, type Keyframes } from './keyframes'
-import { reducedMotion } from './reduce'
-import { speedOf } from './speed'
+import { reducedMotion } from '../motion/reduce'
+import { speedOf } from '../motion/speed'
 
 /**
  * WAAPI timing from theater's options: time divided

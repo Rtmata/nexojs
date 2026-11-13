@@ -5,7 +5,7 @@ import { animate } from './animate'
 import { elasticOf, GestureMotion } from './gesture'
 import { AnimationGroup } from './group'
 import type { Playback } from './playback'
-import { PointerTrack, type TrackEvents } from './pointer'
+import { PointerTrack, type TrackEvents } from '../motion/pointer'
 
 export interface Bounds {
   min?: number

@@ -1,7 +1,7 @@
 import type { AnimateOptions } from '../../shared/theater/options'
 import { animateElement, endsAtRest } from './element'
 import { AnimationGroup } from './group'
-import { reducedMotion } from './reduce'
+import { reducedMotion } from '../motion/reduce'
 import type { Playback } from './playback'
 
 /** Where elements were: the "first" of FLIP. */

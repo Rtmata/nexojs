@@ -1,8 +1,8 @@
 import type { AnimateOptions } from '../../shared/theater/options'
 import { curveTiming } from './element'
 import { measure, flip } from './layout'
-import { reducedMotion } from './reduce'
-import { speedOf } from './speed'
+import { reducedMotion } from '../motion/reduce'
+import { speedOf } from '../motion/speed'
 
 /** A change to show: a function (sync or async), or a transition already started. */
 export type ViewChange = (() => unknown) | ViewTransition

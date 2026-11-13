@@ -8,7 +8,7 @@ import { cssName } from '../../shared/theater/reduce'
 import { animate } from './animate'
 import { applyJumps, type Keyframes } from './keyframes'
 import { writerOf, type Playback, type ValueTarget } from './playback'
-import { speedOf } from './speed'
+import { speedOf } from '../motion/speed'
 import type { ValueAnimation } from './value'
 
 /** CSS values by property, as a tween's state on an element. */

@@ -1,4 +1,8 @@
 /** Scenarios for library.browser.test.ts: markup in, panels attached. */
+import { drag } from '../../theater/drag'
+import { inView } from '../../theater/in-view'
+import { parallax } from '../../theater/parallax'
+import { pinch } from '../../theater/pinch'
 import {
   activity,
   accordion,
@@ -34,10 +38,10 @@ import {
   requestCloseTop,
   slider,
   tabs,
-  reveal,
-  parallax,
-  drag,
-  pinch,
+  revealPanel,
+  parallaxPanel,
+  dragPanel,
+  pinchPanel,
 } from '../index'
 
 const panels = registry({
@@ -69,10 +73,10 @@ const panels = registry({
   tree,
   carousel,
   splitter,
-  reveal,
-  parallax,
-  drag,
-  pinch,
+  reveal: revealPanel(inView),
+  parallax: parallaxPanel(parallax),
+  drag: dragPanel(drag),
+  pinch: pinchPanel(pinch),
 })
 
 /** The panels of the previous scenario end with it: no listener outlives its markup. */

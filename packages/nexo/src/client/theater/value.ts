@@ -8,7 +8,7 @@ import {
 } from '../../shared/theater/options'
 import { frames } from './frame'
 import { abortError, deferred, isValueTarget, type Playback } from './playback'
-import { reducedMotion } from './reduce'
+import { reducedMotion } from '../motion/reduce'
 
 /** Where a value is at a moment of one iteration, and how long one lasts. */
 export interface Track {

@@ -2,8 +2,8 @@ import { panel } from '../panel'
 import { boolean, number, oneOf } from '../params'
 import { emit } from './hold'
 import { Marks } from './marks'
-import { speed } from '../../../shared/theater/velocity'
-import { PointerTrack } from '../../theater/pointer'
+import { speed } from '../../motion/velocity'
+import { PointerTrack } from '../../motion/pointer'
 
 /**
  * Gestures (Archive's swipe, and more): a tap, a swipe in four directions,
@@ -58,7 +58,7 @@ class Gesture {
     signal.addEventListener('abort', () => this.abort(), { once: true })
   }
 
-  /** One pointer at a time, followed by theater's `PointerTrack` (one tracker, one velocity). */
+  /** One pointer at a time, followed by the shared `PointerTrack` theater's drag uses too (one tracker, one velocity). */
   down(event: PointerEvent): void {
     if (event.button !== 0 || this.track) return
     this.marks.toggle(this.el, 'data-flung', false)

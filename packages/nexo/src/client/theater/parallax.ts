@@ -1,5 +1,5 @@
 import { animate } from './animate'
-import { reducedMotion } from './reduce'
+import { reducedMotion } from '../motion/reduce'
 import { scroll, vertical, type ScrollAxis } from './scroll'
 
 export interface ParallaxOptions {

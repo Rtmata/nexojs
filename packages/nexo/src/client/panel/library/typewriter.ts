@@ -1,5 +1,5 @@
-import { reducedMotion } from '../../theater/reduce'
-import { speedOf } from '../../theater/speed'
+import { reducedMotion } from '../../motion/reduce'
+import { speedOf } from '../../motion/speed'
 import { panel } from '../panel'
 import { number } from '../params'
 import { emit } from './hold'
