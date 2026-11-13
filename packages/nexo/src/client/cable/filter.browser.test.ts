@@ -1,0 +1,69 @@
+/** cable's passes, filter chains and pool in real engines: pixels read back. */
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import type { Browser, Page } from 'playwright'
+import { glEngines, LAUNCH } from './gl.fixture'
+
+const entry = new URL('./filter.fixture.ts', import.meta.url).pathname
+const built = await Bun.build({ entrypoints: [entry], format: 'iife' })
+if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
+const code = await built.outputs[0]!.text()
+
+const play = (page: Page, name: string) =>
+  page.evaluate((name) => (window as any).filterTest[name](), name)
+
+const [RED, BLUE] = [
+  [255, 0, 0, 255],
+  [0, 0, 255, 255],
+]
+
+for (const [name, launch, skip] of glEngines) {
+  describe.skipIf(skip)(`passes and filters in ${name}`, () => {
+    let browser: Browser
+    let page: Page
+
+    beforeAll(async () => {
+      browser = await launch()
+      page = await browser.newPage()
+      await page.setContent('<!doctype html><title>filters</title>')
+      await page.addScriptTag({ content: code })
+    }, LAUNCH)
+    afterAll(async () => {
+      await browser?.close()
+    })
+
+    test('a pass draws its input through its fragment', async () => {
+      expect(await play(page, 'inverted')).toEqual([
+        [0, 255, 255, 255],
+        [255, 255, 0, 255],
+      ])
+    })
+
+    test('uInputSize is the input texture size', async () => {
+      expect(await play(page, 'inputSize')).toEqual([2, 1, 0, 255])
+    })
+
+    test('filters run in order, each reading the last', async () => {
+      expect(await play(page, 'chained')).toEqual([
+        [0, 255, 255, 255],
+        [0, 255, 0, 255],
+      ])
+    })
+
+    test("a filter's passes run in order too", async () => {
+      expect(await play(page, 'passes')).toEqual(await play(page, 'chained'))
+    })
+
+    test('a disabled filter is skipped, the input copied', async () => {
+      expect(await play(page, 'disabled')).toEqual([RED, BLUE])
+    })
+
+    test("a filter's uniforms reach its passes", async () => {
+      const [r, g, b] = await play(page, 'sharedUniforms')
+      expect([r, g, b].every((v: number) => Math.abs(v - 128) <= 1)).toBe(true)
+    })
+
+    test('a framebuffer given back is lent again; one lent out is not', async () => {
+      expect(await play(page, 'pooled')).toEqual([true, false])
+    })
+  })
+}

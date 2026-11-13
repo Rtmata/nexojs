@@ -1,0 +1,127 @@
+/** cable's passes, filter chains and pool on a test page: pixels read back from framebuffers. */
+import {
+  applyFilters,
+  borrow,
+  cable,
+  framebuffer,
+  giveBack,
+  pass,
+  pool,
+  texture,
+} from './index'
+
+const HEAD = `in vec2 vTextureCoord;
+uniform sampler2D uTexture;
+out vec4 finalColor;
+`
+
+/** Each colour turned to its opposite, alpha kept (premultiplied: alpha − colour). */
+const INVERT = `${HEAD}void main() {
+  vec4 c = texture(uTexture, vTextureCoord);
+  finalColor = vec4(c.a - c.rgb, c.a);
+}`
+
+/** Red at full, the rest kept. */
+const REDDEN = `${HEAD}void main() {
+  vec4 c = texture(uTexture, vTextureCoord);
+  finalColor = vec4(1.0, c.g, c.b, 1.0);
+}`
+
+/** The input's size, written as colour: what cable sets in `uInputSize`. */
+const SIZE = `uniform vec4 uInputSize;
+out vec4 finalColor;
+void main() { finalColor = vec4(uInputSize.xy / 255.0, 0.0, 1.0); }`
+
+/** Grey at `uLevel`, a uniform the filter gives every pass. */
+const LEVEL = `uniform float uLevel;
+out vec4 finalColor;
+void main() { finalColor = vec4(vec3(uLevel), 1.0); }`
+
+const life = () => ({ signal: new AbortController().signal })
+
+function start() {
+  const canvas = document.createElement('canvas')
+  Object.assign(canvas, { width: 4, height: 4 })
+  return cable(canvas, life())
+}
+
+/** Red then blue, 2×1, nearest. */
+function strip(gpu: any) {
+  const data = new Uint8ClampedArray([255, 0, 0, 255, 0, 0, 255, 255])
+  return texture(gpu, new ImageData(data, 2, 1), { scaleMode: 'nearest' })
+}
+
+/** A 2×1 framebuffer holding the strip. */
+function stripTarget(gpu: any) {
+  const target = framebuffer(gpu, { width: 2, height: 1 })
+  pass(gpu, {
+    fragment: `${HEAD}void main() { finalColor = texture(uTexture, vTextureCoord); }`,
+    input: strip(gpu),
+    target,
+  })
+  return target
+}
+
+/** The pixels of a framebuffer's bottom row, x by x. */
+function row(gpu: any, target: any) {
+  const { gl } = gpu
+  const out = new Uint8Array(target.texture.width * 4)
+  gl.bindFramebuffer(gl.FRAMEBUFFER, target.handle)
+  gl.readPixels(0, 0, target.texture.width, 1, gl.RGBA, gl.UNSIGNED_BYTE, out)
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  return Array.from({ length: out.length / 4 }, (_, i) => [
+    ...out.slice(i * 4, i * 4 + 4),
+  ])
+}
+
+/** `filters` from the strip into a new 2×1 target. */
+function filteredStrip(filters: any[]) {
+  const gpu = start()
+  const out = framebuffer(gpu, { width: 2, height: 1 })
+  applyFilters(gpu, filters, {
+    input: stripTarget(gpu),
+    target: out,
+    pool: pool(gpu, life()),
+  })
+  return row(gpu, out)
+}
+
+;(window as any).filterTest = {
+  inverted() {
+    const gpu = start()
+    const out = framebuffer(gpu, { width: 2, height: 1 })
+    pass(gpu, { fragment: INVERT, input: strip(gpu), target: out })
+    return row(gpu, out)
+  },
+  inputSize() {
+    const gpu = start()
+    const out = framebuffer(gpu, { width: 1, height: 1 })
+    pass(gpu, { fragment: SIZE, input: strip(gpu), target: out })
+    return row(gpu, out)[0]
+  },
+  /** Reddened, then inverted: in that order, red turns cyan-ish. */
+  chained: () =>
+    filteredStrip([
+      { passes: [{ fragment: REDDEN }] },
+      { passes: [{ fragment: INVERT }] },
+    ]),
+  /** Two passes of one filter run in order too. */
+  passes: () =>
+    filteredStrip([{ passes: [{ fragment: REDDEN }, { fragment: INVERT }] }]),
+  /** A disabled filter is skipped: the strip is copied as it is. */
+  disabled: () =>
+    filteredStrip([{ passes: [{ fragment: INVERT }], enabled: false }]),
+  sharedUniforms: () =>
+    filteredStrip([
+      { passes: [{ fragment: LEVEL }], uniforms: { uLevel: 0.5 } },
+    ])[0],
+  pooled() {
+    const gpu = start()
+    const spare = pool(gpu, life())
+    const first = borrow(spare, { width: 8, height: 8 })
+    giveBack(spare, first)
+    const again = borrow(spare, { width: 8, height: 8 })
+    const other = borrow(spare, { width: 8, height: 8 })
+    return [again === first, other === first]
+  },
+}

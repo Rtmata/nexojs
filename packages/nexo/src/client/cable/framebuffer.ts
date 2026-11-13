@@ -77,3 +77,14 @@ export function aim(gpu: Cable, target: Framebuffer | undefined): void {
   const { width, height } = target?.texture ?? surface
   gl.viewport(0, 0, width, height)
 }
+
+/**
+ * The size of what draws go into: `target`, or the surface. In real
+ * pixels.
+ *
+ *   const { width, height } = targetSize(gpu)
+ */
+export function targetSize(gpu: Cable, target?: Framebuffer) {
+  const { width, height } = target?.texture ?? gpu.surface
+  return { width, height }
+}

@@ -3,12 +3,15 @@
  * own path (`@nexoamigos/nexo/cable/render`); this index only lists them.
  * Nothing acts on import: `cable(canvas, { signal })` starts a context.
  */
+export * from './pieces/apply-filters'
 export * from './pieces/batch'
 export * from './pieces/buffer'
 export * from './pieces/cable'
 export * from './pieces/clear'
 export * from './pieces/fit-canvas'
 export * from './pieces/framebuffer'
+export * from './pieces/pass'
+export * from './pieces/pool'
 export * from './pieces/program'
 export * from './pieces/render'
 export * from './pieces/sdf'
