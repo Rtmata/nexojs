@@ -5,14 +5,14 @@ export type BatchKind = 'plain' | 'sdf'
 
 /** What draws scenes on one GPU: what you gave it. Its drawing state is island's own, kept apart. */
 export interface Renderer {
-  readonly backend: QuadBackend<any, any, any>
+  readonly backend: QuadBackend<any, any, any, any>
   /** Real pixels per scene pixel: the scene is written in CSS pixels. */
   readonly resolution: number
 }
 
 /** A renderer's inside: its batches made when first needed, and what it is drawing now. Not public. */
 export interface Drawing {
-  readonly backend: QuadBackend<any, any, any>
+  readonly backend: QuadBackend<any, any, any, any>
   readonly gpu: unknown
   readonly signal: AbortSignal
   readonly capacity: number
@@ -52,7 +52,7 @@ export interface DrawState {
 export interface RendererOptions<Gpu> {
   readonly signal: AbortSignal
   /** The GPU library's functions, as a value: `import * as cable from '@nexoamigos/nexo/cable'`. */
-  readonly backend: QuadBackend<Gpu, any, any>
+  readonly backend: QuadBackend<Gpu, any, any, any>
   /** Real pixels per scene pixel: `devicePixelRatio` on a HiDPI screen (with cable's `fitCanvas`); 1 by default. */
   readonly resolution?: number
   /** Quads drawn per call at most: 10 000 by default. */

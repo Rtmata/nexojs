@@ -62,6 +62,22 @@ for (const [name, launch, skip] of glEngines) {
       expect([r, g, b].every((v: number) => Math.abs(v - 128) <= 1)).toBe(true)
     })
 
+    test('a pass draws only its area, and uInputClamp keeps reads inside it', async () => {
+      expect(await play(page, 'clamped')).toEqual([RED, [0, 0, 0, 0]])
+    })
+
+    test('framebuffers are lent at a power of two, or the surface side when that fits', async () => {
+      expect(await play(page, 'fitted')).toEqual([
+        [4, 4],
+        [8, 2],
+        [1, 1],
+      ])
+    })
+
+    test('a surface of a new size frees the framebuffers waiting', async () => {
+      expect(await play(page, 'resized')).toBe(false)
+    })
+
     test('a framebuffer given back is lent again; one lent out is not', async () => {
       expect(await play(page, 'pooled')).toEqual([true, false])
     })

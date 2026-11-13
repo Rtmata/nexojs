@@ -42,10 +42,10 @@ export interface QuadBackend<
   upload(gpu: Gpu, texture: Picture, source: TexImageSource): void
   /** The batch fragment for signed-distance glyphs, in the backend's language: island holds none. */
   readonly SDF_FRAGMENT: string
-  /** Room to draw a filtered node into: a pool of targets, lent and given back. */
-  pool(gpu: Gpu, options: { signal: AbortSignal }): unknown
-  borrow(pool: unknown, size: { width: number; height: number }): Target
-  giveBack(pool: unknown, target: Target): void
+  /** Room to draw a filtered node into: a pool of targets, lent and given back (island only hands it back: its shape is the backend's). */
+  pool(gpu: Gpu, options: { signal: AbortSignal }): any
+  borrow(pool: any, size: { width: number; height: number }): Target
+  giveBack(pool: any, target: Target): void
   /** Fills a target (or the surface) with one premultiplied colour, its masks emptied. */
   clear(
     gpu: Gpu,
@@ -58,7 +58,12 @@ export interface QuadBackend<
   applyFilters(
     gpu: Gpu,
     filters: readonly Filter<Picture>[],
-    options: { input: Target; target: Target; pool: unknown },
+    options: {
+      input: Target
+      target: Target
+      pool: any
+      area: { width: number; height: number }
+    },
   ): void
 }
 

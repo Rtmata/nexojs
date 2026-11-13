@@ -18,6 +18,9 @@ type Target = { readonly texture: any }
 /** Draws a node (and what's in it) into `view`, placed by `world`, mixed by `blend`. */
 export type Inside = (view: Drawing, world: Matrix, blend: Blend) => void
 
+/** A width and a height, in real pixels. */
+type Size = { readonly width: number; readonly height: number }
+
 /** A rectangle of the target, in whole real pixels. */
 interface Area {
   readonly x: number
@@ -73,22 +76,26 @@ function drawFiltered(
   world: Matrix,
   blend: Blend,
 ): void {
-  const content = drawnInto(view, area, () =>
-    inside(view, shifted(world, area), 'normal'),
+  const content = drawnInto(view, area, (lent) =>
+    inside(view, shifted(world, area, lent), 'normal'),
   )
-  const result = throughFilters(view, filters, content)
+  const result = throughFilters(view, filters, content, sizeOf(area))
   composite(view, result, area, blend)
   view.backend.giveBack(poolOf(view), result)
 }
 
 /** The node drawn alone into a borrowed, cleared target, its own masks starting over. */
-function drawnInto(view: Drawing, area: Area, draw: () => void): Target {
+function drawnInto(
+  view: Drawing,
+  area: Area,
+  draw: (lent: Target) => void,
+): Target {
   drawActive(view)
   const { target, level, inverted } = view
   const content = view.backend.borrow(poolOf(view), sizeOf(area))
   view.backend.clear(view.gpu, [0, 0, 0, 0], { target: content })
   Object.assign(view, { target: content, level: 0, inverted: 0, active: null })
-  draw()
+  draw(content)
   drawActive(view)
   Object.assign(view, { target, level, inverted, active: null })
   return content
@@ -99,14 +106,12 @@ function throughFilters(
   view: Drawing,
   filters: readonly Filter[],
   content: Target,
+  area: Size,
 ): Target {
   const [backend, pool] = [view.backend, poolOf(view)]
-  const result = backend.borrow(pool, content.texture)
-  backend.applyFilters(view.gpu, filters, {
-    input: content,
-    target: result,
-    pool,
-  })
+  const result = backend.borrow(pool, area)
+  const options = { input: content, target: result, pool, area }
+  backend.applyFilters(view.gpu, filters, options)
   backend.giveBack(pool, content)
   return result
 }
@@ -121,7 +126,9 @@ function composite(
   view.wanted = { blend, stencil: stencilNow(view) }
   const { x, y, width: w, height: h } = area
   const corners = [x, y, x + w, y, x + w, y + h, x, y + h]
-  const quad = { corners, uv: [0, 1, 1, 0], tint: [1, 1, 1, 1] } as const // a target's rows run bottom up
+  const { width: lentW, height: lentH } = result.texture
+  const uv = [0, h / lentH, w / lentW, 0] // the area sits in the lent target's bottom corner, its rows bottom up
+  const quad = { corners, uv, tint: [1, 1, 1, 1] } as const
   view.backend.addQuad(batchFor(view, 'plain'), result.texture, quad)
   drawActive(view)
   view.active = null
@@ -159,9 +166,9 @@ function measured(view: Drawing, world: Matrix, inside: Inside): Box {
 
 /** The backend, but every quad and triangle only grows `box`, and nothing is drawn. */
 function measuring(
-  real: QuadBackend<any, any, any>,
+  real: QuadBackend<any, any, any, any>,
   box: Box,
-): QuadBackend<any, any, any> {
+): QuadBackend<any, any, any, any> {
   return {
     ...real,
     batch: () => null,
@@ -227,9 +234,18 @@ function wholePixels([left, top, right, bottom]: Box): Area | null {
 /** Only the size: a target is lent by it. */
 const sizeOf = ({ width, height }: Area) => ({ width, height })
 
-/** The same placement, moved so the area's corner is the target's. */
-function shifted([a, b, c, d, tx, ty]: Matrix, area: Area): Matrix {
-  return [a, b, c, d, tx - area.x, ty - area.y]
+/**
+ * The same placement, moved so the area's corner is the lent target's
+ * bottom-left one, where passes read it (Pixi's frame): in draw pixels,
+ * y down, that is `lent height − area height` from the top.
+ */
+function shifted(
+  [a, b, c, d, tx, ty]: Matrix,
+  area: Area,
+  lent: Target,
+): Matrix {
+  const fromTop = lent.texture.height - area.height
+  return [a, b, c, d, tx - area.x, ty - area.y + fromTop]
 }
 
 function poolOf(view: Drawing): unknown {

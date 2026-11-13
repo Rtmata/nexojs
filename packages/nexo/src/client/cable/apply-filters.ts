@@ -1,31 +1,19 @@
+import type { Filter } from '../line/nodes'
 import type { Cable } from './cable'
 import { clear } from './clear'
 import type { Framebuffer } from './framebuffer'
-import { pass } from './pass'
+import { pass, type Size } from './pass'
 import { borrow, giveBack, type Pool } from './pool'
-import type { UniformValue } from './render'
 import type { Texture } from './texture'
 
-/** One pass of a filter, as `applyFilters` reads it. */
-export interface FilterPassSource {
-  readonly fragment: string
-  readonly uniforms?: Readonly<Record<string, UniformValue>>
-  readonly samplers?: Readonly<Record<string, Texture>>
-}
-
-/** A filter as `applyFilters` reads it: its passes, uniforms for all of them, and whether it's on. */
-export interface FilterSource {
-  readonly passes: readonly FilterPassSource[]
-  readonly uniforms?: Readonly<Record<string, UniformValue>>
-  readonly enabled?: boolean
-}
-
-export interface ApplyOptions {
+export interface ApplyFiltersOptions {
   readonly input: Framebuffer
-  /** Where the last pass draws: a framebuffer the size of `input`. */
+  /** Where the last pass draws: a framebuffer at least `area`'s size. */
   readonly target: Framebuffer
   /** Where the passes in between borrow their framebuffers. */
   readonly pool: Pool
+  /** The part of `input` used, from its corner: all of it by default. */
+  readonly area?: Size
 }
 
 /**
@@ -37,8 +25,8 @@ export interface ApplyOptions {
  */
 export function applyFilters(
   gpu: Cable,
-  filters: readonly FilterSource[],
-  options: ApplyOptions,
+  filters: readonly Filter<Texture>[],
+  options: ApplyFiltersOptions,
 ): void {
   const steps = filters.filter((f) => f.enabled !== false).flatMap(stepsOf)
   const all = steps.length > 0 ? steps : [COPY]
@@ -48,8 +36,10 @@ export function applyFilters(
   }, options.input)
 }
 
+type Step = Filter<Texture>['passes'][number]
+
 /** A filter's passes, each with the filter's uniforms under its own. */
-function stepsOf(filter: FilterSource): FilterPassSource[] {
+function stepsOf(filter: Filter<Texture>): Step[] {
   return filter.passes.map((p) => ({
     ...p,
     uniforms: { ...filter.uniforms, ...p.uniforms },
@@ -59,19 +49,20 @@ function stepsOf(filter: FilterSource): FilterPassSource[] {
 /** One pass from `source` into `out` (or a borrowed one); a borrowed `source` goes back. */
 function run(
   gpu: Cable,
-  step: FilterPassSource,
+  step: Step,
   source: Framebuffer,
   out: Framebuffer | null,
-  options: ApplyOptions,
+  options: ApplyFiltersOptions,
 ): Framebuffer {
-  const target = out ?? borrow(options.pool, source.texture)
+  const area = options.area ?? options.input.texture
+  const target = out ?? borrow(options.pool, area)
   clear(gpu, [0, 0, 0, 0], { target })
-  pass(gpu, { ...step, input: source.texture, target })
+  pass(gpu, { ...step, input: source.texture, target, area })
   if (source !== options.input) giveBack(options.pool, source)
   return target
 }
 
-const COPY: FilterPassSource = {
+const COPY: Step = {
   fragment: `in vec2 vTextureCoord;
 uniform sampler2D uTexture;
 out vec4 finalColor;

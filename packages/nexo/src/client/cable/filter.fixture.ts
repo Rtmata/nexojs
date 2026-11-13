@@ -32,6 +32,14 @@ const SIZE = `uniform vec4 uInputSize;
 out vec4 finalColor;
 void main() { finalColor = vec4(uInputSize.xy / 255.0, 0.0, 1.0); }`
 
+/** One pixel to the right, but never past the area: Pixi's `uInputClamp`. */
+const NEXT_CLAMPED = `${HEAD}uniform vec4 uInputSize;
+uniform vec4 uInputClamp;
+void main() {
+  vec2 next = vTextureCoord + vec2(uInputSize.z, 0.0);
+  finalColor = texture(uTexture, clamp(next, uInputClamp.xy, uInputClamp.zw));
+}`
+
 /** Grey at `uLevel`, a uniform the filter gives every pass. */
 const LEVEL = `uniform float uLevel;
 out vec4 finalColor;
@@ -115,6 +123,41 @@ function filteredStrip(filters: any[]) {
     filteredStrip([
       { passes: [{ fragment: LEVEL }], uniforms: { uLevel: 0.5 } },
     ])[0],
+  /** Only the area's pixel is drawn, and reading stops at its edge: red, not the blue past it. */
+  clamped() {
+    const gpu = start()
+    const out = framebuffer(gpu, { width: 2, height: 1 })
+    pass(gpu, {
+      fragment: NEXT_CLAMPED,
+      input: strip(gpu),
+      target: out,
+      area: { width: 1, height: 1 },
+    })
+    return row(gpu, out)
+  },
+  /** Sizes as Pixi lends them, on a 4 × 4 surface: a power of two, or the surface's side when that is smaller and enough. */
+  fitted() {
+    const gpu = start()
+    const spare = pool(gpu, life())
+    const sizes = [
+      { width: 3, height: 3 },
+      { width: 5, height: 2 },
+      { width: 1, height: 1 },
+    ]
+    return sizes.map((size) => {
+      const { width, height } = borrow(spare, size).texture
+      return [width, height]
+    })
+  },
+  /** When the surface changes size, the framebuffers waiting are freed: a new one is lent. */
+  resized() {
+    const gpu = start()
+    const spare = pool(gpu, life())
+    const first = borrow(spare, { width: 2, height: 2 })
+    giveBack(spare, first)
+    ;(gpu.surface as HTMLCanvasElement).width = 8
+    return borrow(spare, { width: 2, height: 2 }) === first
+  },
   pooled() {
     const gpu = start()
     const spare = pool(gpu, life())
