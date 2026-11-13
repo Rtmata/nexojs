@@ -1,5 +1,6 @@
 import type { TextureLike } from './backend'
 import type { Graphics } from './graphics'
+import type { PathStrip, Triangles } from './triangles'
 import type { Placement } from './matrix'
 
 /** What every node has: where it is, how see-through, whether it's drawn, and its order among siblings. */
@@ -57,9 +58,10 @@ export interface NineSlice extends Leaf {
   borders: [number, number, number, number]
 }
 
-export type Node = Group | Sprite | Tiling | NineSlice | Graphics
+export type Node =
+  Group | Sprite | Tiling | NineSlice | Graphics | Triangles | PathStrip
 
-const COMMON = (): Common => ({
+export const COMMON = (): Common => ({
   x: 0,
   y: 0,
   rotation: 0,

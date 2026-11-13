@@ -4,6 +4,8 @@ import type { Graphics } from './graphics'
 import type { Node } from './nodes'
 import { meshesOf } from './vector/mesh'
 import { cornersOf, piecesOf, type Leaf } from './shapes'
+import { stripOf, type FlatTriangles } from './strip'
+import type { PathStrip, Triangles } from './triangles'
 
 /** What draws scenes: the backend's functions, and the batch it made once. */
 export interface Renderer {
@@ -64,6 +66,8 @@ function visit(
   const world = times(parent, local(node))
   const alpha = parentAlpha * node.alpha
   if (node.kind === 'graphics') return drawGraphics(view, node, world, alpha)
+  if (node.kind === 'triangles' || node.kind === 'pathStrip')
+    return drawMesh(view, node, world, alpha)
   if (node.kind !== 'group') return drawLeaf(view, node, world, alpha)
   for (const child of byZ(node.children)) visit(view, child, world, alpha)
 }
@@ -116,4 +120,31 @@ function moved(positions: readonly number[], world: Matrix): number[] {
   for (let i = 0; i < positions.length; i += 2)
     [out[i], out[i + 1]] = apply(world, positions[i]!, positions[i + 1]!)
   return out
+}
+
+/** Textured triangles (a mesh, a bendable, a path strip), moved to the surface. */
+function drawMesh(
+  view: Renderer,
+  node: Triangles | PathStrip,
+  world: Matrix,
+  alpha: number,
+): void {
+  if (alpha <= 0) return
+  const { positions, uvs } = flat(node)
+  if (positions.length === 0) return
+  const tint = [alpha, alpha, alpha, alpha] as const
+  const triangles = { positions: moved(positions, world), uvs, tint }
+  view.backend.addTriangles(view.batch, node.texture, triangles)
+}
+
+/** Every triangle's three points in a row: indices expanded, a path strip built. */
+function flat(node: Triangles | PathStrip): FlatTriangles {
+  if (node.kind === 'pathStrip') return stripOf(node)
+  if (!node.indices) return { positions: node.positions, uvs: node.uvs }
+  const [positions, uvs] = [[] as number[], [] as number[]]
+  for (const i of node.indices) {
+    positions.push(node.positions[i * 2]!, node.positions[i * 2 + 1]!)
+    uvs.push(node.uvs[i * 2]!, node.uvs[i * 2 + 1]!)
+  }
+  return { positions, uvs }
 }

@@ -16,7 +16,7 @@ export interface QuadBackend<
   addTriangles(
     batch: Batch,
     texture: Picture | null,
-    triangles: Triangles,
+    triangles: TriangleSet,
   ): void
   /** `target`: wherever the backend can draw instead of the surface (cable's framebuffer). */
   flush(batch: Batch, options?: { target?: unknown }): void
@@ -37,7 +37,7 @@ export interface Quad {
 }
 
 /** Triangles as the backend draws them: every three points one, in surface pixels (y down). */
-export interface Triangles {
+export interface TriangleSet {
   readonly positions: readonly number[]
   readonly uvs?: readonly number[]
   readonly tint?: readonly [number, number, number, number]
