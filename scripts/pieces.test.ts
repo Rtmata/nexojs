@@ -36,6 +36,7 @@ const CASES: [module: string, piece: string, name: string][] = [
   ['client/glyph/index.ts', 'client/glyph/pieces/adopt-theme.ts', 'adoptTheme'],
   ['client/cable/index.ts', 'client/cable/pieces/clear.ts', 'clear'],
   ['client/island/index.ts', 'client/island/pieces/ticker.ts', 'ticker'],
+  ['client/island/index.ts', 'client/island/pieces/scene.ts', 'group'],
 ]
 
 /** The minified bundle of an entry that imports `name` from `file` and keeps it. */

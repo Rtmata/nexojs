@@ -3,4 +3,6 @@
  * its own path (`@nexoamigos/nexo/island/ticker`); this index only lists
  * them. Nothing acts on import.
  */
+export * from './pieces/draw'
+export * from './pieces/scene'
 export * from './pieces/ticker'
