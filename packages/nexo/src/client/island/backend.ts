@@ -25,5 +25,7 @@ export interface TextureLike {
 /** One quad as the backend draws it: corners in surface pixels (y down), and a premultiplied tint. */
 export interface Quad {
   readonly corners: readonly number[]
+  /** `[u0, v0, u1, v1]` from 0 to 1: which part of the texture (all of it by default). */
+  readonly uv?: readonly number[]
   readonly tint?: readonly [number, number, number, number]
 }

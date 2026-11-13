@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import type { TextureLike } from './backend'
-import { cornersOf } from './draw'
+import { cornersOf, piecesOf } from './shapes'
 import { IDENTITY, local, times } from './matrix'
 import { group, sprite } from './nodes'
 import { add, remove } from './tree'
@@ -25,7 +25,7 @@ test('a sprite is plain data, the texture size by default', () => {
 
 test('corners: around the pivot, then moved', () => {
   const ship = sprite(texture, { x: 100, y: 50, pivot: [0.5, 0.5] })
-  expect(cornersOf(ship, local(ship))).toEqual([
+  expect(cornersOf(piecesOf(ship)[0]!.rect, local(ship))).toEqual([
     95, 40, 105, 40, 105, 60, 95, 60,
   ])
 })
@@ -34,12 +34,16 @@ test('a quarter turn in a group turns its child around the group (y down: clockw
   const fleet = group({ x: 100, y: 100, rotation: Math.PI / 2 })
   const ship = sprite(texture, { x: 10 })
   const world = times(times(IDENTITY, local(fleet)), local(ship))
-  expect(round(cornersOf(ship, world)).slice(0, 2)).toEqual([100, 110])
+  expect(round(cornersOf(piecesOf(ship)[0]!.rect, world)).slice(0, 2)).toEqual([
+    100, 110,
+  ])
 })
 
 test('scale stretches from the node, before it moves', () => {
   const ship = sprite(texture, { x: 1, scaleX: 2, scaleY: 3 })
-  expect(cornersOf(ship, local(ship))).toEqual([1, 0, 21, 0, 21, 60, 1, 60])
+  expect(cornersOf(piecesOf(ship)[0]!.rect, local(ship))).toEqual([
+    1, 0, 21, 0, 21, 60, 1, 60,
+  ])
 })
 
 test('add until the signal aborts; remove at once; a node lives in one group', () => {

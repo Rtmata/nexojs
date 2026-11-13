@@ -1,4 +1,12 @@
 /** The `scene` piece: nodes as plain data, and the tree they make. */
-export { group, sprite } from '../nodes'
-export type { Common, Group, Node, Sprite } from '../nodes'
+export { group, nineSlice, sprite, tiling } from '../nodes'
+export type {
+  Common,
+  Frame,
+  Group,
+  NineSlice,
+  Node,
+  Sprite,
+  Tiling,
+} from '../nodes'
 export { add, remove } from '../tree'

@@ -1,6 +1,7 @@
 import type { QuadBackend } from './backend'
 import { apply, IDENTITY, local, times, type Matrix } from './matrix'
-import type { Node, Sprite } from './nodes'
+import type { Node } from './nodes'
+import { cornersOf, piecesOf, type Leaf } from './shapes'
 
 /** What draws scenes: the backend's functions, and the batch it made once. */
 export interface Renderer {
@@ -60,7 +61,7 @@ function visit(
   if (!node.visible) return
   const world = times(parent, local(node))
   const alpha = parentAlpha * node.alpha
-  if (node.kind === 'sprite') return drawSprite(view, node, world, alpha)
+  if (node.kind !== 'group') return drawLeaf(view, node, world, alpha)
   for (const child of byZ(node.children)) visit(view, child, world, alpha)
 }
 
@@ -71,29 +72,16 @@ function byZ(children: readonly Node[]): readonly Node[] {
     : children
 }
 
-function drawSprite(
+function drawLeaf(
   view: Renderer,
-  node: Sprite,
+  node: Leaf,
   world: Matrix,
   alpha: number,
 ): void {
   if (alpha <= 0) return
   const tint = [alpha, alpha, alpha, alpha] as const
-  view.backend.addQuad(view.batch, node.texture, {
-    corners: cornersOf(node, world),
-    tint,
-  })
-}
-
-/** The four corners, top-left first, around the pivot, in surface pixels. */
-export function cornersOf(node: Sprite, world: Matrix): number[] {
-  const [left, top] = [
-    -node.pivot[0] * node.width,
-    -node.pivot[1] * node.height,
-  ]
-  const [right, bottom] = [left + node.width, top + node.height]
-  const local = [left, top, right, top, right, bottom, left, bottom]
-  return [0, 1, 2, 3].flatMap((i) =>
-    apply(world, local[i * 2]!, local[i * 2 + 1]!),
-  )
+  for (const { rect, uv } of piecesOf(node)) {
+    const corners = cornersOf(rect, world)
+    view.backend.addQuad(view.batch, node.texture, { corners, uv, tint })
+  }
 }

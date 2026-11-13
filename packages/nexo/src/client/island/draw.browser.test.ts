@@ -47,6 +47,35 @@ for (const [name, launch, skip] of glEngines) {
       expect(await play(page, 'hidden')).toEqual([0, 0, 0, 255])
     })
 
+    test('a frame draws only its part of the texture', async () => {
+      expect(await play(page, 'framed')).toEqual([0, 0, 255, 255])
+    })
+
+    test('a tiling repeats its texture, and its offset moves the pattern', async () => {
+      expect(await play(page, 'tiled')).toEqual({
+        before: [
+          [255, 0, 0, 255],
+          [0, 0, 255, 255],
+        ],
+        after: [0, 0, 255, 255],
+      })
+    })
+
+    test('a nine-slice keeps its corners and stretches its middle', async () => {
+      expect(await play(page, 'sliced')).toEqual({
+        corner: [255, 0, 0, 255],
+        middle: [0, 255, 0, 255],
+        edge: [0, 255, 0, 255],
+      })
+    })
+
+    test('the nine-slice picture draws', async () => {
+      expect(await play(page, 'picture')).toBe(true)
+      const picture = process.env.ISLAND_PICTURE // a path, to look at the picture
+      if (picture && name === 'chromium')
+        await page.locator('canvas').last().screenshot({ path: picture }) // the canvas alone
+    })
+
     test('rotation turns around the pivot', async () => {
       expect(await play(page, 'turned')).toEqual({
         wide: [0, 255, 0, 255],

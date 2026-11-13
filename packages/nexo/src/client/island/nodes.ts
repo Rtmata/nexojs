@@ -16,24 +16,47 @@ export interface Common extends Placement {
   z: number
 }
 
+/** A rectangle of a texture: `[x, y, width, height]` in the texture's pixels. */
+export type Frame = readonly [number, number, number, number]
+
+/** What every leaf has besides `Common`: its texture, its size and where its pivot is. */
+interface Leaf extends Common {
+  texture: TextureLike
+  /** The point that sits at x, y, from 0 to 1: `[0.5, 0.5]` is its centre. */
+  pivot: [number, number]
+  /** Its size in scene pixels. */
+  width: number
+  height: number
+}
+
 /** A node that holds others and moves them together. Groups nest. */
 export interface Group extends Common {
   readonly kind: 'group'
   readonly children: Node[]
 }
 
-/** A texture in the scene. */
-export interface Sprite extends Common {
+/** A texture, or a frame of it, in the scene. */
+export interface Sprite extends Leaf {
   readonly kind: 'sprite'
-  texture: TextureLike
-  /** The point of the texture that sits at x, y, from 0 to 1: `[0.5, 0.5]` is its centre. */
-  pivot: [number, number]
-  /** Its size in scene pixels: the texture's own by default. */
-  width: number
-  height: number
+  /** The part of the texture drawn: all of it by default. */
+  frame: Frame
 }
 
-export type Node = Group | Sprite
+/** A texture repeated over an area. The texture must be made with `wrap: 'repeat'`. */
+export interface Tiling extends Leaf {
+  readonly kind: 'tiling'
+  /** How far the pattern is moved inside the area, in scene pixels: change it to scroll. */
+  offset: [number, number]
+}
+
+/** A texture stretched in the middle, its corners kept as they are. */
+export interface NineSlice extends Leaf {
+  readonly kind: 'nineSlice'
+  /** `[left, top, right, bottom]` in the texture's pixels: what doesn't stretch. */
+  borders: [number, number, number, number]
+}
+
+export type Node = Group | Sprite | Tiling | NineSlice
 
 const COMMON = (): Common => ({
   x: 0,
@@ -46,6 +69,17 @@ const COMMON = (): Common => ({
   z: 0,
 })
 
+/** What a leaf starts with: in place, its pivot at the top left. */
+const leafBase = () => ({ ...COMMON(), pivot: [0, 0] as [number, number] })
+
+const sizeOf = (texture: TextureLike) => ({
+  width: texture.width,
+  height: texture.height,
+})
+
+/** The fields a leaf's maker takes. */
+type Fields<T> = Partial<Omit<T, 'kind' | 'texture'>>
+
 /**
  * An empty group, as plain data: change its fields whenever you like.
  *
@@ -56,21 +90,44 @@ export function group(fields: Partial<Common> = {}): Group {
 }
 
 /**
- * A texture in the scene, as plain data.
+ * A texture, or a frame of it, in the scene, as plain data; the frame's
+ * size by default.
  *
- *   const ship = sprite(image, { x: 10, y: 20, pivot: [0.5, 0.5] })
+ *   const coin = sprite(sheet, { frame: [32, 0, 16, 16], pivot: [0.5, 0.5] })
  */
 export function sprite(
   texture: TextureLike,
-  fields: Partial<Omit<Sprite, 'kind' | 'texture'>> = {},
+  fields: Fields<Sprite> = {},
 ): Sprite {
-  const size = { width: texture.width, height: texture.height }
-  return {
-    ...COMMON(),
-    pivot: [0, 0],
-    ...size,
-    ...fields,
-    kind: 'sprite',
-    texture,
-  }
+  const frame = fields.frame ?? ([0, 0, texture.width, texture.height] as const)
+  const base = { ...leafBase(), width: frame[2], height: frame[3] }
+  return { ...base, ...fields, frame, kind: 'sprite', texture }
+}
+
+/**
+ * A texture repeated over `width × height`; the texture must be made with
+ * `wrap: 'repeat'`, and whole: a frame of a sheet can't repeat by itself.
+ *
+ *   const floor = tiling(stone, { width: 400, height: 32 })
+ */
+export function tiling(
+  texture: TextureLike,
+  fields: Fields<Tiling> = {},
+): Tiling {
+  const base = { ...leafBase(), ...sizeOf(texture), offset: [0, 0] }
+  return { ...base, ...fields, kind: 'tiling', texture } as Tiling
+}
+
+/**
+ * A texture stretched to `width × height`, its `borders` kept: a frame or
+ * a button that grows without blurring its corners.
+ *
+ *   const box = nineSlice(frameTexture, { width: 200, height: 80, borders: [8, 8, 8, 8] })
+ */
+export function nineSlice(
+  texture: TextureLike,
+  fields: Fields<NineSlice> = {},
+): NineSlice {
+  const base = { ...leafBase(), ...sizeOf(texture), borders: [0, 0, 0, 0] }
+  return { ...base, ...fields, kind: 'nineSlice', texture } as NineSlice
 }

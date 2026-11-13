@@ -1,7 +1,7 @@
 /** island's scenes drawn with cable, pixels read back (y from the top). */
 import * as cable from '../cable/index'
 import { clear, texture } from '../cable/index'
-import { add, draw, group, renderer, sprite } from './index'
+import { add, draw, group, nineSlice, renderer, sprite, tiling } from './index'
 
 function start() {
   const canvas = document.createElement('canvas')
@@ -106,4 +106,111 @@ const solid = (gpu: any, rgba: number[]) =>
     draw(view, stage)
     return { wide: pixel(gpu.gl, 3, 10), tallGone: pixel(gpu.gl, 10, 3) }
   },
+}
+
+/** A 2×1 texture, red then blue, nearest. */
+function strip(gpu: any, wrap: 'clamp' | 'repeat' = 'clamp') {
+  const data = new Uint8ClampedArray([255, 0, 0, 255, 0, 0, 255, 255])
+  return texture(gpu, new ImageData(data, 2, 1), { filter: 'nearest', wrap })
+}
+
+Object.assign((window as any).drawTest, {
+  /** The blue half of a strip, as a frame, stretched over the canvas. */
+  framed() {
+    const { gpu, view } = start()
+    const stage = group()
+    add(
+      stage,
+      sprite(strip(gpu), { frame: [1, 0, 1, 1], width: 20, height: 20 }),
+      life,
+    )
+    draw(view, stage)
+    return pixel(gpu.gl, 3, 10)
+  },
+  /** A 2-pixel strip repeated over 20 pixels: red, blue, red, blue… and an offset of 1 swaps them. */
+  tiled() {
+    const { gpu, view } = start()
+    const stage = group()
+    const floor = tiling(strip(gpu, 'repeat'), { width: 20, height: 20 })
+    add(stage, floor, life)
+    draw(view, stage)
+    const before = [pixel(gpu.gl, 4, 5), pixel(gpu.gl, 5, 5)]
+    floor.offset = [1, 0]
+    draw(view, stage)
+    return { before, after: pixel(gpu.gl, 4, 5) }
+  },
+  /** A 3×3 texture, red corners, green middle, stretched to 20×20 with 1-pixel borders kept at 3 scene pixels. */
+  sliced() {
+    const { gpu, view } = start()
+    const R = [255, 0, 0, 255],
+      G = [0, 255, 0, 255]
+    const data = new Uint8ClampedArray([
+      ...R,
+      ...G,
+      ...R,
+      ...G,
+      ...G,
+      ...G,
+      ...R,
+      ...G,
+      ...R,
+    ])
+    const tex = texture(gpu, new ImageData(data, 3, 3), { filter: 'nearest' })
+    const stage = group()
+    add(
+      stage,
+      nineSlice(tex, {
+        width: 20,
+        height: 20,
+        borders: [1, 1, 1, 1],
+        scaleX: 1,
+      }),
+      life,
+    )
+    draw(view, stage)
+    return {
+      corner: pixel(gpu.gl, 0, 0),
+      middle: pixel(gpu.gl, 10, 10),
+      edge: pixel(gpu.gl, 10, 0),
+    }
+  },
+  /** For the eye: a nine-slice panel at three sizes, its corners never stretched. */
+  picture() {
+    const canvas = document.createElement('canvas')
+    Object.assign(canvas, { width: 360, height: 180 })
+    document.body.append(canvas)
+    const gpu = cable.cable(canvas, { signal: new AbortController().signal })
+    const view = renderer(gpu, {
+      signal: new AbortController().signal,
+      backend: cable,
+    })
+    clear(gpu, [0.11, 0.21, 0.34, 1])
+    const tex = panelTexture(gpu)
+    const stage = group()
+    for (const [x, y, w, h] of [
+      [10, 10, 60, 60],
+      [90, 10, 260, 60],
+      [10, 90, 340, 80],
+    ])
+      add(
+        stage,
+        nineSlice(tex, { x, y, width: w, height: h, borders: [6, 6, 6, 6] }),
+        life,
+      )
+    draw(view, stage)
+    return true
+  },
+})
+
+/** A 16×16 panel: a light border with dark corner notches, a mid-tone middle. */
+function panelTexture(gpu: any) {
+  const data = new Uint8ClampedArray(16 * 16 * 4)
+  for (let y = 0; y < 16; y++)
+    for (let x = 0; x < 16; x++) {
+      const edge = x < 6 || y < 6 || x > 9 || y > 9
+      const notch = (x < 3 || x > 12) && (y < 3 || y > 12)
+      const c = notch ? [20, 20, 30] : edge ? [241, 250, 238] : [69, 123, 157]
+      data.set([...c, 255], (y * 16 + x) * 4)
+    }
+  return texture(gpu, new ImageData(data, 16, 16), { filter: 'nearest' })
 }
