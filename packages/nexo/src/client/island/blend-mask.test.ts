@@ -4,6 +4,7 @@ import { draw } from './draw'
 import { group, sprite } from './nodes'
 import { renderer } from './renderer'
 import { add } from '../line/tree'
+import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
 
 /** A backend that keeps, per flush, how many quads it held and how it was asked to draw. */
 function recording() {
@@ -20,6 +21,7 @@ function recording() {
     texture: () => ({ width: 1, height: 1 }),
     upload: () => {},
     SDF_FRAGMENT: '',
+    ...WITHOUT_GPU_FILTERS,
   }
   return { view: renderer(null, { ...life, backend }), flushes }
 }

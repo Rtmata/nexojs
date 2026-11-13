@@ -2,9 +2,11 @@ import {
   batchFor,
   drawActive,
   drawingOf,
+  stencilNow,
   type Drawing,
   type Renderer,
 } from './renderer'
+import { filtered } from './filtered'
 import type { StencilStep } from './backend'
 import { drawBitmapText, drawText } from './text-draw'
 import { apply, local, times, type Matrix } from './matrix'
@@ -45,8 +47,11 @@ function visit(
   if (!node.visible) return
   const world = times(parent, local(node))
   const blend = node.blendMode === 'inherit' ? parentBlend : node.blendMode
+  const alpha = parentAlpha * node.alpha
   const inside = () =>
-    drawNode(view, node, world, parentAlpha * node.alpha, blend)
+    filtered(view, node, world, blend, (v, w, b) =>
+      drawNode(v, node, w, alpha, b),
+    )
   if (node.mask && !view.masking) masked(view, node.mask, world, inside)
   else inside()
 }
@@ -69,13 +74,6 @@ function drawNode(
     stencil: stencilNow(view),
   }
   DRAWERS[node.kind](view, node as never, world, alpha)
-}
-
-/** Writing a mask, how; inside masks, test the level shown; else no stencil at all. */
-function stencilNow(view: Drawing) {
-  if (view.masking) return view.masking
-  const open = view.level > 0 || view.inverted > 0
-  return open ? ({ mode: 'test', level: view.level } as const) : undefined
 }
 
 /**

@@ -86,6 +86,8 @@ export const COMMON = (): Common => ({
   zIndex: 0,
   blendMode: 'inherit',
   mask: null,
+  filters: [],
+  filterArea: null,
 })
 
 /** What a leaf starts with: in place, its anchor at the top left. */

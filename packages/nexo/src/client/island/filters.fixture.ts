@@ -1,0 +1,166 @@
+/** island's filters drawn with cable, pixels read back (y from the top). */
+import * as cable from '../cable/index'
+import { clear, framebuffer, texture } from '../cable/index'
+import { alpha, filter } from '../glass/index'
+import { add } from '../line/index'
+import { draw, fill, graphics, group, rect, renderer, sprite } from './index'
+
+const life = { signal: new AbortController().signal }
+
+function start(width = 20, height = 20) {
+  const canvas = document.createElement('canvas')
+  Object.assign(canvas, { width, height })
+  const gpu = cable.cable(canvas, { signal: new AbortController().signal })
+  clear(gpu, [0, 0, 0, 1])
+  return { gpu, view: renderer(gpu, { ...life, backend: cable }) }
+}
+
+function pixel(gl: WebGL2RenderingContext, x: number, y: number, height = 20) {
+  const out = new Uint8Array(4)
+  gl.readPixels(x, height - 1 - y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out)
+  return [...out]
+}
+
+const solid = (gpu: any, rgba: number[]) =>
+  texture(gpu, new ImageData(new Uint8ClampedArray(rgba), 1, 1))
+
+const HEAD = `in vec2 vTextureCoord;
+uniform sampler2D uTexture;
+uniform vec4 uInputSize;
+out vec4 finalColor;
+`
+
+/** Each colour to its opposite, alpha kept. */
+const invert = () =>
+  filter({
+    fragment: `${HEAD}void main() {
+  vec4 c = texture(uTexture, vTextureCoord);
+  finalColor = vec4(c.a - c.rgb, c.a);
+}`,
+  })
+
+/** What's drawn, moved 4 pixels right: it needs the padding to show. */
+const shiftRight = (padding: number) =>
+  filter({
+    fragment: `${HEAD}void main() {
+  finalColor = texture(uTexture, vTextureCoord - vec2(4.0, 0.0) * uInputSize.zw);
+}`,
+    padding,
+  })
+
+const red = (gpu: any, fields = {}) =>
+  sprite(solid(gpu, [255, 0, 0, 255]), {
+    width: 10,
+    height: 10,
+    x: 5,
+    y: 5,
+    ...fields,
+  })
+
+;(window as any).filtersTest = {
+  /** Inverted inside the sprite; the black around it untouched. */
+  inverted() {
+    const { gpu, view } = start()
+    draw(view, red(gpu, { filters: [invert()] }))
+    return [pixel(gpu.gl, 10, 10), pixel(gpu.gl, 1, 1)]
+  },
+  /** Moved right by 4 into its padding: shown with it, cut without it (at 14; 9 is past the node's left edge). */
+  padded(padding: number) {
+    const { gpu, view } = start()
+    const node = red(gpu, {
+      width: 4,
+      height: 4,
+      x: 8,
+      y: 8,
+      filters: [shiftRight(padding)],
+    })
+    draw(view, node)
+    return [pixel(gpu.gl, 14, 10)[0], pixel(gpu.gl, 9, 10)[0]]
+  },
+  /** A mask cuts the filtered node: the left half shows, inverted. */
+  masked() {
+    const { gpu, view } = start()
+    const half = graphics()
+    rect(half, 0, 0, 10, 20)
+    fill(half, [1, 1, 1, 1])
+    const node = red(gpu, {
+      x: 0,
+      y: 0,
+      width: 20,
+      height: 20,
+      filters: [invert()],
+      mask: { node: half },
+    })
+    draw(view, node)
+    return [pixel(gpu.gl, 5, 10), pixel(gpu.gl, 15, 10)]
+  },
+  /** Two white squares overlapping in a group faded by the alpha filter: the overlap no brighter. */
+  flattened() {
+    const { gpu, view } = start()
+    const pair = group({ filters: [alpha({ alpha: 0.5 })] })
+    for (const x of [2, 8])
+      add(
+        pair,
+        sprite(solid(gpu, [255, 255, 255, 255]), {
+          x,
+          y: 2,
+          width: 10,
+          height: 10,
+        }),
+        life,
+      )
+    draw(view, pair)
+    return [pixel(gpu.gl, 4, 5)[0], pixel(gpu.gl, 10, 5)[0]]
+  },
+  /** An inverted group holding an inverted sprite: inverted twice, red again. */
+  nested() {
+    const { gpu, view } = start()
+    const outer = group({ filters: [invert()] })
+    add(outer, red(gpu, { filters: [invert()] }), life)
+    draw(view, outer)
+    return pixel(gpu.gl, 10, 10)
+  },
+  /** Drawn into a framebuffer, filters work there too. */
+  inTarget() {
+    const { gpu, view } = start()
+    const target = framebuffer(gpu, { width: 20, height: 20 })
+    clear(gpu, [0, 0, 0, 1], { target })
+    draw(view, red(gpu, { filters: [invert()] }), { target })
+    gpu.gl.bindFramebuffer(gpu.gl.FRAMEBUFFER, target.handle)
+    const inside = pixel(gpu.gl, 10, 9) // a target's rows run bottom up: row 9 from the top is 10 from the bottom
+    gpu.gl.bindFramebuffer(gpu.gl.FRAMEBUFFER, null)
+    return inside
+  },
+  /** For a person to look at: plain, inverted, shifted into padding, flattened by alpha. */
+  picture() {
+    const { gpu, view } = start(160, 50)
+    const stage = group()
+    const square = (x: number, filters: any[]) =>
+      sprite(solid(gpu, [230, 60, 40, 255]), {
+        x,
+        y: 10,
+        width: 30,
+        height: 30,
+        filters,
+      })
+    add(stage, square(5, []), life)
+    add(stage, square(45, [invert()]), life)
+    add(stage, square(80, [shiftRight(4)]), life)
+    const pair = group({ filters: [alpha({ alpha: 0.5 })] })
+    for (const x of [118, 128])
+      add(
+        pair,
+        sprite(solid(gpu, [255, 255, 255, 255]), {
+          x,
+          y: 10,
+          width: 25,
+          height: 30,
+        }),
+        life,
+      )
+    add(stage, pair, life)
+    draw(view, stage)
+    document.body.append(gpu.surface as HTMLCanvasElement)
+    return true
+  },
+}

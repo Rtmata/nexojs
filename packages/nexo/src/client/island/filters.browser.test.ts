@@ -1,0 +1,75 @@
+/** island's filters in real engines: pixels where they should be. */
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import type { Browser, Page } from 'playwright'
+import { glEngines, LAUNCH } from '../cable/gl.fixture'
+
+const entry = new URL('./filters.fixture.ts', import.meta.url).pathname
+const built = await Bun.build({ entrypoints: [entry], format: 'iife' })
+if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
+const code = await built.outputs[0]!.text()
+
+const play = (page: Page, name: string, arg?: unknown) =>
+  page.evaluate(
+    ([name, arg]) => (window as any).filtersTest[name as string](arg),
+    [name, arg] as const,
+  )
+
+const near = (value: number, expected: number) =>
+  Math.abs(value - expected) <= 3
+const [CYAN, BLACK, RED] = [
+  [0, 255, 255, 255],
+  [0, 0, 0, 255],
+  [255, 0, 0, 255],
+]
+
+for (const [name, launch, skip] of glEngines) {
+  describe.skipIf(skip)(`filters in ${name}`, () => {
+    let browser: Browser
+    let page: Page
+
+    beforeAll(async () => {
+      browser = await launch()
+      page = await browser.newPage()
+      await page.setContent(
+        '<!doctype html><title>filters</title><body style="margin:0">',
+      )
+      await page.addScriptTag({ content: code })
+    }, LAUNCH)
+    afterAll(async () => {
+      await browser?.close()
+    })
+
+    test('a filter draws over its node only', async () => {
+      expect(await play(page, 'inverted')).toEqual([CYAN, BLACK])
+    })
+
+    test('padding gives a filter room around the node', async () => {
+      expect(await play(page, 'padded', 4)).toEqual([255, 0])
+      expect((await play(page, 'padded', 0))[0]).toBe(0) // without it, nothing leaves the node's own area
+    })
+
+    test("the node's mask cuts what its filters drew", async () => {
+      expect(await play(page, 'masked')).toEqual([CYAN, BLACK])
+    })
+
+    test('the alpha filter fades a group as one picture', async () => {
+      const [single, overlap] = await play(page, 'flattened')
+      expect([near(single, 128), near(overlap, 128)]).toEqual([true, true])
+    })
+
+    test('filters nest: inverted twice is the colour again', async () => {
+      expect(await play(page, 'nested')).toEqual(RED)
+    })
+
+    test('filters work while drawing into a framebuffer', async () => {
+      expect(await play(page, 'inTarget')).toEqual(CYAN)
+    })
+
+    test('the filters picture draws', async () => {
+      expect(await play(page, 'picture')).toBe(true)
+      const picture = process.env.FILTERS_PICTURE // a path, to look at the picture
+      if (picture && name === 'chromium')
+        await page.locator('canvas').last().screenshot({ path: picture }) // the canvas alone
+    })
+  })
+}

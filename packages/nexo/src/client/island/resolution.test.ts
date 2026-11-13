@@ -4,6 +4,7 @@ import { draw } from './draw'
 import { renderer } from './renderer'
 import { group, sprite } from './nodes'
 import { add } from '../line/tree'
+import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
 
 /** A backend that keeps the corners it was given, instead of drawing. */
 function recording() {
@@ -16,6 +17,7 @@ function recording() {
     texture: () => ({ width: 1, height: 1 }),
     upload: () => {},
     SDF_FRAGMENT: '',
+    ...WITHOUT_GPU_FILTERS,
   }
   return { backend, corners }
 }

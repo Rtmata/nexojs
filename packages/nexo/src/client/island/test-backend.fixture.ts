@@ -1,0 +1,15 @@
+/**
+ * The filter half of a backend, for tests that draw without a GPU: a
+ * 100 × 100 target, targets that are only their size, filters that do
+ * nothing. Spread it into a test's own backend.
+ */
+export const WITHOUT_GPU_FILTERS = {
+  pool: () => null,
+  borrow: (_pool: unknown, size: { width: number; height: number }) => ({
+    texture: { ...size },
+  }),
+  giveBack: () => {},
+  clear: () => {},
+  targetSize: () => ({ width: 100, height: 100 }),
+  applyFilters: () => {},
+}

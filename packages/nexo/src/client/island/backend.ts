@@ -1,4 +1,4 @@
-import type { TextureLike } from '../line/nodes'
+import type { Filter, TextureLike } from '../line/nodes'
 
 export type { TextureLike }
 
@@ -13,6 +13,7 @@ export interface QuadBackend<
   Gpu = never,
   Batch = unknown,
   Picture extends TextureLike = TextureLike,
+  Target extends { readonly texture: Picture } = { readonly texture: Picture },
 > {
   /** `fragment`: the batch's own fragment shader, in the backend's language (cable: GLSL ES 3.00 after its header). */
   batch(
@@ -41,6 +42,24 @@ export interface QuadBackend<
   upload(gpu: Gpu, texture: Picture, source: TexImageSource): void
   /** The batch fragment for signed-distance glyphs, in the backend's language: island holds none. */
   readonly SDF_FRAGMENT: string
+  /** Room to draw a filtered node into: a pool of targets, lent and given back. */
+  pool(gpu: Gpu, options: { signal: AbortSignal }): unknown
+  borrow(pool: unknown, size: { width: number; height: number }): Target
+  giveBack(pool: unknown, target: Target): void
+  /** Fills a target (or the surface) with one premultiplied colour, its masks emptied. */
+  clear(
+    gpu: Gpu,
+    color: readonly [number, number, number, number],
+    options?: { target?: Target },
+  ): void
+  /** The size of `target`, or of the surface, in real pixels. */
+  targetSize(gpu: Gpu, target?: Target): { width: number; height: number }
+  /** Every pass of every enabled filter from `input` into `target`. */
+  applyFilters(
+    gpu: Gpu,
+    filters: readonly Filter<Picture>[],
+    options: { input: Target; target: Target; pool: unknown },
+  ): void
 }
 
 /** How a flush draws, as island asks it: where, mixed how, and its part in a mask. */

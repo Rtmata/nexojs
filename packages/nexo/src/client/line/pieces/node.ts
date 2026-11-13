@@ -2,6 +2,9 @@
 export type {
   BlendMode,
   Common,
+  Filter,
+  FilterPass,
+  FilterUniform,
   Frame,
   Mask,
   Parent,

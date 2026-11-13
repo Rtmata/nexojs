@@ -69,6 +69,20 @@
       },
       "default": "./src/shared/connector/pieces/*.ts"
     },
+    "./glass": {
+      "nexo-built": {
+        "types": "./src/client/glass/index.ts",
+        "default": "./dist/client/glass/index.js"
+      },
+      "default": "./src/client/glass/index.ts"
+    },
+    "./glass/*": {
+      "nexo-built": {
+        "types": "./src/client/glass/pieces/*.ts",
+        "default": "./dist/client/glass/pieces/*.js"
+      },
+      "default": "./src/client/glass/pieces/*.ts"
+    },
     "./glyph": {
       "nexo-built": {
         "types": "./src/shared/glyph/index.ts",

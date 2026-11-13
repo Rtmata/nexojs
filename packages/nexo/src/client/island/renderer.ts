@@ -34,7 +34,14 @@ export interface Drawing {
   inverted: number
   /** While a mask's shape is written into the stencil: how. */
   masking: StencilStep | undefined
+  /** While a filtered node is measured, not drawn: the box `[left, top, right, bottom]` it grows. */
+  measuring: Box | null
+  /** Where filters borrow their targets, made when first needed. */
+  pool: unknown
 }
+
+/** Surface pixels a node covers: `[left, top, right, bottom]`. */
+export type Box = [number, number, number, number]
 
 /** How a batch is drawn: its blend, and its part in a mask. */
 export interface DrawState {
@@ -91,6 +98,7 @@ function nothingYet() {
     made: new WeakMap<object, unknown>(),
     ...{ active, target: undefined, wanted: plain(), held: plain() },
     ...{ level: 0, inverted: 0, masking: undefined },
+    ...{ measuring: null as Box | null, pool: undefined as unknown },
   }
 }
 
@@ -123,6 +131,13 @@ function madeBatch(view: Drawing, kind: BatchKind): unknown {
   const made = view.backend.batch(view.gpu, { capacity, signal, fragment })
   view.batches.set(kind, made)
   return made
+}
+
+/** Writing a mask, how; inside masks, test the level shown; else no stencil at all. */
+export function stencilNow(view: Drawing): StencilStep | undefined {
+  if (view.masking) return view.masking
+  const open = view.level > 0 || view.inverted > 0
+  return open ? { mode: 'test', level: view.level } : undefined
 }
 
 function checkedResolution(resolution: number): number {

@@ -25,6 +25,8 @@ export const SHARED_DEFAULTS: Common = {
   zIndex: 0,
   blendMode: 'inherit',
   mask: null,
+  filters: [],
+  filterArea: null,
 }
 
 /**
