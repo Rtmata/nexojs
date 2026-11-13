@@ -48,6 +48,12 @@ for (const [name, launch, skip] of glEngines) {
       expect(await play(page, 'throughFramebuffer')).toEqual([0, 255, 0, 255])
     })
 
+    test('mipmaps: a texture drawn far smaller averages instead of picking one texel', async () => {
+      const { mipmapped, plain } = await play(page, 'shrunk')
+      expect(Math.abs(mipmapped - 128)).toBeLessThanOrEqual(24)
+      expect([0, 255]).toContain(plain)
+    })
+
     test('an OffscreenCanvas works as the surface', async () => {
       expect(await play(page, 'offscreen')).toEqual([255, 255, 0, 255])
     })

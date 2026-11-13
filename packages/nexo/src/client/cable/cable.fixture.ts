@@ -100,6 +100,24 @@ const scenarios = {
     fill(gpu, SAMPLED, { samplers: { u_image: pass.texture } })
     return pixel(gpu.gl, 1, 1)
   },
+  /** A 64×64 one-pixel checker drawn into 4×4: with mipmaps an even grey, without them black or white. */
+  shrunk() {
+    const draw = (mipmaps: boolean) => {
+      const gpu = start()
+      const data = new Uint8ClampedArray(64 * 64 * 4)
+      for (let i = 0; i < 64 * 64; i++) {
+        const on = ((i % 64) + Math.floor(i / 64)) % 2 ? 255 : 0
+        data.set([on, on, on, 255], i * 4)
+      }
+      const image = texture(gpu, new ImageData(data, 64, 64), {
+        mipmaps,
+        filter: 'nearest',
+      })
+      fill(gpu, SAMPLED, { samplers: { u_image: image } })
+      return pixel(gpu.gl, 1, 1)[0]!
+    }
+    return { mipmapped: draw(true), plain: draw(false) }
+  },
   offscreen() {
     const gpu = cable(new OffscreenCanvas(2, 2), {
       signal: new AbortController().signal,

@@ -18,6 +18,7 @@ export function upload(
   const { gl } = gpu
   gl.bindTexture(gl.TEXTURE_2D, texture.handle)
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
+  if (texture.mipmaps) gl.generateMipmap(gl.TEXTURE_2D) // the smaller copies follow the new pixels
 }
 
 function ensureSize(texture: Texture, source: TextureSource): void {

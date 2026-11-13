@@ -12,6 +12,8 @@ export type Wrap = 'clamp' | 'repeat' | 'mirror'
 export interface TextureOptions {
   readonly filter?: Filter
   readonly wrap?: Wrap
+  /** Smaller copies made with the texture, for when it's drawn much smaller than its size: no shimmer or moiré. */
+  readonly mipmaps?: boolean
   readonly signal?: AbortSignal
 }
 
@@ -20,6 +22,8 @@ export interface Texture {
   readonly handle: WebGLTexture
   readonly width: number
   readonly height: number
+  /** Whether its smaller copies are kept, remade on every `upload`. */
+  readonly mipmaps: boolean
 }
 
 /**
@@ -38,8 +42,10 @@ export function texture(
   const handle = gl.createTexture()!
   upload(gl, handle, source)
   sampling(gl, options)
+  const mipmaps = options.mipmaps ?? false
+  if (mipmaps && isSource(source)) gl.generateMipmap(gl.TEXTURE_2D)
   freeWith(gpu, options.signal, () => gl.deleteTexture(handle))
-  return { handle, ...sizeOf(source) }
+  return { handle, mipmaps, ...sizeOf(source) }
 }
 
 /** The pixels, or room for `width × height` of them when there are none yet. */
@@ -63,13 +69,20 @@ const WRAPS = {
 } as const
 
 function sampling(gl: WebGL2RenderingContext, options: TextureOptions): void {
-  const filter = gl[FILTERS[options.filter ?? 'linear']]
+  const filter = options.filter ?? 'linear'
   const wrap = gl[WRAPS[options.wrap ?? 'clamp']]
-  for (const name of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER])
-    gl.texParameteri(gl.TEXTURE_2D, name, filter)
+  const minify = options.mipmaps ? MIPMAPPED[filter] : FILTERS[filter]
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl[minify])
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl[FILTERS[filter]])
   for (const name of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
     gl.texParameteri(gl.TEXTURE_2D, name, wrap)
 }
+
+/** Shrinking with mipmaps blends between sizes; up close `filter` still decides (nearest keeps pixel art hard). */
+const MIPMAPPED = {
+  nearest: 'NEAREST_MIPMAP_LINEAR',
+  linear: 'LINEAR_MIPMAP_LINEAR',
+} as const
 
 /** Not a bare `{ width, height }`: something with pixels to upload. */
 function isSource(
