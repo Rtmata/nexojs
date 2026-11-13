@@ -131,7 +131,7 @@ const solid = (gpu: any, rgba: number[]) =>
 /** A 2×1 texture, red then blue, nearest. */
 function strip(gpu: any, wrap: 'clamp' | 'repeat' = 'clamp') {
   const data = new Uint8ClampedArray([255, 0, 0, 255, 0, 0, 255, 255])
-  return texture(gpu, new ImageData(data, 2, 1), { filter: 'nearest', wrap })
+  return texture(gpu, new ImageData(data, 2, 1), { scaleMode: 'nearest', wrap })
 }
 
 Object.assign((window as any).drawTest, {
@@ -175,7 +175,9 @@ Object.assign((window as any).drawTest, {
       ...G,
       ...R,
     ])
-    const tex = texture(gpu, new ImageData(data, 3, 3), { filter: 'nearest' })
+    const tex = texture(gpu, new ImageData(data, 3, 3), {
+      scaleMode: 'nearest',
+    })
     const stage = group()
     add(
       stage,
@@ -232,5 +234,5 @@ function panelTexture(gpu: any) {
       const c = notch ? [20, 20, 30] : edge ? [241, 250, 238] : [69, 123, 157]
       data.set([...c, 255], (y * 16 + x) * 4)
     }
-  return texture(gpu, new ImageData(data, 16, 16), { filter: 'nearest' })
+  return texture(gpu, new ImageData(data, 16, 16), { scaleMode: 'nearest' })
 }

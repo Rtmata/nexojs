@@ -66,7 +66,7 @@ function fresh(
   const life = new AbortController()
   const signal = AbortSignal.any([view.signal, life.signal])
   const texture = view.backend.texture(view.gpu, canvas, {
-    filter: 'linear',
+    scaleMode: 'linear',
     signal,
   })
   view.made.set(node, { key: next.key, size: next.size, texture, life })
@@ -110,7 +110,7 @@ function atlasOf(view: Drawing, node: BitmapText): unknown {
 
 function madeAtlas(view: Drawing, node: BitmapText): unknown {
   const life = AbortSignal.any([view.signal, node.font.signal])
-  const options = { filter: 'linear' as const, signal: life }
+  const options = { scaleMode: 'linear' as const, signal: life }
   const made = view.backend.texture(view.gpu, node.font.atlas, options)
   view.made.set(node.font, made)
   return made

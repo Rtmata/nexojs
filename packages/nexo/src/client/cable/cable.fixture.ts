@@ -79,7 +79,7 @@ const scenarios = {
       2,
       1,
     )
-    const image = texture(gpu, data, { filter: 'nearest' })
+    const image = texture(gpu, data, { scaleMode: 'nearest' })
     fill(gpu, SAMPLED, { samplers: { u_image: image } })
     return [0, 1, 2, 3].map((x) => pixel(gpu.gl, x, 0)[0])
   },
@@ -111,7 +111,7 @@ const scenarios = {
       }
       const image = texture(gpu, new ImageData(data, 64, 64), {
         mipmaps,
-        filter: 'nearest',
+        scaleMode: 'nearest',
       })
       fill(gpu, SAMPLED, { samplers: { u_image: image } })
       return pixel(gpu.gl, 1, 1)[0]!

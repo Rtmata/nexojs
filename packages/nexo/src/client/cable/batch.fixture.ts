@@ -110,7 +110,7 @@ const scenarios = {
         2,
         1,
       ),
-      { filter: 'nearest' },
+      { scaleMode: 'nearest' },
     )
     addQuad(sprites, strip, { corners: square(0, 0, 4), uv: [0.5, 0, 1, 1] })
     addQuad(sprites, solid(gpu, [255, 255, 255, 255]), {

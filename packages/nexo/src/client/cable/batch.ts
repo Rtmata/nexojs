@@ -85,7 +85,7 @@ function empty(capacity: number) {
 
 function whitePixel(gpu: Cable, signal?: AbortSignal): Texture {
   const pixel = new ImageData(new Uint8ClampedArray([255, 255, 255, 255]), 1, 1)
-  return texture(gpu, pixel, { filter: 'nearest', signal })
+  return texture(gpu, pixel, { scaleMode: 'nearest', signal })
 }
 
 /** The texture units a fragment shader can read, 16 at most (as Pixi). */

@@ -4,13 +4,13 @@ import { freeWith, type Cable } from './cable'
 export type TextureSource = TexImageSource
 
 /** How a texture is sampled: `nearest` keeps pixel art sharp, `linear` smooths. */
-export type Filter = 'nearest' | 'linear'
+export type ScaleMode = 'nearest' | 'linear'
 
 /** Past its edge: `clamp` repeats the edge pixel, `repeat` tiles, `mirror` tiles flipped. */
 export type Wrap = 'clamp' | 'repeat' | 'mirror'
 
 export interface TextureOptions {
-  readonly filter?: Filter
+  readonly scaleMode?: ScaleMode
   readonly wrap?: Wrap
   /** Smaller copies made with the texture, for when it's drawn much smaller than its size: no shimmer or moiré. */
   readonly mipmaps?: boolean
@@ -31,7 +31,7 @@ export interface Texture {
  * `cable` says. `{ width, height }` makes an empty one. Freed with the
  * context, or with `signal`.
  *
- *   const image = texture(gpu, bitmap, { filter: 'nearest' })
+ *   const image = texture(gpu, bitmap, { scaleMode: 'nearest' })
  */
 export function texture(
   gpu: Cable,
@@ -61,7 +61,7 @@ function upload(
   gl.texImage2D(T, 0, RGBA, w, h, 0, RGBA, BYTE, null)
 }
 
-const FILTERS = { nearest: 'NEAREST', linear: 'LINEAR' } as const
+const MODES = { nearest: 'NEAREST', linear: 'LINEAR' } as const
 const WRAPS = {
   clamp: 'CLAMP_TO_EDGE',
   repeat: 'REPEAT',
@@ -69,16 +69,16 @@ const WRAPS = {
 } as const
 
 function sampling(gl: WebGL2RenderingContext, options: TextureOptions): void {
-  const filter = options.filter ?? 'linear'
+  const mode = options.scaleMode ?? 'linear'
   const wrap = gl[WRAPS[options.wrap ?? 'clamp']]
-  const minify = options.mipmaps ? MIPMAPPED[filter] : FILTERS[filter]
+  const minify = options.mipmaps ? MIPMAPPED[mode] : MODES[mode]
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl[minify])
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl[FILTERS[filter]])
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl[MODES[mode]])
   for (const name of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
     gl.texParameteri(gl.TEXTURE_2D, name, wrap)
 }
 
-/** Shrinking with mipmaps blends between sizes; up close `filter` still decides (nearest keeps pixel art hard). */
+/** Shrinking with mipmaps blends between sizes; up close `scaleMode` still decides (nearest keeps pixel art hard). */
 const MIPMAPPED = {
   nearest: 'NEAREST_MIPMAP_LINEAR',
   linear: 'LINEAR_MIPMAP_LINEAR',

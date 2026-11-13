@@ -35,7 +35,7 @@ export interface QuadBackend<
   texture(
     gpu: Gpu,
     source: TexImageSource,
-    options?: { filter?: 'nearest' | 'linear'; signal?: AbortSignal },
+    options?: { scaleMode?: 'nearest' | 'linear'; signal?: AbortSignal },
   ): Picture
   /** New pixels of the same size for a texture made by `texture`. */
   upload(gpu: Gpu, texture: Picture, source: TexImageSource): void

@@ -52,7 +52,7 @@ function checker(gpu: any, size = 2) {
         (x + y) % 2 ? [0, 200, 0, 255] : [220, 40, 40, 255],
         (y * size + x) * 4,
       )
-  return texture(gpu, new ImageData(data, size, size), { filter: 'nearest' })
+  return texture(gpu, new ImageData(data, size, size), { scaleMode: 'nearest' })
 }
 
 ;(window as any).meshTest = {

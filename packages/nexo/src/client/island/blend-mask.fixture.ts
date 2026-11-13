@@ -201,5 +201,5 @@ function checkerTexture(gpu: any) {
         : [69, 123, 157, 255],
       i * 4,
     )
-  return texture(gpu, new ImageData(data, 8, 8), { filter: 'nearest' })
+  return texture(gpu, new ImageData(data, 8, 8), { scaleMode: 'nearest' })
 }

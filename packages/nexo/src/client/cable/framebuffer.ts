@@ -1,5 +1,5 @@
 import { freeWith, type Cable } from './cable'
-import { texture, type Filter, type Texture } from './texture'
+import { texture, type ScaleMode, type Texture } from './texture'
 
 /** A texture `render` can draw into, and then read like any other. */
 export interface Framebuffer {
@@ -17,7 +17,10 @@ export interface Framebuffer {
 export function framebuffer(
   gpu: Cable,
   size: { readonly width: number; readonly height: number },
-  options: { readonly filter?: Filter; readonly signal?: AbortSignal } = {},
+  options: {
+    readonly scaleMode?: ScaleMode
+    readonly signal?: AbortSignal
+  } = {},
 ): Framebuffer {
   const { gl } = gpu
   const color = texture(gpu, size, options)
