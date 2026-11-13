@@ -3,6 +3,7 @@
  * own path (`@nexoamigos/nexo/cable/render`); this index only lists them.
  * Nothing acts on import: `cable(canvas, { signal })` starts a context.
  */
+export * from './pieces/batch'
 export * from './pieces/buffer'
 export * from './pieces/cable'
 export * from './pieces/clear'
