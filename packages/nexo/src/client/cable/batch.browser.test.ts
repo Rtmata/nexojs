@@ -55,7 +55,7 @@ for (const [name, launch, skip] of glEngines) {
       expect(await play(page, 'picture')).toBe(1)
       const picture = process.env.BATCH_PICTURE // a path, to look at the picture
       if (picture && name === 'chromium')
-        await page.screenshot({ path: picture })
+        await page.locator('canvas').last().screenshot({ path: picture }) // the canvas alone
     })
   })
 }
