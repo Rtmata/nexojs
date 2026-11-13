@@ -76,7 +76,7 @@ for (const [name, launch, skip] of glEngines) {
         await page.locator('canvas').last().screenshot({ path: picture }) // the canvas alone
     })
 
-    test('rotation turns around the pivot', async () => {
+    test('rotation turns around the anchor', async () => {
       expect(await play(page, 'turned')).toEqual({
         wide: [0, 255, 0, 255],
         tallGone: [0, 0, 0, 255],

@@ -25,11 +25,11 @@ export interface Common extends LineCommon {
  */
 export type Mask = LineMask<Node>
 
-/** What every leaf has besides `Common`: its texture, its size and where its pivot is. */
+/** What every leaf has besides `Common`: its texture, its size and where its anchor is. */
 interface Leaf extends Common {
   texture: TextureLike
   /** The point that sits at x, y, from 0 to 1: `[0.5, 0.5]` is its centre. */
-  pivot: [number, number]
+  anchor: [number, number]
   /** Its size in scene pixels. */
   width: number
   height: number
@@ -86,8 +86,8 @@ export const COMMON = (): Common => ({
   mask: null,
 })
 
-/** What a leaf starts with: in place, its pivot at the top left. */
-const leafBase = () => ({ ...COMMON(), pivot: [0, 0] as [number, number] })
+/** What a leaf starts with: in place, its anchor at the top left. */
+const leafBase = () => ({ ...COMMON(), anchor: [0, 0] as [number, number] })
 
 const sizeOf = (texture: TextureLike) => ({
   width: texture.width,
@@ -110,7 +110,7 @@ export function group(fields: Partial<Common> = {}): Group {
  * A texture, or a frame of it, in the scene, as plain data; the frame's
  * size by default.
  *
- *   const coin = sprite(sheet, { frame: [32, 0, 16, 16], pivot: [0.5, 0.5] })
+ *   const coin = sprite(sheet, { frame: [32, 0, 16, 16], anchor: [0.5, 0.5] })
  */
 export function sprite(
   texture: TextureLike,

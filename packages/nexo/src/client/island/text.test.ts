@@ -44,7 +44,7 @@ test("a text's style: Pixi's names and defaults, its fields beside it", () => {
     fontSize: 32,
     fill: 'white',
     x: 20,
-    pivot: [0.5, 0],
+    anchor: [0.5, 0],
   })
   expect(title.style).toMatchObject({
     fontFamily: 'Arial',
@@ -53,7 +53,7 @@ test("a text's style: Pixi's names and defaults, its fields beside it", () => {
     align: 'left',
     wordWrap: false,
   })
-  expect([title.x, title.pivot]).toEqual([20, [0.5, 0]])
+  expect([title.x, title.anchor]).toEqual([20, [0.5, 0]])
   expect(fontOf(title.style)).toBe('normal 32px Arial')
 })
 

@@ -31,7 +31,7 @@ export interface Text extends Common {
   content: string
   style: TextStyle
   /** The point that sits at x, y, from 0 to 1. */
-  pivot: [number, number]
+  anchor: [number, number]
   /** Its size in CSS pixels, measured when it is drawn: read, don't set. */
   width: number
   height: number
@@ -66,7 +66,7 @@ export function text(
     Partial<Omit<Text, 'kind' | 'content' | 'style'>> = {},
 ): Text {
   const style = { ...DEFAULT_STYLE, ...pick(options, STYLE_KEYS) }
-  const leaf = { pivot: [0, 0] as [number, number], width: 0, height: 0 }
+  const leaf = { anchor: [0, 0] as [number, number], width: 0, height: 0 }
   return {
     ...COMMON(),
     ...leaf,

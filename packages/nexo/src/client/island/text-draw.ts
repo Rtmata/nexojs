@@ -23,7 +23,7 @@ export function drawText(
 ): void {
   const texture = textTexture(view, node)
   if (alpha <= 0) return
-  const rect = boxOf(node.pivot, node.width, node.height)
+  const rect = boxOf(node.anchor, node.width, node.height)
   const tint = [alpha, alpha, alpha, alpha] as const
   view.backend.addQuad(batchFor(view, 'plain'), texture, {
     corners: cornersOf(rect, world),
@@ -91,9 +91,9 @@ export function drawBitmapText(
 
 type Color = [number, number, number, number]
 
-/** A glyph's quad: moved by the pivot, through the world, in the fill times alpha. */
+/** A glyph's quad: moved by the anchor, through the world, in the fill times alpha. */
 function glyphQuad(node: BitmapText, world: Matrix, alpha: number) {
-  const [dx, dy] = [node.pivot[0] * node.width, node.pivot[1] * node.height]
+  const [dx, dy] = [node.anchor[0] * node.width, node.anchor[1] * node.height]
   const tint = premultiplied(node.fill).map((c) => c * alpha) as Color
   return ({ rect: [l, t, r, b], uv }: Placed) => {
     const moved = [l - dx, t - dy, r - dx, b - dy] as const
@@ -116,13 +116,13 @@ function madeAtlas(view: Drawing, node: BitmapText): unknown {
   return made
 }
 
-/** A block's rectangle around its pivot. */
+/** A block's rectangle around its anchor. */
 function boxOf(
-  pivot: [number, number],
+  anchor: [number, number],
   width: number,
   height: number,
 ): [number, number, number, number] {
-  const [left, top] = [0 - pivot[0] * width, 0 - pivot[1] * height]
+  const [left, top] = [0 - anchor[0] * width, 0 - anchor[1] * height]
   return [left, top, left + width, top + height]
 }
 

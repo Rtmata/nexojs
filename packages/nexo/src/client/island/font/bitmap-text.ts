@@ -16,7 +16,7 @@ export interface BitmapText extends Common {
   wordWrapWidth: number
   /** In CSS pixels; 0 is the font's own, scaled. */
   lineHeight: number
-  pivot: [number, number]
+  anchor: [number, number]
   /** Its size in CSS pixels, measured when it is drawn: read, don't set. */
   width: number
   height: number
@@ -51,7 +51,7 @@ const DEFAULTS = (font: BitmapFont) => ({
   wordWrap: false,
   wordWrapWidth: 100,
   lineHeight: 0,
-  pivot: [0, 0] as [number, number],
+  anchor: [0, 0] as [number, number],
   width: 0,
   height: 0,
 })

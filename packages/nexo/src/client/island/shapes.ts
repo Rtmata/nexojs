@@ -3,7 +3,7 @@ import type { NineSlice, Sprite, Tiling } from './nodes'
 
 /** One rectangle to draw, in the node's own pixels, and the part of the texture it shows. */
 export interface Piece {
-  /** `[left, top, right, bottom]` around the node's pivot. */
+  /** `[left, top, right, bottom]` around the node's anchor. */
   readonly rect: readonly [number, number, number, number]
   /** `[u0, v0, u1, v1]` from 0 to 1 (beyond 1 repeats, for a repeating texture). */
   readonly uv: readonly [number, number, number, number]
@@ -18,11 +18,11 @@ export function piecesOf(node: Leaf): Piece[] {
   return nineSlicePieces(node)
 }
 
-/** The node's whole rectangle around its pivot. */
+/** The node's whole rectangle around its anchor. */
 function box(node: Leaf): [number, number, number, number] {
   const [left, top] = [
-    0 - node.pivot[0] * node.width, // never -0
-    0 - node.pivot[1] * node.height,
+    0 - node.anchor[0] * node.width, // never -0
+    0 - node.anchor[1] * node.height,
   ]
   return [left, top, left + node.width, top + node.height]
 }

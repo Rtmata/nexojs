@@ -16,14 +16,14 @@ test('a sprite is plain data, the texture size by default', () => {
     y: 0,
     width: 10,
     height: 20,
-    pivot: [0, 0],
+    anchor: [0, 0],
     alpha: 1,
     zIndex: 0,
   })
 })
 
-test('corners: around the pivot, then moved', () => {
-  const ship = sprite(texture, { x: 100, y: 50, pivot: [0.5, 0.5] })
+test('corners: around the anchor, then moved', () => {
+  const ship = sprite(texture, { x: 100, y: 50, anchor: [0.5, 0.5] })
   expect(cornersOf(piecesOf(ship)[0]!.rect, local(ship))).toEqual([
     95, 40, 105, 40, 105, 60, 95, 60,
   ])

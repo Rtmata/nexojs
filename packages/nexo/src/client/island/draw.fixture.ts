@@ -103,7 +103,7 @@ const solid = (gpu: any, rgba: number[]) =>
         y: 10,
         width: 2,
         height: 16,
-        pivot: [0.5, 0.5],
+        anchor: [0.5, 0.5],
         rotation: Math.PI / 2,
       }),
       life,
