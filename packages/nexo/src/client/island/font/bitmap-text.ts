@@ -2,8 +2,6 @@ import { alignedX, wrapLines } from '../lines'
 import { COMMON, type Common } from '../nodes'
 import type { BitmapFont, Glyph } from './bitmap-font'
 
-type Color = [number, number, number, number]
-
 /** Text laid out from a bitmap font's glyphs: cheap to change every frame, sharp at any size. */
 export interface BitmapText extends Common {
   readonly kind: 'bitmapText'
@@ -11,8 +9,8 @@ export interface BitmapText extends Common {
   content: string
   /** In CSS pixels: the font's own size by default. */
   fontSize: number
-  /** Premultiplied, as every colour: white by default. */
-  fill: Color
+  /** A CSS colour, as `text`'s: white by default. */
+  fill: string
   align: 'left' | 'center' | 'right'
   wordWrap: boolean
   wordWrapWidth: number
@@ -26,9 +24,9 @@ export interface BitmapText extends Common {
 
 /**
  * Text from a `bitmapFont`, its fields and common ones in one object.
- * A character the font doesn't have is skipped.
+ * A character the font doesn't have is reported, once, and skipped.
  *
- *   const score = bitmapText(digits, '1200', { fontSize: 64, fill: [1, 1, 1, 1], x: 20 })
+ *   const score = bitmapText(digits, '1200', { fontSize: 64, fill: 'white', x: 20 })
  */
 export function bitmapText(
   font: BitmapFont,
@@ -48,7 +46,7 @@ export function bitmapText(
 /** Its fields before any are given: the font's size, white, left, not wrapped. */
 const DEFAULTS = (font: BitmapFont) => ({
   fontSize: font.fontSize,
-  fill: [1, 1, 1, 1] as Color,
+  fill: 'white',
   align: 'left' as const,
   wordWrap: false,
   wordWrapWidth: 100,
@@ -112,6 +110,7 @@ function placeLine(
   let x = start[0]
   for (const character of line) {
     const glyph = node.font.glyphs[character]
+    if (!glyph) reportMissing(node.font, character)
     if (glyph && glyph.rect[2] > 0)
       placed.push(placedGlyph(node.font, glyph, [x, start[1]], scale))
     x += (glyph?.advance ?? 0) * scale
@@ -135,4 +134,17 @@ function placedGlyph(
     rect: [left, top, left + w * scale, top + h * scale],
     uv: [ax / aw, ay / ah, (ax + w) / aw, (ay + h) / ah],
   }
+}
+
+/** Characters already reported per font: a text drawn every frame says it once. */
+const reported = new WeakMap<BitmapFont, Set<string>>()
+
+/** Markup and data report rather than throw: the rest of the text still draws. */
+function reportMissing(font: BitmapFont, character: string): void {
+  const seen = reported.get(font) ?? new Set<string>()
+  reported.set(font, seen)
+  if (seen.has(character)) return
+  seen.add(character)
+  const message = `island: bitmapText: "${character}" is not in the font ${font.fontFamily}; add it to its characters`
+  reportError(new Error(message))
 }

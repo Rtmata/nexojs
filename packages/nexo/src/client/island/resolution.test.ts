@@ -15,6 +15,7 @@ function recording() {
     flush: () => {},
     texture: () => ({ width: 1, height: 1 }),
     upload: () => {},
+    SDF_FRAGMENT: '',
   }
   return { backend, corners }
 }

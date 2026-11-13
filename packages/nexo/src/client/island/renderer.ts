@@ -73,28 +73,10 @@ export function drawActive(view: Renderer): void {
 
 function madeBatch(view: Renderer, kind: BatchKind): unknown {
   const { capacity, signal } = view
-  const made = view.backend.batch(view.gpu, {
-    capacity,
-    signal,
-    fragment: FRAGMENTS[kind],
-  })
+  const fragment = kind === 'sdf' ? view.backend.SDF_FRAGMENT : undefined
+  const made = view.backend.batch(view.gpu, { capacity, signal, fragment })
   view.batches.set(kind, made)
   return made
-}
-
-/**
- * Each kind's fragment shader, in the backend's language: a signed-distance
- * glyph is solid inside 0.5 and fades over one screen pixel (`fwidth`), so
- * it stays sharp at any scale. GLSL ES 3.00, after cable's header.
- */
-const FRAGMENTS: Record<BatchKind, string | undefined> = {
-  plain: undefined,
-  sdf: `void main() {
-  float d = sampleTexture(v_uv).r;
-  float w = max(fwidth(d), 0.0001);
-  color = v_tint * smoothstep(0.5 - w, 0.5 + w, d);
-}
-`,
 }
 
 function checkedResolution(resolution: number): number {

@@ -42,6 +42,24 @@ for (const [name, launch, skip] of glEngines) {
       expect(ramp).toBeLessThanOrEqual(4) // two edges, a pixel or two of fade each
     })
 
+    test("a bitmap text four times its drawn size keeps a straight edge straight: the N's left stroke moves at most a pixel", async () => {
+      const edges: number[] = await play(page, 'straightEdge')
+      expect(edges.every((x) => x >= 0)).toBe(true)
+      expect(Math.max(...edges) - Math.min(...edges)).toBeLessThanOrEqual(1)
+    })
+
+    test('a character the font lacks is reported once, and the rest still draws', async () => {
+      expect(await play(page, 'missing')).toEqual([
+        'island: bitmapText: "?" is not in the font monospace; add it to its characters',
+      ])
+    })
+
+    test("a bitmap font's signal ends it: drawing with it afterwards says so", async () => {
+      expect(await play(page, 'ended')).toBe(
+        'island: the bitmap font monospace was ended (its signal aborted); make another to draw with it',
+      )
+    })
+
     test('a bitmap text over sprites takes its own batch: two draw calls', async () => {
       expect(await play(page, 'calls')).toBe(2)
     })

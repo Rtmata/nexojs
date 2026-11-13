@@ -2,6 +2,7 @@ import type { BitmapText } from './font/bitmap-text'
 import { layoutBitmap, type Placed } from './font/bitmap-text'
 import type { Matrix } from './matrix'
 import { batchFor, type Renderer } from './renderer'
+import { premultiplied } from './color'
 import { cornersOf } from './shapes'
 import { paintText, type Text } from './text'
 
@@ -93,21 +94,24 @@ type Color = [number, number, number, number]
 /** A glyph's quad: moved by the pivot, through the world, in the fill times alpha. */
 function glyphQuad(node: BitmapText, world: Matrix, alpha: number) {
   const [dx, dy] = [node.pivot[0] * node.width, node.pivot[1] * node.height]
-  const tint = node.fill.map((c) => c * alpha) as Color
+  const tint = premultiplied(node.fill).map((c) => c * alpha) as Color
   return ({ rect: [l, t, r, b], uv }: Placed) => {
     const moved = [l - dx, t - dy, r - dx, b - dy] as const
     return { corners: cornersOf(moved, world), uv, tint }
   }
 }
 
-/** The font's atlas as a texture on this renderer, made once. */
+/** The font's atlas as a texture on this renderer, made once, freed with the font or the renderer. */
 function atlasOf(view: Renderer, node: BitmapText): unknown {
-  const known = view.made.get(node.font)
-  if (known) return known
-  const made = view.backend.texture(view.gpu, node.font.atlas, {
-    filter: 'linear',
-    signal: view.signal,
-  })
+  const { signal, fontFamily } = node.font
+  if (signal.aborted) throw ended(fontFamily)
+  return view.made.get(node.font) ?? madeAtlas(view, node)
+}
+
+function madeAtlas(view: Renderer, node: BitmapText): unknown {
+  const life = AbortSignal.any([view.signal, node.font.signal])
+  const options = { filter: 'linear' as const, signal: life }
+  const made = view.backend.texture(view.gpu, node.font.atlas, options)
   view.made.set(node.font, made)
   return made
 }
@@ -120,4 +124,10 @@ function boxOf(
 ): [number, number, number, number] {
   const [left, top] = [0 - pivot[0] * width, 0 - pivot[1] * height]
   return [left, top, left + width, top + height]
+}
+
+function ended(fontFamily: string): Error {
+  return new Error(
+    `island: the bitmap font ${fontFamily} was ended (its signal aborted); make another to draw with it`,
+  )
 }

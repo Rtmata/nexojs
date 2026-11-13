@@ -32,6 +32,8 @@ export interface QuadBackend<
   ): Picture
   /** New pixels of the same size for a texture made by `texture`. */
   upload(gpu: Gpu, texture: Picture, source: TexImageSource): void
+  /** The batch fragment for signed-distance glyphs, in the backend's language: island holds none. */
+  readonly SDF_FRAGMENT: string
 }
 
 /** What island reads of a texture: its size. cable's textures have it. */

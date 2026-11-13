@@ -1,5 +1,5 @@
 import { context2d, fontOf, type Context2d } from '../text'
-import { signedDistances } from './distance'
+import { coverageDistances } from './distance'
 
 /** One character in the atlas: where, how far it sits from the pen, and how far it moves it. */
 export interface Glyph {
@@ -21,16 +21,22 @@ export interface BitmapFont {
   readonly lineHeight: number
   /** How many pixels of distance the atlas holds on each side of an edge. */
   readonly distanceRange: number
+  /** The font it was drawn from, to name it in messages. */
+  readonly fontFamily: string
+  /** Ends the font: its atlas and the textures made from it are freed. */
+  readonly signal: AbortSignal
 }
 
 export interface BitmapFontOptions {
   readonly fontFamily: string
-  /** The size glyphs are drawn at: larger is finer at large sizes; 42 by default. */
+  /** The size glyphs are drawn at, apart from the size they're shown at: 64 by default, sharp at any size. */
   readonly fontSize?: number
   readonly fontWeight?: string | number
-  /** Every character the text will use; a missing one is skipped when drawn. */
+  /** Every character the text will use; a missing one is reported and skipped when drawn. */
   readonly characters: string
-  /** Distance kept around each glyph, in pixels: an eighth of the size by default. */
+  /** Frees the atlas and its textures: nothing else would. */
+  readonly signal: AbortSignal
+  /** Distance kept around each glyph, in pixels: 8 by default, an eighth of the default size. */
   readonly padding?: number
 }
 
@@ -42,18 +48,43 @@ const ATLAS_WIDTH = 512
  * distances, so `bitmapText` stays sharp at any size and is cheap to
  * change. No kerning pairs; right-to-left scripts belong to `text`.
  *
- *   const digits = bitmapFont({ fontFamily: 'Inter', characters: '0123456789:' })
+ *   const digits = bitmapFont({ fontFamily: 'Inter', characters: '0123456789:', signal })
  */
 export function bitmapFont(options: BitmapFontOptions): BitmapFont {
-  const fontSize = options.fontSize ?? 42
+  const fontSize = options.fontSize ?? 64
   const padding = options.padding ?? Math.ceil(fontSize / 8)
+  const { cells, lineHeight } = drawnCells(options, fontSize, padding)
+  const { fontFamily, signal } = options
+  const atlas = freedWith(packed(cells), signal)
+  const sizes = { fontSize, lineHeight, distanceRange: padding }
+  return { atlas, glyphs: glyphsOf(cells), ...sizes, fontFamily, signal }
+}
+
+/** Every character measured and turned into distances, and the font's line height. */
+function drawnCells(
+  options: BitmapFontOptions,
+  fontSize: number,
+  padding: number,
+) {
   const ctx = context2d(1, 1)
   ctx.font = fontOf({ fontWeight: 'normal', ...options, fontSize })
   const { ascent, lineHeight } = lineMetrics(ctx)
   const characters = [...new Set(options.characters)]
   const cells = characters.map((c) => cellOf(ctx, c, padding, ascent))
-  const font = { fontSize, lineHeight, distanceRange: padding }
-  return { atlas: packed(cells), glyphs: glyphsOf(cells), ...font }
+  return { cells, lineHeight }
+}
+
+/** The atlas canvas, emptied when `signal` aborts (its pixels are the font's memory). */
+function freedWith<T extends OffscreenCanvas | HTMLCanvasElement>(
+  atlas: T,
+  signal: AbortSignal,
+): T {
+  signal.addEventListener(
+    'abort',
+    () => Object.assign(atlas, { width: 0, height: 0 }),
+    { once: true },
+  )
+  return atlas
 }
 
 /** The font's ascent and line height, from its bounding box. */
@@ -111,7 +142,7 @@ function inkOf(m: TextMetrics): [number, number] {
   return [Math.ceil(width), Math.ceil(height)]
 }
 
-/** The glyph drawn alone, its coverage cut at half, and the distance of every pixel to that edge. */
+/** The glyph drawn alone, and the distance of every pixel to its edge, found from its coverage. */
 function drawnDistances(
   font: string,
   character: string,
@@ -122,12 +153,12 @@ function drawnDistances(
   const ctx = context2d(width, height)
   Object.assign(ctx, { font, fillStyle: 'white', textBaseline: 'alphabetic' })
   ctx.fillText(character, origin[0], origin[1])
-  const alpha = ctx.getImageData(0, 0, width, height).data
-  const inside = Array.from(
+  const rgba = ctx.getImageData(0, 0, width, height).data
+  const alpha = Uint8ClampedArray.from(
     { length: width * height },
-    (_, i) => alpha[i * 4 + 3]! >= 128,
+    (_, i) => rgba[i * 4 + 3]!,
   )
-  return greys(signedDistances(inside, width, height), padding)
+  return greys(coverageDistances(alpha, width, height), padding)
 }
 
 /** Distances as greys: 128 at the edge, white `padding` pixels inside, black as far outside. */

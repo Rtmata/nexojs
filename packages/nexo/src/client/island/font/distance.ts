@@ -57,33 +57,44 @@ class Pass {
 }
 
 /**
- * The signed distance of every pixel to the shape's edge, in pixels:
- * positive inside, negative outside, the edge halfway between an inside
- * and an outside pixel. `inside[i]` says whether pixel i is in the shape.
+ * The signed distance of every pixel to the shape's edge, in pixels,
+ * positive inside, from its coverage (`alpha`, 0–255 per pixel, as the
+ * browser antialiased it): a partly covered pixel places the edge inside
+ * it, so the edge is found to a fraction of a pixel, not to a whole one
+ * (the approach of Mapbox's TinySDF).
  *
- *   signedDistances(inside, 9, 9)[4 * 9 + 4] // 1.5 at the centre of a 3×3 square
+ *   coverageDistances(alpha, 9, 9)[4 * 9 + 4] // ≈ 1.5 at the centre of a 3×3 square
  */
-export function signedDistances(
-  inside: ArrayLike<boolean>,
+export function coverageDistances(
+  alpha: ArrayLike<number>,
   width: number,
   height: number,
 ): Float64Array {
-  const toOutside = distancesTo(inside, width, height, false)
-  const toInside = distancesTo(inside, width, height, true)
-  return Float64Array.from({ length: width * height }, (_, i) =>
-    inside[i] ? toOutside[i]! - 0.5 : 0.5 - toInside[i]!,
+  const size = width * height
+  const [toInside, toOutside] = [new Float64Array(size), new Float64Array(size)]
+  for (let i = 0; i < size; i++) seed(toInside, toOutside, i, alpha[i]! / 255)
+  const inward = squaredDistances(toOutside, width, height) // how far inside each pixel is
+  const outward = squaredDistances(toInside, width, height) // how far outside
+  return Float64Array.from(
+    { length: size },
+    (_, i) => Math.sqrt(inward[i]!) - Math.sqrt(outward[i]!),
   )
 }
 
-/** Each pixel's distance to the nearest pixel whose `inside` is `seed`. */
-function distancesTo(
-  inside: ArrayLike<boolean>,
-  width: number,
-  height: number,
-  seed: boolean,
-): Float64Array {
-  const grid = Float64Array.from({ length: width * height }, (_, i) =>
-    inside[i] === seed ? 0 : 1e20,
-  )
-  return squaredDistances(grid, width, height).map(Math.sqrt)
+/**
+ * Each pixel's squared distance to the edge on either side, before the
+ * transform spreads it: 0 where that side is, none (far) where it isn't,
+ * and for a partly covered pixel the fraction of a pixel to the edge.
+ */
+function seed(
+  toInside: Float64Array,
+  toOutside: Float64Array,
+  i: number,
+  a: number,
+): void {
+  const offset = 0.5 - a // > 0: more outside than in
+  toInside[i] = a === 1 ? 0 : a === 0 ? FAR : Math.max(0, offset) ** 2
+  toOutside[i] = a === 0 ? 0 : a === 1 ? FAR : Math.max(0, -offset) ** 2
 }
+
+const FAR = 1e20

@@ -1,7 +1,7 @@
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 import type { BitmapFont } from './font/bitmap-font'
 import { bitmapText, layoutBitmap } from './font/bitmap-text'
-import { signedDistances } from './font/distance'
+import { coverageDistances } from './font/distance'
 import { alignedX, wrapLines } from './lines'
 import { fontOf, text } from './text'
 
@@ -24,17 +24,19 @@ test('align: where a line starts in its block', () => {
   ]).toEqual([0, 35, 70])
 })
 
-test('distances: positive inside, negative outside, the edge between pixels', () => {
-  const inside = Array.from({ length: 81 }, (_, i) => {
+test('distances: positive inside, negative outside; a half-covered pixel sits on the edge', () => {
+  const square = Array.from({ length: 81 }, (_, i) => {
     const [x, y] = [i % 9, Math.floor(i / 9)]
-    return x >= 3 && x <= 5 && y >= 3 && y <= 5
+    return x >= 3 && x <= 5 && y >= 3 && y <= 5 ? 255 : 0
   })
-  const d = signedDistances(inside, 9, 9)
-  expect(d[4 * 9 + 4]).toBe(1.5) // the centre of a 3×3 square
-  expect(d[4 * 9 + 3]).toBe(0.5) // just inside its left edge
-  expect(d[4 * 9 + 2]).toBe(-0.5) // just outside
-  expect(d[4 * 9 + 0]).toBe(-2.5)
-  expect(d[0]).toBeCloseTo(0.5 - Math.sqrt(18), 10) // the far corner, diagonally
+  const d = coverageDistances(square, 9, 9)
+  const row = (from: Float64Array) => [1, 2, 3, 4].map((x) => from[4 * 9 + x]!)
+  const [far, outside, inside, centre] = row(d)
+  expect(far < outside && outside < 0 && 0 < inside && inside < centre).toBe(
+    true,
+  )
+  const half = square.map((a, i) => (i === 4 * 9 + 2 ? 128 : a)) // left of the edge, half covered
+  expect(Math.abs(coverageDistances(half, 9, 9)[4 * 9 + 2]!)).toBeLessThan(0.01)
 })
 
 test("a text's style: Pixi's names and defaults, its fields beside it", () => {
@@ -57,6 +59,8 @@ test("a text's style: Pixi's names and defaults, its fields beside it", () => {
 
 /** A font of two 10-pixel glyphs in a 100×20 atlas, and a space. */
 const font: BitmapFont = {
+  fontFamily: 'Test',
+  signal: new AbortController().signal,
   atlas: { width: 100, height: 20 } as OffscreenCanvas,
   glyphs: {
     a: { rect: [0, 0, 10, 20], offset: [0, 0], advance: 10 },
@@ -68,8 +72,11 @@ const font: BitmapFont = {
   distanceRange: 3,
 }
 
-test('bitmap text: glyphs placed by advance and offset, scaled to its size; unknown characters skipped', () => {
-  const layout = layoutBitmap(bitmapText(font, 'ab?a', { fontSize: 40 }))
+test('bitmap text: glyphs placed by advance and offset, scaled to its size; an unknown character reported once and skipped', () => {
+  const reported = spyOn(globalThis, 'reportError').mockImplementation(() => {})
+  const layout = layoutBitmap(bitmapText(font, 'ab?a?', { fontSize: 40 }))
+  expect(reported).toHaveBeenCalledTimes(1)
+  reported.mockRestore()
   expect(layout.glyphs).toHaveLength(3)
   expect(layout.glyphs[1]!.rect).toEqual([22, 4, 42, 44])
   expect(layout.glyphs[1]!.uv).toEqual([0.1, 0, 0.2, 1])

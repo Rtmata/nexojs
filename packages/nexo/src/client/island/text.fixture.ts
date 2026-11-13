@@ -42,7 +42,7 @@ function pixel(gl: WebGL2RenderingContext, x: number, y: number) {
 }
 
 const block = () =>
-  bitmapFont({ fontFamily: 'monospace', fontSize: 32, characters: '█' })
+  bitmapFont({ fontFamily: 'monospace', characters: '█', ...life })
 
 ;(window as any).textTest = {
   /** A big full-block character in red: its middle is red, past it is black. */
@@ -69,7 +69,7 @@ const block = () =>
     const stage = group()
     const node = bitmapText(block(), '█', {
       fontSize: 128,
-      fill: [1, 0, 0, 1],
+      fill: 'red',
       x: 20,
       y: 20,
     })
@@ -83,6 +83,64 @@ const block = () =>
       outside: pixel(gpu.gl, 5, y),
       ramp,
       width: node.width,
+    }
+  },
+  /** An "N" shown at four times its drawn size: where its left stroke's edge falls on each row. */
+  straightEdge() {
+    const { gpu, view } = start(320, 320)
+    const font = bitmapFont({
+      fontFamily: 'sans-serif',
+      characters: 'N',
+      ...life,
+    })
+    const stage = group()
+    const node = bitmapText(font, 'N', {
+      fontSize: font.fontSize * 4,
+      fill: 'red',
+      x: 10,
+      y: 0,
+    })
+    add(stage, node, life)
+    draw(view, stage)
+    const rows = Array.from(
+      { length: 120 },
+      (_, i) => Math.round(node.height * 0.3) + i,
+    )
+    const all = everyPixel(gpu.gl)
+    return rows.map((y) => firstRed(all, gpu.gl, y))
+  },
+  /** A character the font doesn't have is reported once, however often it's drawn. */
+  missing() {
+    const { view } = start(40, 40)
+    const reported: string[] = []
+    const keep = window.reportError
+    window.reportError = (e: unknown) =>
+      void reported.push((e as Error).message)
+    const stage = group()
+    add(stage, bitmapText(block(), '█?█?', {}), life)
+    draw(view, stage)
+    draw(view, stage)
+    window.reportError = keep
+    return reported
+  },
+  /** A bitmap font's signal ends it: drawing with it afterwards says so. */
+  ended() {
+    const { view } = start(40, 40)
+    const stop = new AbortController()
+    const font = bitmapFont({
+      fontFamily: 'monospace',
+      characters: '█',
+      signal: stop.signal,
+    })
+    const stage = group()
+    add(stage, bitmapText(font, '█', {}), life)
+    draw(view, stage)
+    stop.abort()
+    try {
+      draw(view, stage)
+      return 'drew'
+    } catch (error) {
+      return (error as Error).message
     }
   },
   /** Sprites under a bitmap text: the text needs its own batch, so two draw calls. */
@@ -156,19 +214,19 @@ const block = () =>
     )
     const font = bitmapFont({
       fontFamily: 'sans-serif',
-      fontSize: 32,
       characters: 'Nexo 8',
+      ...life,
     })
     for (const [size, y] of [
       [16, 150],
-      [32, 175],
-      [64, 215],
+      [32, 172],
+      [64, 205],
     ] as const)
       add(
         stage,
         bitmapText(font, 'Nexo 8', {
           fontSize: size,
-          fill: [0.9, 0.22, 0.27, 1],
+          fill: '#e63946',
           x: 16,
           y,
         }),
@@ -177,4 +235,24 @@ const block = () =>
     draw(view, stage)
     return true
   },
+}
+
+/** The whole drawing buffer at once: one read, not one per pixel. */
+function everyPixel(gl: WebGL2RenderingContext): Uint8Array {
+  const { drawingBufferWidth: w, drawingBufferHeight: h } = gl
+  const out = new Uint8Array(w * h * 4)
+  gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, out)
+  return out
+}
+
+/** The first column from the left whose red passes half, on row `y` (from the top). */
+function firstRed(
+  all: Uint8Array,
+  gl: WebGL2RenderingContext,
+  y: number,
+): number {
+  const { drawingBufferWidth: w, drawingBufferHeight: h } = gl
+  const row = (h - 1 - y) * w
+  for (let x = 0; x < w; x++) if (all[(row + x) * 4]! > 128) return x
+  return -1
 }
