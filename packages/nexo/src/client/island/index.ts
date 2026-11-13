@@ -6,5 +6,6 @@
 export * from './pieces/assets'
 export * from './pieces/draw'
 export * from './pieces/frames'
+export * from './pieces/graphics'
 export * from './pieces/scene'
 export * from './pieces/ticker'

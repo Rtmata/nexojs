@@ -1,0 +1,88 @@
+import type { Color, Drawn, Graphics } from '../graphics'
+import { fillTriangles } from './fill'
+import { flatten, type Command, type Contour } from './path'
+import { strokeTriangles } from './stroke'
+
+/** One colour's triangles, in the node's own pixels. */
+export interface Mesh {
+  readonly positions: number[]
+  readonly color: Color
+}
+
+/** The furthest a curve's segments stray from it on screen, in surface pixels. */
+const SCREEN_TOLERANCE = 0.25
+
+/** What was made for a node: for which version and which size on screen. */
+const made = new WeakMap<
+  Graphics,
+  { version: number; bucket: number; meshes: Mesh[] }
+>()
+
+/**
+ * The node's triangles for its size on screen (`scale`): made once per
+ * version and per doubling of size, so a still shape costs nothing and a
+ * growing one gets finer curves as it grows.
+ */
+export function meshesOf(g: Graphics, scale: number): Mesh[] {
+  const bucket = 2 ** Math.round(Math.log2(Math.max(scale, 1e-6)))
+  const known = made.get(g)
+  if (known && known.version === g.version && known.bucket === bucket)
+    return known.meshes
+  const meshes = g.drawn.map((drawn) =>
+    meshOf(drawn, SCREEN_TOLERANCE / bucket),
+  )
+  made.set(g, { version: g.version, bucket, meshes })
+  return meshes
+}
+
+function meshOf(drawn: Drawn, tolerance: number): Mesh {
+  const contours = flatten(drawn.path, tolerance)
+  const shape =
+    drawn.kind === 'stroke'
+      ? (c: Contour) =>
+          strokeTriangles(c.points, c.closed, drawn.style, tolerance)
+      : (c: Contour) =>
+          fillTriangles(c.points, holesIn(c, holesOf(drawn, tolerance)))
+  return { color: drawn.color, positions: contours.flatMap(shape) }
+}
+
+function holesOf(
+  drawn: Extract<Drawn, { kind: 'fill' }>,
+  tolerance: number,
+): Contour[] {
+  return drawn.holes.flatMap((h) => flatten(h, tolerance))
+}
+
+/** The holes whose first point lies inside this contour. */
+function holesIn(outline: Contour, holes: Contour[]): number[][] {
+  return holes
+    .filter((h) => contains(outline.points, h.points[0]!, h.points[1]!))
+    .map((h) => h.points)
+}
+
+/** Whether (x, y) is inside the polygon, by counting edge crossings. */
+function contains(points: readonly number[], x: number, y: number): boolean {
+  let inside = false
+  for (let i = 0, j = points.length - 2; i < points.length; j = i, i += 2)
+    if (crossing(points, i, j, x, y)) inside = !inside
+  return inside
+}
+
+/** Whether the edge from point j to point i crosses the ray going right from (x, y). */
+function crossing(
+  points: readonly number[],
+  i: number,
+  j: number,
+  x: number,
+  y: number,
+): boolean {
+  const [xi, yi, xj, yj] = [
+    points[i]!,
+    points[i + 1]!,
+    points[j]!,
+    points[j + 1]!,
+  ]
+  return yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi
+}
+
+export type { Command }

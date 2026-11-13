@@ -1,6 +1,8 @@
 import type { QuadBackend } from './backend'
 import { apply, IDENTITY, local, times, type Matrix } from './matrix'
+import type { Graphics } from './graphics'
 import type { Node } from './nodes'
+import { meshesOf } from './vector/mesh'
 import { cornersOf, piecesOf, type Leaf } from './shapes'
 
 /** What draws scenes: the backend's functions, and the batch it made once. */
@@ -61,6 +63,7 @@ function visit(
   if (!node.visible) return
   const world = times(parent, local(node))
   const alpha = parentAlpha * node.alpha
+  if (node.kind === 'graphics') return drawGraphics(view, node, world, alpha)
   if (node.kind !== 'group') return drawLeaf(view, node, world, alpha)
   for (const child of byZ(node.children)) visit(view, child, world, alpha)
 }
@@ -84,4 +87,33 @@ function drawLeaf(
     const corners = cornersOf(rect, world)
     view.backend.addQuad(view.batch, node.texture, { corners, uv, tint })
   }
+}
+
+/** Each fill and stroke as triangles in the node's colour, moved to the surface. */
+function drawGraphics(
+  view: Renderer,
+  node: Graphics,
+  world: Matrix,
+  alpha: number,
+): void {
+  if (alpha <= 0) return
+  for (const { positions, color } of meshesOf(node, scaleOf(world))) {
+    const tint = color.map((c) => c * alpha) as [number, number, number, number]
+    view.backend.addTriangles(view.batch, null, {
+      positions: moved(positions, world),
+      tint,
+    })
+  }
+}
+
+/** How much the transform grows a length on screen: the square root of its area factor. */
+function scaleOf([a, b, c, d]: Matrix): number {
+  return Math.sqrt(Math.abs(a * d - b * c))
+}
+
+function moved(positions: readonly number[], world: Matrix): number[] {
+  const out = new Array<number>(positions.length)
+  for (let i = 0; i < positions.length; i += 2)
+    [out[i], out[i + 1]] = apply(world, positions[i]!, positions[i + 1]!)
+  return out
 }

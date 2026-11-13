@@ -1,0 +1,161 @@
+import { expect, test } from 'bun:test'
+import {
+  circle,
+  cut,
+  erase,
+  fill,
+  graphics,
+  lineTo,
+  moveTo,
+  rect,
+  roundRect,
+  stroke,
+  bezierTo,
+} from './graphics'
+import { fillTriangles } from './vector/fill'
+import { flatten } from './vector/path'
+import { meshesOf } from './vector/mesh'
+import { strokeTriangles } from './vector/stroke'
+
+/** The area the triangles cover, counting each once. */
+function area(positions: readonly number[]): number {
+  let sum = 0
+  for (let i = 0; i < positions.length; i += 6) {
+    const [ax, ay, bx, by, cx, cy] = positions.slice(i, i + 6) as number[]
+    sum += Math.abs((bx! - ax!) * (cy! - ay!) - (by! - ay!) * (cx! - ax!)) / 2
+  }
+  return sum
+}
+
+const red = [1, 0, 0, 1] as const
+
+test('a filled rectangle is two triangles of its area', () => {
+  const g = graphics()
+  rect(g, 0, 0, 100, 50)
+  fill(g, red)
+  const [mesh] = meshesOf(g, 1)
+  expect(mesh!.positions.length).toBe(12)
+  expect(area(mesh!.positions)).toBeCloseTo(5000, 6)
+})
+
+test('a filled circle covers πr², within the curve tolerance', () => {
+  const g = graphics()
+  circle(g, 0, 0, 50)
+  fill(g, red)
+  // segments 0.25 px inside the curve lose under 1% of a 50 px circle's area
+  const ratio = area(meshesOf(g, 1)[0]!.positions) / (Math.PI * 2500)
+  expect(ratio).toBeGreaterThan(0.99)
+  expect(ratio).toBeLessThanOrEqual(1)
+})
+
+test('a cut makes a hole: a square ring has the outer area minus the inner', () => {
+  const g = graphics()
+  rect(g, 0, 0, 100, 100)
+  fill(g, red)
+  rect(g, 25, 25, 50, 50)
+  cut(g)
+  expect(area(meshesOf(g, 1)[0]!.positions)).toBeCloseTo(10000 - 2500, 6)
+})
+
+test('a donut: a circle cut from a circle', () => {
+  const g = graphics()
+  circle(g, 0, 0, 50)
+  fill(g, red)
+  circle(g, 0, 0, 20)
+  cut(g)
+  const expected = Math.PI * (2500 - 400)
+  expect(area(meshesOf(g, 1)[0]!.positions) / expected).toBeCloseTo(1, 2)
+})
+
+test('the hole is filled the same way round or the other', () => {
+  const holeFirst = fillTriangles(
+    [0, 0, 10, 0, 10, 10, 0, 10],
+    [[2, 2, 2, 8, 8, 8, 8, 2]],
+  )
+  const holeOther = fillTriangles(
+    [0, 10, 10, 10, 10, 0, 0, 0],
+    [[2, 2, 8, 2, 8, 8, 2, 8]],
+  )
+  expect(area(holeFirst)).toBeCloseTo(64, 6)
+  expect(area(holeOther)).toBeCloseTo(64, 6)
+})
+
+test('a concave shape is filled without spilling over its notch', () => {
+  const l = [0, 0, 10, 0, 10, 4, 4, 4, 4, 10, 0, 10] // an L
+  expect(area(fillTriangles(l))).toBeCloseTo(64, 6)
+})
+
+test('a stroke of a straight line covers its length by its width; square caps add a half-width at each end', () => {
+  expect(
+    area(strokeTriangles([0, 0, 100, 0], false, { width: 4 }, 0.25)),
+  ).toBeCloseTo(400, 6)
+  expect(
+    area(
+      strokeTriangles([0, 0, 100, 0], false, { width: 4, cap: 'square' }, 0.25),
+    ),
+  ).toBeCloseTo(416, 6)
+})
+
+test('round caps add two half circles; a corner adds its join', () => {
+  const round = area(
+    strokeTriangles([0, 0, 100, 0], false, { width: 4, cap: 'round' }, 0.01),
+  )
+  expect(round / (400 + Math.PI * 4)).toBeCloseTo(1, 2)
+  const corner = [0, 0, 50, 0, 50, 50]
+  const triangles = (join: 'miter' | 'round' | 'bevel') =>
+    strokeTriangles(corner, false, { width: 10, join }, 0.25).length / 6
+  expect(triangles('bevel')).toBe(5)
+  expect(triangles('miter')).toBe(6)
+  expect(triangles('round')).toBeGreaterThan(5)
+})
+
+test('a curve gets more segments the bigger it shows on screen', () => {
+  const g = graphics()
+  moveTo(g, 0, 0)
+  bezierTo(g, 50, 100, 100, -100, 150, 0)
+  stroke(g, { width: 2, color: red })
+  const small = meshesOf(g, 1)[0]!.positions.length
+  const big = meshesOf(g, 8)[0]!.positions.length
+  expect(big).toBeGreaterThan(small)
+})
+
+test('flatten: a lineTo with no point before starts there; close ends the run', () => {
+  const [contour] = flatten(
+    [{ op: 'line', x: 5, y: 5 }, { op: 'line', x: 10, y: 5 }, { op: 'close' }],
+    0.25,
+  )
+  expect(contour).toEqual({ points: [5, 5, 5, 5, 10, 5], closed: true })
+})
+
+test('a round rectangle stays within its box and is nearly its area', () => {
+  const g = graphics()
+  roundRect(g, 0, 0, 100, 50, 10)
+  fill(g, red)
+  const positions = meshesOf(g, 1)[0]!.positions
+  const expected = 5000 - (4 - Math.PI) * 100
+  expect(area(positions) / expected).toBeCloseTo(1, 2)
+  expect(
+    Math.max(...positions.filter((_, i) => i % 2 === 0)),
+  ).toBeLessThanOrEqual(100 + 1e-9)
+})
+
+test('cut needs a fill just before it; fill and stroke need a path', () => {
+  const g = graphics()
+  rect(g, 0, 0, 1, 1)
+  expect(() => cut(g)).toThrow(
+    'island: cut needs a filled shape just before it',
+  )
+  expect(() => fill(graphics(), red)).toThrow('island: fill has no path')
+})
+
+test('erase empties the node, and a change makes new triangles', () => {
+  const g = graphics()
+  rect(g, 0, 0, 10, 10)
+  fill(g, red)
+  const before = meshesOf(g, 1)
+  expect(meshesOf(g, 1)).toBe(before) // unchanged: the same triangles
+  erase(g)
+  expect(meshesOf(g, 1)).toEqual([])
+  lineTo(g, 0, 0)
+  expect(g.path).toHaveLength(1)
+})

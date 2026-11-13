@@ -1,4 +1,5 @@
 import type { TextureLike } from './backend'
+import type { Graphics } from './graphics'
 import type { Placement } from './matrix'
 
 /** What every node has: where it is, how see-through, whether it's drawn, and its order among siblings. */
@@ -56,7 +57,7 @@ export interface NineSlice extends Leaf {
   borders: [number, number, number, number]
 }
 
-export type Node = Group | Sprite | Tiling | NineSlice
+export type Node = Group | Sprite | Tiling | NineSlice | Graphics
 
 const COMMON = (): Common => ({
   x: 0,

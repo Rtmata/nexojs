@@ -2,32 +2,38 @@ import { freeWith, type Cable } from './cable'
 import type { Color } from './clear'
 import { aim, type Framebuffer } from './framebuffer'
 import { program, type Program } from './program'
-import type { Texture } from './texture'
+import { texture, type Texture } from './texture'
 
 /** Floats per vertex: x, y, u, v, the tint's r, g, b, a, and which texture. */
 const FLOATS = 9
 const VERTICES_PER_QUAD = 4
 const INDICES_PER_QUAD = 6
 
-/** Many textured quads, drawn in as few calls as their textures allow. */
+/** Many textured quads and triangles, drawn in as few calls as their textures allow. */
 export interface Batch {
   readonly gpu: Cable
+  /** Room for this many quads: `capacity × 4` vertices and `capacity × 6` indices. */
   readonly capacity: number
   readonly program: Program
   readonly vertexArray: WebGLVertexArrayObject
   readonly vertexBuffer: WebGLBuffer
+  readonly indexBuffer: WebGLBuffer
   readonly data: Float32Array
+  readonly indexData: Uint32Array
   /** The textures in this draw, each in its own unit, by its index in the shader. */
   readonly textures: Texture[]
   readonly units: number
-  quads: number
+  /** A 1×1 white texture: what `addTriangles` draws with when given no texture. */
+  readonly white: Texture
+  vertices: number
+  indices: number
 }
 
 /**
- * Room for `capacity` quads, made once: a vertex buffer, the indices that
- * make each quad two triangles, and a shader that reads up to as many
- * textures as the GPU has units (16 at most). Freed with the context, or
- * with `signal`.
+ * Room for `capacity` quads (or the triangles that fit in the same room),
+ * made once: a vertex buffer, an index buffer rewritten on each flush, and
+ * a shader that reads up to as many textures as the GPU has units (16 at
+ * most). Freed with the context, or with `signal`.
  *
  *   const sprites = batch(gpu, { capacity: 10_000, signal })
  */
@@ -39,13 +45,28 @@ export function batch(
   const shader = program(gpu, shaders(units), options)
   const made = buffers(gpu, shader, options.capacity)
   freeWith(gpu, options.signal, () => free(gpu.gl, made))
-  return { gpu, program: shader, units, ...made, ...empty(options.capacity) }
+  const white = whitePixel(gpu, options.signal)
+  const cpu = empty(options.capacity)
+  return { gpu, program: shader, units, white, ...made, ...cpu }
 }
 
-/** The CPU side: room for `capacity` quads, none yet. */
+/** The CPU side: room for `capacity` quads, nothing yet. */
 function empty(capacity: number) {
   const data = new Float32Array(capacity * VERTICES_PER_QUAD * FLOATS)
-  return { capacity, data, textures: [] as Texture[], quads: 0 }
+  const indexData = new Uint32Array(capacity * INDICES_PER_QUAD)
+  return {
+    capacity,
+    data,
+    indexData,
+    textures: [] as Texture[],
+    vertices: 0,
+    indices: 0,
+  }
+}
+
+function whitePixel(gpu: Cable, signal?: AbortSignal): Texture {
+  const pixel = new ImageData(new Uint8ClampedArray([255, 255, 255, 255]), 1, 1)
+  return texture(gpu, pixel, { filter: 'nearest', signal })
 }
 
 /** The texture units a fragment shader can read, 16 at most (as Pixi). */
@@ -74,10 +95,72 @@ export function addQuad(
   texture: Texture,
   quad: QuadOptions,
 ): void {
-  if (target.quads === target.capacity) flush(target)
+  roomFor(target, VERTICES_PER_QUAD, INDICES_PER_QUAD)
   const slot = slotOf(target, texture)
-  write(target, quad, slot)
-  target.quads++
+  const [u0, v0, u1, v1] = quad.uv ?? [0, 0, 1, 1]
+  const uvs = [u0, v0, u1, v0, u1, v1, u0, v1] as number[]
+  const base = put(target, quad.corners, uvs, quad.tint, slot)
+  link(
+    target,
+    [0, 1, 2, 0, 2, 3].map((i) => base + i),
+  )
+}
+
+/** What `addTriangles` takes: the corners of every triangle, three by three. */
+export interface TrianglesOptions {
+  /** `[x0, y0, x1, y1, …]` in surface pixels (y down); every three points one triangle. */
+  readonly positions: readonly number[]
+  /** One `[u, v]` per point, 0 to 1: `[0, 0]` for all by default. */
+  readonly uvs?: readonly number[]
+  /** Multiplies the texture, premultiplied as every colour: white by default. */
+  readonly tint?: Color
+}
+
+/**
+ * Adds loose triangles to the same batch as the quads, so shapes and
+ * sprites keep their order. No texture (`null`) draws them in the tint
+ * alone. More triangles than the batch holds are drawn in turns.
+ *
+ *   addTriangles(shapes, null, { positions: [0, 0, 10, 0, 0, 10], tint: [1, 0, 0, 1] })
+ */
+export function addTriangles(
+  target: Batch,
+  texture: Texture | null,
+  triangles: TrianglesOptions,
+): void {
+  const points = triangles.positions.length / 2
+  if (points % 3 !== 0) throw notTriangles(points)
+  const step = Math.floor((target.capacity * VERTICES_PER_QUAD) / 3) * 3 // the most points one draw holds
+  const picture = texture ?? target.white
+  for (let first = 0; first < points; first += step)
+    addChunk(target, picture, triangles, [
+      first,
+      Math.min(step, points - first),
+    ])
+}
+
+const notTriangles = (points: number) =>
+  new Error(
+    `cable: addTriangles got ${points} points; triangles come three by three`,
+  )
+
+/** Points `first` to `first + count` of the triangles, in one draw's room. */
+function addChunk(
+  target: Batch,
+  texture: Texture,
+  triangles: TrianglesOptions,
+  [first, count]: [number, number],
+): void {
+  roomFor(target, count, count)
+  const slot = slotOf(target, texture)
+  const span = [first * 2, (first + count) * 2] as const
+  const points = triangles.positions.slice(...span)
+  const uvs = triangles.uvs?.slice(...span) ?? new Array(count * 2).fill(0)
+  const base = put(target, points, uvs, triangles.tint, slot)
+  link(
+    target,
+    Array.from({ length: count }, (_, i) => base + i),
+  )
 }
 
 /** Draws what was added, into the surface or `target`, and empties the batch. */
@@ -85,13 +168,19 @@ export function flush(
   source: Batch,
   options: { readonly target?: Framebuffer } = {},
 ): void {
-  if (source.quads === 0) return
+  if (source.indices === 0) return
   const { gl } = source.gpu
   aim(source.gpu, options.target)
   upload(gl, source)
   draw(gl, source, options.target)
-  source.quads = 0
+  Object.assign(source, { vertices: 0, indices: 0 })
   source.textures.length = 0
+}
+
+/** Draws what is there first when `vertices` and `indices` more wouldn't fit. */
+function roomFor(target: Batch, vertices: number, indices: number): void {
+  const full = target.vertices + vertices > target.capacity * VERTICES_PER_QUAD
+  if (full || target.indices + indices > target.indexData.length) flush(target)
 }
 
 /** The texture's unit in this draw: already there, a free one, or after drawing to free them all. */
@@ -102,16 +191,28 @@ function slotOf(target: Batch, texture: Texture): number {
   return target.textures.push(texture) - 1
 }
 
-/** The quad's four vertices, at its place in the data. */
-function write(target: Batch, quad: QuadOptions, slot: number): void {
-  const [u0, v0, u1, v1] = quad.uv ?? [0, 0, 1, 1]
-  const uvs = [u0, v0, u1, v0, u1, v1, u0, v1] as number[]
-  const tint = quad.tint ?? [1, 1, 1, 1]
-  const at = target.quads * VERTICES_PER_QUAD * FLOATS
-  for (let i = 0; i < VERTICES_PER_QUAD; i++) {
-    const vertex = [...pair(quad.corners, i), ...pair(uvs, i), ...tint, slot]
-    target.data.set(vertex, at + i * FLOATS)
+/** Writes the points' vertices after the last ones; returns the first one's number. */
+function put(
+  target: Batch,
+  positions: readonly number[],
+  uvs: readonly number[],
+  tint: Color | undefined,
+  slot: number,
+): number {
+  const base = target.vertices
+  const colour = tint ?? [1, 1, 1, 1]
+  for (let i = 0; i < positions.length / 2; i++) {
+    const vertex = [...pair(positions, i), ...pair(uvs, i), ...colour, slot]
+    target.data.set(vertex, (base + i) * FLOATS)
   }
+  target.vertices += positions.length / 2
+  return base
+}
+
+/** The indices that make triangles of the vertices just put. */
+function link(target: Batch, indices: number[]): void {
+  target.indexData.set(indices, target.indices)
+  target.indices += indices.length
 }
 
 /** The i-th pair of a flat `[x0, y0, x1, y1, …]` list. */
@@ -121,12 +222,12 @@ const pair = (list: readonly number[], i: number) => [
 ]
 
 function upload(gl: WebGL2RenderingContext, source: Batch): void {
-  const used = source.data.subarray(
-    0,
-    source.quads * VERTICES_PER_QUAD * FLOATS,
-  )
+  const vertices = source.data.subarray(0, source.vertices * FLOATS)
   gl.bindBuffer(gl.ARRAY_BUFFER, source.vertexBuffer)
-  gl.bufferSubData(gl.ARRAY_BUFFER, 0, used)
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices)
+  const indices = source.indexData.subarray(0, source.indices)
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, source.indexBuffer)
+  gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, indices)
 }
 
 function draw(
@@ -140,8 +241,7 @@ function draw(
   gl.uniform2f(resolution.location, width, height)
   bindUnits(gl, source)
   gl.bindVertexArray(source.vertexArray)
-  const count = source.quads * INDICES_PER_QUAD
-  gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0)
+  gl.drawElements(gl.TRIANGLES, source.indices, gl.UNSIGNED_INT, 0)
   gl.bindVertexArray(null)
 }
 
@@ -154,7 +254,7 @@ function bindUnits(gl: WebGL2RenderingContext, source: Batch): void {
   gl.uniform1iv(source.program.uniforms.get('u_textures')!.location, units)
 }
 
-/** The vertex array: where each attribute is in a vertex, and the indices of every quad. */
+/** The vertex array: where each attribute is in a vertex, and the index buffer. */
 function buffers(gpu: Cable, shader: Program, capacity: number) {
   const { gl } = gpu
   const vertexArray = gl.createVertexArray()!
@@ -191,17 +291,15 @@ function layout(gl: WebGL2RenderingContext, shader: Program): void {
   }
 }
 
-/** Two triangles per quad, 0-1-2 and 0-2-3, for every quad there is room for. */
+/** An empty index buffer with room for `capacity` quads' indices, rewritten on every flush. */
 function indices(gl: WebGL2RenderingContext, capacity: number): WebGLBuffer {
-  const data = new Uint32Array(capacity * INDICES_PER_QUAD)
-  for (let q = 0; q < capacity; q++)
-    data.set(
-      [0, 1, 2, 0, 2, 3].map((i) => q * 4 + i),
-      q * INDICES_PER_QUAD,
-    )
   const handle = gl.createBuffer()!
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, handle)
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, data, gl.STATIC_DRAW)
+  gl.bufferData(
+    gl.ELEMENT_ARRAY_BUFFER,
+    capacity * INDICES_PER_QUAD * 4,
+    gl.DYNAMIC_DRAW,
+  )
   return handle
 }
 
