@@ -97,6 +97,20 @@
       },
       "default": "./src/client/glyph/pieces/*.ts"
     },
+    "./island": {
+      "nexo-built": {
+        "types": "./src/client/island/index.ts",
+        "default": "./dist/client/island/index.js"
+      },
+      "default": "./src/client/island/index.ts"
+    },
+    "./island/*": {
+      "nexo-built": {
+        "types": "./src/client/island/pieces/*.ts",
+        "default": "./dist/client/island/pieces/*.js"
+      },
+      "default": "./src/client/island/pieces/*.ts"
+    },
     "./keep": "./src/server/keep/index.ts",
     "./omino": {
       "nexo-built": {
