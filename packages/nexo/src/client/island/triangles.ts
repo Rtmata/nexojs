@@ -46,16 +46,9 @@ export function triangles(
   options: Data & Partial<Common>,
 ): Triangles {
   const { positions, uvs, indices, ...fields } = options
-  checkData({ positions, uvs, indices })
-  return {
-    ...COMMON(),
-    ...fields,
-    positions,
-    uvs,
-    indices,
-    kind: 'triangles',
-    texture,
-  }
+  const data = { positions, uvs, indices }
+  checkData(data)
+  return { ...COMMON(), ...fields, ...data, kind: 'triangles', texture }
 }
 
 /**

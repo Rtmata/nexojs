@@ -1,0 +1,64 @@
+/** fitCanvas in real engines, on a display of density 2: the buffer follows the CSS size. */
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import {
+  chromium,
+  firefox,
+  webkit,
+  type Browser,
+  type BrowserType,
+  type Page,
+} from 'playwright'
+
+const engines: [string, BrowserType][] = [
+  ['chromium', chromium],
+  ['webkit', webkit],
+  ['firefox', firefox],
+]
+
+const entry = new URL('./fit-canvas.fixture.ts', import.meta.url).pathname
+const built = await Bun.build({ entrypoints: [entry], format: 'iife' })
+if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
+const code = await built.outputs[0]!.text()
+
+/** Reads the size once the observer had a frame to report. */
+async function sizeOf(page: Page): Promise<number[]> {
+  await page.evaluate(
+    () =>
+      new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      ),
+  )
+  return page.evaluate(() => (window as any).fitTest.size())
+}
+
+for (const [name, engine] of engines) {
+  describe(`fitCanvas in ${name}`, () => {
+    let browser: Browser
+
+    beforeAll(async () => {
+      browser = await engine.launch()
+    }, 30_000)
+    afterAll(async () => {
+      await browser?.close()
+    })
+
+    test('the buffer is the CSS size times the density, and follows it; abort stops it', async () => {
+      const context = await browser.newContext({ deviceScaleFactor: 2 })
+      const page = await context.newPage()
+      await page.setContent(
+        '<!doctype html><title>fit</title><body style="margin:0">',
+      )
+      await page.addScriptTag({ content: code })
+      await page.evaluate(() => (window as any).fitTest.start())
+      expect(await sizeOf(page)).toEqual([200, 100])
+      await page.evaluate(() => (window as any).fitTest.grow())
+      expect(await sizeOf(page)).toEqual([300, 100])
+      await page.evaluate(() => {
+        ;(window as any).stop.abort()
+        ;(window as any).canvas.style.width = '50px'
+      })
+      expect(await sizeOf(page)).toEqual([300, 100])
+      await context.close()
+    })
+  })
+}

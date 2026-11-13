@@ -1,5 +1,5 @@
 import type { QuadBackend } from './backend'
-import { apply, IDENTITY, local, times, type Matrix } from './matrix'
+import { apply, local, times, type Matrix } from './matrix'
 import type { Graphics } from './graphics'
 import type { Node } from './nodes'
 import { meshesOf } from './vector/mesh'
@@ -11,12 +11,16 @@ import type { PathStrip, Triangles } from './triangles'
 export interface Renderer {
   readonly backend: QuadBackend<any, any, any>
   readonly batch: unknown
+  /** Real pixels per scene pixel: the scene is written in CSS pixels. */
+  readonly resolution: number
 }
 
 export interface RendererOptions<Gpu> {
   readonly signal: AbortSignal
   /** The GPU library's functions, as a value: `import * as cable from '@nexoamigos/nexo/cable'`. */
   readonly backend: QuadBackend<Gpu, any, any>
+  /** Real pixels per scene pixel: `devicePixelRatio` on a HiDPI screen (with cable's `fitCanvas`); 1 by default. */
+  readonly resolution?: number
   /** Quads drawn per call at most: 10 000 by default. */
   readonly capacity?: number
 }
@@ -37,7 +41,11 @@ export function renderer<Gpu>(
     capacity: options.capacity ?? 10_000,
     signal,
   })
-  return { backend, batch }
+  return {
+    backend,
+    batch,
+    resolution: checkedResolution(options.resolution ?? 1),
+  }
 }
 
 /**
@@ -52,7 +60,8 @@ export function draw(
   node: Node,
   options: { readonly target?: unknown } = {},
 ): void {
-  visit(view, node, IDENTITY, 1)
+  const r = view.resolution
+  visit(view, node, [r, 0, 0, r, 0, 0], 1) // the scene in CSS pixels, drawn in real ones
   view.backend.flush(view.batch, options)
 }
 
@@ -147,4 +156,11 @@ function flat(node: Triangles | PathStrip): FlatTriangles {
     uvs.push(node.uvs[i * 2]!, node.uvs[i * 2 + 1]!)
   }
   return { positions, uvs }
+}
+
+function checkedResolution(resolution: number): number {
+  if (Number.isFinite(resolution) && resolution > 0) return resolution
+  throw new RangeError(
+    `island: resolution is ${resolution}; it's a number above 0, such as devicePixelRatio`,
+  )
 }
