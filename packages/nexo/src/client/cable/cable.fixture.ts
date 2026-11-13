@@ -55,7 +55,7 @@ function fill(gpu: ReturnType<typeof start>, fragment: string, extra: object) {
   render(gpu, {
     program: shader,
     attributes: { a_position: position },
-    count: 6,
+    vertices: 6,
     ...extra,
   })
 }
@@ -80,7 +80,7 @@ const scenarios = {
       1,
     )
     const image = texture(gpu, data, { filter: 'nearest' })
-    fill(gpu, SAMPLED, { textures: { u_image: image } })
+    fill(gpu, SAMPLED, { samplers: { u_image: image } })
     return [0, 1, 2, 3].map((x) => pixel(gpu.gl, x, 0)[0])
   },
   /** Half-transparent red over black: premultiplied, it's half red, no dark fringe or overshoot. */
@@ -88,7 +88,7 @@ const scenarios = {
     const gpu = start(1, 1)
     clear(gpu, [0, 0, 0, 1])
     const data = new ImageData(new Uint8ClampedArray([255, 0, 0, 128]), 1, 1)
-    fill(gpu, SAMPLED, { textures: { u_image: texture(gpu, data) } })
+    fill(gpu, SAMPLED, { samplers: { u_image: texture(gpu, data) } })
     return pixel(gpu.gl)
   },
   /** Green drawn into a framebuffer, then the framebuffer drawn onto the surface. */
@@ -97,7 +97,7 @@ const scenarios = {
     const pass = framebuffer(gpu, { width: 4, height: 4 })
     clear(gpu, [0, 1, 0, 1], { target: pass })
     clear(gpu, [0, 0, 0, 1])
-    fill(gpu, SAMPLED, { textures: { u_image: pass.texture } })
+    fill(gpu, SAMPLED, { samplers: { u_image: pass.texture } })
     return pixel(gpu.gl, 1, 1)
   },
   offscreen() {

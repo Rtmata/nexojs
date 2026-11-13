@@ -14,7 +14,7 @@ export interface Attribute {
 export type UniformValue = number | readonly number[] | Float32Array
 
 /** How vertices make shapes. */
-export type Mode =
+export type Primitive =
   | 'triangles'
   | 'triangle-strip'
   | 'triangle-fan'
@@ -27,20 +27,21 @@ export interface Draw {
   readonly program: Program
   readonly attributes: Readonly<Record<string, Attribute>>
   readonly uniforms?: Readonly<Record<string, UniformValue>>
-  readonly textures?: Readonly<Record<string, Texture>>
-  readonly count: number
-  readonly mode?: Mode
+  /** Textures by the name of the sampler that reads them. */
+  readonly samplers?: Readonly<Record<string, Texture>>
+  readonly vertices: number
+  readonly primitive?: Primitive
   /** A framebuffer to draw into; the surface when left out. */
   readonly target?: Framebuffer
 }
 
 /**
- * One draw call: the program with its attributes, uniforms and textures,
- * `count` vertices as `mode` (triangles by default), into the surface or
+ * One draw call: the program with its attributes, uniforms and samplers,
+ * `vertices` vertices as `primitive` (triangles by default), into the surface or
  * `target`. A name the program doesn't have throws, naming it: a typo
  * would otherwise draw nothing, silently.
  *
- *   render(gpu, { program: shader, attributes: { a_position: { buffer: quad, size: 2 } }, count: 6 })
+ *   render(gpu, { program: shader, attributes: { a_position: { buffer: quad, size: 2 } }, vertices: 6 })
  */
 export function render(gpu: Cable, draw: Draw): void {
   const { gl } = gpu
@@ -49,10 +50,10 @@ export function render(gpu: Cable, draw: Draw): void {
   bindAttributes(gl, draw)
   setUniforms(gl, draw)
   bindTextures(gl, draw)
-  gl.drawArrays(gl[MODES[draw.mode ?? 'triangles']], 0, draw.count)
+  gl.drawArrays(gl[PRIMITIVES[draw.primitive ?? 'triangles']], 0, draw.vertices)
 }
 
-const MODES = {
+const PRIMITIVES = {
   triangles: 'TRIANGLES',
   'triangle-strip': 'TRIANGLE_STRIP',
   'triangle-fan': 'TRIANGLE_FAN',
@@ -77,7 +78,7 @@ function setUniforms(gl: WebGL2RenderingContext, draw: Draw): void {
 
 /** Each texture in its own unit, the sampler told which. */
 function bindTextures(gl: WebGL2RenderingContext, draw: Draw): void {
-  Object.entries(draw.textures ?? {}).forEach(([name, texture], unit) => {
+  Object.entries(draw.samplers ?? {}).forEach(([name, texture], unit) => {
     const { location } = known(draw.program.uniforms, name, 'sampler')
     gl.activeTexture(gl.TEXTURE0 + unit)
     gl.bindTexture(gl.TEXTURE_2D, texture.handle)
