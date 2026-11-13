@@ -3,8 +3,15 @@ import type { Flush, QuadBackend, StencilStep } from './backend'
 /** The batches a scene draws with: plain textures, and signed-distance text. */
 export type BatchKind = 'plain' | 'sdf'
 
-/** What draws scenes: the backend's functions, its batches made when first needed, and what it is drawing now. */
+/** What draws scenes on one GPU: what you gave it. Its drawing state is island's own, kept apart. */
 export interface Renderer {
+  readonly backend: QuadBackend<any, any, any>
+  /** Real pixels per scene pixel: the scene is written in CSS pixels. */
+  readonly resolution: number
+}
+
+/** A renderer's inside: its batches made when first needed, and what it is drawing now. Not public. */
+export interface Drawing {
   readonly backend: QuadBackend<any, any, any>
   readonly gpu: unknown
   readonly signal: AbortSignal
@@ -59,7 +66,20 @@ export function renderer<Gpu>(
   const { backend, signal } = options
   const resolution = checkedResolution(options.resolution ?? 1)
   const capacity = options.capacity ?? 10_000
-  return { backend, gpu, signal, capacity, resolution, ...nothingYet() }
+  const view: Renderer = { backend, resolution }
+  const given = { backend, gpu, signal, capacity, resolution }
+  drawings.set(view, { ...given, ...nothingYet() })
+  return view
+}
+
+/** Each renderer's inside, out of the object you hold. */
+const drawings = new WeakMap<Renderer, Drawing>()
+
+/** The inside of a renderer made by `renderer`. */
+export function drawingOf(view: Renderer): Drawing {
+  const drawing = drawings.get(view)
+  if (drawing) return drawing
+  throw new Error('island: draw takes a renderer made by renderer(gpu, { … })')
 }
 
 /** A renderer's own state before its first draw. */
@@ -75,7 +95,7 @@ function nothingYet() {
 }
 
 /** The batch of `kind`, after drawing the one in use if it's another kind. */
-export function batchFor(view: Renderer, kind: BatchKind): unknown {
+export function batchFor(view: Drawing, kind: BatchKind): unknown {
   if (view.active !== kind || !same(view.held, view.wanted)) drawActive(view)
   view.active = kind
   view.held = { ...view.wanted }
@@ -90,14 +110,14 @@ function same(a: DrawState, b: DrawState): boolean {
 }
 
 /** Draws what the batch in use holds, into the draw's target. */
-export function drawActive(view: Renderer): void {
+export function drawActive(view: Drawing): void {
   if (view.active === null) return
   const { blend, stencil } = view.held
   const options = { target: view.target, blend, stencil }
   view.backend.flush(view.batches.get(view.active), options)
 }
 
-function madeBatch(view: Renderer, kind: BatchKind): unknown {
+function madeBatch(view: Drawing, kind: BatchKind): unknown {
   const { capacity, signal } = view
   const fragment = kind === 'sdf' ? view.backend.SDF_FRAGMENT : undefined
   const made = view.backend.batch(view.gpu, { capacity, signal, fragment })

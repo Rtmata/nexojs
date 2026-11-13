@@ -1,4 +1,10 @@
-import { batchFor, drawActive, type Renderer } from './renderer'
+import {
+  batchFor,
+  drawActive,
+  drawingOf,
+  type Drawing,
+  type Renderer,
+} from './renderer'
 import type { StencilStep } from './backend'
 import { drawBitmapText, drawText } from './text-draw'
 import { apply, local, times, type Matrix } from './matrix'
@@ -17,10 +23,11 @@ import type { PathStrip, Triangles } from './triangles'
  *   draw(view, stage)
  */
 export function draw(
-  view: Renderer,
+  renderer: Renderer,
   node: Node,
   options: { readonly target?: unknown } = {},
 ): void {
+  const view = drawingOf(renderer)
   const r = view.resolution
   view.target = options.target
   visit(view, node, [r, 0, 0, r, 0, 0], 1, 'normal') // the scene in CSS pixels, drawn in real ones
@@ -29,7 +36,7 @@ export function draw(
 }
 
 function visit(
-  view: Renderer,
+  view: Drawing,
   node: Node,
   parent: Matrix,
   parentAlpha: number,
@@ -46,7 +53,7 @@ function visit(
 
 /** A leaf with its blend and the mask state now; a group's children in z order. */
 function drawNode(
-  view: Renderer,
+  view: Drawing,
   node: Node,
   world: Matrix,
   alpha: number,
@@ -65,7 +72,7 @@ function drawNode(
 }
 
 /** Writing a mask, how; inside masks, test the level shown; else no stencil at all. */
-function stencilNow(view: Renderer) {
+function stencilNow(view: Drawing) {
   if (view.masking) return view.masking
   const open = view.level > 0 || view.inverted > 0
   return open ? ({ mode: 'test', level: view.level } as const) : undefined
@@ -78,7 +85,7 @@ function stencilNow(view: Renderer) {
  * and the shape lowers the level again after.
  */
 function masked(
-  view: Renderer,
+  view: Drawing,
   mask: Mask,
   world: Matrix,
   inside: () => void,
@@ -97,7 +104,7 @@ const INSIDE_INVERSE =
 
 /** The mask node's leaves, drawn into the stencil only, in the masked node's space. */
 function writeMask(
-  view: Renderer,
+  view: Drawing,
   node: Node,
   world: Matrix,
   step: StencilStep,
@@ -107,12 +114,7 @@ function writeMask(
   view.masking = undefined
 }
 
-type Drawer = (
-  view: Renderer,
-  node: never,
-  world: Matrix,
-  alpha: number,
-) => void
+type Drawer = (view: Drawing, node: never, world: Matrix, alpha: number) => void
 
 /** How each kind of leaf is drawn. */
 const DRAWERS: Record<Exclude<Node['kind'], 'group'>, Drawer> = {
@@ -134,7 +136,7 @@ function byZ(children: readonly Node[]): readonly Node[] {
 }
 
 function drawLeaf(
-  view: Renderer,
+  view: Drawing,
   node: Leaf,
   world: Matrix,
   alpha: number,
@@ -153,7 +155,7 @@ function drawLeaf(
 
 /** Each fill and stroke as triangles in the node's colour, moved to the surface. */
 function drawGraphics(
-  view: Renderer,
+  view: Drawing,
   node: Graphics,
   world: Matrix,
   alpha: number,
@@ -182,7 +184,7 @@ function moved(positions: readonly number[], world: Matrix): number[] {
 
 /** Textured triangles (a mesh, a bendable, a path strip), moved to the surface. */
 function drawMesh(
-  view: Renderer,
+  view: Drawing,
   node: Triangles | PathStrip,
   world: Matrix,
   alpha: number,

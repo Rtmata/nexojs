@@ -1,7 +1,7 @@
 import type { BitmapText } from './font/bitmap-text'
 import { layoutBitmap, type Placed } from './font/bitmap-text'
 import type { Matrix } from './matrix'
-import { batchFor, type Renderer } from './renderer'
+import { batchFor, type Drawing } from './renderer'
 import { premultiplied } from './color'
 import { cornersOf } from './shapes'
 import { paintText, type Text } from './text'
@@ -16,7 +16,7 @@ interface Made {
 
 /** Draws a `text`: painted by the browser when it changed, then one quad. */
 export function drawText(
-  view: Renderer,
+  view: Drawing,
   node: Text,
   world: Matrix,
   alpha: number,
@@ -31,7 +31,7 @@ export function drawText(
   })
 }
 
-function textTexture(view: Renderer, node: Text): unknown {
+function textTexture(view: Drawing, node: Text): unknown {
   const key = JSON.stringify([node.content, node.style, view.resolution])
   const made = view.made.get(node) as Made | undefined
   if (made?.key === key) return made.texture
@@ -45,7 +45,7 @@ function textTexture(view: Renderer, node: Text): unknown {
 
 /** Same size: the texture keeps its place and takes the new pixels. */
 function reuse(
-  view: Renderer,
+  view: Drawing,
   made: Made,
   canvas: TexImageSource,
   key: string,
@@ -57,7 +57,7 @@ function reuse(
 
 /** Another size: a new texture; the old one is freed. */
 function fresh(
-  view: Renderer,
+  view: Drawing,
   node: Text,
   canvas: TexImageSource,
   next: { key: string; size: [number, number]; made?: Made },
@@ -75,7 +75,7 @@ function fresh(
 
 /** Draws a `bitmapText`: its glyphs as quads in the signed-distance batch. */
 export function drawBitmapText(
-  view: Renderer,
+  view: Drawing,
   node: BitmapText,
   world: Matrix,
   alpha: number,
@@ -102,13 +102,13 @@ function glyphQuad(node: BitmapText, world: Matrix, alpha: number) {
 }
 
 /** The font's atlas as a texture on this renderer, made once, freed with the font or the renderer. */
-function atlasOf(view: Renderer, node: BitmapText): unknown {
+function atlasOf(view: Drawing, node: BitmapText): unknown {
   const { signal, fontFamily } = node.font
   if (signal.aborted) throw ended(fontFamily)
   return view.made.get(node.font) ?? madeAtlas(view, node)
 }
 
-function madeAtlas(view: Renderer, node: BitmapText): unknown {
+function madeAtlas(view: Drawing, node: BitmapText): unknown {
   const life = AbortSignal.any([view.signal, node.font.signal])
   const options = { filter: 'linear' as const, signal: life }
   const made = view.backend.texture(view.gpu, node.font.atlas, options)
