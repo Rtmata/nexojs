@@ -1,0 +1,152 @@
+/**
+ * cable on a test page, built by Bun as a classic script: each scenario
+ * draws and returns what it read back, as plain values.
+ */
+import {
+  buffer,
+  cable,
+  clear,
+  framebuffer,
+  program,
+  render,
+  texture,
+} from './index'
+
+const VERTEX = `#version 300 es
+in vec2 a_position;
+out vec2 v_uv;
+void main() {
+  v_uv = a_position * 0.5 + 0.5;
+  gl_Position = vec4(a_position, 0.0, 1.0);
+}`
+
+const SOLID = `#version 300 es
+precision mediump float;
+uniform vec4 u_color;
+out vec4 color;
+void main() { color = u_color; }`
+
+const SAMPLED = `#version 300 es
+precision mediump float;
+uniform sampler2D u_image;
+in vec2 v_uv;
+out vec4 color;
+void main() { color = texture(u_image, v_uv); }`
+
+/** Two triangles covering the whole surface. */
+const FULL = new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1])
+
+function start(width = 4, height = 4) {
+  const canvas = document.createElement('canvas')
+  Object.assign(canvas, { width, height })
+  return cable(canvas, { signal: new AbortController().signal })
+}
+
+/** The pixel at (x, y), counted from the bottom left as WebGL does. */
+function pixel(gl: WebGL2RenderingContext, x = 0, y = 0): number[] {
+  const out = new Uint8Array(4)
+  gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out)
+  return [...out]
+}
+
+function fill(gpu: ReturnType<typeof start>, fragment: string, extra: object) {
+  const shader = program(gpu, { vertex: VERTEX, fragment })
+  const position = { buffer: buffer(gpu, FULL), size: 2 as const }
+  render(gpu, {
+    program: shader,
+    attributes: { a_position: position },
+    count: 6,
+    ...extra,
+  })
+}
+
+const scenarios = {
+  cleared() {
+    const gpu = start()
+    clear(gpu, [1, 0, 0, 1])
+    return pixel(gpu.gl)
+  },
+  solid() {
+    const gpu = start()
+    fill(gpu, SOLID, { uniforms: { u_color: [0, 0, 1, 1] } })
+    return pixel(gpu.gl, 2, 2)
+  },
+  /** A 2×1 texture, black then white, stretched over 4 pixels: nearest keeps the edge hard. */
+  sharp() {
+    const gpu = start(4, 1)
+    const data = new ImageData(
+      new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 255]),
+      2,
+      1,
+    )
+    const image = texture(gpu, data, { filter: 'nearest' })
+    fill(gpu, SAMPLED, { textures: { u_image: image } })
+    return [0, 1, 2, 3].map((x) => pixel(gpu.gl, x, 0)[0])
+  },
+  /** Half-transparent red over black: premultiplied, it's half red, no dark fringe or overshoot. */
+  premultiplied() {
+    const gpu = start(1, 1)
+    clear(gpu, [0, 0, 0, 1])
+    const data = new ImageData(new Uint8ClampedArray([255, 0, 0, 128]), 1, 1)
+    fill(gpu, SAMPLED, { textures: { u_image: texture(gpu, data) } })
+    return pixel(gpu.gl)
+  },
+  /** Green drawn into a framebuffer, then the framebuffer drawn onto the surface. */
+  throughFramebuffer() {
+    const gpu = start()
+    const pass = framebuffer(gpu, { width: 4, height: 4 })
+    clear(gpu, [0, 1, 0, 1], { target: pass })
+    clear(gpu, [0, 0, 0, 1])
+    fill(gpu, SAMPLED, { textures: { u_image: pass.texture } })
+    return pixel(gpu.gl, 1, 1)
+  },
+  offscreen() {
+    const gpu = cable(new OffscreenCanvas(2, 2), {
+      signal: new AbortController().signal,
+    })
+    clear(gpu, [1, 1, 0, 1])
+    return pixel(gpu.gl)
+  },
+  shaderError() {
+    return caught(() =>
+      program(start(), {
+        vertex: VERTEX,
+        fragment: SOLID.replace('uniform vec4', 'uniform vec9'),
+      }),
+    )
+  },
+  unknownInput() {
+    return caught(() =>
+      fill(start(), SOLID, { uniforms: { u_colour: [1, 0, 0, 1] } }),
+    )
+  },
+  noWebgl2() {
+    const canvas = document.createElement('canvas')
+    canvas.getContext('2d')
+    return caught(() => cable(canvas, { signal: new AbortController().signal }))
+  },
+  /** A program freed by its own signal while the context lives on. */
+  freed() {
+    const gpu = start()
+    const own = new AbortController()
+    const shader = program(
+      gpu,
+      { vertex: VERTEX, fragment: SOLID },
+      { signal: own.signal },
+    )
+    const before = gpu.gl.isProgram(shader.handle)
+    own.abort()
+    return [before, gpu.gl.isProgram(shader.handle)]
+  },
+}
+
+function caught(fn: () => unknown): string {
+  try {
+    fn()
+    return 'no error'
+  } catch (error) {
+    return (error as Error).message
+  }
+}
+
+;(window as any).cableTest = scenarios

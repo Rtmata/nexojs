@@ -41,6 +41,20 @@
       },
       "default": "./src/client/bridge/bridge.ts"
     },
+    "./cable": {
+      "nexo-built": {
+        "types": "./src/client/cable/index.ts",
+        "default": "./dist/client/cable/index.js"
+      },
+      "default": "./src/client/cable/index.ts"
+    },
+    "./cable/*": {
+      "nexo-built": {
+        "types": "./src/client/cable/pieces/*.ts",
+        "default": "./dist/client/cable/pieces/*.js"
+      },
+      "default": "./src/client/cable/pieces/*.ts"
+    },
     "./connector": {
       "nexo-built": {
         "types": "./src/shared/connector/index.ts",

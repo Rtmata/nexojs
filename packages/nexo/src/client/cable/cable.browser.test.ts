@@ -1,0 +1,77 @@
+/** cable in real engines: what it draws is read back as pixels, against values written here. */
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import type { Browser, Page } from 'playwright'
+import { glEngines, LAUNCH } from './gl.fixture'
+
+const entry = new URL('./cable.fixture.ts', import.meta.url).pathname
+const built = await Bun.build({ entrypoints: [entry], format: 'iife' })
+if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
+const code = await built.outputs[0]!.text()
+
+const play = (page: Page, name: string) =>
+  page.evaluate((name) => (window as any).cableTest[name](), name)
+
+for (const [name, launch, skip] of glEngines) {
+  describe.skipIf(skip)(`cable in ${name}`, () => {
+    let browser: Browser
+    let page: Page
+
+    beforeAll(async () => {
+      browser = await launch()
+      page = await browser.newPage()
+      await page.setContent('<!doctype html><title>cable</title>')
+      await page.addScriptTag({ content: code })
+    }, LAUNCH)
+    afterAll(async () => {
+      await browser?.close()
+    })
+
+    test('clear fills the surface with one colour', async () => {
+      expect(await play(page, 'cleared')).toEqual([255, 0, 0, 255])
+    })
+
+    test('render draws with a program, an attribute and a uniform', async () => {
+      expect(await play(page, 'solid')).toEqual([0, 0, 255, 255])
+    })
+
+    test("a nearest texture keeps pixel art's edge hard", async () => {
+      expect(await play(page, 'sharp')).toEqual([0, 0, 255, 255])
+    })
+
+    test('alpha is premultiplied: half-transparent red over black is half red', async () => {
+      const [r, g, b, a] = await play(page, 'premultiplied')
+      expect(Math.abs(r - 128)).toBeLessThanOrEqual(1)
+      expect([g, b, a]).toEqual([0, 0, 255])
+    })
+
+    test('a framebuffer is drawn into, then read as a texture', async () => {
+      expect(await play(page, 'throughFramebuffer')).toEqual([0, 255, 0, 255])
+    })
+
+    test('an OffscreenCanvas works as the surface', async () => {
+      expect(await play(page, 'offscreen')).toEqual([255, 255, 0, 255])
+    })
+
+    test("a shader that doesn't compile says which, and quotes its line", async () => {
+      const message = await play(page, 'shaderError')
+      expect(message).toContain("cable: the fragment shader doesn't compile")
+      expect(message).toContain('| uniform vec9 u_color;')
+    })
+
+    test("an input the program doesn't have is an error naming what it has", async () => {
+      expect(await play(page, 'unknownInput')).toBe(
+        'cable: the program has no uniform "u_colour" (it has: u_color)',
+      )
+    })
+
+    test('without WebGL2 it says so', async () => {
+      expect(await play(page, 'noWebgl2')).toContain(
+        'cable: this browser gives no WebGL2 context here',
+      )
+    })
+
+    test('a resource is freed by its own signal, while the context lives', async () => {
+      expect(await play(page, 'freed')).toEqual([true, false])
+    })
+  })
+}

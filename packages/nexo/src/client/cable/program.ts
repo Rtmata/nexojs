@@ -1,0 +1,117 @@
+import { freeWith, type Cable } from './cable'
+
+export interface ProgramSource {
+  /** GLSL ES 3.00 vertex shader (`#version 300 es`). */
+  readonly vertex: string
+  /** GLSL ES 3.00 fragment shader (`#version 300 es`). */
+  readonly fragment: string
+}
+
+/** Where a uniform is, and its GLSL type (`gl.FLOAT_VEC4`…), so a value is written the right way. */
+export interface Uniform {
+  readonly location: WebGLUniformLocation
+  readonly type: number
+}
+
+/** A linked shader program and where its inputs are: attribute and uniform names as GLSL writes them. */
+export interface Program {
+  readonly handle: WebGLProgram
+  readonly attributes: ReadonlyMap<string, number>
+  readonly uniforms: ReadonlyMap<string, Uniform>
+}
+
+/**
+ * A vertex and a fragment shader, compiled and linked. A mistake throws
+ * with the driver's message and the source line it points at, numbered.
+ * Freed with the context, or with `signal`.
+ *
+ *   const shader = program(gpu, { vertex, fragment })
+ */
+export function program(
+  gpu: Cable,
+  source: ProgramSource,
+  options: { readonly signal?: AbortSignal } = {},
+): Program {
+  const { gl } = gpu
+  const handle = linked(gl, [
+    compiled(gl, gl.VERTEX_SHADER, source.vertex, 'vertex'),
+    compiled(gl, gl.FRAGMENT_SHADER, source.fragment, 'fragment'),
+  ])
+  freeWith(gpu, options.signal, () => gl.deleteProgram(handle))
+  return inputsOf(gl, handle)
+}
+
+/** The program, and where each of its attributes and uniforms is. */
+function inputsOf(gl: WebGL2RenderingContext, handle: WebGLProgram): Program {
+  const attributes = attributesOf(gl, handle)
+  return { handle, attributes, uniforms: uniformsOf(gl, handle) }
+}
+
+function compiled(
+  gl: WebGL2RenderingContext,
+  type: number,
+  text: string,
+  stage: string,
+): WebGLShader {
+  const shader = gl.createShader(type)!
+  gl.shaderSource(shader, text)
+  gl.compileShader(shader)
+  if (gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return shader
+  const log = gl.getShaderInfoLog(shader) ?? ''
+  gl.deleteShader(shader)
+  throw new Error(
+    `cable: the ${stage} shader doesn't compile: ${pointed(log, text)}`,
+  )
+}
+
+function linked(
+  gl: WebGL2RenderingContext,
+  shaders: WebGLShader[],
+): WebGLProgram {
+  const handle = gl.createProgram()!
+  for (const shader of shaders) gl.attachShader(handle, shader)
+  gl.linkProgram(handle)
+  for (const shader of shaders) gl.deleteShader(shader) // the program keeps what it needs
+  if (gl.getProgramParameter(handle, gl.LINK_STATUS)) return handle
+  const log = gl.getProgramInfoLog(handle) ?? ''
+  gl.deleteProgram(handle)
+  throw new Error(`cable: the shaders don't link together: ${log.trim()}`)
+}
+
+/** The driver's message, and the line it names (`ERROR: 0:7:`) quoted from the source. */
+function pointed(log: string, source: string): string {
+  const line = Number(/ERROR: \d+:(\d+):/.exec(log)?.[1])
+  const message = log.trim()
+  if (!line) return message
+  return `${message}\n  ${line} | ${source.split('\n')[line - 1]?.trim() ?? ''}`
+}
+
+function attributesOf(
+  gl: WebGL2RenderingContext,
+  handle: WebGLProgram,
+): Map<string, number> {
+  const count = gl.getProgramParameter(handle, gl.ACTIVE_ATTRIBUTES) as number
+  const names = Array.from(
+    { length: count },
+    (_, i) => gl.getActiveAttrib(handle, i)!.name,
+  )
+  return new Map(
+    names.map((name) => [name, gl.getAttribLocation(handle, name)]),
+  )
+}
+
+function uniformsOf(
+  gl: WebGL2RenderingContext,
+  handle: WebGLProgram,
+): Map<string, Uniform> {
+  const count = gl.getProgramParameter(handle, gl.ACTIVE_UNIFORMS) as number
+  const active = Array.from({ length: count }, (_, i) =>
+    gl.getActiveUniform(handle, i)!,
+  )
+  return new Map(
+    active.map(({ name, type }) => [
+      name.replace(/\[0\]$/, ''), // an array is named by its first element
+      { location: gl.getUniformLocation(handle, name)!, type },
+    ]),
+  )
+}

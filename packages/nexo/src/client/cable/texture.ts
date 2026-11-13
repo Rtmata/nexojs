@@ -1,0 +1,99 @@
+import { freeWith, type Cable } from './cable'
+
+/** What a texture can be made from: anything the browser can upload. */
+export type TextureSource = TexImageSource
+
+/** How a texture is sampled: `nearest` keeps pixel art sharp, `linear` smooths. */
+export type Filter = 'nearest' | 'linear'
+
+/** Past its edge: `clamp` repeats the edge pixel, `repeat` tiles, `mirror` tiles flipped. */
+export type Wrap = 'clamp' | 'repeat' | 'mirror'
+
+export interface TextureOptions {
+  readonly filter?: Filter
+  readonly wrap?: Wrap
+  readonly signal?: AbortSignal
+}
+
+/** An image on the GPU, its size in pixels. */
+export interface Texture {
+  readonly handle: WebGLTexture
+  readonly width: number
+  readonly height: number
+}
+
+/**
+ * An image, canvas, video frame or pixels on the GPU, premultiplied as
+ * `cable` says. `{ width, height }` makes an empty one. Freed with the
+ * context, or with `signal`.
+ *
+ *   const image = texture(gpu, bitmap, { filter: 'nearest' })
+ */
+export function texture(
+  gpu: Cable,
+  source: TextureSource | { readonly width: number; readonly height: number },
+  options: TextureOptions = {},
+): Texture {
+  const { gl } = gpu
+  const handle = gl.createTexture()!
+  upload(gl, handle, source)
+  sampling(gl, options)
+  freeWith(gpu, options.signal, () => gl.deleteTexture(handle))
+  return { handle, ...sizeOf(source) }
+}
+
+/** The pixels, or room for `width × height` of them when there are none yet. */
+function upload(
+  gl: WebGL2RenderingContext,
+  handle: WebGLTexture,
+  source: Parameters<typeof texture>[1],
+): void {
+  const { RGBA, UNSIGNED_BYTE: BYTE, TEXTURE_2D: T } = gl
+  gl.bindTexture(T, handle)
+  if (isSource(source)) return gl.texImage2D(T, 0, RGBA, RGBA, BYTE, source)
+  const { width: w, height: h } = source
+  gl.texImage2D(T, 0, RGBA, w, h, 0, RGBA, BYTE, null)
+}
+
+const FILTERS = { nearest: 'NEAREST', linear: 'LINEAR' } as const
+const WRAPS = {
+  clamp: 'CLAMP_TO_EDGE',
+  repeat: 'REPEAT',
+  mirror: 'MIRRORED_REPEAT',
+} as const
+
+function sampling(gl: WebGL2RenderingContext, options: TextureOptions): void {
+  const filter = gl[FILTERS[options.filter ?? 'linear']]
+  const wrap = gl[WRAPS[options.wrap ?? 'clamp']]
+  for (const name of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER])
+    gl.texParameteri(gl.TEXTURE_2D, name, filter)
+  for (const name of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
+    gl.texParameteri(gl.TEXTURE_2D, name, wrap)
+}
+
+/** Not a bare `{ width, height }`: something with pixels to upload. */
+function isSource(
+  source: Parameters<typeof texture>[1],
+): source is TextureSource {
+  return Object.getPrototypeOf(source) !== Object.prototype
+}
+
+function sizeOf(source: Parameters<typeof texture>[1]): {
+  width: number
+  height: number
+} {
+  const video = source as { videoWidth?: number; displayWidth?: number }
+  if (video.displayWidth) return frameSize(source as VideoFrame)
+  if (video.videoWidth) return elementSize(source as HTMLVideoElement)
+  const { width, height } = source as { width: number; height: number }
+  return { width, height }
+}
+
+const frameSize = (f: VideoFrame) => ({
+  width: f.displayWidth,
+  height: f.displayHeight,
+})
+const elementSize = (v: HTMLVideoElement) => ({
+  width: v.videoWidth,
+  height: v.videoHeight,
+})
