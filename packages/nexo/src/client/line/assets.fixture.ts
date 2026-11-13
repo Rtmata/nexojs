@@ -1,17 +1,8 @@
-/** island's assets on a test page served at http://assets.test, drawn with cable. */
+/** line's assets on a test page served at http://assets.test, drawn with island and cable. */
 import * as cable from '../cable/index'
 import { clear, texture, upload } from '../cable/index'
-import {
-  add,
-  assets,
-  draw,
-  group,
-  loadAtlas,
-  loadImage,
-  loadVideo,
-  renderer,
-  sprite,
-} from './index'
+import { draw, group, renderer, sprite } from '../island/index'
+import { add, assets, loadAtlas, loadImage, loadVideo } from './index'
 
 const life = { signal: new AbortController().signal }
 

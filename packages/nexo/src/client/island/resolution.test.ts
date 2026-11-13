@@ -3,7 +3,7 @@ import type { QuadBackend } from './backend'
 import { draw } from './draw'
 import { renderer } from './renderer'
 import { group, sprite } from './nodes'
-import { add } from './tree'
+import { add } from '../line/tree'
 
 /** A backend that keeps the corners it was given, instead of drawing. */
 function recording() {

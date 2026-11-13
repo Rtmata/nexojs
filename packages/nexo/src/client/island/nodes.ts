@@ -1,36 +1,21 @@
-import type { TextureLike } from './backend'
+import type {
+  BlendMode,
+  Common as LineCommon,
+  Frame,
+  Mask as LineMask,
+  TextureLike,
+} from '../line/nodes'
 import type { Graphics } from './graphics'
 import type { BitmapText } from './font/bitmap-text'
 import type { Text } from './text'
 import type { PathStrip, Triangles } from './triangles'
-import type { Placement } from './matrix'
 
-/** What every node has: where it is, how see-through, whether it's drawn, and its order among siblings. */
-export interface Common extends Placement {
-  x: number
-  y: number
-  /** In radians. */
-  rotation: number
-  scaleX: number
-  scaleY: number
-  /** 0 to 1, multiplied down the tree. */
-  alpha: number
-  visible: boolean
-  /** Higher draws over lower among siblings; equal ones keep the order they were added in. */
-  z: number
-  /** How it mixes with what's below: `inherit` (the default) takes its group's, `normal` at the top. */
-  blendMode: BlendMode
-  /** A shape that shows only what's inside it (or, `inverse`, outside it): none by default. */
+export type { BlendMode, Frame }
+
+/** What every island node has: line's shared fields, its mask made of island's nodes. */
+export interface Common extends LineCommon {
   mask: Mask | null
 }
-
-/**
- * How a node mixes with what's below, as Pixi names them: `normal` lays
- * it over, `add` adds light, `multiply` darkens, `screen` lightens,
- * `erase` cuts its shape out; `inherit` takes its group's.
- */
-export type BlendMode =
-  'inherit' | 'normal' | 'add' | 'multiply' | 'screen' | 'erase'
 
 /**
  * A shape mask: `node`'s shape (every leaf in it; a sprite counts as its
@@ -38,13 +23,7 @@ export type BlendMode =
  * The mask node isn't drawn as itself and needn't be in the tree; it is
  * placed in the masked node's own space, so it moves with it.
  */
-export interface Mask {
-  readonly node: Node
-  readonly inverse?: boolean
-}
-
-/** A rectangle of a texture: `[x, y, width, height]` in the texture's pixels. */
-export type Frame = readonly [number, number, number, number]
+export type Mask = LineMask<Node>
 
 /** What every leaf has besides `Common`: its texture, its size and where its pivot is. */
 interface Leaf extends Common {
@@ -102,7 +81,7 @@ export const COMMON = (): Common => ({
   scaleY: 1,
   alpha: 1,
   visible: true,
-  z: 0,
+  zIndex: 0,
   blendMode: 'inherit',
   mask: null,
 })

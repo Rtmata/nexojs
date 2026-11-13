@@ -2,7 +2,6 @@
 import * as cable from '../cable/index'
 import { clear, texture } from '../cable/index'
 import {
-  add,
   arc,
   bezierTo,
   circle,
@@ -22,6 +21,7 @@ import {
   sprite,
   stroke,
 } from './index'
+import { add } from '../line/index'
 
 const life = { signal: new AbortController().signal }
 
@@ -79,7 +79,7 @@ const blue = [0, 0, 1, 1] as const
     draw(view, stage)
     return { line: pixel(gpu.gl, 10, 10), off: pixel(gpu.gl, 10, 3) }
   },
-  /** A red sprite under a blue shape with a higher z: blue on top, one draw call for both. */
+  /** A red sprite under a blue shape with a higher zIndex: blue on top, one draw call for both. */
   sharedBatch() {
     const { gpu, view } = start()
     let calls = 0
@@ -91,7 +91,7 @@ const blue = [0, 0, 1, 1] as const
       new ImageData(new Uint8ClampedArray([255, 0, 0, 255]), 1, 1),
     )
     add(stage, sprite(redTexture, { width: 20, height: 20 }), life)
-    const g = graphics({ z: 1 })
+    const g = graphics({ zIndex: 1 })
     rect(g, 0, 0, 20, 20)
     fill(g, blue)
     add(stage, g, life)

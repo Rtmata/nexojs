@@ -1,4 +1,4 @@
-/** island's assets in real engines, served by the test at http://assets.test. */
+/** line's assets in real engines, served by the test at http://assets.test. */
 import {
   afterAll,
   beforeAll,
@@ -115,13 +115,13 @@ for (const [name, launch, skip] of glEngines) {
 
     test('a rotated frame is refused', async () => {
       expect(await play(page, 'rotated')).toBe(
-        `island: http://assets.test/sheets/rotated.json's frame "red" is rotated; pack the atlas without rotation`,
+        `line: http://assets.test/sheets/rotated.json's frame "red" is rotated; pack the atlas without rotation`,
       )
     })
 
     test('a missing file says what answered', async () => {
       expect(await play(page, 'missing')).toBe(
-        'island: /missing.png answered 404',
+        'line: /missing.png answered 404',
       )
     })
 

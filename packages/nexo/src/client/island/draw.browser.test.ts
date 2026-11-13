@@ -33,7 +33,7 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
-    test('higher z draws on top, whatever the order added', async () => {
+    test('higher zIndex draws on top, whatever the order added', async () => {
       expect(await play(page, 'order')).toEqual([0, 0, 255, 255])
     })
 

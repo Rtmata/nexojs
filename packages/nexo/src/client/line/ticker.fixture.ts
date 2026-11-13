@@ -1,4 +1,4 @@
-/** island's ticker on a test page, on the platform's requestAnimationFrame. */
+/** line's ticker on a test page, on the platform's requestAnimationFrame. */
 import { ticker } from './index'
 
 ;(window as any).tickerTest = {

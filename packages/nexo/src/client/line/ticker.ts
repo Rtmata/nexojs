@@ -79,13 +79,13 @@ function animationFrames(): FrameSource {
   if (typeof requestAnimationFrame === 'function')
     return { request: (callback) => void requestAnimationFrame(callback) }
   throw new Error(
-    'island: there is no requestAnimationFrame here (a worker in this browser); give ticker a source',
+    'line: there is no requestAnimationFrame here (a worker in this browser); give ticker a source',
   )
 }
 
 function checkedMaxDt(maxDt: number): number {
   if (Number.isFinite(maxDt) && maxDt > 0) return maxDt
   throw new RangeError(
-    `island: maxDt is ${maxDt}; it's a number of ms above 0, such as 40`,
+    `line: maxDt is ${maxDt}; it's a number of ms above 0, such as 40`,
   )
 }

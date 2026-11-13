@@ -49,7 +49,7 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
-    test('a shape and a sprite share one batch and keep z order', async () => {
+    test('a shape and a sprite share one batch and keep zIndex order', async () => {
       expect(await play(page, 'sharedBatch')).toEqual({
         top: [0, 0, 255, 255],
         calls: 1,

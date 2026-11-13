@@ -3,7 +3,6 @@ import type { TextureLike } from './backend'
 import { cornersOf, piecesOf } from './shapes'
 import { IDENTITY, local, times } from './matrix'
 import { group, sprite } from './nodes'
-import { add, remove } from './tree'
 
 const texture = { width: 10, height: 20 } as TextureLike
 const round = (list: number[]) =>
@@ -19,7 +18,7 @@ test('a sprite is plain data, the texture size by default', () => {
     height: 20,
     pivot: [0, 0],
     alpha: 1,
-    z: 0,
+    zIndex: 0,
   })
 })
 
@@ -44,20 +43,4 @@ test('scale stretches from the node, before it moves', () => {
   expect(cornersOf(piecesOf(ship)[0]!.rect, local(ship))).toEqual([
     1, 0, 21, 0, 21, 60, 1, 60,
   ])
-})
-
-test('add until the signal aborts; remove at once; a node lives in one group', () => {
-  const [stage, other] = [group(), group()]
-  const ship = sprite(texture)
-  const life = new AbortController()
-  add(stage, ship, { signal: life.signal })
-  expect(stage.children).toEqual([ship])
-  expect(() => add(other, ship, { signal: life.signal })).toThrow(
-    'island: this node is already in a group',
-  )
-  life.abort()
-  expect(stage.children).toEqual([])
-  add(other, ship, { signal: new AbortController().signal })
-  remove(other, ship)
-  expect(other.children).toEqual([])
 })

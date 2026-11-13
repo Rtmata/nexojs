@@ -86,7 +86,7 @@ export function loadVideo(
 ): Promise<HTMLVideoElement> {
   if (typeof document === 'undefined')
     throw new Error(
-      `island: loadVideo needs a page; ${url} can't be a video in a worker`,
+      `line: loadVideo needs a page; ${url} can't be a video in a worker`,
     )
   return load(`video ${url}`, options, (signal) => videoOf(url, signal))
 }
@@ -117,10 +117,9 @@ function untilAborted<T>(shared: Promise<T>, signal: AbortSignal): Promise<T> {
 async function fetched(url: string, signal: AbortSignal): Promise<Response> {
   const response = await fetch(url, { signal }).catch((error: Error) => {
     if (signal.aborted) throw signal.reason
-    throw new Error(`island: ${url} couldn't load: ${error.message}`)
+    throw new Error(`line: ${url} couldn't load: ${error.message}`)
   })
-  if (!response.ok)
-    throw new Error(`island: ${url} answered ${response.status}`)
+  if (!response.ok) throw new Error(`line: ${url} answered ${response.status}`)
   return response
 }
 
@@ -134,7 +133,7 @@ async function bitmapOf(
   const bitmap = await createImageBitmap(blob, {
     premultiplyAlpha: 'premultiply',
   }).catch(() => {
-    throw new Error(`island: ${url} is not an image the browser can decode`)
+    throw new Error(`line: ${url} is not an image the browser can decode`)
   })
   cache?.bitmaps.add(bitmap)
   return bitmap
@@ -167,7 +166,7 @@ function readyOf(video: HTMLVideoElement, url: string, signal: AbortSignal) {
   return new Promise<HTMLVideoElement>((resolve, reject) => {
     const once = { once: true }
     const failed = () =>
-      reject(new Error(`island: ${url} couldn't play as a video`))
+      reject(new Error(`line: ${url} couldn't play as a video`))
     const gaveUp = () => (stop(video), reject(signal.reason))
     video.addEventListener('loadeddata', () => resolve(video), once)
     video.addEventListener('error', failed, once)

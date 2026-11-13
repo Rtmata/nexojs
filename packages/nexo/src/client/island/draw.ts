@@ -16,7 +16,7 @@ import { stripOf, type FlatTriangles } from './strip'
 import type { PathStrip, Triangles } from './triangles'
 
 /**
- * Draws `node` and everything in it, in order: siblings by `z`, a
+ * Draws `node` and everything in it, in order: siblings by `zIndex`, a
  * transform and alpha passed down the tree. Clearing is yours (cable's
  * `clear`). As few draw calls as the textures allow.
  *
@@ -51,7 +51,7 @@ function visit(
   else inside()
 }
 
-/** A leaf with its blend and the mask state now; a group's children in z order. */
+/** A leaf with its blend and the mask state now; a group's children in zIndex order. */
 function drawNode(
   view: Drawing,
   node: Node,
@@ -128,10 +128,10 @@ const DRAWERS: Record<Exclude<Node['kind'], 'group'>, Drawer> = {
   bitmapText: drawBitmapText,
 }
 
-/** Higher z later (on top); a stable sort keeps the order they were added in. */
+/** Higher zIndex later (on top); a stable sort keeps the order they were added in. */
 function byZ(children: readonly Node[]): readonly Node[] {
-  return children.some((c) => c.z !== 0)
-    ? [...children].sort((a, b) => a.z - b.z)
+  return children.some((c) => c.zIndex !== 0)
+    ? [...children].sort((a, b) => a.zIndex - b.zIndex)
     : children
 }
 

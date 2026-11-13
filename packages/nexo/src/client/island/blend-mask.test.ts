@@ -3,7 +3,7 @@ import type { Flush, QuadBackend } from './backend'
 import { draw } from './draw'
 import { group, sprite } from './nodes'
 import { renderer } from './renderer'
-import { add } from './tree'
+import { add } from '../line/tree'
 
 /** A backend that keeps, per flush, how many quads it held and how it was asked to draw. */
 function recording() {

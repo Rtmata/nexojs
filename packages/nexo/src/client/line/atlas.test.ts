@@ -35,16 +35,16 @@ test('a rotated frame is refused, naming it', () => {
     meta: { image: 'a.png' },
   }
   expect(() => readAtlas(json, url)).toThrow(
-    `island: ${url}'s frame "coin" is rotated; pack the atlas without rotation`,
+    `line: ${url}'s frame "coin" is rotated; pack the atlas without rotation`,
   )
 })
 
 test('an atlas without its image or its frames says so', () => {
   expect(() => readAtlas({ frames: {} }, url)).toThrow(
-    `island: ${url} names no meta.image`,
+    `line: ${url} names no meta.image`,
   )
   expect(() => readAtlas({ meta: { image: 'a.png' } }, url)).toThrow(
-    `island: ${url} has no frames`,
+    `line: ${url} has no frames`,
   )
 })
 
@@ -52,6 +52,6 @@ test('loadVideo outside a page (a worker) says it needs one', () => {
   expect(() =>
     loadVideo('/intro.mp4', { signal: new AbortController().signal }),
   ).toThrow(
-    "island: loadVideo needs a page; /intro.mp4 can't be a video in a worker",
+    "line: loadVideo needs a page; /intro.mp4 can't be a video in a worker",
   )
 })

@@ -1,3 +1,7 @@
+import type { TextureLike } from '../line/nodes'
+
+export type { TextureLike }
+
 /**
  * What island needs from a GPU library, as a value: six functions.
  * cable meets it as it is (`import * as cable from '@nexoamigos/nexo/cable'`);
@@ -54,12 +58,6 @@ export interface Flush {
 export interface StencilStep {
   readonly mode: 'increment' | 'decrement' | 'test'
   readonly level: number
-}
-
-/** What island reads of a texture: its size. cable's textures have it. */
-export interface TextureLike {
-  readonly width: number
-  readonly height: number
 }
 
 /** One quad as the backend draws it: corners in surface pixels (y down), and a premultiplied tint. */

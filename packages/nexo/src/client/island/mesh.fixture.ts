@@ -2,7 +2,6 @@
 import * as cable from '../cable/index'
 import { clear, texture } from '../cable/index'
 import {
-  add,
   alongPath,
   bendable,
   draw,
@@ -11,6 +10,7 @@ import {
   renderer,
   triangles,
 } from './index'
+import { add } from '../line/index'
 
 const life = { signal: new AbortController().signal }
 

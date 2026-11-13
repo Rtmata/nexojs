@@ -1,7 +1,8 @@
 /** island's scenes drawn with cable, pixels read back (y from the top). */
 import * as cable from '../cable/index'
 import { clear, texture } from '../cable/index'
-import { add, draw, group, nineSlice, renderer, sprite, tiling } from './index'
+import { draw, group, nineSlice, renderer, sprite, tiling } from './index'
+import { add } from '../line/index'
 
 function start() {
   const canvas = document.createElement('canvas')
@@ -42,13 +43,17 @@ const solid = (gpu: any, rgba: number[]) =>
     draw(view, stage)
     return { inside: pixel(gpu.gl, 13, 3), left: pixel(gpu.gl, 3, 3) }
   },
-  /** Blue added first with z 1 stays over red added after. */
+  /** Blue added first with zIndex 1 stays over red added after. */
   order() {
     const { gpu, view } = start()
     const stage = group()
     add(
       stage,
-      sprite(solid(gpu, [0, 0, 255, 255]), { width: 20, height: 20, z: 1 }),
+      sprite(solid(gpu, [0, 0, 255, 255]), {
+        width: 20,
+        height: 20,
+        zIndex: 1,
+      }),
       life,
     )
     add(

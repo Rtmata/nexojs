@@ -76,7 +76,7 @@ test('a tick that throws is reported, and the next frame still comes', () => {
 test('a maxDt that is not a number above 0 is refused', () => {
   const signal = new AbortController().signal
   expect(() => ticker(() => {}, { signal, maxDt: 0 })).toThrow(
-    "island: maxDt is 0; it's a number of ms above 0, such as 40",
+    "line: maxDt is 0; it's a number of ms above 0, such as 40",
   )
 })
 

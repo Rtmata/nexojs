@@ -1,4 +1,4 @@
-/** The `scene` piece: nodes as plain data, and the tree they make. */
+/** The `scene` piece: island's nodes as plain data; `add` and `remove` come from line. */
 export { group, nineSlice, sprite, tiling } from '../nodes'
 export type {
   Common,
@@ -9,4 +9,3 @@ export type {
   Sprite,
   Tiling,
 } from '../nodes'
-export { add, remove } from '../tree'

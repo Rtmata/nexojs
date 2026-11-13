@@ -2,7 +2,6 @@
 import * as cable from '../cable/index'
 import { clear, framebuffer, texture } from '../cable/index'
 import {
-  add,
   circle,
   draw,
   fill,
@@ -12,6 +11,7 @@ import {
   renderer,
   sprite,
 } from './index'
+import { add } from '../line/index'
 import type { Node } from './nodes'
 
 const life = { signal: new AbortController().signal }

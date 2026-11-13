@@ -1,4 +1,4 @@
-/** island's ticker in real engines, on requestAnimationFrame moved by theater's test clock. */
+/** line's ticker in real engines, on requestAnimationFrame moved by theater's test clock. */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import {
   chromium,

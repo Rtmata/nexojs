@@ -111,6 +111,20 @@
       },
       "default": "./src/client/island/pieces/*.ts"
     },
+    "./line": {
+      "nexo-built": {
+        "types": "./src/client/line/index.ts",
+        "default": "./dist/client/line/index.js"
+      },
+      "default": "./src/client/line/index.ts"
+    },
+    "./line/*": {
+      "nexo-built": {
+        "types": "./src/client/line/pieces/*.ts",
+        "default": "./dist/client/line/pieces/*.js"
+      },
+      "default": "./src/client/line/pieces/*.ts"
+    },
     "./keep": "./src/server/keep/index.ts",
     "./omino": {
       "nexo-built": {
