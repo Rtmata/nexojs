@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test'
-import type { Image } from './backend'
+import type { TextureLike } from './backend'
 import { cornersOf } from './draw'
 import { IDENTITY, local, times } from './matrix'
 import { group, sprite } from './nodes'
 import { add, remove } from './tree'
 
-const texture = { width: 10, height: 20 } as Image
+const texture = { width: 10, height: 20 } as TextureLike
 const round = (list: number[]) =>
   list.map((n) => Math.round(n * 1000) / 1000 + 0)
 

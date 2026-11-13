@@ -10,7 +10,10 @@ function start() {
   clear(gpu, [0, 0, 0, 1])
   return {
     gpu,
-    view: renderer(gpu, { signal: new AbortController().signal, cable }),
+    view: renderer(gpu, {
+      signal: new AbortController().signal,
+      backend: cable,
+    }),
   }
 }
 

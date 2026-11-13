@@ -8,7 +8,7 @@
 export interface QuadBackend<
   Gpu = never,
   Batch = unknown,
-  Picture extends Image = Image,
+  Picture extends TextureLike = TextureLike,
 > {
   batch(gpu: Gpu, options: { capacity: number; signal?: AbortSignal }): Batch
   addQuad(batch: Batch, texture: Picture, quad: Quad): void
@@ -17,7 +17,7 @@ export interface QuadBackend<
 }
 
 /** What island reads of a texture: its size. cable's textures have it. */
-export interface Image {
+export interface TextureLike {
   readonly width: number
   readonly height: number
 }

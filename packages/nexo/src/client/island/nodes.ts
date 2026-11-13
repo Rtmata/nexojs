@@ -1,4 +1,4 @@
-import type { Image } from './backend'
+import type { TextureLike } from './backend'
 import type { Placement } from './matrix'
 
 /** What every node has: where it is, how see-through, whether it's drawn, and its order among siblings. */
@@ -25,7 +25,7 @@ export interface Group extends Common {
 /** A texture in the scene. */
 export interface Sprite extends Common {
   readonly kind: 'sprite'
-  texture: Image
+  texture: TextureLike
   /** The point of the texture that sits at x, y, from 0 to 1: `[0.5, 0.5]` is its centre. */
   pivot: [number, number]
   /** Its size in scene pixels: the texture's own by default. */
@@ -61,7 +61,7 @@ export function group(fields: Partial<Common> = {}): Group {
  *   const ship = sprite(image, { x: 10, y: 20, pivot: [0.5, 0.5] })
  */
 export function sprite(
-  texture: Image,
+  texture: TextureLike,
   fields: Partial<Omit<Sprite, 'kind' | 'texture'>> = {},
 ): Sprite {
   const size = { width: texture.width, height: texture.height }

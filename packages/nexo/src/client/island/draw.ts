@@ -11,7 +11,7 @@ export interface Renderer {
 export interface RendererOptions<Gpu> {
   readonly signal: AbortSignal
   /** The GPU library's functions, as a value: `import * as cable from '@nexoamigos/nexo/cable'`. */
-  readonly cable: QuadBackend<Gpu, any, any>
+  readonly backend: QuadBackend<Gpu, any, any>
   /** Quads drawn per call at most: 10 000 by default. */
   readonly capacity?: number
 }
@@ -21,18 +21,18 @@ export interface RendererOptions<Gpu> {
  * library: the one it draws with arrives here, as a value.
  *
  *   import * as cable from '@nexoamigos/nexo/cable'
- *   const view = renderer(gpu, { signal, cable })
+ *   const view = renderer(gpu, { signal, backend: cable })
  */
 export function renderer<Gpu>(
   gpu: Gpu,
   options: RendererOptions<Gpu>,
 ): Renderer {
-  const { cable, signal } = options
-  const batch = cable.batch(gpu, {
+  const { backend, signal } = options
+  const batch = backend.batch(gpu, {
     capacity: options.capacity ?? 10_000,
     signal,
   })
-  return { backend: cable, batch }
+  return { backend, batch }
 }
 
 /**
