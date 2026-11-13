@@ -2,6 +2,7 @@ import { freeWith, type Cable } from './cable'
 import type { Color } from './clear'
 import { aim, type Framebuffer } from './framebuffer'
 import { program, type Program } from './program'
+import { setUniformValues, type UniformValue } from './render'
 import { texture, type Texture } from './texture'
 
 /** Floats per vertex: x, y, u, v, the tint's r, g, b, a, and which texture. */
@@ -29,6 +30,20 @@ export interface Batch {
   indices: number
 }
 
+export interface BatchOptions {
+  readonly capacity: number
+  readonly signal?: AbortSignal
+  /**
+   * The batch's own fragment shader, for an effect (signed-distance text,
+   * a filter). cable puts before it `#version 300 es`, the precision, the
+   * inputs `v_uv`, `v_tint` and `flat int v_texture`, the output `color`,
+   * and `vec4 sampleTexture(vec2 uv)`, which reads the quad's texture:
+   * write your uniforms and `main`. The default is
+   * `void main() { color = sampleTexture(v_uv) * v_tint; }`.
+   */
+  readonly fragment?: string
+}
+
 /**
  * Room for `capacity` quads (or the triangles that fit in the same room),
  * made once: a vertex buffer, an index buffer rewritten on each flush, and
@@ -37,12 +52,9 @@ export interface Batch {
  *
  *   const sprites = batch(gpu, { capacity: 10_000, signal })
  */
-export function batch(
-  gpu: Cable,
-  options: { readonly capacity: number; readonly signal?: AbortSignal },
-): Batch {
+export function batch(gpu: Cable, options: BatchOptions): Batch {
   const units = unitsOf(gpu.gl)
-  const shader = program(gpu, shaders(units), options)
+  const shader = program(gpu, shaders(units, options.fragment), options)
   const made = buffers(gpu, shader, options.capacity)
   freeWith(gpu, options.signal, () => free(gpu.gl, made))
   const white = whitePixel(gpu, options.signal)
@@ -163,16 +175,20 @@ function addChunk(
   )
 }
 
+export interface FlushOptions {
+  /** A framebuffer to draw into; the surface when left out. */
+  readonly target?: Framebuffer
+  /** Values for the batch's own fragment shader's uniforms, by name. */
+  readonly uniforms?: Readonly<Record<string, UniformValue>>
+}
+
 /** Draws what was added, into the surface or `target`, and empties the batch. */
-export function flush(
-  source: Batch,
-  options: { readonly target?: Framebuffer } = {},
-): void {
+export function flush(source: Batch, options: FlushOptions = {}): void {
   if (source.indices === 0) return
   const { gl } = source.gpu
   aim(source.gpu, options.target)
   upload(gl, source)
-  draw(gl, source, options.target)
+  draw(gl, source, options)
   Object.assign(source, { vertices: 0, indices: 0 })
   source.textures.length = 0
 }
@@ -233,12 +249,13 @@ function upload(gl: WebGL2RenderingContext, source: Batch): void {
 function draw(
   gl: WebGL2RenderingContext,
   source: Batch,
-  target?: Framebuffer,
+  options: FlushOptions,
 ): void {
-  const { width, height } = target?.texture ?? source.gpu.surface
+  const { width, height } = options.target?.texture ?? source.gpu.surface
   gl.useProgram(source.program.handle)
   const resolution = source.program.uniforms.get('u_resolution')!
   gl.uniform2f(resolution.location, width, height)
+  setUniformValues(gl, source.program, options.uniforms ?? {})
   bindUnits(gl, source)
   gl.bindVertexArray(source.vertexArray)
   gl.drawElements(gl.TRIANGLES, source.indices, gl.UNSIGNED_INT, 0)
@@ -314,16 +331,14 @@ function free(
 
 /**
  * The batch's shaders. GLSL ES 3.00 can't pick a sampler by a varying
- * index, so the fragment shader asks each unit in turn.
+ * index, so `sampleTexture` asks each unit in turn; the fragment's own
+ * part (`main`) comes after it.
  */
-function shaders(units: number) {
-  const pick = Array.from(
-    { length: units },
-    (_, i) =>
-      `${i ? 'else ' : ''}if (t == ${i}) color = texture(u_textures[${i}], v_uv);`,
-  ).join('\n  ')
-  return { vertex: VERTEX, fragment: fragment(units, pick) }
+function shaders(units: number, own = DEFAULT_MAIN) {
+  return { vertex: VERTEX, fragment: fragmentHeader(units) + own }
 }
+
+const DEFAULT_MAIN = 'void main() { color = sampleTexture(v_uv) * v_tint; }\n'
 
 const VERTEX = `#version 300 es
 uniform vec2 u_resolution;
@@ -342,19 +357,25 @@ void main() {
   v_texture = int(a_texture + 0.5);
 }`
 
-function fragment(units: number, pick: string): string {
-  return FRAGMENT.replace('UNITS', String(units)).replace('PICK', pick)
+/** Everything before a fragment's own part: inputs, output, and the texture read. */
+function fragmentHeader(units: number): string {
+  const pick = Array.from(
+    { length: units },
+    (_, i) =>
+      `${i ? 'else ' : ''}if (v_texture == ${i}) return texture(u_textures[${i}], uv);`,
+  ).join('\n  ')
+  return HEADER.replace('UNITS', String(units)).replace('PICK', pick)
 }
 
-const FRAGMENT = `#version 300 es
+const HEADER = `#version 300 es
 precision mediump float;
 uniform sampler2D u_textures[UNITS];
 in vec2 v_uv;
 in vec4 v_tint;
 flat in int v_texture;
 out vec4 color;
-void main() {
-  int t = v_texture;
+vec4 sampleTexture(vec2 uv) {
   PICK
-  color *= v_tint;
-}`
+  return vec4(0.0);
+}
+`

@@ -1,0 +1,138 @@
+import { alignedX, wrapLines } from '../lines'
+import { COMMON, type Common } from '../nodes'
+import type { BitmapFont, Glyph } from './bitmap-font'
+
+type Color = [number, number, number, number]
+
+/** Text laid out from a bitmap font's glyphs: cheap to change every frame, sharp at any size. */
+export interface BitmapText extends Common {
+  readonly kind: 'bitmapText'
+  font: BitmapFont
+  content: string
+  /** In CSS pixels: the font's own size by default. */
+  fontSize: number
+  /** Premultiplied, as every colour: white by default. */
+  fill: Color
+  align: 'left' | 'center' | 'right'
+  wordWrap: boolean
+  wordWrapWidth: number
+  /** In CSS pixels; 0 is the font's own, scaled. */
+  lineHeight: number
+  pivot: [number, number]
+  /** Its size in CSS pixels, measured when it is drawn: read, don't set. */
+  width: number
+  height: number
+}
+
+/**
+ * Text from a `bitmapFont`, its fields and common ones in one object.
+ * A character the font doesn't have is skipped.
+ *
+ *   const score = bitmapText(digits, '1200', { fontSize: 64, fill: [1, 1, 1, 1], x: 20 })
+ */
+export function bitmapText(
+  font: BitmapFont,
+  content: string,
+  fields: Partial<Omit<BitmapText, 'kind' | 'font' | 'content'>> = {},
+): BitmapText {
+  return {
+    ...COMMON(),
+    ...DEFAULTS(font),
+    ...fields,
+    font,
+    content,
+    kind: 'bitmapText',
+  }
+}
+
+/** Its fields before any are given: the font's size, white, left, not wrapped. */
+const DEFAULTS = (font: BitmapFont) => ({
+  fontSize: font.fontSize,
+  fill: [1, 1, 1, 1] as Color,
+  align: 'left' as const,
+  wordWrap: false,
+  wordWrapWidth: 100,
+  lineHeight: 0,
+  pivot: [0, 0] as [number, number],
+  width: 0,
+  height: 0,
+})
+
+/** One glyph to draw: its rectangle in the node's pixels, and its part of the atlas. */
+export interface Placed {
+  readonly rect: [number, number, number, number]
+  readonly uv: [number, number, number, number]
+}
+
+/** Every glyph's place, and the block's size, in the node's CSS pixels. */
+export function layoutBitmap(node: BitmapText): Layout {
+  const { lines, widths, width, lineHeight, scale } = linesOf(node)
+  const pen = (i: number): Pen => {
+    const x = alignedX(node.align, widths[i]!, width)
+    return [x, i * lineHeight]
+  }
+  const glyphs = lines.flatMap((line, i) =>
+    placeLine(node, line, pen(i), scale),
+  )
+  return { glyphs, width, height: lines.length * lineHeight }
+}
+
+/** The lines, each one's width and the block's, the line height and the scale. */
+function linesOf(node: BitmapText) {
+  const scale = node.fontSize / node.font.fontSize
+  const measure = (s: string) => widthOf(node.font, s) * scale
+  const wrapAt = node.wordWrap ? node.wordWrapWidth : undefined
+  const lines = wrapLines(node.content, measure, wrapAt)
+  const widths = lines.map(measure)
+  const lineHeight = node.lineHeight || node.font.lineHeight * scale
+  return { lines, widths, width: Math.max(0, ...widths), lineHeight, scale }
+}
+
+type Pen = [number, number]
+
+/** What `layoutBitmap` gives: every glyph's place, and the block's size. */
+export interface Layout {
+  readonly glyphs: Placed[]
+  readonly width: number
+  readonly height: number
+}
+
+/** A run's width in the font's own pixels. */
+function widthOf(font: BitmapFont, run: string): number {
+  return [...run].reduce((w, c) => w + (font.glyphs[c]?.advance ?? 0), 0)
+}
+
+function placeLine(
+  node: BitmapText,
+  line: string,
+  start: [number, number],
+  scale: number,
+): Placed[] {
+  const placed: Placed[] = []
+  let x = start[0]
+  for (const character of line) {
+    const glyph = node.font.glyphs[character]
+    if (glyph && glyph.rect[2] > 0)
+      placed.push(placedGlyph(node.font, glyph, [x, start[1]], scale))
+    x += (glyph?.advance ?? 0) * scale
+  }
+  return placed
+}
+
+function placedGlyph(
+  font: BitmapFont,
+  glyph: Glyph,
+  pen: [number, number],
+  scale: number,
+): Placed {
+  const [ax, ay, w, h] = glyph.rect
+  const [left, top] = [
+    pen[0] + glyph.offset[0] * scale,
+    pen[1] + glyph.offset[1] * scale,
+  ]
+  const { width: aw, height: ah } = font.atlas
+  return {
+    rect: [left, top, left + w * scale, top + h * scale],
+    uv: [ax / aw, ay / ah, (ax + w) / aw, (ay + h) / ah],
+  }
+}

@@ -1,4 +1,5 @@
-import type { QuadBackend } from './backend'
+import { batchFor, drawActive, type Renderer } from './renderer'
+import { drawBitmapText, drawText } from './text-draw'
 import { apply, local, times, type Matrix } from './matrix'
 import type { Graphics } from './graphics'
 import type { Node } from './nodes'
@@ -6,47 +7,6 @@ import { meshesOf } from './vector/mesh'
 import { cornersOf, piecesOf, type Leaf } from './shapes'
 import { stripOf, type FlatTriangles } from './strip'
 import type { PathStrip, Triangles } from './triangles'
-
-/** What draws scenes: the backend's functions, and the batch it made once. */
-export interface Renderer {
-  readonly backend: QuadBackend<any, any, any>
-  readonly batch: unknown
-  /** Real pixels per scene pixel: the scene is written in CSS pixels. */
-  readonly resolution: number
-}
-
-export interface RendererOptions<Gpu> {
-  readonly signal: AbortSignal
-  /** The GPU library's functions, as a value: `import * as cable from '@nexoamigos/nexo/cable'`. */
-  readonly backend: QuadBackend<Gpu, any, any>
-  /** Real pixels per scene pixel: `devicePixelRatio` on a HiDPI screen (with cable's `fitCanvas`); 1 by default. */
-  readonly resolution?: number
-  /** Quads drawn per call at most: 10 000 by default. */
-  readonly capacity?: number
-}
-
-/**
- * What draws scenes on `gpu`, until `signal` aborts. island imports no GPU
- * library: the one it draws with arrives here, as a value.
- *
- *   import * as cable from '@nexoamigos/nexo/cable'
- *   const view = renderer(gpu, { signal, backend: cable })
- */
-export function renderer<Gpu>(
-  gpu: Gpu,
-  options: RendererOptions<Gpu>,
-): Renderer {
-  const { backend, signal } = options
-  const batch = backend.batch(gpu, {
-    capacity: options.capacity ?? 10_000,
-    signal,
-  })
-  return {
-    backend,
-    batch,
-    resolution: checkedResolution(options.resolution ?? 1),
-  }
-}
 
 /**
  * Draws `node` and everything in it, in order: siblings by `z`, a
@@ -61,8 +21,10 @@ export function draw(
   options: { readonly target?: unknown } = {},
 ): void {
   const r = view.resolution
+  view.target = options.target
   visit(view, node, [r, 0, 0, r, 0, 0], 1) // the scene in CSS pixels, drawn in real ones
-  view.backend.flush(view.batch, options)
+  drawActive(view)
+  view.active = null
 }
 
 function visit(
@@ -74,11 +36,28 @@ function visit(
   if (!node.visible) return
   const world = times(parent, local(node))
   const alpha = parentAlpha * node.alpha
-  if (node.kind === 'graphics') return drawGraphics(view, node, world, alpha)
-  if (node.kind === 'triangles' || node.kind === 'pathStrip')
-    return drawMesh(view, node, world, alpha)
-  if (node.kind !== 'group') return drawLeaf(view, node, world, alpha)
+  if (node.kind !== 'group')
+    return DRAWERS[node.kind](view, node as never, world, alpha)
   for (const child of byZ(node.children)) visit(view, child, world, alpha)
+}
+
+type Drawer = (
+  view: Renderer,
+  node: never,
+  world: Matrix,
+  alpha: number,
+) => void
+
+/** How each kind of leaf is drawn. */
+const DRAWERS: Record<Exclude<Node['kind'], 'group'>, Drawer> = {
+  sprite: drawLeaf,
+  tiling: drawLeaf,
+  nineSlice: drawLeaf,
+  graphics: drawGraphics,
+  triangles: drawMesh,
+  pathStrip: drawMesh,
+  text: drawText,
+  bitmapText: drawBitmapText,
 }
 
 /** Higher z later (on top); a stable sort keeps the order they were added in. */
@@ -98,7 +77,11 @@ function drawLeaf(
   const tint = [alpha, alpha, alpha, alpha] as const
   for (const { rect, uv } of piecesOf(node)) {
     const corners = cornersOf(rect, world)
-    view.backend.addQuad(view.batch, node.texture, { corners, uv, tint })
+    view.backend.addQuad(batchFor(view, 'plain'), node.texture, {
+      corners,
+      uv,
+      tint,
+    })
   }
 }
 
@@ -112,7 +95,7 @@ function drawGraphics(
   if (alpha <= 0) return
   for (const { positions, color } of meshesOf(node, scaleOf(world))) {
     const tint = color.map((c) => c * alpha) as [number, number, number, number]
-    view.backend.addTriangles(view.batch, null, {
+    view.backend.addTriangles(batchFor(view, 'plain'), null, {
       positions: moved(positions, world),
       tint,
     })
@@ -143,7 +126,7 @@ function drawMesh(
   if (positions.length === 0) return
   const tint = [alpha, alpha, alpha, alpha] as const
   const triangles = { positions: moved(positions, world), uvs, tint }
-  view.backend.addTriangles(view.batch, node.texture, triangles)
+  view.backend.addTriangles(batchFor(view, 'plain'), node.texture, triangles)
 }
 
 /** Every triangle's three points in a row: indices expanded, a path strip built. */
@@ -156,11 +139,4 @@ function flat(node: Triangles | PathStrip): FlatTriangles {
     uvs.push(node.uvs[i * 2]!, node.uvs[i * 2 + 1]!)
   }
   return { positions, uvs }
-}
-
-function checkedResolution(resolution: number): number {
-  if (Number.isFinite(resolution) && resolution > 0) return resolution
-  throw new RangeError(
-    `island: resolution is ${resolution}; it's a number above 0, such as devicePixelRatio`,
-  )
 }

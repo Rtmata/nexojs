@@ -10,10 +10,15 @@ import {
   type Texture,
 } from './index'
 
+/** The scenario before's context: ended when the next starts (browsers keep only so many). */
+let previous = new AbortController()
+
 function start(width = 8, height = 8) {
+  previous.abort()
+  previous = new AbortController()
   const canvas = document.createElement('canvas')
   Object.assign(canvas, { width, height })
-  return cable(canvas, { signal: new AbortController().signal })
+  return cable(canvas, { signal: previous.signal })
 }
 
 /** Counts drawElements calls on this context. */
@@ -117,6 +122,19 @@ const scenarios = {
       blueHalf: pixel(gpu.gl, 1, 1, 8),
       tintedGreen: pixel(gpu.gl, 6, 6, 8),
     }
+  },
+  /** A batch with its own fragment shader, reading the texture through sampleTexture and a uniform given at flush. */
+  ownFragment() {
+    const gpu = start()
+    const fragment = `uniform float u_level;
+void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
+`
+    const shaded = batch(gpu, { capacity: 4, fragment })
+    addQuad(shaded, solid(gpu, [255, 255, 255, 255]), {
+      corners: square(0, 0, 8),
+    })
+    flush(shaded, { uniforms: { u_level: 0.5 } })
+    return pixel(gpu.gl, 4, 4, 8)
   },
   /** For the eye: 4 000 quads of four colours over a 400×300 canvas, one draw call. */
   picture() {

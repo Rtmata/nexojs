@@ -51,6 +51,12 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
+    test('a batch takes its own fragment shader, and uniforms at flush', async () => {
+      const [r, g, b, a] = await play(page, 'ownFragment')
+      expect([r, g, b].every((c: number) => Math.abs(c - 128) <= 1)).toBe(true)
+      expect(a).toBe(255)
+    })
+
     test('4 000 quads in four textures are one draw call', async () => {
       expect(await play(page, 'picture')).toBe(1)
       const picture = process.env.BATCH_PICTURE // a path, to look at the picture

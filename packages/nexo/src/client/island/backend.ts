@@ -1,5 +1,5 @@
 /**
- * What island needs from a GPU library, as a value: four functions.
+ * What island needs from a GPU library, as a value: six functions.
  * cable meets it as it is (`import * as cable from '@nexoamigos/nexo/cable'`);
  * island imports none, so the scene knows no WebGL, and another backend
  * with this shape (WebGPU, one day) needs no change here. cable's own
@@ -10,7 +10,11 @@ export interface QuadBackend<
   Batch = unknown,
   Picture extends TextureLike = TextureLike,
 > {
-  batch(gpu: Gpu, options: { capacity: number; signal?: AbortSignal }): Batch
+  /** `fragment`: the batch's own fragment shader, in the backend's language (cable: GLSL ES 3.00 after its header). */
+  batch(
+    gpu: Gpu,
+    options: { capacity: number; signal?: AbortSignal; fragment?: string },
+  ): Batch
   addQuad(batch: Batch, texture: Picture, quad: Quad): void
   /** Loose triangles in the same batch, so shapes and sprites keep their order; `null` draws in the tint alone. */
   addTriangles(
@@ -20,6 +24,14 @@ export interface QuadBackend<
   ): void
   /** `target`: wherever the backend can draw instead of the surface (cable's framebuffer). */
   flush(batch: Batch, options?: { target?: unknown }): void
+  /** A texture from pixels the browser drew (text, a font atlas). */
+  texture(
+    gpu: Gpu,
+    source: TexImageSource,
+    options?: { filter?: 'nearest' | 'linear'; signal?: AbortSignal },
+  ): Picture
+  /** New pixels of the same size for a texture made by `texture`. */
+  upload(gpu: Gpu, texture: Picture, source: TexImageSource): void
 }
 
 /** What island reads of a texture: its size. cable's textures have it. */

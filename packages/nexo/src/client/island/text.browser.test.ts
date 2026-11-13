@@ -1,0 +1,56 @@
+/** island's text in real engines: browser-drawn text and signed-distance text, read back as pixels. */
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import type { Browser, Page } from 'playwright'
+import { glEngines, LAUNCH } from '../cable/gl.fixture'
+
+const entry = new URL('./text.fixture.ts', import.meta.url).pathname
+const built = await Bun.build({ entrypoints: [entry], format: 'iife' })
+if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
+const code = await built.outputs[0]!.text()
+
+const play = (page: Page, name: string) =>
+  page.evaluate((name) => (window as any).textTest[name](), name)
+
+for (const [name, launch, skip] of glEngines) {
+  describe.skipIf(skip)(`text in ${name}`, () => {
+    let browser: Browser
+    let page: Page
+
+    beforeAll(async () => {
+      browser = await launch()
+      page = await browser.newPage()
+      await page.setContent(
+        '<!doctype html><title>text</title><body style="margin:0">',
+      )
+      await page.addScriptTag({ content: code })
+    }, LAUNCH)
+    afterAll(async () => {
+      await browser?.close()
+    })
+
+    test('a text the browser draws shows its fill where its glyph is, nothing past it', async () => {
+      const { inside, outside } = await play(page, 'browserText')
+      expect(inside).toEqual([255, 0, 0, 255])
+      expect(outside).toEqual([0, 0, 0, 255])
+    })
+
+    test('a signed-distance text four times its size keeps a hard edge', async () => {
+      const { inside, outside, ramp, width } = await play(page, 'crisp')
+      expect(width).toBeGreaterThan(0)
+      expect(inside).toEqual([255, 0, 0, 255])
+      expect(outside).toEqual([0, 0, 0, 255])
+      expect(ramp).toBeLessThanOrEqual(4) // two edges, a pixel or two of fade each
+    })
+
+    test('a bitmap text over sprites takes its own batch: two draw calls', async () => {
+      expect(await play(page, 'calls')).toBe(2)
+    })
+
+    test('the text picture draws', async () => {
+      expect(await play(page, 'picture')).toBe(true)
+      const picture = process.env.TEXT_PICTURE // a path, to look at the picture
+      if (picture && name === 'chromium')
+        await page.locator('canvas').last().screenshot({ path: picture })
+    })
+  })
+}

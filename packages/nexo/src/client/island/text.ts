@@ -1,0 +1,227 @@
+import { alignedX, wrapLines } from './lines'
+import { COMMON, type Common } from './nodes'
+
+/** How a `text` looks: Pixi's `TextStyle` names; colours are CSS colours, since the browser draws it. */
+export interface TextStyle {
+  fontFamily: string
+  /** In CSS pixels. */
+  fontSize: number
+  fontWeight: string | number
+  /** A CSS colour: `'#e63946'`, `'white'`. */
+  fill: string
+  align: 'left' | 'center' | 'right'
+  /** Wraps lines at `wordWrapWidth`. */
+  wordWrap: boolean
+  wordWrapWidth: number
+  /** In CSS pixels; 0 is the font's own. */
+  lineHeight: number
+  stroke: { color: string; width: number } | null
+  /** `distance` in CSS pixels along `angle` (radians). */
+  dropShadow: {
+    color: string
+    blur: number
+    distance: number
+    angle: number
+  } | null
+}
+
+/** Text the browser draws (every script it knows, right-to-left included), shown as a texture. */
+export interface Text extends Common {
+  readonly kind: 'text'
+  content: string
+  style: TextStyle
+  /** The point that sits at x, y, from 0 to 1. */
+  pivot: [number, number]
+  /** Its size in CSS pixels, measured when it is drawn: read, don't set. */
+  width: number
+  height: number
+}
+
+/** Pixi's defaults. */
+const DEFAULT_STYLE: TextStyle = {
+  fontFamily: 'Arial',
+  fontSize: 26,
+  fontWeight: 'normal',
+  fill: 'black',
+  align: 'left',
+  wordWrap: false,
+  wordWrapWidth: 100,
+  lineHeight: 0,
+  stroke: null,
+  dropShadow: null,
+}
+
+const STYLE_KEYS = Object.keys(DEFAULT_STYLE) as (keyof TextStyle)[]
+
+/**
+ * Text drawn by the browser, its style and common fields in one object.
+ * Change `content` or `style` whenever you like: it is drawn again on the
+ * next `draw`, and only then.
+ *
+ *   const title = text('Arcade', { fontFamily: 'Inter', fontSize: 32, fill: 'white', x: 20 })
+ */
+export function text(
+  content: string,
+  options: Partial<TextStyle> &
+    Partial<Omit<Text, 'kind' | 'content' | 'style'>> = {},
+): Text {
+  const style = { ...DEFAULT_STYLE, ...pick(options, STYLE_KEYS) }
+  const leaf = { pivot: [0, 0] as [number, number], width: 0, height: 0 }
+  return {
+    ...COMMON(),
+    ...leaf,
+    ...omit(options, STYLE_KEYS),
+    content,
+    style,
+    kind: 'text',
+  }
+}
+
+function pick<T extends object>(from: T, keys: readonly string[]): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(from).filter(([k]) => keys.includes(k)),
+  ) as Partial<T>
+}
+
+function omit<T extends object>(from: T, keys: readonly string[]): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(from).filter(([k]) => !keys.includes(k)),
+  ) as Partial<T>
+}
+
+/** The CSS `font` a style draws with: `bold 26px Arial`. */
+export function fontOf(
+  style: Pick<TextStyle, 'fontFamily' | 'fontSize' | 'fontWeight'>,
+): string {
+  return `${style.fontWeight} ${style.fontSize}px ${style.fontFamily}`
+}
+
+/** The text drawn on a canvas, `resolution` real pixels per CSS pixel; its size in CSS pixels. */
+export interface Painted {
+  readonly canvas: OffscreenCanvas | HTMLCanvasElement
+  readonly width: number
+  readonly height: number
+}
+
+/** Draws the text the browser's way: lines wrapped and aligned, with stroke and shadow. */
+export function paintText(node: Text, resolution: number): Painted {
+  const ctx = context2d(1, 1)
+  ctx.font = fontOf(node.style)
+  const layout = laidOut(node, ctx)
+  const room = layout.pad * 2
+  resize(ctx, layout.width + room, layout.height + room, resolution)
+  prepare(ctx, node.style, resolution)
+  layout.lines.forEach((line, i) => drawLine(ctx, node.style, layout, line, i))
+  const [width, height] = [ctx.canvas.width, ctx.canvas.height]
+  return { canvas: ctx.canvas, ...cssSize(width, height, resolution) }
+}
+
+const cssSize = (width: number, height: number, resolution: number) => ({
+  width: width / resolution,
+  height: height / resolution,
+})
+
+/** Lines, the block they make, and the room stroke and shadow need around it. */
+function laidOut(node: Text, ctx: Context2d) {
+  const { style } = node
+  const measure = (s: string) => ctx.measureText(s).width
+  const wrapAt = style.wordWrap ? style.wordWrapWidth : undefined
+  const lines = wrapLines(node.content, measure, wrapAt)
+  const widths = lines.map(measure)
+  const { ascent, lineHeight } = lineOf(ctx, style)
+  const [width, height] = [Math.max(0, ...widths), lines.length * lineHeight]
+  return { lines, widths, width, height, lineHeight, ascent, pad: padOf(style) }
+}
+
+/** The font's ascent, and the line height: the style's, else the font's own. */
+function lineOf(ctx: Context2d, style: TextStyle) {
+  const metrics = ctx.measureText('Mg')
+  const ascent = metrics.fontBoundingBoxAscent
+  return {
+    ascent,
+    lineHeight: style.lineHeight || ascent + metrics.fontBoundingBoxDescent,
+  }
+}
+
+type Layout = ReturnType<typeof laidOut>
+
+/** Room around the block for the stroke and the shadow. */
+function padOf(style: TextStyle): number {
+  const stroke = style.stroke ? style.stroke.width / 2 : 0
+  const shadow = style.dropShadow
+    ? style.dropShadow.distance + style.dropShadow.blur
+    : 0
+  return Math.ceil(stroke + shadow)
+}
+
+function drawLine(
+  ctx: Context2d,
+  style: TextStyle,
+  layout: Layout,
+  line: string,
+  i: number,
+): void {
+  const x = layout.pad + alignedX(style.align, layout.widths[i]!, layout.width)
+  const y = layout.pad + i * layout.lineHeight + layout.ascent
+  if (style.stroke) ctx.strokeText(line, x, y)
+  ctx.fillText(line, x, y)
+}
+
+/** Font, colours and shadow on a canvas just sized (sizing clears them). */
+function prepare(ctx: Context2d, style: TextStyle, resolution: number): void {
+  ctx.scale(resolution, resolution)
+  Object.assign(ctx, {
+    font: fontOf(style),
+    fillStyle: style.fill,
+    textBaseline: 'alphabetic',
+  })
+  if (style.stroke) outline(ctx, style.stroke)
+  if (style.dropShadow) shadow(ctx, style.dropShadow, resolution)
+}
+
+function outline(
+  ctx: Context2d,
+  stroke: NonNullable<TextStyle['stroke']>,
+): void {
+  Object.assign(ctx, {
+    strokeStyle: stroke.color,
+    lineWidth: stroke.width,
+    lineJoin: 'round',
+  })
+}
+
+/** The shadow's offset and blur are not scaled with the canvas: in real pixels. */
+function shadow(
+  ctx: Context2d,
+  s: NonNullable<TextStyle['dropShadow']>,
+  resolution: number,
+): void {
+  ctx.shadowColor = s.color
+  ctx.shadowBlur = s.blur * resolution
+  ctx.shadowOffsetX = Math.cos(s.angle) * s.distance * resolution
+  ctx.shadowOffsetY = Math.sin(s.angle) * s.distance * resolution
+}
+
+export type Context2d =
+  OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D
+
+/** A 2D canvas: offscreen where the browser has it (a worker too), else one of the page. */
+export function context2d(width: number, height: number): Context2d {
+  if (typeof OffscreenCanvas !== 'undefined')
+    return new OffscreenCanvas(width, height).getContext('2d')!
+  const canvas = Object.assign(document.createElement('canvas'), {
+    width,
+    height,
+  })
+  return canvas.getContext('2d')!
+}
+
+function resize(
+  ctx: Context2d,
+  width: number,
+  height: number,
+  resolution: number,
+): void {
+  ctx.canvas.width = Math.max(1, Math.ceil(width * resolution))
+  ctx.canvas.height = Math.max(1, Math.ceil(height * resolution))
+}

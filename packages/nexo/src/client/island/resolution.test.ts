@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import type { QuadBackend } from './backend'
-import { draw, renderer } from './draw'
+import { draw } from './draw'
+import { renderer } from './renderer'
 import { group, sprite } from './nodes'
 import { add } from './tree'
 
@@ -12,6 +13,8 @@ function recording() {
     addQuad: (_b, _t, quad) => void corners.push([...quad.corners]),
     addTriangles: () => {},
     flush: () => {},
+    texture: () => ({ width: 1, height: 1 }),
+    upload: () => {},
   }
   return { backend, corners }
 }

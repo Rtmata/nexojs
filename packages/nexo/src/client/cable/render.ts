@@ -71,9 +71,18 @@ function bindAttributes(gl: WebGL2RenderingContext, draw: Draw): void {
   }
 }
 
+/** Sets each value on `program`'s uniform of that name; an unknown name throws, naming those it has. */
+export function setUniformValues(
+  gl: WebGL2RenderingContext,
+  program: Program,
+  values: Readonly<Record<string, UniformValue>>,
+): void {
+  for (const [name, value] of Object.entries(values))
+    writeUniform(gl, known(program.uniforms, name, 'uniform'), value)
+}
+
 function setUniforms(gl: WebGL2RenderingContext, draw: Draw): void {
-  for (const [name, value] of Object.entries(draw.uniforms ?? {}))
-    writeUniform(gl, known(draw.program.uniforms, name, 'uniform'), value)
+  setUniformValues(gl, draw.program, draw.uniforms ?? {})
 }
 
 /** Each texture in its own unit, the sampler told which. */

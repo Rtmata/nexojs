@@ -8,8 +8,11 @@
  */
 import { chromium, firefox, webkit, type Browser } from 'playwright'
 
+/** Without a display: given one (Chromium's), Firefox leaves the software path and loses contexts. */
+const { DISPLAY: _display, ...headless } = process.env
+
 const SOFTWARE_GL = {
-  env: { ...process.env, LIBGL_ALWAYS_SOFTWARE: '1', MOZ_WEBGL_FORCE_EGL: '1' },
+  env: { ...headless, LIBGL_ALWAYS_SOFTWARE: '1', MOZ_WEBGL_FORCE_EGL: '1' },
   firefoxUserPrefs: { 'webgl.force-enabled': true, 'gfx.blocklist.all': -1 },
 }
 

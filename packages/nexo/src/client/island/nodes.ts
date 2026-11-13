@@ -1,5 +1,7 @@
 import type { TextureLike } from './backend'
 import type { Graphics } from './graphics'
+import type { BitmapText } from './font/bitmap-text'
+import type { Text } from './text'
 import type { PathStrip, Triangles } from './triangles'
 import type { Placement } from './matrix'
 
@@ -59,7 +61,15 @@ export interface NineSlice extends Leaf {
 }
 
 export type Node =
-  Group | Sprite | Tiling | NineSlice | Graphics | Triangles | PathStrip
+  | Group
+  | Sprite
+  | Tiling
+  | NineSlice
+  | Graphics
+  | Triangles
+  | PathStrip
+  | Text
+  | BitmapText
 
 export const COMMON = (): Common => ({
   x: 0,
