@@ -1,0 +1,147 @@
+/** island's assets in real engines, served by the test at http://assets.test. */
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from 'bun:test'
+import type { Browser, Page, Route } from 'playwright'
+import { glEngines, LAUNCH } from '../cable/gl.fixture'
+
+const entry = new URL('./assets.fixture.ts', import.meta.url).pathname
+const built = await Bun.build({ entrypoints: [entry], format: 'iife' })
+if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
+const code = await built.outputs[0]!.text()
+
+const png = (base64: string) => ({
+  contentType: 'image/png',
+  body: Buffer.from(base64, 'base64'),
+})
+const json = (value: unknown) => ({
+  contentType: 'application/json',
+  body: JSON.stringify(value),
+})
+
+/** 1×1 red at alpha 128, and 2×1 red then blue, made byte by byte. */
+const HALF_RED =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DQAAAEgQGALFXOsAAAAABJRU5ErkJggg=='
+const STRIP =
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGP4z8AAQv8BD/kD/YURmXYAAAAASUVORK5CYII='
+const frame = (x: number) => ({ frame: { x, y: 0, w: 1, h: 1 } })
+
+const FILES: Record<string, { contentType: string; body: string | Buffer }> = {
+  '/': {
+    contentType: 'text/html',
+    body: '<!doctype html><title>assets</title>',
+  },
+  '/half-red.png': png(HALF_RED),
+  '/strip.png': png(STRIP),
+  '/sheets/hash.json': json({
+    frames: { red: frame(0), blue: frame(1) },
+    meta: { image: '../strip.png' },
+  }),
+  '/sheets/list.json': json({
+    frames: [{ filename: 'blue', ...frame(1) }],
+    meta: { image: '../strip.png' },
+  }),
+  '/sheets/rotated.json': json({
+    frames: { red: { ...frame(0), rotated: true } },
+    meta: { image: '../strip.png' },
+  }),
+}
+
+let fetches: Record<string, number> = {}
+
+function serve(route: Route) {
+  const path = new URL(route.request().url()).pathname
+  fetches[path] = (fetches[path] ?? 0) + 1
+  const file = FILES[path]
+  return file
+    ? route.fulfill({ status: 200, ...file })
+    : route.fulfill({ status: 404, body: '' })
+}
+
+const play = (page: Page, name: string) =>
+  page.evaluate((name) => (window as any).assetsTest[name](), name)
+
+for (const [name, launch, skip] of glEngines) {
+  describe.skipIf(skip)(`assets in ${name}`, () => {
+    let browser: Browser
+    let page: Page
+
+    beforeAll(async () => {
+      browser = await launch()
+      page = await browser.newPage()
+      await page.route('http://assets.test/**', serve)
+      await page.goto('http://assets.test/')
+      await page.addScriptTag({ content: code })
+    }, LAUNCH)
+    beforeEach(() => {
+      fetches = {}
+    })
+    afterAll(async () => {
+      await browser?.close()
+    })
+
+    test('loadImage decodes with alpha premultiplied: half-transparent red over black is half red', async () => {
+      const { size, px } = await play(page, 'premultiplied')
+      expect(size).toEqual([1, 1])
+      expect(Math.abs(px[0] - 128)).toBeLessThanOrEqual(2)
+      expect(px.slice(1)).toEqual([0, 0, 255])
+    })
+
+    test('the same URL in one cache is the same bitmap, fetched once', async () => {
+      expect(await play(page, 'cached')).toBe(true)
+      expect(fetches['/strip.png']).toBe(1)
+    })
+
+    test("a caller giving up doesn't cancel another caller's load", async () => {
+      expect(await play(page, 'callerAbort')).toEqual(['AbortError', 2])
+    })
+
+    test('aborting the cache closes its images', async () => {
+      expect(await play(page, 'cacheAbort')).toEqual([2, 0])
+    })
+
+    test('an atlas in either form, its image found next to it', async () => {
+      expect(await play(page, 'atlases')).toEqual({
+        hash: { red: [0, 0, 1, 1], blue: [1, 0, 1, 1] },
+        list: { blue: [1, 0, 1, 1] },
+        image: 2,
+      })
+    })
+
+    test('a rotated frame is refused', async () => {
+      expect(await play(page, 'rotated')).toBe(
+        `island: http://assets.test/sheets/rotated.json's frame "red" is rotated; pack the atlas without rotation`,
+      )
+    })
+
+    test('a missing file says what answered', async () => {
+      expect(await play(page, 'missing')).toBe(
+        'island: /missing.png answered 404',
+      )
+    })
+
+    test('upload changes what a texture shows; another size is refused', async () => {
+      expect(await play(page, 'uploaded')).toEqual({
+        before: [255, 0, 0, 255],
+        after: [0, 255, 0, 255],
+        refused:
+          'cable: upload got 2×2 pixels for a 1×1 texture; make a new texture for another size',
+      })
+    })
+
+    // Only Chromium: a page-made test video needs MediaRecorder to give a webm
+    // each engine can play back; WebKit and Firefox headless don't, reliably.
+    test.if(name === 'chromium')(
+      'a video loads and its frame uploads',
+      async () => {
+        expect(await play(page, 'video')).toEqual([8, 8, 8])
+      },
+      15_000,
+    )
+  })
+}

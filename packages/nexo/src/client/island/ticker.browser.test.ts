@@ -41,8 +41,11 @@ for (const [name, engine] of engines) {
       const ticks: number[] = await page.evaluate(() => (window as any).ticks)
       expect(ticks.length).toBeGreaterThanOrEqual(5)
       expect(ticks.slice(1).every((dt) => dt > 0 && dt <= 40)).toBe(true)
-      await page.evaluate(() => (window as any).stop.abort())
-      const before = ticks.length
+      const before: number = await page.evaluate(() => {
+        const w = window as any
+        w.stop.abort() // stopped and counted in one step: no frame can slip in between
+        return w.ticks.length
+      })
       await clock.advance(100)
       expect(await page.evaluate(() => (window as any).ticks.length)).toBe(
         before,

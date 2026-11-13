@@ -78,7 +78,7 @@ function isSource(
   return Object.getPrototypeOf(source) !== Object.prototype
 }
 
-function sizeOf(source: Parameters<typeof texture>[1]): {
+export function sizeOf(source: Parameters<typeof texture>[1]): {
   width: number
   height: number
 } {
