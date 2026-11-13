@@ -79,6 +79,8 @@ export const COMMON = (): Common => ({
   rotation: 0,
   scaleX: 1,
   scaleY: 1,
+  originX: 0,
+  originY: 0,
   alpha: 1,
   visible: true,
   zIndex: 0,

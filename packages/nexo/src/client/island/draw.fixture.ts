@@ -111,6 +111,21 @@ const solid = (gpu: any, rgba: number[]) =>
     draw(view, stage)
     return { wide: pixel(gpu.gl, 3, 10), tallGone: pixel(gpu.gl, 10, 3) }
   },
+  /** A group turned a quarter around its origin: its strip stands up there, not at the group's corner. */
+  aroundOrigin() {
+    const { gpu, view } = start()
+    const fleet = group({ x: 2, y: 2, originX: 4, originY: 1 })
+    fleet.rotation = Math.PI / 2
+    add(
+      fleet,
+      sprite(solid(gpu, [0, 255, 0, 255]), { width: 8, height: 2 }),
+      life,
+    )
+    const stage = group()
+    add(stage, fleet, life)
+    draw(view, stage)
+    return { standing: pixel(gpu.gl, 6, 6), lyingGone: pixel(gpu.gl, 9, 3) }
+  },
 }
 
 /** A 2×1 texture, red then blue, nearest. */

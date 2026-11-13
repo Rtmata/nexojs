@@ -24,6 +24,12 @@ export interface Placement {
   rotation: number
   scaleX: number
   scaleY: number
+  /**
+   * The point it turns and scales around, in its own units, without
+   * moving it (Pixi's `origin`): 0, 0 by default. 3D adds `originZ`.
+   */
+  originX: number
+  originY: number
 }
 
 /**

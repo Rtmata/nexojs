@@ -44,3 +44,11 @@ test('scale stretches from the node, before it moves', () => {
     1, 0, 21, 0, 21, 60, 1, 60,
   ])
 })
+
+test('origin: turned and scaled around it, the node stays put', () => {
+  const ship = sprite(texture, { x: 100, y: 50, originX: 5, originY: 10 })
+  ship.rotation = Math.PI
+  expect(round(cornersOf(piecesOf(ship)[0]!.rect, local(ship)))).toEqual([
+    110, 70, 100, 70, 100, 50, 110, 50,
+  ])
+})

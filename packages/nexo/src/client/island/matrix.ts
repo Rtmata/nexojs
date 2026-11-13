@@ -8,10 +8,16 @@ export type Matrix = readonly [number, number, number, number, number, number]
 
 export const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0]
 
-/** The node's own transform: scale, then rotate, then move. */
-export function local({ x, y, rotation, scaleX, scaleY }: Placement): Matrix {
+/**
+ * The node's own transform: scale and turn around its origin, then move.
+ * The origin stays where it would be unturned: at (x + originX, y + originY).
+ */
+export function local(placement: Placement): Matrix {
+  const { x, y, rotation, scaleX, scaleY } = placement
+  const { originX: ox, originY: oy } = placement
   const [cos, sin] = [Math.cos(rotation), Math.sin(rotation)]
-  return [cos * scaleX, sin * scaleX, -sin * scaleY, cos * scaleY, x, y]
+  const [a, b, c, d] = [cos * scaleX, sin * scaleX, -sin * scaleY, cos * scaleY]
+  return [a, b, c, d, x + ox - (a * ox + c * oy), y + oy - (b * ox + d * oy)]
 }
 
 /** `child` seen through `parent`: the parent's transform applied after the child's. */

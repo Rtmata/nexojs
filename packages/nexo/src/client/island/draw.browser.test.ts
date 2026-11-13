@@ -82,5 +82,12 @@ for (const [name, launch, skip] of glEngines) {
         tallGone: [0, 0, 0, 255],
       })
     })
+
+    test('a group turns around its origin and stays where it is', async () => {
+      expect(await play(page, 'aroundOrigin')).toEqual({
+        standing: [0, 255, 0, 255],
+        lyingGone: [0, 0, 0, 255],
+      })
+    })
   })
 }
