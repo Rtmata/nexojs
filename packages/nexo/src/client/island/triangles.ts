@@ -7,6 +7,9 @@ export interface Grid {
   readonly rows: number
 }
 
+/** A bendable's size: its area and how many cells across and down. */
+type GridSize = { width: number; height: number; columns: number; rows: number }
+
 /**
  * Own triangles with a texture, as plain data in the node's pixels.
  * `positions` may change every frame (waves, a flag); `indices`, when
@@ -40,11 +43,19 @@ export interface PathStrip extends Common {
  */
 export function triangles(
   texture: TextureLike,
-  data: Data,
-  fields: Partial<Common> = {},
+  options: Data & Partial<Common>,
 ): Triangles {
-  checkData(data)
-  return { ...COMMON(), ...fields, ...data, kind: 'triangles', texture }
+  const { positions, uvs, indices, ...fields } = options
+  checkData({ positions, uvs, indices })
+  return {
+    ...COMMON(),
+    ...fields,
+    positions,
+    uvs,
+    indices,
+    kind: 'triangles',
+    texture,
+  }
 }
 
 /**
@@ -56,9 +67,10 @@ export function triangles(
  */
 export function bendable(
   texture: TextureLike,
-  size: { width: number; height: number; columns: number; rows: number },
-  fields: Partial<Common> = {},
+  options: GridSize & Partial<Common>,
 ): Triangles {
+  const { width, height, columns, rows, ...fields } = options
+  const size = { width, height, columns, rows }
   const grid = checkedGrid(size)
   const made = { ...gridPoints(size, grid), indices: gridIndices(grid) }
   return { ...COMMON(), ...fields, ...made, grid, kind: 'triangles', texture }

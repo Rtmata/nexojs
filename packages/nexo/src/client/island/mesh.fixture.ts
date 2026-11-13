@@ -117,11 +117,14 @@ function checker(gpu: any, size = 2) {
       rows: 16,
     })
     pinCorners(card, [20, 30, 150, 15, 160, 170, 10, 140])
-    const flag = bendable(
-      checker(gpu, 4),
-      { width: 130, height: 80, columns: 20, rows: 10 },
-      { x: 190, y: 20 },
-    )
+    const flag = bendable(checker(gpu, 4), {
+      width: 130,
+      height: 80,
+      columns: 20,
+      rows: 10,
+      x: 190,
+      y: 20,
+    })
     for (let i = 0; i < flag.positions.length; i += 2)
       flag.positions[i + 1]! += Math.sin(flag.positions[i]! / 18) * 8
     const ribbonPoints = Array.from({ length: 40 }, (_, i) => [
