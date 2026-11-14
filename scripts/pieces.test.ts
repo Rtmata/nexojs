@@ -40,6 +40,7 @@ const CASES: [module: string, piece: string, name: string][] = [
   ['client/island/index.ts', 'client/island/pieces/text.ts', 'bitmapText'],
   ['client/island/index.ts', 'client/island/pieces/graphics.ts', 'graphics'],
   ['client/island/index.ts', 'client/island/pieces/mesh.ts', 'bendable'],
+  ['client/island/index.ts', 'client/island/pieces/particles.ts', 'particles'],
   ['client/line/index.ts', 'client/line/pieces/ticker.ts', 'ticker'],
   ['client/line/index.ts', 'client/line/pieces/assets.ts', 'loadImage'],
   ['client/line/index.ts', 'client/line/pieces/tree.ts', 'add'],

@@ -10,6 +10,7 @@ import { filtered, poolOf, type BasicBlend, type SoftMask } from './filtered'
 import { framingOf } from './pixel-perfect'
 import type { StencilStep } from './backend'
 import { drawBitmapText, drawText } from './text-draw'
+import { drawParticles } from './particles-draw'
 import { apply, local, times, type Matrix } from './matrix'
 import type { Graphics } from './graphics'
 import type { BlendMode, Mask, Node } from './nodes'
@@ -185,6 +186,7 @@ const DRAWERS: Record<Exclude<Node['kind'], 'group'>, Drawer> = {
   pathStrip: drawMesh,
   text: drawText,
   bitmapText: drawBitmapText,
+  particles: drawParticles,
 }
 
 /** Higher zIndex later (on top); a stable sort keeps the order they were added in. */

@@ -7,6 +7,7 @@ import type {
 } from '../line/nodes'
 import type { Graphics } from './graphics'
 import type { BitmapText } from './font/bitmap-text'
+import type { Particles } from './particles'
 import type { Text } from './text'
 import type { PathStrip, Triangles } from './triangles'
 
@@ -74,6 +75,7 @@ export type Node =
   | PathStrip
   | Text
   | BitmapText
+  | Particles
 
 export const COMMON = (): Common => ({
   x: 0,

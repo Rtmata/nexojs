@@ -4,6 +4,7 @@ import type { BitmapFont } from './font/bitmap-font'
 import { bitmapText } from './font/bitmap-text'
 import { graphics } from './graphics'
 import { group, nineSlice, sprite, tiling } from './nodes'
+import { particles } from './particles'
 import { text } from './text'
 import { alongPath, bendable, triangles } from './triangles'
 
@@ -24,6 +25,7 @@ keepsLineContract(
     alongPath: () => alongPath(box, [0, 0, 10, 0]),
     text: () => text('a'),
     bitmapText: () => bitmapText(font, 'a'),
+    particles: () => particles(box, { capacity: 4 }),
   },
   () => group(),
 )
