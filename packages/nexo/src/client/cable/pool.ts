@@ -6,7 +6,7 @@ import type { Size } from './pass'
 export interface Pool {
   readonly gpu: Cable
   readonly signal: AbortSignal
-  /** The ones given back, by size. */
+  /** The ones given back, by size and whether antialiased. */
   readonly free: Map<string, Framebuffer[]>
   /** What frees each one alone, when the surface changes size. */
   readonly lives: WeakMap<Framebuffer, AbortController>
@@ -38,32 +38,41 @@ export function pool(
  * next power of two, or the surface's when that is smaller and enough.
  * So few sizes are ever made. What is in it is whatever was drawn last:
  * clear it. When the surface changes size, the ones waiting are freed.
+ * `antialias` lends an antialiased one (`resolve` it before reading),
+ * kept apart from the others.
  *
  *   const pass = borrow(spare, { width: 300, height: 200 }) // 512 × 256
  */
-export function borrow(from: Pool, size: Size): Framebuffer {
+export function borrow(
+  from: Pool,
+  size: Size,
+  options: { readonly antialias?: boolean } = {},
+): Framebuffer {
   forgetIfResized(from)
   const fitted = fittedSize(size, from.gpu.surface)
-  return from.free.get(keyOf(fitted))?.pop() ?? made(from, fitted)
+  const antialias = options.antialias ?? false
+  const waiting = from.free.get(keyOf(fitted, antialias))?.pop()
+  return waiting ?? made(from, fitted, antialias)
 }
 
 /** Gives `target` back for the next `borrow` that fits it. */
 export function giveBack(to: Pool, target: Framebuffer): void {
-  const key = keyOf(target.texture)
+  const key = keyOf(target.texture, target.multisampled !== null)
   to.free.set(key, [...(to.free.get(key) ?? []), target])
 }
 
-function made(from: Pool, size: Size): Framebuffer {
+function made(from: Pool, size: Size, antialias: boolean): Framebuffer {
   const life = new AbortController()
   const signal = AbortSignal.any([from.signal, life.signal])
-  const target = framebuffer(from.gpu, size, { signal })
+  const target = framebuffer(from.gpu, size, { antialias, signal })
   from.lives.set(target, life)
   return target
 }
 
 /** The surface changed size: the framebuffers waiting were fitted to the old one. */
 function forgetIfResized(from: Pool): void {
-  const surface = keyOf(from.gpu.surface)
+  const { width, height } = from.gpu.surface
+  const surface = `${width}×${height}`
   if (surface === from.surface) return
   for (const waiting of from.free.values())
     for (const target of waiting) from.lives.get(target)?.abort()
@@ -84,4 +93,5 @@ function fitted(side: number, surface: number): number {
   return side <= surface ? Math.min(power, surface) : power
 }
 
-const keyOf = (size: Size) => `${size.width}×${size.height}`
+const keyOf = (size: Size, antialias: boolean) =>
+  `${size.width}×${size.height}${antialias ? ' antialiased' : ''}`

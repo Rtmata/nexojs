@@ -117,13 +117,14 @@ function drawFiltered(
   soft: SoftMask | null,
 ): void {
   const [backend, pool] = [view.backend, poolOf(view)]
-  const content = drawnInto(view, job.size, (lent) => {
+  const room = { size: job.size, antialias: filters.some((f) => f.antialias) }
+  const content = drawnInto(view, room, (lent) => {
     if (view.grid) view.grid = gridIn(view.grid, job, lent)
     inside(view, placed(job, lent), 'normal')
   })
-  // the soft mask's node, drawn the same way over the same area: its picture lines up with the node's
+  // the soft mask's node, drawn the same way over the same area: its picture lines up with the node's, its edges as smooth
   const mask = soft
-    ? drawnInto(view, job.size, (lent) => {
+    ? drawnInto(view, room, (lent) => {
         if (view.grid) view.grid = gridIn(view.grid, job, lent)
         soft.draw(view, placed(job, lent), 'normal')
       })
@@ -179,19 +180,25 @@ function withSamplers(
   return { ...plan, passes }
 }
 
-/** The node drawn alone into a borrowed, cleared target, its own masks starting over. */
+/**
+ * The node drawn alone into a borrowed, cleared target, its own masks
+ * starting over. Antialiased when one of its filters asks: drawn
+ * multisampled, then resolved so the passes read smooth edges.
+ */
 function drawnInto(
   view: Drawing,
-  size: Size,
+  room: { readonly size: Size; readonly antialias: boolean },
   draw: (lent: Target) => void,
 ): Target {
   drawActive(view)
   const { target, level, inverted, grid } = view
-  const content = view.backend.borrow(poolOf(view), size)
+  const { size, antialias } = room
+  const content = view.backend.borrow(poolOf(view), size, { antialias })
   view.backend.clear(view.gpu, [0, 0, 0, 0], { target: content })
   Object.assign(view, { target: content, level: 0, inverted: 0, active: null })
   draw(content)
   drawActive(view)
+  if (antialias) view.backend.resolve(view.gpu, content)
   Object.assign(view, { target, level, inverted, grid, active: null })
   return content
 }

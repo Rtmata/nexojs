@@ -162,7 +162,11 @@ export interface Filter<T extends TextureLike = TextureLike> {
   enabled: boolean
   /** How the filtered node mixes with what's below: `inherit` takes the node's. */
   blendMode: BlendMode
-  /** Smooths the edges drawn into the filter's texture. */
+  /**
+   * Smooths the edges drawn into the filter's texture, multisampled as
+   * the surface's own `antialias`: one of a node's filters asking is
+   * enough. Off by default: pixel art stays sharp, and it costs memory.
+   */
   antialias: boolean
   /** Only the part on the screen (or framebuffer) is filtered. */
   clipToViewport: boolean

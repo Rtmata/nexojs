@@ -13,6 +13,7 @@ export const WITHOUT_GPU_FILTERS = {
     texture: { ...size },
   }),
   giveBack: () => {},
+  resolve: () => {},
   clear: () => {},
   targetSize: () => ({ width: 100, height: 100 }),
   applyFilters: () => {},

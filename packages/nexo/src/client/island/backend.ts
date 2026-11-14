@@ -49,8 +49,15 @@ export interface QuadBackend<
   readonly SDF_FRAGMENT: string
   /** Room to draw a filtered node into: a pool of targets, lent and given back (island only hands it back: its shape is the backend's). */
   pool(gpu: Gpu, options: { signal: AbortSignal }): any
-  borrow(pool: any, size: { width: number; height: number }): Target
+  /** `antialias`: draws into it are smoothed, and `resolve` must turn them into its texture before it is read. */
+  borrow(
+    pool: any,
+    size: { width: number; height: number },
+    options?: { antialias?: boolean },
+  ): Target
   giveBack(pool: any, target: Target): void
+  /** Smooths what was drawn into an antialiased target into its texture. */
+  resolve(gpu: Gpu, target: Target): void
   /** Fills a target (or the surface) with one premultiplied colour, its masks emptied. */
   clear(
     gpu: Gpu,

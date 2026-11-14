@@ -1,9 +1,18 @@
 /** island's filters drawn with cable, pixels read back (y from the top). */
 import * as cable from '../cable/index'
 import { clear, framebuffer, texture } from '../cable/index'
-import { alpha, filter } from '../glass/index'
+import { alpha, filter, passthrough } from '../glass/index'
 import { add } from '../line/index'
-import { draw, fill, graphics, group, rect, renderer, sprite } from './index'
+import {
+  draw,
+  fill,
+  graphics,
+  group,
+  poly,
+  rect,
+  renderer,
+  sprite,
+} from './index'
 
 const life = { signal: new AbortController().signal }
 
@@ -31,12 +40,13 @@ out vec4 finalColor;
 `
 
 /** Each colour to its opposite, alpha kept. */
-const invert = () =>
+const invert = (options = {}) =>
   filter({
     fragment: `${HEAD}void main() {
   vec4 c = texture(uTexture, vTextureCoord);
   finalColor = vec4(c.a - c.rgb, c.a);
 }`,
+    ...options,
   })
 
 /** What's drawn, moved 4 pixels right: it needs the padding to show. */
@@ -77,8 +87,25 @@ const red = (gpu: any, fields = {}) =>
     draw(view, node)
     return [pixel(gpu.gl, 14, 10)[0], pixel(gpu.gl, 9, 10)[0]]
   },
+  /**
+   * A white triangle's slanted edge on black, through a passthrough
+   * filter: how many pixels are grey (between black and white), and how
+   * many samples a pixel can have here (0 or 1: no multisampling).
+   */
+  edge(antialias: boolean) {
+    const { gpu, view } = start()
+    const slope = graphics({ filters: [passthrough({ antialias })] })
+    poly(slope, [0, 0, 20, 0, 0, 13])
+    fill(slope, [1, 1, 1, 1])
+    draw(view, slope)
+    const all = new Uint8Array(20 * 20 * 4)
+    gpu.gl.readPixels(0, 0, 20, 20, gpu.gl.RGBA, gpu.gl.UNSIGNED_BYTE, all)
+    const reds = all.filter((_, i) => i % 4 === 0)
+    const grey = reds.filter((red) => red > 20 && red < 235).length
+    return { grey, samples: gpu.gl.getParameter(gpu.gl.MAX_SAMPLES) }
+  },
   /** A mask cuts the filtered node: the left half shows, inverted. */
-  masked() {
+  masked(antialias = false) {
     const { gpu, view } = start()
     const half = graphics()
     rect(half, 0, 0, 10, 20)
@@ -88,7 +115,7 @@ const red = (gpu: any, fields = {}) =>
       y: 0,
       width: 20,
       height: 20,
-      filters: [invert()],
+      filters: [invert({ antialias })],
       mask: { node: half },
     })
     draw(view, node)

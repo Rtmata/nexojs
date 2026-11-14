@@ -6,75 +6,124 @@ import { texture, type ScaleMode, type Texture } from './texture'
 export interface Framebuffer {
   readonly handle: WebGLFramebuffer
   readonly texture: Texture
+  /**
+   * Where draws go instead when it is antialiased: a multisampled twin,
+   * smoothed into `texture` by `resolve`. `null` when it is not.
+   */
+  readonly multisampled: WebGLFramebuffer | null
 }
 
 /**
  * An empty texture to draw into instead of the surface: a pass of a
  * filter, a cached layer. Freed with the context, or with `signal`.
+ * `antialias` smooths the edges drawn into it, as the surface's own
+ * option does: draws go to a multisampled twin (4 samples, or fewer if
+ * the GPU has fewer), and `resolve` turns them into the texture.
  *
  *   const pass = framebuffer(gpu, { width: 320, height: 240 })
  *   render(gpu, { …, target: pass })
  */
 export function framebuffer(
   gpu: Cable,
-  size: { readonly width: number; readonly height: number },
+  size: Size,
   options: {
     readonly scaleMode?: ScaleMode
+    readonly antialias?: boolean
     readonly signal?: AbortSignal
   } = {},
 ): Framebuffer {
   const { gl } = gpu
+  const { FRAMEBUFFER: F, COLOR_ATTACHMENT0, STENCIL_ATTACHMENT: STENCIL } = gl
   const color = texture(gpu, size, options)
   const handle = gl.createFramebuffer()!
-  const stencil = stencilFor(gl, size)
-  attach(gl, handle, color, stencil)
-  freeWith(gpu, options.signal, () => free(gl, handle, stencil))
-  return { handle, texture: color }
-}
-
-function attach(
-  gl: WebGL2RenderingContext,
-  handle: WebGLFramebuffer,
-  color: Texture,
-  stencil: WebGLRenderbuffer,
-): void {
-  const { FRAMEBUFFER: F, COLOR_ATTACHMENT0, TEXTURE_2D, RENDERBUFFER } = gl
-  gl.bindFramebuffer(F, handle)
-  gl.framebufferTexture2D(F, COLOR_ATTACHMENT0, TEXTURE_2D, color.handle, 0)
-  gl.framebufferRenderbuffer(F, gl.STENCIL_ATTACHMENT, RENDERBUFFER, stencil)
+  const samples = options.antialias
+    ? Math.min(4, gl.getParameter(gl.MAX_SAMPLES))
+    : 0
+  const stencil = renderbuffer(gl, gl.STENCIL_INDEX8, size, samples) // masks work when drawing into it
+  const renderbuffers = [stencil]
+  {
+    // the texture, read after: drawn into too, unless a multisampled twin is
+    gl.bindFramebuffer(F, handle)
+    gl.framebufferTexture2D(
+      F,
+      COLOR_ATTACHMENT0,
+      gl.TEXTURE_2D,
+      color.handle,
+      0,
+    )
+    if (!options.antialias)
+      gl.framebufferRenderbuffer(F, STENCIL, gl.RENDERBUFFER, stencil)
+  }
+  const multisampled = options.antialias ? gl.createFramebuffer()! : null
+  if (multisampled) {
+    // the twin draws go to, its colour and stencil with the same samples
+    const samplesColor = renderbuffer(gl, gl.RGBA8, size, samples)
+    gl.bindFramebuffer(F, multisampled)
+    gl.framebufferRenderbuffer(
+      F,
+      COLOR_ATTACHMENT0,
+      gl.RENDERBUFFER,
+      samplesColor,
+    )
+    gl.framebufferRenderbuffer(F, STENCIL, gl.RENDERBUFFER, stencil)
+    renderbuffers.push(samplesColor)
+  }
   gl.bindFramebuffer(F, null)
+  freeWith(gpu, options.signal, () => {
+    for (const each of [handle, multisampled]) gl.deleteFramebuffer(each)
+    for (const each of renderbuffers) gl.deleteRenderbuffer(each)
+  })
+  return { handle, texture: color, multisampled }
 }
 
-/** A stencil the framebuffer's size, so masks work when drawing into it. */
-function stencilFor(
+type Size = { readonly width: number; readonly height: number }
+
+/** Room for `size` pixels of `format`, `samples` each (0: one, not multisampled). */
+function renderbuffer(
   gl: WebGL2RenderingContext,
-  size: { width: number; height: number },
+  format: GLenum,
+  size: Size,
+  samples: number,
 ): WebGLRenderbuffer {
-  const stencil = gl.createRenderbuffer()!
-  gl.bindRenderbuffer(gl.RENDERBUFFER, stencil)
-  gl.renderbufferStorage(
+  const { width, height } = size
+  const room = gl.createRenderbuffer()!
+  gl.bindRenderbuffer(gl.RENDERBUFFER, room)
+  gl.renderbufferStorageMultisample(
     gl.RENDERBUFFER,
-    gl.STENCIL_INDEX8,
-    size.width,
-    size.height,
+    samples,
+    format,
+    width,
+    height,
   )
   gl.bindRenderbuffer(gl.RENDERBUFFER, null)
-  return stencil
+  return room
 }
 
-function free(
-  gl: WebGL2RenderingContext,
-  handle: WebGLFramebuffer,
-  stencil: WebGLRenderbuffer,
-): void {
-  gl.deleteFramebuffer(handle)
-  gl.deleteRenderbuffer(stencil)
+/**
+ * Smooths what was drawn into an antialiased framebuffer into its
+ * texture, each pixel the average of its samples: call it after drawing
+ * and before the texture is read (a filter's passes, a sprite).
+ *
+ *   resolve(gpu, layer)
+ */
+export function resolve(gpu: Cable, target: Framebuffer): void {
+  const { gl } = gpu
+  if (!target.multisampled) throw new Error(NOT_ANTIALIASED)
+  const { width: w, height: h } = target.texture
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target.multisampled)
+  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, target.handle)
+  gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST) // same size: each pixel its own samples' average
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null)
 }
 
-/** Points drawing at a framebuffer, or the surface when none, sized to it. */
+const NOT_ANTIALIASED =
+  'cable: resolve: this framebuffer is not antialiased, its texture is already what was drawn; make it with framebuffer(gpu, size, { antialias: true }) to smooth its edges'
+
+/** Points drawing at a framebuffer (its multisampled twin, if antialiased), or the surface when none, sized to it. */
 export function aim(gpu: Cable, target: Framebuffer | undefined): void {
   const { gl, surface } = gpu
-  gl.bindFramebuffer(gl.FRAMEBUFFER, target?.handle ?? null)
+  const drawn = target ? (target.multisampled ?? target.handle) : null
+  gl.bindFramebuffer(gl.FRAMEBUFFER, drawn)
   const { width, height } = target?.texture ?? surface
   gl.viewport(0, 0, width, height)
 }
@@ -107,8 +156,9 @@ export interface CopyOptions {
  * a texture, as Pixi's `copyToTexture`: what is already drawn below a
  * node, for a blend mode that mixes with it. Through `copyTexSubImage2D`,
  * which reads an antialiased surface too (`blitFramebuffer` can't in
- * Chromium and WebKit). Pixels of `rect` past the edge are left as the
- * texture had them. Same size only: a copy doesn't scale.
+ * Chromium and WebKit). An antialiased framebuffer is resolved first:
+ * its samples can't be copied. Pixels of `rect` past the edge are left
+ * as the texture had them. Same size only: a copy doesn't scale.
  *
  *   copyToTexture(gpu, { rect: { x: 10, y: 10, width: 64, height: 64 }, destination: back.texture })
  */
@@ -116,6 +166,7 @@ export function copyToTexture(gpu: Cable, options: CopyOptions): void {
   const { gl } = gpu
   const { x, y, width, height } = options.rect
   const fromBottom = targetSize(gpu, options.source).height - y - height // the source's rows run bottom up
+  if (options.source?.multisampled) resolve(gpu, options.source)
   gl.bindFramebuffer(gl.FRAMEBUFFER, options.source?.handle ?? null)
   gl.bindTexture(gl.TEXTURE_2D, options.destination.handle)
   gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, x, fromBottom, width, height)

@@ -52,6 +52,20 @@ for (const [name, launch, skip] of glEngines) {
       expect(await play(page, 'masked')).toEqual([CYAN, BLACK])
     })
 
+    test('a filter with antialias smooths the edges drawn into it', async () => {
+      const smooth = await play(page, 'edge', true)
+      if (smooth.samples < 2) {
+        console.warn(
+          `${name} gives no multisampling here (MAX_SAMPLES ${smooth.samples}): its smooth edge is not checked`,
+        )
+      } else expect(smooth.grey).toBeGreaterThan(5)
+      expect((await play(page, 'edge', false)).grey).toBe(0) // without it, every pixel is in or out
+    })
+
+    test("an antialiased filter's node is still cut by its mask", async () => {
+      expect(await play(page, 'masked', true)).toEqual([CYAN, BLACK])
+    })
+
     test('the alpha filter fades a group as one picture', async () => {
       const [single, overlap] = await play(page, 'flattened')
       expect([near(single, 128), near(overlap, 128)]).toEqual([true, true])
