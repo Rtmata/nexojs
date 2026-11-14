@@ -1,0 +1,26 @@
+/** The `color-matrix` piece: colours through a 5 × 4 matrix, as Pixi's `ColorMatrixFilter`, and its helpers. */
+export {
+  blackAndWhite,
+  brightness,
+  browni,
+  colorMatrix,
+  colorTone,
+  contrast,
+  desaturate,
+  grayscale,
+  hue,
+  kodachrome,
+  lsd,
+  negative,
+  night,
+  polaroid,
+  predator,
+  reset,
+  saturate,
+  sepia,
+  technicolor,
+  tint,
+  toBGR,
+  vintage,
+} from '../color-matrix'
+export type { ColorMatrixFilter, ColorMatrixOptions } from '../color-matrix'

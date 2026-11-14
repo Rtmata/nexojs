@@ -1,0 +1,161 @@
+/** glass's filters drawn by island with cable, pixels read back (y from the top). */
+import * as cable from '../cable/index'
+import { clear, texture } from '../cable/index'
+import { draw, group, renderer, sprite } from '../island/index'
+import { add } from '../line/index'
+import {
+  blur,
+  colorMatrix,
+  displacement,
+  grayscale,
+  negative,
+  noise,
+  sepia,
+} from './index'
+
+const life = { signal: new AbortController().signal }
+
+function start(width = 30, height = 30) {
+  const canvas = document.createElement('canvas')
+  Object.assign(canvas, { width, height })
+  const gpu = cable.cable(canvas, { signal: new AbortController().signal })
+  clear(gpu, [0, 0, 0, 1])
+  return { gpu, view: renderer(gpu, { ...life, backend: cable }) }
+}
+
+/** One pixel, y from the top. */
+function pixel(gl: WebGL2RenderingContext, x: number, y: number) {
+  const out = new Uint8Array(4)
+  gl.readPixels(
+    x,
+    gl.drawingBufferHeight - 1 - y,
+    1,
+    1,
+    gl.RGBA,
+    gl.UNSIGNED_BYTE,
+    out,
+  )
+  return [...out]
+}
+
+/** Opaque pixels from a function of x and y. */
+function image(
+  gpu: any,
+  width: number,
+  height: number,
+  rgb: (x: number, y: number) => number[],
+) {
+  const data = new Uint8ClampedArray(width * height * 4)
+  for (let i = 0; i < width * height; i++)
+    data.set([...rgb(i % width, Math.floor(i / width)), 255], i * 4)
+  return texture(gpu, new ImageData(data, width, height), {
+    scaleMode: 'nearest',
+  })
+}
+
+const solid = (gpu: any, rgb: number[]) => image(gpu, 1, 1, () => rgb)
+
+/** A 20 × 20 sprite at 5, 5 through `filters`, drawn alone. */
+function drawn(texture: any, filters: any[]) {
+  return sprite(texture, { x: 5, y: 5, width: 20, height: 20, filters })
+}
+
+/** Steps of 12 along x (or y), so a move of 4 pixels shows as a step of 48. */
+const ramp = (gpu: any, along: 'x' | 'y') =>
+  image(gpu, 20, 20, (x, y) => {
+    const step = (along === 'x' ? x : y) * 12
+    return [step, 255 - step, 128]
+  })
+
+/** One row (or column) of the sprite's middle, red only. */
+function line(gl: WebGL2RenderingContext, along: 'x' | 'y') {
+  const at = Array.from({ length: 12 }, (_, i) => 9 + i)
+  return at.map((i) => (along === 'x' ? pixel(gl, i, 15) : pixel(gl, 15, i))[0])
+}
+
+;(window as any).glassTest = {
+  /** A white square's left edge, blurred: a pixel 1 and one 4 outside it. */
+  blurred(strength: number) {
+    const { gpu, view } = start()
+    draw(
+      view,
+      sprite(solid(gpu, [255, 255, 255]), {
+        x: 10,
+        y: 10,
+        width: 10,
+        height: 10,
+        filters: [blur({ strength })],
+      }),
+    )
+    return [pixel(gpu.gl, 9, 15)[0], pixel(gpu.gl, 6, 15)[0]]
+  },
+  /** Pure red through a colour matrix helper. */
+  matrixed(helper: 'grayscale' | 'negative') {
+    const { gpu, view } = start()
+    const film = colorMatrix()
+    if (helper === 'grayscale') grayscale(film, 0.5)
+    else negative(film)
+    draw(view, drawn(solid(gpu, [255, 0, 0]), [film]))
+    return pixel(gpu.gl, 15, 15)
+  },
+  /** A ramp's middle row (or column), plain and through a flat map of `rgb` with scale 8. */
+  displaced(rgb: number[], along: 'x' | 'y') {
+    const { gpu, view } = start()
+    const map = sprite(solid(gpu, rgb), { width: 20, height: 20 })
+    draw(view, drawn(ramp(gpu, along), []))
+    const plain = line(gpu.gl, along)
+    draw(view, drawn(ramp(gpu, along), [displacement({ map, scale: 8 })]))
+    return [plain, line(gpu.gl, along)]
+  },
+  /** A ramp's middle row, plain and with grain of `amount`. */
+  grained(amount: number) {
+    const { gpu, view } = start()
+    draw(view, drawn(ramp(gpu, 'x'), []))
+    const plain = line(gpu.gl, 'x')
+    draw(view, drawn(ramp(gpu, 'x'), [noise({ amount, seed: 0.7 })]))
+    return [plain, line(gpu.gl, 'x')]
+  },
+  /** For a person to look at: plain, blur, grayscale, sepia, displacement, noise. */
+  picture() {
+    const { gpu, view } = start(6 * 70 + 10, 80)
+    const stage = group()
+    const colourful = image(gpu, 60, 60, (x, y) => [
+      x * 4,
+      y * 4,
+      (x + y) % 20 < 10 ? 255 : 40,
+    ])
+    const waves = image(gpu, 60, 60, (x, y) => [
+      128 + 127 * Math.sin(y / 3),
+      128 + 127 * Math.sin(x / 4),
+      0,
+    ])
+    const [grey, brown] = [colorMatrix(), colorMatrix()]
+    grayscale(grey, 1 / 3)
+    sepia(brown)
+    const ripple = displacement({ map: sprite(waves), scale: 12 })
+    const filters = [
+      [],
+      [blur({ strength: 4 })],
+      [grey],
+      [brown],
+      [ripple],
+      [noise({ amount: 0.4, seed: 0.3 })],
+    ]
+    filters.forEach((f, i) =>
+      add(
+        stage,
+        sprite(colourful, {
+          x: 10 + i * 70,
+          y: 10,
+          width: 60,
+          height: 60,
+          filters: f,
+        }),
+        life,
+      ),
+    )
+    draw(view, stage)
+    document.body.append(gpu.surface as HTMLCanvasElement)
+    return true
+  },
+}

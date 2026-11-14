@@ -6,5 +6,9 @@
  * them. Nothing acts on import.
  */
 export * from './pieces/alpha'
+export * from './pieces/blur'
+export * from './pieces/color-matrix'
+export * from './pieces/displacement'
 export * from './pieces/filter'
+export * from './pieces/noise'
 export * from './pieces/passthrough'

@@ -44,6 +44,14 @@ const CASES: [module: string, piece: string, name: string][] = [
   ['client/line/index.ts', 'client/line/pieces/assets.ts', 'loadImage'],
   ['client/line/index.ts', 'client/line/pieces/tree.ts', 'add'],
   ['client/glass/index.ts', 'client/glass/pieces/alpha.ts', 'alpha'],
+  ['client/glass/index.ts', 'client/glass/pieces/blur.ts', 'blur'],
+  ['client/glass/index.ts', 'client/glass/pieces/color-matrix.ts', 'sepia'],
+  [
+    'client/glass/index.ts',
+    'client/glass/pieces/displacement.ts',
+    'displacement',
+  ],
+  ['client/glass/index.ts', 'client/glass/pieces/noise.ts', 'noise'],
   [
     'client/cable/index.ts',
     'client/cable/pieces/apply-filters.ts',
