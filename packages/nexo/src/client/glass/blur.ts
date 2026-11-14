@@ -51,7 +51,7 @@ function settingsOf(options: BlurOptions): FilterOptions {
 function make(soft: BlurFilter): FilterPlan {
   const x = soft.strengthX ?? soft.strength
   const y = soft.strengthY ?? soft.strength
-  const passes = [...direction(soft, x, true), ...direction(soft, y, false)]
+  const passes = blurPasses([x, y], soft.quality, soft.kernelSize)
   const padding = soft.repeatEdgePixels
     ? 0
     : Math.max(Math.abs(x), Math.abs(y)) * 2
@@ -59,16 +59,38 @@ function make(soft: BlurFilter): FilterPlan {
 }
 
 /**
+ * The blur's passes, across then down, for `[x, y]` strengths: `bloom`
+ * and `backdropBlur` blur with them too.
+ *
+ *   blurPasses([8, 8], 4, 5) // 8 passes, 4 each way
+ */
+export function blurPasses(
+  [x, y]: readonly [number, number],
+  quality: number,
+  kernelSize: number,
+): FilterPass[] {
+  return [
+    ...direction(x, quality, kernelSize, true),
+    ...direction(y, quality, kernelSize, false),
+  ]
+}
+
+/**
  * One direction's passes, none at strength 0. Gaussian blurs add up by
  * their variances, so with each pass half the last the first is
  * `strength / √(1 + ½² + ¼² …)` and together they spread `strength`.
  */
-function direction(soft: BlurFilter, strength: number, horizontal: boolean) {
+function direction(
+  strength: number,
+  quality: number,
+  kernelSize: number,
+  horizontal: boolean,
+) {
   if (strength === 0) return []
-  const count = Math.max(1, Math.ceil(soft.quality))
+  const count = Math.max(1, Math.ceil(quality))
   const factors = Array.from({ length: count }, (_, i) => 0.5 ** i)
   const first = strength / Math.hypot(...factors)
-  const shaders = shadersOf(soft.kernelSize, horizontal)
+  const shaders = shadersOf(kernelSize, horizontal)
   return factors.map((f): FilterPass => ({
     ...shaders,
     uniforms: { uStrength: first * f },

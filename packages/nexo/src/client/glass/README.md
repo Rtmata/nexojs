@@ -77,18 +77,18 @@ glass imports no other module's code; its filters have line's `Filter` shape (`i
 
 ## Your own filters
 
-`filter({ fragment, vertex, uniforms, samplers, padding, …options })` makes a filter from one fragment shader; `filter({ passes: [...] })` from several, run one after another. Shaders are written as Pixi's: GLSL ES 3.00, reading `uTexture` at `vTextureCoord` and writing `finalColor`. Each pass also gets Pixi's `uInputSize`, `uInputPixel`, `uInputClamp`, `uOutputFrame` and `uOutputTexture`. `padding` is the room around the node the filter spreads into, in scene pixels.
+`filter({ fragment, vertex, uniforms, samplers, padding, …options })` makes a filter from one fragment shader; `filter({ passes: [...] })` from several, run one after another. Shaders are written as Pixi's: GLSL ES 3.00, reading `uTexture` at `vTextureCoord` and writing `finalColor`. Each pass also gets Pixi's `uInputSize`, `uInputPixel`, `uInputClamp`, `uOutputFrame` and `uOutputTexture`, and, when it declares it, `uFilterInput`: what the filter received before its first pass, so a later pass can lay the node back over what the earlier ones drew (Pixi keeps that input inside a filter's `apply()`; the name is provisional). `padding` is the room around the node the filter spreads into, in scene pixels.
 
 ## The filters
 
-| Kind                | Filters                                                                                                                                                                        |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Basic               | `alpha` (the node faded as one flat picture), `passthrough`                                                                                                                    |
-| Blur                | `blur` (Pixi's Gaussian: `strength`, `strengthX`, `strengthY`, `quality`, `kernelSize`, `repeatEdgePixels`), `kawaseBlur`, `motionBlur`, `radialBlur`, `zoomBlur`, `tiltShift` |
-| Colour              | `colorMatrix`, `adjustment`, `hslAdjustment`, `luma`, `colorOverlay`, `colorReplace`, `multiColorReplace`, `colorMap`, `colorGradient`, `simpleLightmap`                       |
-| Distortion          | `displacement`, `bulgePinch`, `twist`, `shockwave`, `reflection`, `rgbSplit`, `glitch`                                                                                         |
-| Light and edges     | `glow`, `outline`, `bevel`, `emboss`, `dropShadow`, `godray`, `convolution`                                                                                                    |
-| Texture and screens | `crt`, `oldFilm`, `noise`, `simplexNoise`, `pixelate`, `dot`, `crossHatch`, `ascii`, `fxaa`                                                                                    |
+| Kind                | Filters                                                                                                                                                                                        |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Basic               | `alpha` (the node faded as one flat picture), `passthrough`                                                                                                                                    |
+| Blur                | `blur` (Pixi's Gaussian: `strength`, `strengthX`, `strengthY`, `quality`, `kernelSize`, `repeatEdgePixels`), `kawaseBlur`, `motionBlur`, `radialBlur`, `zoomBlur`, `tiltShift`, `backdropBlur` |
+| Colour              | `colorMatrix`, `adjustment`, `hslAdjustment`, `luma`, `colorOverlay`, `colorReplace`, `multiColorReplace`, `colorMap`, `colorGradient`, `simpleLightmap`                                       |
+| Distortion          | `displacement`, `bulgePinch`, `twist`, `shockwave`, `reflection`, `rgbSplit`, `glitch`                                                                                                         |
+| Light and edges     | `glow`, `bloom`, `advancedBloom`, `outline`, `bevel`, `emboss`, `dropShadow`, `godray`, `convolution`                                                                                          |
+| Texture and screens | `crt`, `oldFilm`, `noise`, `simplexNoise`, `pixelate`, `dot`, `crossHatch`, `ascii`, `fxaa`                                                                                                    |
 
 Each has pixi-filters' (or Pixi's) defaults and shaders, and a doc comment with an example. A few work differently:
 
@@ -96,6 +96,7 @@ Each has pixi-filters' (or Pixi's) defaults and shaders, and a doc comment with 
 - **`displacement({ map, scale })`**: `map` is a sprite placed in the filtered node's own space, as a mask is, and never drawn itself. Move it and the ripples drift; turn the node and the push turns with it.
 - **`crt` and `noise`** move nothing by themselves: advance `time` and `seed` in your ticker. A CRT whose `seed` stays at its default 0 shows flat grain, as pixi-filters'.
 - **`luma()`** is pixi-filters' `GrayscaleFilter`; `colorMatrix`'s `grayscale(film, scale)` helper is Pixi's, a grey you can mix or fade.
+- **`bloom`, `advancedBloom` and `backdropBlur`** have no padding, as pixi-filters': the glow and the frost stay inside the node's box. `backdropBlur` turns `backdrop` on and needs see-through parts in the node to show what is behind; it can't run at a filter `resolution` below the renderer's (a backdrop copy can't scale).
 - **Colours** in `tint`, `colorTone` and the pixi-filters ports take a CSS colour or `0xRRGGBB`. Points are `[x, y]` tuples (no `centerX` aliases); sizes are in filter pixels.
 
 ## In a worker
@@ -104,9 +105,9 @@ Filters are plain data and shader text: they run wherever island and cable run, 
 
 ## Known limits
 
-- **Not ported yet: `bloom`, `advancedBloom`, `backdropBlur`.** They, and pixi-filters' `dropShadow` drawn with its node, need a pass to read the filter's original input, and a pass reads only the one before it. `dropShadow` works with `shadowOnly: true` (the default throws, saying so): draw the node again over the one with the shadow. A way to give every pass the original input is waiting for the user's decision.
+- **One pass more than pixi-filters** in `bloom`, `backdropBlur` and `dropShadow`: pixi-filters mixes in a pass's blend mode or blurs its back texture directly; here a pass of its own does it, reading `uFilterInput` (or `uBackTexture`). The picture is the same.
 - **Effects that need depth** (SSAO, depth of field, motion blur from velocities) come with the 3D phase.
-- **Provisional names:** `luma` (beside `colorMatrix`'s `grayscale`), `refreshGlitch` and `shuffleGlitch` (Pixi's `refresh()` and `shuffle()`), `GlitchFillMode`, `ColorStop`.
+- **Provisional names:** `uFilterInput`, `luma` (beside `colorMatrix`'s `grayscale`), `refreshGlitch` and `shuffleGlitch` (Pixi's `refresh()` and `shuffle()`), `GlitchFillMode`, `ColorStop`.
 - `colorGradient` takes its stops as values, with no CSS-gradient string; `simpleLightmap` and `colorMap` need their texture.
 - Blend modes are line's and island's: their formulas follow the W3C spec, not Pixi's.
 

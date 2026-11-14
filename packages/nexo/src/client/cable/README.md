@@ -82,9 +82,9 @@ cable imports no other module's code; it takes a few types from line (`FilterPla
 ## Framebuffers and passes
 
 - `framebuffer(gpu, size, { scaleMode, antialias, signal })` is a texture to draw into instead of the surface, then read like any other. With `antialias`, draws go to a multisampled twin, and `resolve(gpu, target)` turns them into the texture before it is read.
-- `pass(gpu, { fragment, vertex, input, target, area, uniforms, samplers })` draws a texture through a fragment shader written as Pixi writes one: it reads `uTexture` at `vTextureCoord` and writes `finalColor`, and gets Pixi's `uInputSize`, `uInputPixel`, `uInputClamp`, `uOutputFrame`, `uOutputTexture`.
+- `pass(gpu, { fragment, vertex, input, filterInput, target, area, uniforms, samplers })` draws a texture through a fragment shader written as Pixi writes one: it reads `uTexture` at `vTextureCoord` and writes `finalColor`, and gets Pixi's `uInputSize`, `uInputPixel`, `uInputClamp`, `uOutputFrame`, `uOutputTexture`. The reserved samplers `uTexture`, `uFilterInput` and `uBackTexture` are bound only when the shader declares them; any other sampler or uniform it lacks throws.
 - `pool(gpu, { signal })`, `borrow(pool, size, { antialias })` and `giveBack(pool, target)` lend framebuffers, each side the next power of two (as Pixi's `TexturePool`), so a filter doesn't make new ones every frame.
-- `applyFilters(gpu, plans, { input, target, pool, area })` runs every pass of every filter's plan, each reading what the last one drew.
+- `applyFilters(gpu, plans, { input, target, pool, area })` runs every pass of every filter's plan, each reading what the last one drew. Every pass of a plan can also read what that filter received, before its first pass, as `uFilterInput` (provisional name): a bloom adds the node back over its blur.
 - `copyToTexture(gpu, { source, rect, destination })` copies what is already drawn (for a blend mode that mixes with it). Same size only: a copy doesn't scale.
 - `upscale(gpu, { input, area, target, rect, filterMode })` draws a small picture bigger, `retroAA` or `point`: the last step of a pixel-perfect scene.
 - `targetSize(gpu, target)` is the size draws go into, in real pixels.
@@ -128,7 +128,7 @@ WebKit on Linux (and Safari before 17) gives a worker's `OffscreenCanvas` no Web
 
 - WebGL2 only. There is no Canvas 2D fallback and no WebGPU backend yet; WebGPU is planned when Linux and WebKitGTK ship it by default.
 - Provisional names, not yet approved: `resolve`, `Framebuffer.multisampled` and the `antialias` option of `framebuffer` and `borrow`; `MASK_FRAGMENT` and the `cable/mask` piece.
-- A filter needing the filter's original input in a later pass (bloom, advanced bloom, backdrop blur, a drop shadow drawn with its node) has no way to read it yet: see glass.
+- `uFilterInput` is read at `vTextureCoord`, so it is meant to be the size of the pass's input: island always lends them so; calling `applyFilters` yourself with an `input` of another size than the pool lends makes later passes read it misplaced.
 
 ## Why it works this way
 

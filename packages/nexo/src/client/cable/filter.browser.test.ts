@@ -53,6 +53,14 @@ for (const [name, launch, skip] of glEngines) {
       expect(await play(page, 'passes')).toEqual(await play(page, 'chained'))
     })
 
+    test('a pass declaring uFilterInput reads what its filter received, after other passes changed it', async () => {
+      expect(await play(page, 'received')).toEqual([RED, BLUE])
+      expect(await play(page, 'receivedAfter')).toEqual([
+        RED,
+        [255, 0, 255, 255],
+      ])
+    })
+
     test('with no plans, the input is copied', async () => {
       expect(await play(page, 'disabled')).toEqual([RED, BLUE])
     })

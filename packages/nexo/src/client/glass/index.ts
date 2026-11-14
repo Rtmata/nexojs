@@ -6,9 +6,12 @@
  * them. Nothing acts on import.
  */
 export * from './pieces/adjustment'
+export * from './pieces/advanced-bloom'
 export * from './pieces/alpha'
 export * from './pieces/ascii'
+export * from './pieces/backdrop-blur'
 export * from './pieces/bevel'
+export * from './pieces/bloom'
 export * from './pieces/blur'
 export * from './pieces/bulge-pinch'
 export * from './pieces/color-gradient'

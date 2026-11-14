@@ -41,9 +41,11 @@ test('changing a field changes the next make', () => {
   expect(plan.padding).toBe(10 + 6 * 2 + 2 * 4)
 })
 
-test('with the node drawn over its shadow it throws, saying what to do', () => {
+test('by default the node is drawn over its shadow, read as uFilterInput: one pass more', () => {
   const shadow = dropShadow()
-  expect(() => shadow.make(shadow)).toThrow(
-    "glass: dropShadow can't draw the node over its shadow yet",
-  )
+  const passes = shadow.make(shadow).passes
+  expect(passes).toHaveLength(1 + 3 + 1)
+  expect(passes.at(-1)!.fragment).toContain('uniform sampler2D uFilterInput;')
+  shadow.shadowOnly = true
+  expect(shadow.make(shadow).passes).toHaveLength(1 + 3)
 })

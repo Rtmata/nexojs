@@ -11,7 +11,7 @@ export interface DropShadowFilter extends Filter {
   color: number | string
   /** How dark the shadow is, 0 to 1: 0.5 by default. */
   alpha: number
-  /** The shadow alone, without the node: false by default (see `dropShadow`). */
+  /** The shadow alone, without the node: false by default. */
   shadowOnly: boolean
   /** How far the shadow's blur spreads (a Kawase blur's `strength`): 2 by default. */
   blur: number
@@ -37,16 +37,12 @@ export interface DropShadowOptions extends FilterOptions {
 /**
  * A soft shadow under the node, as pixi-filters' `DropShadowFilter`
  * (its defaults, its shaders): the node's shape in `color`, moved by
- * `offset` and blurred with `kawaseBlur`'s passes.
+ * `offset` and blurred with `kawaseBlur`'s passes, then the node over
+ * it (unless `shadowOnly`).
  *
- * pixi-filters then draws the node itself over its shadow, reading the
- * filter's input again; a glass pass reads only the pass before it, so
- * for now only `shadowOnly: true` draws (the default throws, saying
- * so): draw the node again above the one with the shadow.
- *
- *   const shadow = dropShadow({ shadowOnly: true, offset: [6, 6] })
- *   add(card, sprite(art, { filters: [shadow] }), { signal })
- *   add(card, sprite(art), { signal }) // the node, over its shadow
+ *   const shadow = dropShadow({ offset: [6, 6], alpha: 0.4 })
+ *   card.filters = [shadow]
+ *   shadow.blur = 4 // softer on the next draw
  */
 export function dropShadow(options: DropShadowOptions = {}): DropShadowFilter {
   const { offset = [4, 4], color = 0, alpha = 0.5, ...rest } = options
@@ -65,11 +61,12 @@ export function dropShadow(options: DropShadowOptions = {}): DropShadowFilter {
 }
 
 /**
- * The shadow pass, then the blur's; the padding as pixi-filters works it
- * out: the larger offset, twice the blur and four pixels per pass.
+ * The shadow pass, the blur's, then the node over them (`uFilterInput`,
+ * what the filter received), as pixi-filters' base pass draws it; the
+ * padding as pixi-filters works it out: the larger offset, twice the
+ * blur and four pixels per pass.
  */
 function make(shadow: DropShadowFilter): FilterPlan {
-  if (!shadow.shadowOnly) throw new Error(OVER_SHADOW)
   const kernels = shadow.kernels ?? kernelsOf(shadow.blur, shadow.quality)
   const [blur, passCount] = shadow.kernels
     ? [Math.max(...kernels), kernels.length]
@@ -83,13 +80,11 @@ function make(shadow: DropShadowFilter): FilterPlan {
   const passes = [
     { fragment: DROP_SHADOW, uniforms },
     ...kawasePasses(kernels, shadow.pixelSize, false),
+    ...(shadow.shadowOnly ? [] : [{ fragment: OVER }]),
   ]
   const padding = Math.max(Math.abs(x), Math.abs(y)) + blur * 2 + passCount * 4
   return { passes, padding }
 }
-
-const OVER_SHADOW =
-  "glass: dropShadow can't draw the node over its shadow yet (a pass reads only the pass before it, not the filter's input): set shadowOnly to true and draw the node again above it"
 
 /**
  * pixi-filters' drop shadow fragment: the node's alpha read `uOffset`
@@ -108,4 +103,14 @@ void main(void) {
   color.rgb = uColor.rgb * color.a;
   color *= uAlpha;
   finalColor = color;
+}`
+
+/** The node over its shadow, premultiplied as Pixi's normal blend: the shadow shows where the node doesn't cover it. */
+const OVER = `in vec2 vTextureCoord;
+out vec4 finalColor;
+uniform sampler2D uTexture;
+uniform sampler2D uFilterInput;
+void main(void) {
+  vec4 node = texture(uFilterInput, vTextureCoord);
+  finalColor = node + texture(uTexture, vTextureCoord) * (1.0 - node.a);
 }`

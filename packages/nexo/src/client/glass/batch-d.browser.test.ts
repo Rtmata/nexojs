@@ -1,0 +1,84 @@
+/** Batch d of glass's filters in real engines, those that read the filter's own input (`uFilterInput`): each does its job, as pixi-filters' does. */
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import type { Browser, Page } from 'playwright'
+import { glEngines, LAUNCH } from '../cable/gl.fixture'
+
+const entry = new URL('./batch-d.fixture.ts', import.meta.url).pathname
+const built = await Bun.build({ entrypoints: [entry], format: 'iife' })
+if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
+const code = await built.outputs[0]!.text()
+
+const play = (page: Page, name: string, ...args: unknown[]) =>
+  page.evaluate(
+    ([name, args]) =>
+      (window as any).glassTest[name as string](...(args as unknown[])),
+    [name, args] as const,
+  )
+
+for (const [name, launch, skip] of glEngines) {
+  describe.skipIf(skip)(`glass filters, batch d, in ${name}`, () => {
+    let browser: Browser
+    let page: Page
+
+    beforeAll(async () => {
+      browser = await launch()
+      page = await browser.newPage()
+      await page.setContent(
+        '<!doctype html><title>glass</title><body style="margin:0">',
+      )
+      await page.addScriptTag({ content: code })
+    }, LAUNCH)
+    afterAll(async () => {
+      await browser?.close()
+    })
+
+    test('bloom brightens the dark beside a bright shape more than far from it', async () => {
+      const [[near, far], [nearBloom, farBloom]] = await play(
+        page,
+        'bloomed',
+        'bloom',
+      )
+      expect(nearBloom - near).toBeGreaterThan(20)
+      expect(nearBloom - near).toBeGreaterThan(farBloom - far)
+    })
+
+    test('advancedBloom brightens beside a bright shape; it leaves a dark sprite under its threshold as it is', async () => {
+      const [[near, far], [nearBloom, farBloom]] = await play(
+        page,
+        'bloomed',
+        'advancedBloom',
+      )
+      expect(nearBloom - near).toBeGreaterThan(5)
+      expect(nearBloom - near).toBeGreaterThan(farBloom - far)
+      expect(await play(page, 'darkAdvancedBloom')).toEqual([60, 80, 40, 255])
+    })
+
+    test('backdropBlur turns a hard edge behind the node into a ramp; the node stays sharp', async () => {
+      const plain: number[][] = await play(page, 'frosted', false)
+      const frosted: number[][] = await play(page, 'frosted', true)
+      const between = (row: number[][]) =>
+        row.filter(([r]) => r! > 5 && r! < 185).length
+      expect(between(plain)).toBe(0)
+      expect(between(frosted)).toBeGreaterThan(3)
+      expect(frosted.slice(0, 3)).toEqual(Array(3).fill([255, 0, 0, 255]))
+      const [r, g] = frosted[3]!
+      expect(r).toBe(g) // no red past the stripe: only the backdrop's grey
+    })
+
+    test("dropShadow draws the node's own colour over its shadow; shadowOnly leaves the node out", async () => {
+      const [inside, shadow, before] = await play(page, 'shadowed', false)
+      expect(inside).toEqual([255, 0, 0, 255])
+      expect(shadow[1]).toBeGreaterThan(100)
+      expect(before[1]).toBeLessThan(20)
+      const [alone] = await play(page, 'shadowed', true)
+      expect(alone[0]).toBe(0)
+    })
+
+    test('the batch d picture draws', async () => {
+      expect(await play(page, 'picture')).toBe(true)
+      const picture = process.env.BATCH_D_PICTURE // a path, to look at the picture
+      if (picture && name === 'chromium')
+        await page.locator('canvas').last().screenshot({ path: picture })
+    })
+  })
+}

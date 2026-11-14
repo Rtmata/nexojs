@@ -48,6 +48,17 @@ const CASES: [module: string, piece: string, name: string][] = [
   ['client/glass/index.ts', 'client/glass/pieces/adjustment.ts', 'adjustment'],
   ['client/glass/index.ts', 'client/glass/pieces/ascii.ts', 'ascii'],
   ['client/glass/index.ts', 'client/glass/pieces/bevel.ts', 'bevel'],
+  ['client/glass/index.ts', 'client/glass/pieces/bloom.ts', 'bloom'],
+  [
+    'client/glass/index.ts',
+    'client/glass/pieces/advanced-bloom.ts',
+    'advancedBloom',
+  ],
+  [
+    'client/glass/index.ts',
+    'client/glass/pieces/backdrop-blur.ts',
+    'backdropBlur',
+  ],
   ['client/glass/index.ts', 'client/glass/pieces/bulge-pinch.ts', 'bulgePinch'],
   [
     'client/glass/index.ts',

@@ -19,7 +19,10 @@ export interface ApplyFiltersOptions {
 /**
  * Every pass of every filter's plan (what each filter's `make` gave), in
  * order, each reading what the last one drew: `input` first, `target`
- * last. With none, `input` is copied as it is.
+ * last. Every pass of a plan also gets what that filter received, as
+ * `uFilterInput` when its shader declares it: a bloom adds the node back
+ * over its blur, a drop shadow draws it over its shadow. With no passes,
+ * `input` is copied as it is.
  *
  *   applyFilters(gpu, plans, { input: scene, target: out, pool: spare })
  */
@@ -28,12 +31,24 @@ export function applyFilters(
   plans: readonly FilterPlan<Texture>[],
   options: ApplyFiltersOptions,
 ): void {
-  const steps = plans.flatMap(stepsOf)
-  const all = steps.length > 0 ? steps : [COPY]
-  all.reduce((source, step, i) => {
-    const out = i === all.length - 1 ? options.target : null
-    return run(gpu, step, source, out, options)
-  }, options.input)
+  const filters = plans.map(stepsOf).filter((steps) => steps.length > 0)
+  const all = filters.length > 0 ? filters : [[COPY]]
+  const last = all.at(-1)!.at(-1)!
+  const area = options.area ?? options.input.texture
+  let source = options.input
+  for (const steps of all) {
+    const received = source // kept until the filter's last pass: any of them may read it
+    for (const step of steps) {
+      const target = step === last ? options.target : borrow(options.pool, area)
+      clear(gpu, [0, 0, 0, 0], { target })
+      const textures = { input: source.texture, filterInput: received.texture }
+      pass(gpu, { ...step, ...textures, target, area })
+      if (source !== options.input && source !== received)
+        giveBack(options.pool, source)
+      source = target
+    }
+    if (received !== options.input) giveBack(options.pool, received)
+  }
 }
 
 type Step = FilterPlan<Texture>['passes'][number]
@@ -44,22 +59,6 @@ function stepsOf(plan: FilterPlan<Texture>): Step[] {
     ...p,
     uniforms: { ...plan.uniforms, ...p.uniforms },
   }))
-}
-
-/** One pass from `source` into `out` (or a borrowed one); a borrowed `source` goes back. */
-function run(
-  gpu: Cable,
-  step: Step,
-  source: Framebuffer,
-  out: Framebuffer | null,
-  options: ApplyFiltersOptions,
-): Framebuffer {
-  const area = options.area ?? options.input.texture
-  const target = out ?? borrow(options.pool, area)
-  clear(gpu, [0, 0, 0, 0], { target })
-  pass(gpu, { ...step, input: source.texture, target, area })
-  if (source !== options.input) giveBack(options.pool, source)
-  return target
 }
 
 const COPY: Step = {

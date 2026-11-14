@@ -21,6 +21,13 @@ export interface PassOptions {
   /** Its own vertex shader, as Pixi's blur has; Pixi's default filter vertex otherwise. Headed as `fragment` is. */
   readonly vertex?: string
   readonly input: Texture
+  /**
+   * What the filter this pass belongs to received, before its first pass:
+   * a shader that declares `uFilterInput` reads it there (a bloom adds
+   * the node back over its blur). `input` when left out: a pass alone is
+   * its own filter. Read at `vTextureCoord`, so it is `input`'s size.
+   */
+  readonly filterInput?: Texture
   /** A framebuffer to draw into; the surface when left out. */
   readonly target?: Framebuffer
   /**
@@ -39,7 +46,9 @@ export interface PassOptions {
  * `uInputSize` and `uInputPixel` (`[width, height, 1 / width,
  * 1 / height]` of the whole input), `uInputClamp` (the last texture
  * coordinates inside `area`, to read no further), `uOutputFrame` and
- * `uOutputTexture`. Each fragment is compiled once per context.
+ * `uOutputTexture`. It reads `input` as `uTexture` and `filterInput` as
+ * `uFilterInput`, each only when the shader declares it. Each fragment
+ * is compiled once per context.
  *
  *   pass(gpu, { fragment: INVERT, input: scene.texture, target: out })
  */
@@ -49,7 +58,7 @@ export function pass(gpu: Cable, options: PassOptions): void {
     program: shader,
     attributes: { aPosition: { buffer: quadOf(gpu), size: 2 } },
     uniforms: { ...standard(gpu, shader, options), ...options.uniforms },
-    samplers: { ...inputSampler(shader, options.input), ...options.samplers },
+    samplers: samplersOf(shader, options),
     vertices: 6,
     target: options.target,
   })
@@ -78,13 +87,26 @@ function pixiUniforms(options: PassOptions, out: Size) {
   }
 }
 
-/** `uTexture`, when the shader reads it (a shader may only make pixels). */
-function inputSampler(
+/**
+ * The pass's samplers. The reserved ones — `uTexture`, `uFilterInput`,
+ * and `uBackTexture`, which island gives every pass of a filter with
+ * `backdrop` — are bound only where the shader declares them (a pass may
+ * only make pixels, or blur what the first pass drew); any other name
+ * the shader lacks throws, as a typo would.
+ */
+function samplersOf(
   shader: Program,
-  input: Texture,
+  options: PassOptions,
 ): Record<string, Texture> {
-  return shader.uniforms.has('uTexture') ? { uTexture: input } : {}
+  const { input, filterInput = input, samplers } = options
+  const all = { uTexture: input, uFilterInput: filterInput, ...samplers }
+  const bound = Object.entries(all).filter(
+    ([name]) => !RESERVED.has(name) || shader.uniforms.has(name),
+  )
+  return Object.fromEntries(bound)
 }
+
+const RESERVED = new Set(['uTexture', 'uFilterInput', 'uBackTexture'])
 
 /** Each context's compiled passes, by their shaders. */
 const programs = new WeakMap<Cable, Map<string, Program>>()

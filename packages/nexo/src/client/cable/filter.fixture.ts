@@ -45,6 +45,12 @@ const LEVEL = `uniform float uLevel;
 out vec4 finalColor;
 void main() { finalColor = vec4(vec3(uLevel), 1.0); }`
 
+/** What the filter received, whatever the passes before drew: `uFilterInput`. */
+const RECEIVED = `in vec2 vTextureCoord;
+uniform sampler2D uFilterInput;
+out vec4 finalColor;
+void main() { finalColor = texture(uFilterInput, vTextureCoord); }`
+
 const life = () => ({ signal: new AbortController().signal })
 
 function start() {
@@ -116,6 +122,23 @@ function filteredStrip(filters: any[]) {
   /** Two passes of one filter run in order too. */
   passes: () =>
     filteredStrip([{ passes: [{ fragment: REDDEN }, { fragment: INVERT }] }]),
+  /** A filter's last pass reads what the filter received, after its passes inverted it: the strip again. */
+  received: () =>
+    filteredStrip([
+      {
+        passes: [
+          { fragment: INVERT },
+          { fragment: INVERT },
+          { fragment: RECEIVED },
+        ],
+      },
+    ]),
+  /** A second filter receives the first one's picture: reddened, not the strip. */
+  receivedAfter: () =>
+    filteredStrip([
+      { passes: [{ fragment: REDDEN }] },
+      { passes: [{ fragment: INVERT }, { fragment: RECEIVED }] },
+    ]),
   /** No plans: the strip is copied as it is. */
   disabled: () => filteredStrip([]),
   sharedUniforms: () =>
