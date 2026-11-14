@@ -30,12 +30,21 @@ export type Target = { readonly texture: any }
 /** Draws a node (and what's in it) into `view`, placed by `world`, mixed by `blend`. */
 export type Inside = (view: Drawing, world: Matrix, blend: BasicBlend) => void
 
+/** A soft mask as `filtered` takes it: what it reads, and `draw`, its node drawn in the masked node's space. */
+export interface SoftMask {
+  readonly channel: 'alpha' | 'red'
+  readonly inverse: boolean
+  readonly draw: Inside
+}
+
 /**
  * Draws `node` through its enabled filters: into a borrowed target the
  * size of what it covers (plus padding, at the filters' resolution),
  * through every filter, then back as one quad, mixed and masked as the
  * node. A node with an advanced blend mode is drawn so too, filters or
- * not, and mixed with a copy of what is below it. Without either, or
+ * not, and mixed with a copy of what is below it; so is a node with a
+ * soft mask, its picture kept as much as the mask's picture says, after
+ * its filters and before its mode. Without any of them, or
  * while a mask is written, it is drawn as it is; while measuring, its
  * padding grows what is measured.
  */
@@ -45,13 +54,15 @@ export function filtered(
   world: Matrix,
   blend: Blend,
   inside: Inside,
+  soft: SoftMask | null,
 ): void {
   if (view.masking) return inside(view, world, 'normal') // a mask's shape is written the same, whatever it mixes with
   const filters = node.filters.filter((f) => f.enabled)
-  if (filters.length === 0 && !isAdvanced(blend))
+  if (filters.length === 0 && !isAdvanced(blend) && !soft)
     return inside(view, world, blend)
   const job = jobOf(view, node, world, filters, inside)
-  if (job) drawFiltered(view, job, inside, filters, blendOf(filters, blend))
+  if (!job) return
+  drawFiltered(view, job, inside, filters, blendOf(filters, blend), soft)
 }
 
 /** Whether the GPU can't mix `blend` alone: it needs the backdrop, in a pass of its own. */
@@ -103,12 +114,20 @@ function drawFiltered(
   inside: Inside,
   filters: readonly Filter[],
   blend: Blend,
+  soft: SoftMask | null,
 ): void {
   const [backend, pool] = [view.backend, poolOf(view)]
   const content = drawnInto(view, job.size, (lent) => {
     if (view.grid) view.grid = gridIn(view.grid, job, lent)
     inside(view, placed(job, lent), 'normal')
   })
+  // the soft mask's node, drawn the same way over the same area: its picture lines up with the node's
+  const mask = soft
+    ? drawnInto(view, job.size, (lent) => {
+        if (view.grid) view.grid = gridIn(view.grid, job, lent)
+        soft.draw(view, placed(job, lent), 'normal')
+      })
+    : null
   const reads = isAdvanced(blend) || filters.some((f) => f.backdrop)
   if (reads && job.scale !== 1) throw new Error(BACKDROP_SCALE) // a copy is the same size: it can't make the backdrop smaller
   const back: Target | null = reads ? backend.borrow(pool, job.size) : null
@@ -123,6 +142,16 @@ function drawFiltered(
   const plans = resolved(job, content.texture).map((plan, i) =>
     filters[i]!.backdrop ? withSamplers(plan, backdrop) : plan,
   )
+  if (soft && mask) {
+    // the mask's pass, after the node's own filters: the picture kept as much as the mask's says
+    const fragment = backend.MASK_FRAGMENT
+    const samplers = { uMaskTexture: mask.texture }
+    const uniforms = {
+      uChannel: soft.channel === 'alpha' ? 1 : 0,
+      uInverse: soft.inverse ? 1 : 0,
+    }
+    plans.push({ passes: [{ fragment, samplers, uniforms }], padding: 0 })
+  }
   if (isAdvanced(blend)) {
     // the mode's own pass, last: the node's picture mixed with the backdrop
     const fragment = backend.BLEND_FRAGMENTS[blend]
@@ -130,6 +159,7 @@ function drawFiltered(
   }
   const result = throughFilters(view, job, content, plans)
   if (back) backend.giveBack(pool, back)
+  if (mask) backend.giveBack(pool, mask)
   composite(view, result, job, isAdvanced(blend) ? 'none' : blend) // already mixed with what it covers: it replaces it
   backend.giveBack(pool, result)
 }

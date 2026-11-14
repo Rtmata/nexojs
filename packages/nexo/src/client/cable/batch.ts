@@ -311,7 +311,11 @@ function bindUnits(gl: WebGL2RenderingContext, source: Batch): void {
     gl.activeTexture(gl.TEXTURE0 + unit)
     gl.bindTexture(gl.TEXTURE_2D, texture.handle)
   })
-  const units = Int32Array.from({ length: source.units }, (_, i) => i)
+  // samplers past this draw's textures read unit 0: another unit may still hold a texture drawn into now (a pass's), and reading it is a feedback loop that drops the draw
+  const used = source.textures.length
+  const units = Int32Array.from({ length: source.units }, (_, i) =>
+    i < used ? i : 0,
+  )
   gl.uniform1iv(source.program.uniforms.get('u_textures')!.location, units)
   const sharp = Int32Array.from({ length: source.units }, (_, i) =>
     source.textures[i]?.scaleMode === 'sharp' ? 1 : 0,

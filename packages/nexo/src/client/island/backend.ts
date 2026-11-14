@@ -100,6 +100,13 @@ export interface QuadBackend<
    * backdrop as `uBackTexture`, and writes the two mixed.
    */
   readonly BLEND_FRAGMENTS: Readonly<Record<AdvancedBlendMode, string>>
+  /**
+   * A soft mask as a filter pass's fragment, in the backend's language:
+   * it reads the node's picture as `uTexture` and the mask's as
+   * `uMaskTexture`, and keeps the first as much as the second's channel
+   * says (`uChannel` 1: alpha, 0: red; `uInverse` 1: 1 minus it).
+   */
+  readonly MASK_FRAGMENT: string
 }
 
 /**

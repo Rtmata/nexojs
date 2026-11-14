@@ -88,12 +88,25 @@ export type AdvancedBlendMode =
   | 'vivid-light'
 
 /**
- * A shape mask: `node`'s shape hides what's outside it, or with `inverse`
- * what's inside. It is placed in the masked node's own space.
+ * A mask, placed in the masked node's own space. A shape mask: `node`'s
+ * shape hides what's outside it, or with `inverse` what's inside. With
+ * `soft`, `node` is drawn as a picture and each pixel of the masked node
+ * is kept as much as that picture's `channel` says there (0 hides, 1
+ * keeps), or with `inverse` as much as 1 minus it: a sprite fades a node
+ * out by its own transparency.
+ *
+ *   card.mask = { node: vignette, soft: true }
  */
 export interface Mask<N = Common> {
   readonly node: N
   readonly inverse?: boolean
+  readonly soft?: boolean
+  /**
+   * What a soft mask reads of its picture: `alpha` (the default) or
+   * `red` (Pixi's default: a grey picture masks by how light it is).
+   * Only soft masks read it.
+   */
+  readonly channel?: 'alpha' | 'red'
 }
 
 /** A uniform's value in a filter: a number or a vector, by its GLSL name. */

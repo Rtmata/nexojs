@@ -6,7 +6,7 @@ import {
   type Drawing,
   type Renderer,
 } from './renderer'
-import { filtered, poolOf, type BasicBlend } from './filtered'
+import { filtered, poolOf, type BasicBlend, type SoftMask } from './filtered'
 import { framingOf } from './pixel-perfect'
 import type { StencilStep } from './backend'
 import { drawBitmapText, drawText } from './text-draw'
@@ -99,11 +99,24 @@ function visit(
   const world = times(parent, local(node))
   const blend = node.blendMode === 'inherit' ? parentBlend : node.blendMode
   const alpha = parentAlpha * node.alpha
+  const mask = node.mask
+  const soft: SoftMask | null = mask?.soft
+    ? {
+        channel: mask.channel ?? 'alpha',
+        inverse: mask.inverse ?? false,
+        draw: (v, w) => visit(v, mask.node, w, 1, 'normal'),
+      }
+    : null
   const inside = () =>
-    filtered(view, node, world, blend, (v, w, b) =>
-      drawNode(v, node, w, alpha, b),
+    filtered(
+      view,
+      node,
+      world,
+      blend,
+      (v, w, b) => drawNode(v, node, w, alpha, b),
+      soft,
     )
-  if (node.mask && !view.masking) masked(view, node.mask, world, inside)
+  if (mask && !mask.soft && !view.masking) masked(view, mask, world, inside)
   else inside()
 }
 

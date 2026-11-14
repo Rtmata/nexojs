@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { BLEND_FRAGMENTS } from '../cable/blend-modes'
+import { MASK_FRAGMENT } from '../cable/mask'
 import { filter } from '../glass/filter'
 import { add } from '../line/tree'
 import type { QuadBackend, Quad } from './backend'
@@ -201,4 +202,47 @@ test("reading the backdrop at a filter resolution below the renderer's throws: a
   expect(() => draw(view, node)).toThrow(
     /island: a node that reads what is below it/,
   )
+})
+
+test('a soft mask draws the node and the mask each into a lent target, then keeps the node by the mask in a pass', () => {
+  const { view, lent, plans, blends } = recordingAll()
+  const fade = sprite(box)
+  draw(view, sprite(box, { x: 20, y: 30, mask: { node: fade, soft: true } }))
+  expect(lent).toEqual([box, box, box]) // the node, the mask, the node kept by the mask
+  const [pass] = plans[0]![0].passes
+  expect(pass.fragment).toBe(MASK_FRAGMENT)
+  expect(Object.keys(pass.samplers)).toEqual(['uMaskTexture'])
+  expect(pass.uniforms).toEqual({ uChannel: 1, uInverse: 0 }) // alpha by default
+  expect(blends).toEqual(['normal', 'normal', 'normal']) // node, mask, the result composited as the node
+})
+
+test('a shape mask borrows nothing: it is the stencil', () => {
+  const { view, lent } = recordingAll()
+  draw(view, sprite(box, { mask: { node: sprite(box) } }))
+  expect(lent).toEqual([])
+})
+
+test("a soft mask's channel and inverse reach its pass; it comes after the filters and before the blend mode", () => {
+  const { view, plans } = recordingAll()
+  const mask = {
+    node: sprite(box),
+    soft: true,
+    channel: 'red',
+    inverse: true,
+  } as const
+  draw(
+    view,
+    sprite(box, { blendMode: 'overlay', filters: [filter(shader)], mask }),
+  )
+  const [own, kept, mode] = plans[0]!
+  expect(own.passes[0].fragment).toBe(shader.fragment)
+  expect(kept.passes[0].uniforms).toEqual({ uChannel: 0, uInverse: 1 })
+  expect(mode.passes[0].fragment).toBe(BLEND_FRAGMENTS.overlay)
+})
+
+test('the area is the masked node’s: a bigger soft mask doesn’t grow it', () => {
+  const { view, lent } = recordingAll()
+  const big = sprite({ width: 80, height: 80 })
+  draw(view, sprite(box, { x: 5, y: 5, mask: { node: big, soft: true } }))
+  expect(lent[1]).toEqual(box)
 })

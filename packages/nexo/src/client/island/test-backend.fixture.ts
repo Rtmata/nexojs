@@ -1,4 +1,5 @@
 import { BLEND_FRAGMENTS } from '../cable/blend-modes'
+import { MASK_FRAGMENT } from '../cable/mask'
 
 /**
  * The filter half of a backend, for tests that draw without a GPU: a
@@ -18,4 +19,5 @@ export const WITHOUT_GPU_FILTERS = {
   upscale: () => {},
   copyToTexture: () => {},
   BLEND_FRAGMENTS,
+  MASK_FRAGMENT,
 }
