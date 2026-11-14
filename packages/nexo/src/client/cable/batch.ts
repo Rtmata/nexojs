@@ -117,13 +117,57 @@ export function addQuad(
 ): void {
   roomFor(target, VERTICES_PER_QUAD, INDICES_PER_QUAD)
   const slot = slotOf(target, texture)
-  const [u0, v0, u1, v1] = quad.uv ?? [0, 0, 1, 1]
-  const uvs = [u0, v0, u1, v0, u1, v1, u0, v1] as number[]
-  const base = put(target, quad.corners, uvs, quad.tint, slot)
-  link(
-    target,
-    [0, 1, 2, 0, 2, 3].map((i) => base + i),
-  )
+  const uv = quad.uv ?? WHOLE
+  const [u0, v0, u1, v1] = [uv[0]!, uv[1]!, uv[2]!, uv[3]!]
+  const c = quad.corners
+  const tint = quad.tint ?? WHITE
+  const base = target.vertices
+  {
+    // The four corners straight into the vertex data: this runs once per sprite, every frame (measured: arrays made here were most of a 100k-particle frame)
+    vertex(target, base, c[0]!, c[1]!, u0, v0, tint, slot)
+    vertex(target, base + 1, c[2]!, c[3]!, u1, v0, tint, slot)
+    vertex(target, base + 2, c[4]!, c[5]!, u1, v1, tint, slot)
+    vertex(target, base + 3, c[6]!, c[7]!, u0, v1, tint, slot)
+    target.vertices += VERTICES_PER_QUAD
+  }
+  {
+    // Two triangles over them: 0 1 2 and 0 2 3
+    const at = target.indices
+    const ix = target.indexData
+    ix[at] = ix[at + 3] = base
+    ix[at + 1] = base + 1
+    ix[at + 2] = ix[at + 4] = base + 2
+    ix[at + 5] = base + 3
+    target.indices += INDICES_PER_QUAD
+  }
+}
+
+/** The whole texture, and no tint: what a quad gets when it says nothing. */
+const WHOLE = [0, 0, 1, 1] as const
+const WHITE: Color = [1, 1, 1, 1]
+
+/** One vertex written at `at`: position, texture coordinate, tint and texture unit. */
+function vertex(
+  target: Batch,
+  at: number,
+  x: number,
+  y: number,
+  u: number,
+  v: number,
+  tint: Color,
+  slot: number,
+): void {
+  const d = target.data // plain consts, not a destructured pair: this runs four times per quad
+  const o = at * FLOATS
+  d[o] = x
+  d[o + 1] = y
+  d[o + 2] = u
+  d[o + 3] = v
+  d[o + 4] = tint[0]
+  d[o + 5] = tint[1]
+  d[o + 6] = tint[2]
+  d[o + 7] = tint[3]
+  d[o + 8] = slot
 }
 
 /** What `addTriangles` takes: the corners of every triangle, three by three. */
@@ -176,11 +220,10 @@ function addChunk(
   const span = [first * 2, (first + count) * 2] as const
   const points = triangles.positions.slice(...span)
   const uvs = triangles.uvs?.slice(...span) ?? new Array(count * 2).fill(0)
-  const base = put(target, points, uvs, triangles.tint, slot)
-  link(
-    target,
-    Array.from({ length: count }, (_, i) => base + i),
-  )
+  const base = put(target, points, uvs, triangles.tint ?? WHITE, slot)
+  for (let i = 0; i < count; i++)
+    target.indexData[target.indices + i] = base + i
+  target.indices += count
 }
 
 export interface FlushOptions {
@@ -238,30 +281,27 @@ function put(
   target: Batch,
   positions: readonly number[],
   uvs: readonly number[],
-  tint: Color | undefined,
+  tint: Color,
   slot: number,
 ): number {
   const base = target.vertices
-  const colour = tint ?? [1, 1, 1, 1]
-  for (let i = 0; i < positions.length / 2; i++) {
-    const vertex = [...pair(positions, i), ...pair(uvs, i), ...colour, slot]
-    target.data.set(vertex, (base + i) * FLOATS)
+  const count = positions.length / 2
+  for (let i = 0; i < count; i++) {
+    const [p, q] = [i * 2, i * 2 + 1]
+    vertex(
+      target,
+      base + i,
+      positions[p]!,
+      positions[q]!,
+      uvs[p]!,
+      uvs[q]!,
+      tint,
+      slot,
+    )
   }
-  target.vertices += positions.length / 2
+  target.vertices += count
   return base
 }
-
-/** The indices that make triangles of the vertices just put. */
-function link(target: Batch, indices: number[]): void {
-  target.indexData.set(indices, target.indices)
-  target.indices += indices.length
-}
-
-/** The i-th pair of a flat `[x0, y0, x1, y1, …]` list. */
-const pair = (list: readonly number[], i: number) => [
-  list[i * 2]!,
-  list[i * 2 + 1]!,
-]
 
 function upload(gl: WebGL2RenderingContext, source: Batch): void {
   const vertices = source.data.subarray(0, source.vertices * FLOATS)
