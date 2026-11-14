@@ -9,7 +9,6 @@
     "check": "tsc --noEmit",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check:size": "bun scripts/check-size.ts",
     "build:client": "bun scripts/build-client.ts"
   },
   "devDependencies": {

@@ -12,24 +12,33 @@ This guide describes how Nexo's code is written. It applies to every module.
 6. **Independent modules.** Every module works on its own. Modules connect through plain values visible at the call site (lists, functions, `Request`/`Response`), never by requiring each other: a module never imports another's code, with no exceptions. The one thing a module may take from another is types from `line`, the base the graphics modules share (`import type`, gone at runtime): the shape their nodes have in common is then checked by the compiler instead of copied by hand, and `line/contract.fixture.ts` checks its values in each module's tests. When one module uses another's work, it takes it as a value and declares the shape it needs (`mount`'s `reactivity`, `follow`'s `reactivity`, `dragPanel(drag)`, island's `renderer(gpu, { backend })`). When two modules share internals, those live in `src/shared/<topic>/` (e.g. `url/decode.ts`, `lang/tag.ts`, `http/not-found.ts`, `markup/vocabulary.ts` for the words two modules write and read in HTML) or `src/client/<topic>/` (`settle/`, and `motion/` for reduced motion, the page speed, pointer tracking and waiting for animations), never public.
 7. **Explicit runtime boundaries.** Code that only runs on the server lives in `src/server/`; code that runs anywhere in `src/shared/`. Code that needs a browser lives in `src/client/`. Bun-specific code lives only in `src/server/dock/`.
 
-## Design principles
+## The base rules
 
-- **SOLID**, as Nexo applies it:
-  - _Single responsibility_: each class does one thing (`RouteTable` stores and finds routes; `Links` builds URLs).
-  - _Open–closed_: extend by adding, not by editing. A new way to read the language is a new reader class; existing readers don't change.
-  - _Liskov substitution_: anything that meets a contract works where the contract is asked for (any `KeepRouter` works in `keep`).
-  - _Interface segregation_: contracts ask only for what they use (`KeepRouter` lists five members, not the whole router).
-  - _Dependency inversion_: modules depend on contracts and plain values, not on each other (`keep` takes a `KeepRouter`, not `boat`).
+These come first, in every module; every other rule in this guide adds to them and never contradicts them. They are the maintainer's own principles and Jonathan Blow's rules for code as the maintainer adapted them (kept in the `jonathan-blow` skill, `programacion.md`).
+
+- **The person decides; tools help.** AI and tools help understand and write the code; the architecture, the decisions and the flows are the maintainer's. A change to the structure is proposed with its reasons first, and waits for the decision.
+- **Understand everything that happens.** No black boxes: whatever is used, someone can say what it does.
+- **Complexity is the real cost**, above all the connections between parts, assumptions about another part's data included. Before each change: how many connections does it bring, and what does it buy?
+- **Before adding:** extend what exists or delete something first (deleting wins). A new system is the last resort, as small and as little connected as it can be. The specific before the general: general only when it is simpler than the cases it covers. No structure or system of our own without a measurement that needs it. A restriction pays only when it costs less than the bugs it prevents. The 85% solution, with a clear error for the rare case, beats special cases for the last 15%. Say what a solution costs on other axes, and compare its size to the size of the question.
+- **Optimizing:** measure first; "good enough for now", knowing what would be brutally slow; the optimized version stays one small change away from the simple one.
+- **What matters, in sight:** cleanup (freeing, stopping, unsubscribing) happens in visible calls (`signal`), never in destructors or hidden callbacks; expected failures are values, exceptions are for the exceptional; what can be `null` is said in the signature; options objects instead of bare booleans and numbers.
+- **Written for a person to read:** names that say what each thing is, the steps in order and in sight, no tricks to decode. If the maintainer can't explain a change after reading it, it isn't finished.
+- **Rules checked by the machine,** not by memory: tests and scripts (`scripts/pieces.test.ts`, the contract tests), not paragraphs.
+- **Remove pointless complications,** the tools' own included: they cut the thinking.
+
+## Design
+
+- **Contracts, not each other:** anything that meets a contract works where the contract is asked for (any `KeepRouter` works in `keep`); contracts ask only for what they use (`KeepRouter` lists five members, not the whole router); modules depend on contracts and plain values, not on each other (`keep` takes a `KeepRouter`, not `boat`).
 - **KISS**: the simplest design that works. If a reviewer needs a diagram, simplify.
-- **DRY**: one rule, one place. Logic shared by modules lives in `src/shared/<topic>/` (e.g. one way to compare language tags).
+- **DRY**: one rule, one place, when the cases really are one rule: two pieces of code that only look alike stay apart (general only when simpler than the cases). Logic shared by modules lives in `src/shared/<topic>/` (e.g. one way to compare language tags).
 - **Named patterns**: when a class follows a known pattern, its doc comment says so (_strategy_, _chain of responsibility_, _facade_…), so readers recognize it.
-- **Performance-critical modules** (motion, graphics, signal graphs): hot paths may use data-oriented design — compact data plus systems that walk it, in the spirit of Unity's DOTS — decided per module when it arrives. Compact data needs a measurement that justifies it, and the size limits still apply.
+- **Performance-critical modules** (motion, graphics, signal graphs): hot paths may use data-oriented design — compact data plus systems that walk it, in the spirit of Unity's DOTS — decided per module when it arrives. Compact data needs a measurement that justifies it.
 
 ## Structure
 
 - **Public API:** one entry function per module, named after it (`boat()`, `keep()`, `quarry()`, `voices()`), or classes when users extend them (`Component`) or construct them as they would the platform's own (`new SignalArray()`, like `new Map()`). A class a function returns is exported as a type only (`type ClientRouter`): one way to create each thing.
 - **Public imports:** per module (`@nexoamigos/nexo/panel`) or per piece (`@nexoamigos/nexo/panel/tabs`). A piece's path is its file name in the module's `pieces/` folder (`panel/tabs` is `pieces/tabs.ts`, `theater/easing/back` is `pieces/easing/back.ts`): `package.json` maps each folder with one pattern, `"./panel/*"` → `./src/client/panel/pieces/*.ts`, so a new piece is only a new file. That file is small and re-exports only what is public, and it is named after what it gives (`theater/animate-view` gives `animateView`, `theater/easing` the easing families); the module's index only lists its pieces. Exact keys are kept for what is not a piece — the module's index, omino's JSX runtimes, bridge's served script — and win over the patterns, in Node as in Bun. Theater's `flashes` and `test-clock` are exact keys too, with their files outside `pieces/`: they run beside the browser in a Playwright test, so they get no `nexo-built` browser build. A module whose whole API is one entry function (`quarry`, `voices`, `keep`, `witness`, bridge's server side) has no `pieces/`: its index is its one path. Nothing acts on import (`sideEffects` names bridge's script, the one exception), so a bundler keeps only what you use; `scripts/pieces.test.ts` guards it, and `scripts/exports.test.ts` that every piece resolves by its path.
-- **Inside a module:** small classes, each with one responsibility, composed by the module's entry function. A class that needs two sentences to describe does two things: split it.
+- **Inside a module:** classes and functions as the base rules and **Functions** say: a piece of its own when it is reused, pure and tested alone, or a name of the domain that doesn't lean on outside state; composed by the module's entry function.
 - **Composition by default.** Inheritance only for a real "is a" relationship (a component is a `Component`).
 - **State marks vs settings:** what an element _is_ right now is a state, unprefixed as HTML's own (`data-active`, `data-exiting`, `data-dragging`, `data-in-view`); what an author _writes_ — a setting or a part — carries its owner's prefix (`data-tabs-orientation`, `data-toast-dismiss`, `data-bridge-target`). Information a module writes on `<html>` about what is happening keeps its prefix (`data-bridge-direction`).
 - **Boolean attributes** of Nexo's own (`data-bridge-*`, `data-<panel>-*`) are HTML's: present means yes (a bare attribute is enough), `"false"` means no. ARIA attributes keep ARIA's own `"true"` / `"false"`.
@@ -44,8 +53,9 @@ This guide describes how Nexo's code is written. It applies to every module.
 
 ## Functions
 
-- **Short:** 7 lines or fewer is the goal; **10 is the hard limit** (blank lines and comments don't count). `bun run check:size` reports any function over the limit.
-- **One level of abstraction:** a function either orchestrates other functions or does one concrete thing, not both.
+- **Small where it pays, a straight line where it doesn't.** Extract a function (or a class) when it is reused today (not "just in case"), when it is pure and tested on its own, or when it has a name of its own in the domain _and_ doesn't depend on outside state: if it reads or writes state outside itself, a name isn't enough. Everything else stays in a straight line: sequential, single-use steps stay in order inside the function, each in a block `{ }` with a one-line comment saying what it does (what the function's name would have been). A long sequential function isn't split only because it is long. Why: an extracted function hides whether it is single-use, forgets what state it expects to run in, and adds a piece to the graph — "more functions make your program harder to understand because previously-explicit knowledge becomes implicit" (Blow). Pure functions don't have that problem: extract them freely.
+- **No wider than it must be:** a helper used in one place stays private to its file, or local inside the function that uses it.
+- **What must be true is checked in code,** by a test or an assertion, not described in a paragraph: comments go out of date and nothing runs them. Code that never runs (branches for cases that don't exist yet, options nobody passes) is deleted, or made to run by a test.
 - **Command–query separation:**
   - A **command** changes state and returns nothing, or `this` so calls can be chained (`router.get(...).get(...)`).
   - A **query** returns a value and changes nothing. Asking a question must not change the answer.
