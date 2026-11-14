@@ -4,6 +4,7 @@ import type {
   Rect,
   TextureLike,
 } from '../line/nodes'
+import type { ParticleColumns } from './particles'
 
 export type { TextureLike }
 
@@ -114,6 +115,29 @@ export interface QuadBackend<
    * says (`uChannel` 1: alpha, 0: red; `uInverse` 1: 1 minus it).
    */
   readonly MASK_FRAGMENT: string
+  /** A particle container's own room on the GPU (Pixi's `ParticleBuffer`), for `capacity` particles, freed with `signal`. */
+  particleBuffers(
+    gpu: Gpu,
+    options: { capacity: number; signal?: AbortSignal },
+  ): any
+  /** Particles drawn from their columns in one call, in order, their corners worked out on the GPU. */
+  drawParticles(buffers: any, texture: Picture, particles: ParticleDraw): void
+}
+
+/**
+ * Particles as island hands them to the backend: their columns (`tint`
+ * and `frame` whole numbers, the rest floats), which of them to copy to
+ * the GPU now, the frames (`[x, y, width, height]` in texture pixels,
+ * copied with `frame`), the matrix to target pixels and a premultiplied
+ * tint over all of them; drawn as a flush says.
+ */
+export interface ParticleDraw extends Flush {
+  readonly columns: ParticleColumns
+  readonly count: number
+  readonly upload: readonly (keyof ParticleColumns)[]
+  readonly frames: readonly (readonly number[])[]
+  readonly matrix: readonly number[]
+  readonly tint?: readonly [number, number, number, number]
 }
 
 /**

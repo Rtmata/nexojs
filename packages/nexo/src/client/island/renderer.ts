@@ -24,7 +24,7 @@ export interface Drawing {
   /** The grid the draw under way snaps vertices to, if any. */
   grid: PixelGrid | undefined
   readonly batches: Map<BatchKind, unknown>
-  /** Textures the renderer made itself (text, font atlases), by what they show. */
+  /** What the renderer made itself, by the node or source it is for: textures (text, font atlases), particles' buffers. */
   readonly made: WeakMap<object, unknown>
   /** The batch drawn into now; another kind draws it first, so the order holds. */
   active: BatchKind | null

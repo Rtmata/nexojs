@@ -4,8 +4,8 @@ import { MASK_FRAGMENT } from '../cable/mask'
 /**
  * The filter half of a backend, for tests that draw without a GPU: a
  * 100 × 100 target, targets that are only their size, filters,
- * upscaling and copies that do nothing. Spread it into a test's own
- * backend.
+ * upscaling and copies that do nothing; particles' buffers and draws
+ * too. Spread it into a test's own backend.
  */
 export const WITHOUT_GPU_FILTERS = {
   pool: () => null,
@@ -21,4 +21,6 @@ export const WITHOUT_GPU_FILTERS = {
   copyToTexture: () => {},
   BLEND_FRAGMENTS,
   MASK_FRAGMENT,
+  particleBuffers: () => null,
+  drawParticles: () => {},
 }

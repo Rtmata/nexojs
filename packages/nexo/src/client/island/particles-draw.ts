@@ -1,11 +1,18 @@
 import type { Matrix } from './matrix'
-import type { Particles } from './particles'
-import { batchFor, type Drawing } from './renderer'
+import {
+  PROPERTY_COLUMNS,
+  type ParticleProperties,
+  type Particles,
+} from './particles'
+import { batchFor, drawActive, type Drawing } from './renderer'
 
 /**
- * Each particle as a quad of its frame: scaled and turned around its
- * anchor, placed at its x, y, then through the container's transform;
- * its tint and alpha (times the container's) premultiplied.
+ * The particles in one draw call of their own, after what is batched
+ * before them (so the order holds): the backend works out each quad's
+ * corners from the columns, on the GPU. Dynamic columns are copied on
+ * every draw, the rest when `staticVersion` moved since this renderer
+ * copied them. While a filter measures the container, each particle's
+ * quad is worked out here instead, to grow what is measured.
  */
 export function drawParticles(
   view: Drawing,
@@ -14,50 +21,89 @@ export function drawParticles(
   alpha: number,
 ): void {
   if (alpha <= 0 || node.count === 0) return
-  const { width, height } = node.texture
-  const uvs = node.frames.map(([fx, fy, fw, fh]) => [
-    fx / width,
-    fy / height,
-    (fx + fw) / width,
-    (fy + fh) / height,
-  ])
-  const [a, b, c, d, tx, ty] = world
-  const { x, y, rotation, scaleX, scaleY } = node.columns
-  const { anchorX, anchorY, tint, frame } = node.columns
-  const batch = batchFor(view, 'plain')
-  for (let i = 0; i < node.count; i++) {
-    const shown = alpha * node.columns.alpha[i]!
-    if (shown <= 0) continue
-    const cut = node.frames[frame[i]!]
-    if (!cut)
-      throw new RangeError(
-        `island: particle ${i} shows frame ${frame[i]}, but there are ${node.frames.length} frames`,
-      )
-    const corners = new Array<number>(8)
-    {
-      // the quad around the anchor, scaled and turned, at the particle's place, then through the container
-      const [w, h] = [cut[2] * scaleX[i]!, cut[3] * scaleY[i]!]
-      const [left, top] = [-anchorX[i]! * w, -anchorY[i]! * h]
-      const [cos, sin] = [Math.cos(rotation[i]!), Math.sin(rotation[i]!)]
-      const [px, py] = [x[i]!, y[i]!]
-      for (let k = 0; k < 4; k++) {
-        const lx = k === 1 || k === 2 ? left + w : left
-        const ly = k >= 2 ? top + h : top
-        const [sx, sy] = [px + lx * cos - ly * sin, py + lx * sin + ly * cos]
-        corners[k * 2] = a * sx + c * sy + tx
-        corners[k * 2 + 1] = b * sx + d * sy + ty
-      }
-    }
-    const [rgb, k] = [tint[i]!, shown / 255] // premultiplied: each channel times the alpha
-    view.backend.addQuad(batch, node.texture, {
-      corners,
-      uv: uvs[frame[i]!],
-      tint: [
-        ((rgb >> 16) & 255) * k,
-        ((rgb >> 8) & 255) * k,
-        (rgb & 255) * k,
-        shown,
-      ],
-    })
+  if (view.measuring) {
+    // what a filter must cover: each visible particle's quad, as the GPU will place it
+    const batch = batchFor(view, 'plain')
+    for (let i = 0; i < node.count; i++)
+      if (node.columns.alpha[i]! > 0)
+        view.backend.addQuad(batch, node.texture, {
+          corners: particleCorners(node, i, world),
+        })
+    return
   }
+  let made = view.made.get(node) as Made | undefined
+  if (!made) {
+    // this container's own buffers in this renderer, made on its first draw and freed with the renderer
+    const { capacity } = node
+    const options = { capacity, signal: view.signal }
+    const buffers = view.backend.particleBuffers(view.gpu, options)
+    made = { buffers, staticVersion: -1 } // nothing copied yet
+    view.made.set(node, made)
+  }
+  const fresh = made.staticVersion !== node.staticVersion
+  const upload = GROUPS.filter(
+    (group) => fresh || node.dynamicProperties[group],
+  ).flatMap((group) => PROPERTY_COLUMNS[group])
+  if (upload.includes('frame')) {
+    // every particle's frame is in the list: past it, the GPU would read nothing and say nothing
+    const { frame } = node.columns
+    for (let i = 0; i < node.count; i++)
+      if (frame[i]! >= node.frames.length) throw pastFrames(node, i)
+  }
+  drawActive(view) // what is batched before the particles draws first
+  view.active = null
+  view.backend.drawParticles(made.buffers, node.texture, {
+    columns: node.columns,
+    count: node.count,
+    upload,
+    frames: node.frames,
+    matrix: world,
+    tint: [alpha, alpha, alpha, alpha],
+    target: view.target,
+    blend: view.wanted.blend,
+    stencil: view.wanted.stencil,
+    pixelGrid: view.grid,
+  })
+  made.staticVersion = node.staticVersion
+}
+
+/** A container's buffers in one renderer, and the `staticVersion` they hold. */
+interface Made {
+  readonly buffers: unknown
+  staticVersion: number
+}
+
+const GROUPS = Object.keys(PROPERTY_COLUMNS) as (keyof ParticleProperties)[]
+
+const pastFrames = (node: Particles, i: number) =>
+  new RangeError(
+    `island: particle ${i} shows frame ${node.columns.frame[i]}, but there are ${node.frames.length} frames`,
+  )
+
+/**
+ * Particle `i`'s quad, as the backend's shader places it: its frame's
+ * size scaled, around its anchor, turned, at its x, y, then through
+ * `world`. Top-left, top-right, bottom-right, bottom-left, as
+ * `[x0, y0, … x3, y3]` in target pixels.
+ */
+export function particleCorners(
+  node: Particles,
+  i: number,
+  [a, b, c, d, tx, ty]: Matrix,
+): number[] {
+  const { x, y, rotation, scaleX, scaleY, anchorX, anchorY } = node.columns
+  const cut = node.frames[node.columns.frame[i]!]
+  if (!cut) throw pastFrames(node, i)
+  const [w, h] = [cut[2] * scaleX[i]!, cut[3] * scaleY[i]!]
+  const [left, top] = [-anchorX[i]! * w, -anchorY[i]! * h]
+  const [cos, sin] = [Math.cos(rotation[i]!), Math.sin(rotation[i]!)]
+  const corners = new Array<number>(8)
+  for (let k = 0; k < 4; k++) {
+    const lx = k === 1 || k === 2 ? left + w : left
+    const ly = k >= 2 ? top + h : top
+    const [sx, sy] = [x[i]! + lx * cos - ly * sin, y[i]! + lx * sin + ly * cos]
+    corners[k * 2] = a * sx + c * sy + tx
+    corners[k * 2 + 1] = b * sx + d * sy + ty
+  }
+  return corners
 }

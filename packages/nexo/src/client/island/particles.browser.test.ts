@@ -8,8 +8,11 @@ const built = await Bun.build({ entrypoints: [entry], format: 'iife' })
 if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
 const code = await built.outputs[0]!.text()
 
-const play = (page: Page, name: string) =>
-  page.evaluate((name) => (window as any).particlesTest[name](), name)
+const play = (page: Page, name: string, arg?: unknown) =>
+  page.evaluate(([name, arg]) => (window as any).particlesTest[name](arg), [
+    name,
+    arg,
+  ] as const)
 
 const near = (got: number[], want: number[]) =>
   got.every((c, i) => Math.abs(c - want[i]!) <= 1)
@@ -58,6 +61,37 @@ for (const [name, launch, skip] of glEngines) {
           [0, 0, 0, 255],
           [0, 0, 255, 255],
         ],
+      })
+    })
+
+    for (const roundPixels of [false, true])
+      test(`turned, scaled, anchored, tinted particles land where the CPU's quads did${roundPixels ? ', with roundPixels' : ''}`, async () => {
+        const { differing, lit } = await play(page, 'sameAsQuads', roundPixels)
+        expect(lit).toBeGreaterThan(200) // they drew something
+        expect(differing).toBeLessThanOrEqual(2) // none here in all three; an edge pixel where another GPU rounds otherwise
+      })
+
+    test('a static column changed in place shows only after update', async () => {
+      expect(await play(page, 'staticAfterUpdate')).toEqual({
+        unchanged: [255, 0, 0, 255],
+        updated: [0, 0, 255, 255],
+      })
+    })
+
+    test('removeParticle keeps the order: the later of two overlapping stays on top', async () => {
+      expect(await play(page, 'orderKept')).toEqual({
+        before: [0, 255, 0, 255],
+        after: [0, 255, 0, 255],
+        removed: [0, 0, 0, 255],
+      })
+    })
+
+    test("the container keeps a node's zIndex, mask and filters", async () => {
+      expect(await play(page, 'honoured')).toEqual({
+        inside: [0, 255, 0, 255],
+        outside: [0, 0, 0, 255],
+        covered: [255, 255, 255, 255],
+        inverted: [255, 0, 255, 255],
       })
     })
 

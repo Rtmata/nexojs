@@ -1,7 +1,10 @@
 import { expect, test } from 'bun:test'
+import { filter } from '../glass/filter'
+import type { ParticleDraw } from './backend'
 import { draw } from './draw'
-import { group } from './nodes'
-import { addParticle, particles, removeParticle } from './particles'
+import { group, sprite } from './nodes'
+import { addParticle, particles, removeParticle, update } from './particles'
+import { particleCorners } from './particles-draw'
 import { renderer } from './renderer'
 import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
 import { add } from '../line/tree'
@@ -49,42 +52,120 @@ test('full particles throw instead of growing', () => {
   )
 })
 
-test('removeParticle puts the last one in its place', () => {
+test('removeParticle moves the later ones down: the order (which is on top) is kept', () => {
   const sparks = particles(texture, { capacity: 3 })
   for (const x of [10, 20, 30]) addParticle(sparks, { x, tint: x })
   removeParticle(sparks, 0)
   expect(sparks.count).toBe(2)
-  expect([...sparks.columns.x.subarray(0, 2)]).toEqual([30, 20])
-  expect([...sparks.columns.tint.subarray(0, 2)]).toEqual([30, 20])
+  expect([...sparks.columns.x.subarray(0, 2)]).toEqual([20, 30])
+  expect([...sparks.columns.tint.subarray(0, 2)]).toEqual([20, 30])
   expect(() => removeParticle(sparks, 2)).toThrow(
     'island: there is no particle 2; there are 2 (0 to 1)',
   )
 })
 
-/** Draws `stage` with a backend that only records each quad. */
-function quadsOf(stage: ReturnType<typeof group>) {
-  const quads: {
-    corners: readonly number[]
-    uv?: readonly number[]
-    tint?: readonly number[]
-  }[] = []
+test("dynamicProperties are Pixi's: only position unless told", () => {
+  expect(particles(texture, { capacity: 1 }).dynamicProperties).toEqual({
+    position: true,
+    rotation: false,
+    vertex: false,
+    uvs: false,
+    color: false,
+  })
+  const spun = particles(texture, {
+    capacity: 1,
+    dynamicProperties: { rotation: true },
+  })
+  expect(spun.dynamicProperties).toMatchObject({
+    position: true,
+    rotation: true,
+  })
+})
+
+test('addParticle, removeParticle and update move staticVersion', () => {
+  const sparks = particles(texture, { capacity: 2 })
+  expect(sparks.staticVersion).toBe(0)
+  addParticle(sparks)
+  removeParticle(sparks, 0)
+  update(sparks)
+  expect(sparks.staticVersion).toBe(3)
+})
+
+/** Draws `stage` with a backend that records each particle draw, each flush and each quad, in order. */
+function recorded(stage: ReturnType<typeof group>) {
+  const calls: { kind: string; draw?: ParticleDraw }[] = []
   const backend = {
     ...WITHOUT_GPU_FILTERS,
     batch: () => ({}),
-    addQuad: (_b: unknown, _t: unknown, quad: (typeof quads)[0]) =>
-      void quads.push(quad),
+    addQuad: () => void calls.push({ kind: 'quad' }),
     addTriangles: () => {},
-    flush: () => {},
+    flush: () => void calls.push({ kind: 'flush' }),
+    particleBuffers: () => ({}),
+    drawParticles: (_b: unknown, _t: unknown, draw: ParticleDraw) =>
+      void calls.push({ kind: 'particles', draw }),
   } as any
-  draw(renderer(null, { signal: life.signal, backend }), stage)
-  return quads
+  const view = renderer(null, { signal: life.signal, backend })
+  return { calls, draw: () => draw(view, stage) }
 }
 
-test('a particle is drawn as a quad of its frame around its anchor, scaled, turned, then moved with the container', () => {
+test("particles are drawn in one call: their columns, the container's alpha as the tint, its matrix", () => {
+  const sparks = particles(texture, { capacity: 2, x: 100, alpha: 0.5 })
+  addParticle(sparks, { x: 5 })
+  const stage = group()
+  add(stage, sparks, life)
+  const { calls, draw } = recorded(stage)
+  draw()
+  const [call] = calls
+  expect(call!.kind).toBe('particles')
+  expect(call!.draw).toMatchObject({
+    count: 1,
+    columns: sparks.columns,
+    frames: [[0, 0, 10, 20]],
+    tint: [0.5, 0.5, 0.5, 0.5],
+    matrix: [1, 0, 0, 1, 100, 0],
+  })
+})
+
+test('the static columns are copied on the first draw and after update; the dynamic ones on every draw', () => {
+  const sparks = particles(texture, { capacity: 2 })
+  addParticle(sparks)
+  const stage = group()
+  add(stage, sparks, life)
+  const { calls, draw } = recorded(stage)
+  const uploads = () => calls.splice(0).map((c) => c.draw?.upload)
+  const ALL = ['x', 'y', 'rotation', 'scaleX', 'scaleY']
+  draw()
+  expect(uploads()[0]).toEqual(
+    expect.arrayContaining([...ALL, 'tint', 'frame']),
+  )
+  draw()
+  expect(uploads()).toEqual([['x', 'y']])
+  update(sparks)
+  draw()
+  expect(uploads()[0]!.length).toBe(10)
+  addParticle(sparks)
+  draw()
+  expect(uploads()[0]!.length).toBe(10)
+  sparks.dynamicProperties.color = true
+  draw()
+  expect(uploads()).toEqual([['x', 'y', 'tint', 'alpha']])
+})
+
+test('what is batched before the particles is drawn before them', () => {
+  const stage = group()
+  add(stage, sprite(texture), life)
+  const sparks = particles(texture, { capacity: 1 })
+  addParticle(sparks)
+  add(stage, sparks, life)
+  const { calls, draw } = recorded(stage)
+  draw()
+  expect(calls.map((c) => c.kind)).toEqual(['quad', 'flush', 'particles'])
+})
+
+test("a particle's quad is its frame around its anchor, scaled, turned, then through the container", () => {
   const sheet = { width: 20, height: 10 }
   const sparks = particles(sheet, {
     capacity: 1,
-    x: 100,
     frames: [
       [0, 0, 10, 10],
       [10, 0, 10, 10],
@@ -99,23 +180,32 @@ test('a particle is drawn as a quad of its frame around its anchor, scaled, turn
     rotation: Math.PI / 2,
     frame: 1,
   })
-  const stage = group()
-  add(stage, sparks, life)
-  const [quad] = quadsOf(stage)
   // 20 wide, 10 tall around (5, 5), turned a quarter (y down: clockwise), moved 100 right
-  expect(round(quad!.corners)).toEqual([110, -5, 110, 15, 100, 15, 100, -5])
-  expect(quad!.uv).toEqual([0.5, 0, 1, 1])
+  const corners = particleCorners(sparks, 0, [1, 0, 0, 1, 100, 0])
+  expect(round(corners)).toEqual([110, -5, 110, 15, 100, 15, 100, -5])
 })
 
-test("a particle's tint and alpha, times the container's, come premultiplied; invisible ones are skipped", () => {
-  const sparks = particles(texture, { capacity: 2, alpha: 0.5 })
-  addParticle(sparks, { tint: 0xff8000, alpha: 0.5 })
-  addParticle(sparks, { alpha: 0 })
+test('a filter measures the particles it must cover; invisible ones cover nothing', () => {
+  const sparks = particles(texture, { capacity: 2, x: 50 })
+  sparks.filters = [filter({ fragment: 'void main() {}' })]
+  addParticle(sparks, { x: 5, y: 5 })
+  addParticle(sparks, { x: 50, alpha: 0 })
   const stage = group()
   add(stage, sparks, life)
-  const quads = quadsOf(stage)
-  expect(quads.length).toBe(1)
-  expect(round(quads[0]!.tint!)).toEqual([0.25, 0.125, 0, 0.25])
+  const lent: { width: number; height: number }[] = []
+  const backend = {
+    ...WITHOUT_GPU_FILTERS,
+    borrow: (_p: unknown, size: (typeof lent)[0]) => (
+      lent.push(size),
+      { texture: { ...size } }
+    ),
+    batch: () => ({}),
+    addQuad: () => {},
+    addTriangles: () => {},
+    flush: () => {},
+  } as any
+  draw(renderer(null, { signal: life.signal, backend }), stage)
+  expect(lent[0]).toEqual({ width: 10, height: 20 })
 })
 
 test('a frame past the list is an error that names the particle', () => {
@@ -123,7 +213,7 @@ test('a frame past the list is an error that names the particle', () => {
   addParticle(sparks, { frame: 3 })
   const stage = group()
   add(stage, sparks, life)
-  expect(() => quadsOf(stage)).toThrow(
+  expect(recorded(stage).draw).toThrow(
     'island: particle 0 shows frame 3, but there are 1 frames',
   )
 })

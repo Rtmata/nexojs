@@ -18,9 +18,15 @@ function spread(times: number[]) {
   /**
    * `count` particles bouncing in an 800 × 600 canvas for `frames`
    * animation frames. `backend`: `cable` draws for real; `island` keeps
-   * cable's batch but adds and flushes nothing (island's own work alone).
+   * cable but draws nothing (island's own work alone). `dynamic`: Pixi's
+   * two rows, position and rotation copied every frame, or every column.
    */
-  async run(count: number, frames: number, backend: 'cable' | 'island') {
+  async run(
+    count: number,
+    frames: number,
+    backend: 'cable' | 'island',
+    dynamic: 'position+rotation' | 'all',
+  ) {
     const life = { signal: new AbortController().signal }
     const canvas = document.createElement('canvas')
     Object.assign(canvas, { width: WIDTH, height: HEIGHT })
@@ -29,7 +35,12 @@ function spread(times: number[]) {
     const given =
       backend === 'cable'
         ? cable
-        : { ...cable, addQuad: () => {}, flush: () => {} }
+        : {
+            ...cable,
+            addQuad: () => {},
+            flush: () => {},
+            drawParticles: () => {},
+          }
     const view = renderer(gpu, { ...life, backend: given as typeof cable })
     const pixel = new ImageData(
       new Uint8ClampedArray([255, 255, 255, 255]),
@@ -39,6 +50,16 @@ function spread(times: number[]) {
     const sparks = particles(texture(gpu, pixel), {
       capacity: count,
       blendMode: 'add',
+      dynamicProperties:
+        dynamic === 'all'
+          ? {
+              position: true,
+              rotation: true,
+              vertex: true,
+              uvs: true,
+              color: true,
+            }
+          : { position: true, rotation: true },
     })
     const [vx, vy, spin] = [
       new Float32Array(count),

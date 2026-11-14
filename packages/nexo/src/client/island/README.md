@@ -122,9 +122,10 @@ Every node maker takes its options and line's common fields (`x`, `y`, `rotation
 
 ### Particles
 
-- `addParticle(container, fields)` adds one, with Pixi's `Particle` fields (`x`, `y`, `rotation`, `scaleX`, `scaleY`, `anchorX`, `anchorY`, `tint` as `0xRRGGBB`, `alpha`) and `frame`, which of the container's `frames` it shows. `removeParticle(container, index)` puts the last one in its place.
+- `addParticle(container, fields)` adds one, with Pixi's `Particle` fields (`x`, `y`, `rotation`, `scaleX`, `scaleY`, `anchorX`, `anchorY`, `tint` as `0xRRGGBB`, `alpha`) and `frame`, which of the container's `frames` it shows. `removeParticle(container, index)` moves the later ones down, so the order (which is on top) is kept, as Pixi keeps it.
 - `container.columns` holds one typed array per field; change them in place, and the first `count` entries are drawn. The capacity is fixed: past it, `addParticle` throws.
-- The container is a node: it moves, fades, masks and filters as any other. `bun packages/nexo/src/client/island/particles.bench.ts` measures it (100 000 particles in about 14 ms a frame, measured on the maintainer's machine).
+- Drawn as Pixi's `ParticleContainer`: in one call of its own, each quad's corners worked out on the GPU from the columns. `dynamicProperties` (Pixi's: `position`, `rotation`, `vertex`, `uvs`, `color`; only `position` by default) says which columns are copied to the GPU on every draw; the rest are copied on the first draw and again after `update(container)`, `addParticle` or `removeParticle`. A changed tint with `color` not dynamic shows after `update`.
+- The container is a node: it moves, fades, masks and filters as any other. `bun packages/nexo/src/client/island/particles.bench.ts` measures it with Pixi's two rows (100 000 particles in about 0.9 ms of CPU a frame with position and rotation dynamic, 1.3 ms with everything, against Pixi's 3.9 and 7.7, measured on the maintainer's machine). A filter on the container measures what it covers on the CPU, particle by particle; a `filterArea` skips that.
 
 ## Blend modes, masks, filters
 
@@ -149,12 +150,12 @@ Scenes draw on an `OffscreenCanvas` in a worker as on the page: sprites from lin
 
 - **No events yet.** Hit testing and pointer events on nodes (step 13 of Phase 8) are a proposal waiting for the user's decision. Events will stay on the main thread.
 - **Blend modes follow the W3C spec, not Pixi.** The formulas are W3C Compositing and Blending Level 1's, as CSS `mix-blend-mode` and Canvas 2D, so a colour matches the HTML around the canvas. Pixi mixes premultiplied colours, and its `linear-light`, `vivid-light` (dividing by 0) and saturation modes differ.
-- **Other differences from Pixi:** `anchor` is Pixi's `Sprite.anchor` (0 to 1) and `originX`/`originY` its `origin`, with no Pixi `pivot`; a filter's `blendMode` and `resolution` default to `inherit` (Pixi: `normal` and 1); any one of a node's filters with `antialias: true` turns it on for the node (in Pixi one filter can turn it off); a soft mask's `red` channel is read premultiplied, so a see-through mask is less soft than in Pixi; `removeParticle` doesn't keep the order; Pixi's `dynamicProperties` and `update()` for particles aren't built.
+- **Other differences from Pixi:** `anchor` is Pixi's `Sprite.anchor` (0 to 1) and `originX`/`originY` its `origin`, with no Pixi `pivot`; a filter's `blendMode` and `resolution` default to `inherit` (Pixi: `normal` and 1); any one of a node's filters with `antialias: true` turns it on for the node (in Pixi one filter can turn it off); a soft mask's `red` channel is read premultiplied, so a see-through mask is less soft than in Pixi; particles' `update` is a function (`update(container)`), and a particle with no alpha covers nothing, not even a mask's stencil.
 - A shape mask inside an inverse shape mask throws. Soft masks nest in any combination.
 - An advanced blend mode, or a filter with `backdrop`, under a filter `resolution` below the renderer's throws: a copy can't scale.
 - A see-through stroke shows its inner overlap darker where a line turns. Polygons are triangulated by ear clipping, fine for shapes, slow for huge polygons.
 - `bitmapText` has no kerning pairs and no right-to-left; `text` has both, from the browser.
-- `particles`, `addParticle`, `removeParticle`, `Particles`, `ParticleFields`, `ParticleColumns` and the `island/particles` piece are provisional names.
+- `particles`, `addParticle`, `removeParticle`, `update`, `Particles`, `ParticleFields`, `ParticleColumns`, `ParticleProperties`, `dynamicProperties`, `staticVersion` and the `island/particles` piece are provisional names.
 
 ## Why it works this way
 
@@ -162,5 +163,5 @@ Scenes draw on an `OffscreenCanvas` in a worker as on the page: sprites from lin
 - **Two levels: groups and leaves.** Groups nest to any depth, but there are only two kinds of node: what holds and what is drawn. Leaves are batched by kind, so the order you see is the order they are drawn.
 - **The GPU arrives as a value.** island holds no WebGL and no GLSL, so it is tested without a GPU, and a WebGPU backend one day changes nothing here. The connection is declared (`QuadBackend`), so any library with that shape works.
 - **Lifetimes are signals.** A node leaves its group when `add`'s signal aborts; a renderer, a font, a texture end with theirs. Nothing is freed in a destructor behind your back.
-- **Particles are columns, decided by measurement.** A benchmark ships with them (10 000 and 100 000 particles against a 16 ms frame): typed arrays inside the container, written straight into cable's batch, keep 100 000 under it. The rest of the scene stays objects, since nothing measured asked otherwise.
+- **Particles are columns, decided by measurement.** A benchmark ships with them (10 000 and 100 000 particles against a 16 ms frame): typed arrays inside the container, each copied as it is into a GPU buffer of its own and read once per particle (instanced), with corners worked out in the vertex shader, keep 100 000 under 2 ms of CPU. The rest of the scene stays objects, since nothing measured asked otherwise.
 - **The canvas is decoration.** What matters lives in the page's HTML (layer 0), so there is no Pixi-style accessibility overlay and no HTML text inside the canvas.

@@ -79,6 +79,12 @@ cable imports no other module's code; it takes a few types from line (`FilterPla
 - `flush(batch, { target, uniforms, blend, stencil, pixelGrid })` draws what was added and empties the batch. `blend` is `normal`, `add`, `multiply`, `screen`, `erase` or `none` (replace); `stencil` is `{ mode: 'increment' | 'decrement' | 'test', level }`; `pixelGrid` snaps every vertex to a grid (Pixi's `roundPixels`).
 - `fragment` is a batch's own fragment shader: cable writes the header and `sampleTexture(uv)`, you write uniforms and `main`. `SDF_FRAGMENT` is the one island's `bitmapText` uses.
 
+## Particles
+
+`particleBuffers(gpu, { capacity, signal })` is particles' own room on the GPU (Pixi's `ParticleBuffer`): a buffer per column (`x`, `y`, `rotation`, `scaleX`, `scaleY`, `anchorX`, `anchorY`, `tint`, `alpha`, `frame`), each read once per particle, and the frames.
+
+- `drawParticles(buffers, texture, { columns, count, upload, frames, matrix, tint, target, blend, stencil, pixelGrid })` draws `count` particles in one call, in order. `upload` names the columns copied first, as they are, with no packing; the others keep what was copied before. Each quad's corners are worked out in the vertex shader: the frame's size scaled, around the anchor, turned, placed, then through `matrix`. A particle with no alpha covers nothing.
+
 ## Framebuffers and passes
 
 - `framebuffer(gpu, size, { scaleMode, antialias, signal })` is a texture to draw into instead of the surface, then read like any other. With `antialias`, draws go to a multisampled twin, and `resolve(gpu, target)` turns them into the texture before it is read.
@@ -127,7 +133,7 @@ WebKit on Linux (and Safari before 17) gives a worker's `OffscreenCanvas` no Web
 ## Known limits
 
 - WebGL2 only. There is no Canvas 2D fallback and no WebGPU backend yet; WebGPU is planned when Linux and WebKitGTK ship it by default.
-- Provisional names, not yet approved: `resolve`, `Framebuffer.multisampled` and the `antialias` option of `framebuffer` and `borrow`; `MASK_FRAGMENT` and the `cable/mask` piece.
+- Provisional names, not yet approved: `resolve`, `Framebuffer.multisampled` and the `antialias` option of `framebuffer` and `borrow`; `MASK_FRAGMENT` and the `cable/mask` piece; `particleBuffers`, `drawParticles`, `ParticleBuffers`, `DrawParticlesOptions`, `ParticleColumn(s)` and the `cable/particles` piece.
 - `uFilterInput` is read at `vTextureCoord`, so it is meant to be the size of the pass's input: island always lends them so; calling `applyFilters` yourself with an `input` of another size than the pool lends makes later passes read it misplaced.
 
 ## Why it works this way

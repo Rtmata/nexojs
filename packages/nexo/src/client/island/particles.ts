@@ -25,8 +25,9 @@ export interface ParticleFields {
 
 /**
  * The particles' fields as columns, one typed array per field: particle
- * `i` is `x[i]`, `y[i]`, … Change them in place whenever you like; the
- * next draw shows them. Only the first `count` entries are particles.
+ * `i` is `x[i]`, `y[i]`, … Change them in place whenever you like: the
+ * next draw shows the dynamic ones (`dynamicProperties`), and the rest
+ * after `update`. Only the first `count` entries are particles.
  */
 export interface ParticleColumns {
   readonly x: Float32Array
@@ -44,7 +45,8 @@ export interface ParticleColumns {
 /**
  * Many quads of one texture, kept as columns instead of nodes (Pixi's
  * `ParticleContainer`): no tree, no own transform or children per
- * particle, so tens of thousands can move every frame. The container
+ * particle, so tens of thousands can move every frame. Drawn in one call
+ * of its own, each quad's corners worked out on the GPU. The container
  * itself is a node: it moves, fades, masks and filters as any other.
  */
 export interface Particles extends Common {
@@ -58,6 +60,36 @@ export interface Particles extends Common {
   /** How many there are now: the first `count` entries of each column. */
   count: number
   readonly columns: ParticleColumns
+  /**
+   * Which columns are copied to the GPU on every draw (Pixi's): the rest
+   * are copied on the first draw, and again after `update`, `addParticle`
+   * or `removeParticle`. `position` is x, y; `vertex` scaleX, scaleY,
+   * anchorX, anchorY; `uvs` frame (and the `frames` list); `color` tint
+   * and alpha. Only `position` by default, as Pixi.
+   */
+  dynamicProperties: ParticleProperties
+  /** Goes up whenever the columns that aren't dynamic must be copied again: renderers compare it with what they copied. */
+  staticVersion: number
+}
+
+/** A switch per group of columns: `true` copies it to the GPU on every draw. */
+export interface ParticleProperties {
+  position: boolean
+  rotation: boolean
+  vertex: boolean
+  uvs: boolean
+  color: boolean
+}
+
+/** The columns in each of `dynamicProperties`' groups. */
+export const PROPERTY_COLUMNS: Readonly<
+  Record<keyof ParticleProperties, readonly (keyof ParticleColumns)[]>
+> = {
+  position: ['x', 'y'],
+  rotation: ['rotation'],
+  vertex: ['scaleX', 'scaleY', 'anchorX', 'anchorY'],
+  uvs: ['frame'],
+  color: ['tint', 'alpha'],
 }
 
 /** What a particle is when `addParticle` isn't told otherwise (Pixi's defaults). */
@@ -84,9 +116,11 @@ const PARTICLE_DEFAULTS: ParticleFields = {
  */
 export function particles(
   texture: TextureLike,
-  options: { readonly capacity: number; readonly frames?: Frame[] } & Partial<
-    Omit<Particles, 'kind' | 'texture' | 'capacity' | 'count' | 'columns'>
-  >,
+  options: {
+    readonly capacity: number
+    readonly frames?: Frame[]
+    readonly dynamicProperties?: Partial<ParticleProperties>
+  } & Partial<Omit<Particles, OWN | 'dynamicProperties'>>,
 ): Particles {
   const { capacity, ...fields } = options
   if (!Number.isInteger(capacity) || capacity <= 0)
@@ -97,8 +131,23 @@ export function particles(
   if (frames.length === 0)
     throw new Error('island: particles need at least one frame')
   const columns = columnsFor(capacity)
+  const dynamicProperties = { ...DYNAMIC, ...fields.dynamicProperties }
   const made = { ...COMMON(), ...fields, frames, capacity, count: 0, columns }
-  return { ...made, kind: 'particles', texture }
+  const own = { dynamicProperties, staticVersion: 0 }
+  return { ...made, ...own, kind: 'particles', texture }
+}
+
+/** What `particles` makes itself, never takes. */
+type OWN =
+  'kind' | 'texture' | 'capacity' | 'count' | 'columns' | 'staticVersion'
+
+/** Pixi's: only the position copied on every draw. */
+const DYNAMIC: ParticleProperties = {
+  position: true,
+  rotation: false,
+  vertex: false,
+  uvs: false,
+  color: false,
 }
 
 /** Empty columns for `capacity` particles. */
@@ -133,13 +182,15 @@ export function addParticle(
   const particle = { ...PARTICLE_DEFAULTS, ...fields }
   for (const name of FIELDS) target.columns[name][at] = particle[name]
   target.count++
+  target.staticVersion++
 }
 
 const FIELDS = Object.keys(PARTICLE_DEFAULTS) as (keyof ParticleFields)[]
 
 /**
- * Removes particle `index`: the last one takes its place, so nothing else
- * moves (the order isn't kept). Walk backwards to remove while you walk.
+ * Removes particle `index`: the ones after it move down one, so the order
+ * (which is drawn on top) is kept, as Pixi keeps it. That moves every
+ * later particle: removing many, walk backwards.
  *
  *   for (let i = sparks.count - 1; i >= 0; i--)
  *     if (sparks.columns.alpha[i]! <= 0) removeParticle(sparks, i)
@@ -149,8 +200,19 @@ export function removeParticle(target: Particles, index: number): void {
     throw new RangeError(
       `island: there is no particle ${index}; there are ${target.count} (0 to ${target.count - 1})`,
     )
-  const last = target.count - 1
   for (const name of FIELDS)
-    target.columns[name][index] = target.columns[name][last]!
+    target.columns[name].copyWithin(index, index + 1, target.count)
   target.count--
+  target.staticVersion++
+}
+
+/**
+ * Copies the columns that aren't in `dynamicProperties` to the GPU again
+ * on the next draw (Pixi's `update()`): after you change them in place.
+ *
+ *   sparks.columns.tint[3] = 0xff0000
+ *   update(sparks)
+ */
+export function update(target: Particles): void {
+  target.staticVersion++
 }
