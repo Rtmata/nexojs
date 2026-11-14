@@ -3,7 +3,8 @@ import { alpha, passthrough } from './basic'
 import { filter } from './filter'
 
 test("a filter is plain data: one pass, Pixi's defaults where they fit a scene in CSS pixels", () => {
-  expect(filter({ fragment: 'F', uniforms: { uTime: 0 } })).toEqual({
+  const { make, ...fields } = filter({ fragment: 'F', uniforms: { uTime: 0 } })
+  expect(fields).toEqual({
     passes: [{ fragment: 'F' }],
     uniforms: { uTime: 0 },
     padding: 0,
@@ -13,6 +14,10 @@ test("a filter is plain data: one pass, Pixi's defaults where they fit a scene i
     antialias: false,
     clipToViewport: true,
     backdrop: false,
+  })
+  expect(make(filter({ fragment: 'F', padding: 3 }))).toEqual({
+    passes: [{ fragment: 'F' }],
+    padding: 3,
   })
 })
 

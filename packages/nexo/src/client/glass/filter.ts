@@ -2,13 +2,13 @@ import type {
   BlendMode,
   Filter,
   FilterPass,
+  FilterPlan,
   FilterUniform,
 } from '../line/nodes'
 
-/** How a filter is set up, all but its shader: every field has a default. */
+/** How any filter is set up, all but what it draws: every field has a default. */
 export interface FilterOptions {
   readonly uniforms?: Record<string, FilterUniform>
-  readonly padding?: number
   readonly resolution?: number | 'inherit'
   readonly enabled?: boolean
   readonly blendMode?: BlendMode
@@ -17,9 +17,16 @@ export interface FilterOptions {
   readonly backdrop?: boolean
 }
 
-/** One pass's shader and its own inputs, or a list of passes run in order. */
+/** One pass's shaders and its own inputs, or a list of passes run in order. */
 export type FilterShader =
   FilterPass | { readonly passes: readonly FilterPass[] }
+
+/** A filter of your own: its passes and its padding, drawn as they are. */
+export interface ShaderFilter extends Filter {
+  passes: readonly FilterPass[]
+  /** Room around the node for what the filter spreads (a blur, a glow), in scene pixels. */
+  padding: number
+}
 
 /**
  * A filter of your own, as plain data: one fragment shader, or `passes`
@@ -29,33 +36,49 @@ export type FilterShader =
  *   const wave = filter({ fragment: WAVE, uniforms: { uTime: 0 }, padding: 8 })
  *   cabinet.filters = [wave]
  */
-export function filter(shader: FilterShader & FilterOptions): Filter {
+export function filter(
+  shader: FilterShader & FilterOptions & { readonly padding?: number },
+): ShaderFilter {
   const passes = 'passes' in shader ? shader.passes : [passOf(shader)]
-  return { ...DEFAULTS(), ...settings(shader), passes }
+  const { padding = 0, ...rest } = settings(shader)
+  return { ...filterBase(rest), make: asGiven, passes, padding }
+}
+
+/** What every filter has, its settings given or the defaults: for glass's own filters to build on. */
+export function filterBase(options: FilterOptions = {}) {
+  return { ...DEFAULTS(), ...options }
+}
+
+/** A filter of your own draws its passes and padding as they are now. */
+function asGiven(filter: ShaderFilter): FilterPlan {
+  return { passes: filter.passes, padding: filter.padding }
 }
 
 /** A pass alone, without the filter's settings mixed in. */
-function passOf({ fragment, samplers }: FilterPass): FilterPass {
-  return samplers ? { fragment, samplers } : { fragment }
+function passOf({ fragment, vertex, samplers }: FilterPass): FilterPass {
+  const shaders = vertex ? { fragment, vertex } : { fragment }
+  return samplers ? { ...shaders, samplers } : shaders
 }
 
-/** The filter's settings, uniforms included, as given. */
-function settings(given: FilterShader & FilterOptions): Partial<Filter> {
+/** The filter's settings as given: everything but the shaders. */
+function settings(given: FilterShader & FilterOptions & { padding?: number }) {
   const {
     fragment: _f,
+    vertex: _v,
     samplers: _s,
     passes: _p,
     ...rest
-  } = given as FilterPass & { passes?: unknown } & FilterOptions
+  } = given as FilterPass & { passes?: unknown } & FilterOptions & {
+      padding?: number
+    }
   return rest
 }
 
-const DEFAULTS = (): Omit<Filter, 'passes'> => ({
-  uniforms: {},
-  padding: 0,
-  resolution: 'inherit',
+const DEFAULTS = () => ({
+  uniforms: {} as Record<string, FilterUniform>,
+  resolution: 'inherit' as number | 'inherit',
   enabled: true,
-  blendMode: 'inherit',
+  blendMode: 'inherit' as BlendMode,
   antialias: false,
   clipToViewport: true,
   backdrop: false,

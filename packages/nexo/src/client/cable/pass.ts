@@ -18,6 +18,8 @@ export interface PassOptions {
    * `#version`, cable puts `#version 300 es` and high precision first.
    */
   readonly fragment: string
+  /** Its own vertex shader, as Pixi's blur has; Pixi's default filter vertex otherwise. Headed as `fragment` is. */
+  readonly vertex?: string
   readonly input: Texture
   /** A framebuffer to draw into; the surface when left out. */
   readonly target?: Framebuffer
@@ -42,7 +44,7 @@ export interface PassOptions {
  *   pass(gpu, { fragment: INVERT, input: scene.texture, target: out })
  */
 export function pass(gpu: Cable, options: PassOptions): void {
-  const shader = programFor(gpu, options.fragment)
+  const shader = programFor(gpu, options.vertex ?? VERTEX, options.fragment)
   render(gpu, {
     program: shader,
     attributes: { aPosition: { buffer: quadOf(gpu), size: 2 } },
@@ -84,15 +86,16 @@ function inputSampler(
   return shader.uniforms.has('uTexture') ? { uTexture: input } : {}
 }
 
-/** Each context's compiled passes, by their fragment. */
+/** Each context's compiled passes, by their shaders. */
 const programs = new WeakMap<Cable, Map<string, Program>>()
 
-function programFor(gpu: Cable, fragment: string): Program {
+function programFor(gpu: Cable, vertex: string, fragment: string): Program {
   const known = programs.get(gpu) ?? new Map<string, Program>()
   programs.set(gpu, known)
-  const source = { vertex: VERTEX, fragment: withHeader(fragment) }
-  const made = known.get(fragment) ?? program(gpu, source)
-  known.set(fragment, made)
+  const key = `${vertex}\n--\n${fragment}`
+  const source = { vertex: withHeader(vertex), fragment: withHeader(fragment) }
+  const made = known.get(key) ?? program(gpu, source)
+  known.set(key, made)
   return made
 }
 
@@ -102,8 +105,7 @@ function withHeader(fragment: string): string {
 }
 
 /** Pixi's filter vertex: the area's corner of the target, read from the input's same corner. */
-const VERTEX = `#version 300 es
-in vec2 aPosition;
+const VERTEX = `in vec2 aPosition;
 uniform vec4 uInputSize;
 uniform vec4 uOutputFrame;
 uniform vec4 uOutputTexture;

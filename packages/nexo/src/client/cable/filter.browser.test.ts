@@ -53,7 +53,7 @@ for (const [name, launch, skip] of glEngines) {
       expect(await play(page, 'passes')).toEqual(await play(page, 'chained'))
     })
 
-    test('a disabled filter is skipped, the input copied', async () => {
+    test('with no plans, the input is copied', async () => {
       expect(await play(page, 'disabled')).toEqual([RED, BLUE])
     })
 

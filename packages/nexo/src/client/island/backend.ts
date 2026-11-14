@@ -1,4 +1,4 @@
-import type { Filter, TextureLike } from '../line/nodes'
+import type { FilterPlan, TextureLike } from '../line/nodes'
 
 export type { TextureLike }
 
@@ -54,10 +54,10 @@ export interface QuadBackend<
   ): void
   /** The size of `target`, or of the surface, in real pixels. */
   targetSize(gpu: Gpu, target?: Target): { width: number; height: number }
-  /** Every pass of every enabled filter from `input` into `target`. */
+  /** Every pass of every filter's plan from `input` into `target`. */
   applyFilters(
     gpu: Gpu,
-    filters: readonly Filter<Picture>[],
+    plans: readonly FilterPlan<Picture>[],
     options: {
       input: Target
       target: Target

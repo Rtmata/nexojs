@@ -42,3 +42,10 @@ export function apply(
 ): [number, number] {
   return [a * x + c * y + tx, b * x + d * y + ty]
 }
+
+/** The transform that undoes `matrix`: a point it moved goes back where it was. */
+export function inverse([a, b, c, d, tx, ty]: Matrix): Matrix {
+  const det = a * d - b * c
+  const [ia, ib, ic, id] = [d / det, -b / det, -c / det, a / det]
+  return [ia, ib, ic, id, -(ia * tx + ic * ty), -(ib * tx + id * ty)]
+}

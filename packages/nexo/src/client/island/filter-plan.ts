@@ -1,0 +1,106 @@
+import type { Filter, FilterPass, FilterPlan } from '../line/nodes'
+import type { Area } from './filter-area'
+import { inverse, local, times, type Matrix } from './matrix'
+import type { Sprite, Tiling } from './nodes'
+import { piecesOf } from './shapes'
+
+/** A width and a height, in real pixels. */
+export interface Size {
+  readonly width: number
+  readonly height: number
+}
+
+/**
+ * One filtered draw: the area it covers on the target, the size the
+ * filters work at (`scale` of it: a filter's `resolution` below the
+ * renderer's makes it smaller), and the node's placement.
+ */
+export interface Job {
+  readonly plans: readonly FilterPlan[]
+  readonly area: Area
+  readonly scale: number
+  readonly size: Size
+  readonly world: Matrix
+}
+
+/** What each filter draws now: its `make`, its uniforms under the plan's own. */
+export function plansOf(filters: readonly Filter[]): FilterPlan[] {
+  return filters.map((filter) => {
+    const made = filter.make(filter)
+    return { ...made, uniforms: { ...filter.uniforms, ...made.uniforms } }
+  })
+}
+
+/** The paddings added up (each may spread further), in real pixels. */
+export function paddingOf(plans: readonly FilterPlan[], resolution: number) {
+  return plans.reduce((sum, plan) => sum + plan.padding, 0) * resolution
+}
+
+/** How much smaller the filters work than the renderer draws: the lowest `resolution` asked. */
+export function scaleOf(filters: readonly Filter[], resolution: number) {
+  const asked = filters.map((f) =>
+    f.resolution === 'inherit' ? resolution : f.resolution,
+  )
+  return Math.min(...asked) / resolution
+}
+
+/** The area's size at `scale`, in whole pixels. */
+export function scaledSize({ width, height }: Area, scale: number): Size {
+  return { width: Math.ceil(width * scale), height: Math.ceil(height * scale) }
+}
+
+/** The plans with each pass's `spriteMatrices` filled in as uniforms, for this draw. */
+export function resolved(job: Job, lent: Size): FilterPlan[] {
+  return job.plans.map((plan) => ({
+    ...plan,
+    passes: plan.passes.map((pass) => withMatrices(job, lent, pass)),
+  }))
+}
+
+function withMatrices(job: Job, lent: Size, pass: FilterPass): FilterPass {
+  if (!pass.spriteMatrices) return pass
+  const entries = Object.entries(pass.spriteMatrices)
+  const matrices = entries.map(([name, sprite]) => [
+    name,
+    spriteMatrix(job, lent, sprite as Sprite | Tiling),
+  ])
+  return {
+    ...pass,
+    uniforms: { ...pass.uniforms, ...Object.fromEntries(matrices) },
+  }
+}
+
+/**
+ * From the filter's texture coordinates to `sprite`'s (as Pixi's
+ * `calculateSpriteMatrix`): to the lent target's pixels, to the scene's,
+ * into the filtered node's space where the sprite is placed (as a
+ * mask is), into the sprite, onto its texture. 3 × 3, column by column.
+ */
+function spriteMatrix(job: Job, lent: Size, sprite: Sprite | Tiling) {
+  if (sprite.kind !== 'sprite' && sprite.kind !== 'tiling')
+    throw new Error('island: spriteMatrices take a sprite or a tiling')
+  const toTarget = targetOf(job, lent)
+  const toSprite = times(inverse(local(sprite)), inverse(job.world))
+  const [a, b, c, d, tx, ty] = times(
+    textureOf(sprite),
+    times(toSprite, toTarget),
+  )
+  return [a, b, 0, c, d, 0, tx, ty, 1]
+}
+
+/** Texture coordinates of the lent target to target pixels, y down: the area sits bottom-left, rows bottom up. */
+function targetOf(job: Job, lent: Size): Matrix {
+  const { area, scale, size } = job
+  const [sx, sy] = [lent.width / scale, lent.height / scale]
+  return [sx, 0, 0, -sy, area.x, area.y + size.height / scale]
+}
+
+/** The sprite's own pixels onto its texture's 0 to 1. */
+function textureOf(sprite: Sprite | Tiling): Matrix {
+  const { rect, uv } = piecesOf(sprite)[0]!
+  const [su, sv] = [
+    (uv[2] - uv[0]) / (rect[2] - rect[0]),
+    (uv[3] - uv[1]) / (rect[3] - rect[1]),
+  ]
+  return [su, 0, 0, sv, uv[0] - rect[0] * su, uv[1] - rect[1] * sv]
+}

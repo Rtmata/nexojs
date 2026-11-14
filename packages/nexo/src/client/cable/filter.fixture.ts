@@ -116,9 +116,8 @@ function filteredStrip(filters: any[]) {
   /** Two passes of one filter run in order too. */
   passes: () =>
     filteredStrip([{ passes: [{ fragment: REDDEN }, { fragment: INVERT }] }]),
-  /** A disabled filter is skipped: the strip is copied as it is. */
-  disabled: () =>
-    filteredStrip([{ passes: [{ fragment: INVERT }], enabled: false }]),
+  /** No plans: the strip is copied as it is. */
+  disabled: () => filteredStrip([]),
   sharedUniforms: () =>
     filteredStrip([
       { passes: [{ fragment: LEVEL }], uniforms: { uLevel: 0.5 } },

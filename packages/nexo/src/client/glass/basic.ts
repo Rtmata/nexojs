@@ -1,5 +1,4 @@
-import type { Filter } from '../line/nodes'
-import { filter, type FilterOptions } from './filter'
+import { filter, type FilterOptions, type ShaderFilter } from './filter'
 
 /**
  * The node drawn as it is, through a filter of its own: one flat picture,
@@ -7,7 +6,7 @@ import { filter, type FilterOptions } from './filter'
  *
  *   panel.filters = [passthrough()]
  */
-export function passthrough(options: FilterOptions = {}): Filter {
+export function passthrough(options: FilterOptions = {}): ShaderFilter {
   return filter({ fragment: PASSTHROUGH, ...options })
 }
 
@@ -20,7 +19,7 @@ export function passthrough(options: FilterOptions = {}): Filter {
  */
 export function alpha(
   options: FilterOptions & { alpha?: number } = {},
-): Filter {
+): ShaderFilter {
   const { alpha: value = 1, ...rest } = options
   const uniforms = { uAlpha: value, ...rest.uniforms }
   return filter({ fragment: ALPHA, ...rest, uniforms })

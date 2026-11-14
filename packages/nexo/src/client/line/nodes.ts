@@ -55,26 +55,42 @@ export type FilterUniform = number | readonly number[]
 
 /**
  * One draw of a filter over a texture: a fragment shader as Pixi writes
- * one (it reads `uTexture` at `vTextureCoord` and writes `finalColor`;
- * `uInputSize` is `[width, height, 1 / width, 1 / height]`), with its own
- * uniforms and textures.
+ * one (it reads `uTexture` at `vTextureCoord` and writes `finalColor`),
+ * with its own uniforms and textures, and its own vertex shader when it
+ * needs one (Pixi's blur reads its neighbours there).
  */
 export interface FilterPass<T extends TextureLike = TextureLike> {
   readonly fragment: string
-  readonly uniforms?: Record<string, FilterUniform>
+  readonly vertex?: string
+  readonly uniforms?: Readonly<Record<string, FilterUniform>>
   readonly samplers?: Readonly<Record<string, T>>
+  /**
+   * Uniforms the renderer fills on each draw, by name: a 3 × 3 matrix,
+   * column by column, from the filter's texture coordinates to the
+   * sprite's own (0 to 1 over its texture), as Pixi's
+   * `calculateSpriteMatrix`: a displacement map that moves with its sprite.
+   */
+  readonly spriteMatrices?: Readonly<Record<string, object>>
+}
+
+/** What a filter draws now: its passes in order, the room it spreads into, and uniforms for every pass. */
+export interface FilterPlan<T extends TextureLike = TextureLike> {
+  readonly passes: readonly FilterPass<T>[]
+  /** In scene pixels. */
+  readonly padding: number
+  readonly uniforms?: Readonly<Record<string, FilterUniform>>
 }
 
 /**
- * An effect drawn over a node: its passes, one after another, each
- * reading what the last one drew. `uniforms` are given to every pass:
- * change them whenever you like (`fade.uniforms.uAlpha = 0.5`).
+ * An effect drawn over a node: plain fields you change whenever you like
+ * (`soft.strength = 12`, as in Pixi), and `make`, the function that turns
+ * them into passes, called on every draw. Nothing is recomputed behind
+ * your back: the renderer calls `make` where you can see it.
  */
 export interface Filter<T extends TextureLike = TextureLike> {
-  readonly passes: readonly FilterPass<T>[]
+  readonly make: (filter: any) => FilterPlan<T>
+  /** Uniforms given to every pass: change them whenever you like (`fade.uniforms.uAlpha = 0.5`). */
   readonly uniforms: Record<string, FilterUniform>
-  /** Room around the node for what the filter spreads (a blur, a glow), in scene pixels. */
-  padding: number
   /** Real pixels per scene pixel for the filter's work: lower is cheaper and softer; `inherit` takes the renderer's. */
   resolution: number | 'inherit'
   enabled: boolean

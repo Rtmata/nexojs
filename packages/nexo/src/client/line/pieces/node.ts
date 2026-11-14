@@ -4,6 +4,7 @@ export type {
   Common,
   Filter,
   FilterPass,
+  FilterPlan,
   FilterUniform,
   Frame,
   Mask,

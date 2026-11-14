@@ -93,3 +93,20 @@ test('a group measures all it holds; a filtered child inside adds its padding', 
   draw(view, stage)
   expect(lent[0]).toEqual({ width: 34, height: 14 }) // 8 to 42 across, 8 to 22 down
 })
+
+test("a filter's resolution below the renderer's makes it work smaller, drawn back over the whole area", () => {
+  const { view, lent, quads } = recording(2)
+  draw(view, sprite(box, { filters: [filter({ ...shader, resolution: 1 })] }))
+  expect(lent[0]).toEqual({ width: 10, height: 10 }) // 20 × 20 real pixels, at half
+  expect(quads.at(-1)!.corners).toEqual([0, 0, 20, 0, 20, 20, 0, 20])
+})
+
+test("make is called on every draw: a filter's fields change what it draws", () => {
+  const { view, lent } = recording()
+  const wave = filter({ ...shader, padding: 1 })
+  const node = sprite(box, { x: 20, y: 20, filters: [wave] })
+  draw(view, node)
+  wave.padding = 5
+  draw(view, node)
+  expect([lent[0]!.width, lent[2]!.width]).toEqual([12, 20])
+})

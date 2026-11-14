@@ -1,4 +1,4 @@
-import type { Filter } from '../line/nodes'
+import type { FilterPlan } from '../line/nodes'
 import type { Cable } from './cable'
 import { clear } from './clear'
 import type { Framebuffer } from './framebuffer'
@@ -17,18 +17,18 @@ export interface ApplyFiltersOptions {
 }
 
 /**
- * Every pass of every enabled filter, in order, each reading what the
- * last one drew: `input` first, `target` last. With none, `input` is
- * copied as it is.
+ * Every pass of every filter's plan (what each filter's `make` gave), in
+ * order, each reading what the last one drew: `input` first, `target`
+ * last. With none, `input` is copied as it is.
  *
- *   applyFilters(gpu, [blur, crt], { input: scene, target: out, pool: spare })
+ *   applyFilters(gpu, plans, { input: scene, target: out, pool: spare })
  */
 export function applyFilters(
   gpu: Cable,
-  filters: readonly Filter<Texture>[],
+  plans: readonly FilterPlan<Texture>[],
   options: ApplyFiltersOptions,
 ): void {
-  const steps = filters.filter((f) => f.enabled !== false).flatMap(stepsOf)
+  const steps = plans.flatMap(stepsOf)
   const all = steps.length > 0 ? steps : [COPY]
   all.reduce((source, step, i) => {
     const out = i === all.length - 1 ? options.target : null
@@ -36,13 +36,13 @@ export function applyFilters(
   }, options.input)
 }
 
-type Step = Filter<Texture>['passes'][number]
+type Step = FilterPlan<Texture>['passes'][number]
 
-/** A filter's passes, each with the filter's uniforms under its own. */
-function stepsOf(filter: Filter<Texture>): Step[] {
-  return filter.passes.map((p) => ({
+/** A plan's passes, each with the plan's uniforms under its own. */
+function stepsOf(plan: FilterPlan<Texture>): Step[] {
+  return plan.passes.map((p) => ({
     ...p,
-    uniforms: { ...filter.uniforms, ...p.uniforms },
+    uniforms: { ...plan.uniforms, ...p.uniforms },
   }))
 }
 
