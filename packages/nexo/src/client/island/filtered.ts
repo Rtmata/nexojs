@@ -51,7 +51,8 @@ function jobOf(
   inside: Inside,
 ): Job | null {
   const plans = plansOf(filters)
-  const padding = paddingOf(plans, view.resolution)
+  const snapRoom = view.grid ? view.grid.size / 2 : 0 // a snapped vertex moves up to half a grid cell past what was measured
+  const padding = paddingOf(plans, view.resolution) + snapRoom
   if (view.measuring) return measuredWith(view, world, inside, padding)
   const clip = filters.every((f) => f.clipToViewport)
   const area = areaOf(view, node, world, inside, { padding, clip })
@@ -159,8 +160,7 @@ function placed(job: Job, lent: Target): Matrix {
   return [a * k, b * k, c * k, d * k, (tx - x) * k, (ty - y) * k + fromTop]
 }
 
-/** Where filters and pixel-perfect drawing borrow their targets, made when first needed. */
-export /** The draw's pixel grid as the lent target sees it: moved and scaled as `placed` moves the node. */
+/** The draw's pixel grid as the lent target sees it: moved and scaled as `placed` moves the node. */
 function gridIn(grid: PixelGrid, job: Job, lent: Target): PixelGrid {
   const [k, { x, y }] = [job.scale, job.area]
   const fromTop = lent.texture.height - job.size.height

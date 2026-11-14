@@ -10,5 +10,6 @@ export type {
   Mask,
   Parent,
   Placement,
+  Rect,
   TextureLike,
 } from '../nodes'

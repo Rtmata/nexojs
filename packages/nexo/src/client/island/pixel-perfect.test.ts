@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import type { Flush, Quad, QuadBackend } from './backend'
+import { filter } from '../glass/filter'
 import { draw } from './draw'
 import { sprite } from './nodes'
 import { framingOf, type PixelPerfect } from './pixel-perfect'
@@ -113,6 +114,17 @@ test('pixelSnapping snaps to whole reference pixels, from the reference area’s
   draw(renderer(null, { ...life, backend, pixelPerfect }), sprite(box))
   expect(asked.flushes[0]!.pixelGrid).toEqual({ size: 2, origin: [7, 2] })
   expect(asked.quads[0]!.corners).toEqual([7, 2, 15, 2, 15, 10, 7, 10])
+})
+
+test('a filtered node under pixelSnapping gets half a grid cell of room, so a snapped edge is not cut', () => {
+  const { backend, asked } = recording()
+  const pixelPerfect = {
+    referenceResolution: [10, 10],
+    gridSnapping: 'pixelSnapping',
+  } as const
+  const node = sprite(box, { filters: [filter({ fragment: 'F' })] })
+  draw(renderer(null, { ...life, backend, pixelPerfect }), node)
+  expect(asked.lent[0]).toEqual({ width: 10, height: 10 }) // 8 × 8 drawn, plus 1 (half of a 2-pixel cell) each side
 })
 
 test('upscaleRenderTexture draws into one lent target at reference pixels, then upscales it', () => {

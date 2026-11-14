@@ -10,6 +10,14 @@ export interface TextureLike {
   readonly height: number
 }
 
+/** A rectangle of a target, in its pixels, y down. */
+export interface Rect {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
 /** A rectangle of a texture: `[x, y, width, height]` in the texture's pixels. */
 export type Frame = readonly [number, number, number, number]
 

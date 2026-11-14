@@ -1,16 +1,9 @@
+import type { Rect } from '../line/nodes'
 import type { QuadBackend } from './backend'
 import { apply, type Matrix } from './matrix'
 import type { Node } from './nodes'
 import type { Box, Drawing } from './renderer'
 import type { Inside, Target } from './filtered'
-
-/** A rectangle of the target, in whole real pixels. */
-export interface Area {
-  readonly x: number
-  readonly y: number
-  readonly width: number
-  readonly height: number
-}
 
 /**
  * What the node covers on the target (its `filterArea`, or what it
@@ -23,7 +16,7 @@ export function areaOf(
   world: Matrix,
   inside: Inside,
   { padding, clip }: { padding: number; clip: boolean },
-): Area | null {
+): Rect | null {
   const box = node.filterArea
     ? boxOfRect(node.filterArea, world)
     : measured(view, world, inside)
@@ -100,7 +93,7 @@ function clipped(view: Drawing, box: Box): Box {
 }
 
 /** Out to whole pixels; `null` when nothing is left (or nothing was drawn). */
-function wholePixels([left, top, right, bottom]: Box): Area | null {
+function wholePixels([left, top, right, bottom]: Box): Rect | null {
   const [x, y] = [Math.floor(left), Math.floor(top)]
   const [width, height] = [Math.ceil(right) - x, Math.ceil(bottom) - y]
   return width > 0 && height > 0 ? { x, y, width, height } : null

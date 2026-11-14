@@ -1,16 +1,9 @@
+import type { Rect } from '../line/nodes'
 import type { Cable } from './cable'
 import { targetSize, type Framebuffer } from './framebuffer'
 import { pass, type Size } from './pass'
 import { SHARP_UV } from './sharp'
 import type { Texture } from './texture'
-
-/** A rectangle of a target, in its pixels, y down. */
-export interface Rect {
-  readonly x: number
-  readonly y: number
-  readonly width: number
-  readonly height: number
-}
 
 /**
  * How an upscaled picture is read, as Unity's Pixel Perfect Camera names

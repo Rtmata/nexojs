@@ -1,5 +1,4 @@
-import type { Filter, FilterPass, FilterPlan } from '../line/nodes'
-import type { Area } from './filter-area'
+import type { Filter, FilterPass, FilterPlan, Rect } from '../line/nodes'
 import { inverse, local, times, type Matrix } from './matrix'
 import type { Sprite, Tiling } from './nodes'
 import { piecesOf } from './shapes'
@@ -17,7 +16,7 @@ export interface Size {
  */
 export interface Job {
   readonly plans: readonly FilterPlan[]
-  readonly area: Area
+  readonly area: Rect
   readonly scale: number
   readonly size: Size
   readonly world: Matrix
@@ -45,7 +44,7 @@ export function scaleOf(filters: readonly Filter[], resolution: number) {
 }
 
 /** The area's size at `scale`, in whole pixels. */
-export function scaledSize({ width, height }: Area, scale: number): Size {
+export function scaledSize({ width, height }: Rect, scale: number): Size {
   return { width: Math.ceil(width * scale), height: Math.ceil(height * scale) }
 }
 
