@@ -8,11 +8,21 @@
  * it has.
  *
  *   fitCanvas(canvas, { signal })
+ *
+ * Only on the page, and only on a canvas still its own: a worker has no
+ * ResizeObserver, matchMedia or devicePixelRatio, and a canvas handed to
+ * a worker with `transferControlToOffscreen()` can't be resized from the
+ * page. For that one, the page measures it and posts the size; the
+ * worker sets the OffscreenCanvas's `width` and `height`.
  */
 export function fitCanvas(
   canvas: HTMLCanvasElement,
   options: { readonly signal: AbortSignal },
 ): void {
+  if (typeof ResizeObserver === 'undefined')
+    throw new Error(
+      "cable: fitCanvas needs the page (ResizeObserver, matchMedia), not a worker; the page measures its canvas and posts the size, and the worker sets the OffscreenCanvas's width and height",
+    )
   if (options.signal.aborted) return
   const observer = new ResizeObserver(([entry]) => resize(canvas, entry!))
   observer.observe(canvas)

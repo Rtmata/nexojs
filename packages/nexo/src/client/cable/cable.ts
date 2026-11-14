@@ -27,6 +27,31 @@ export interface Cable {
  * saying so: the page's HTML is what stays.
  *
  *   const gpu = cable(canvas, { signal })
+ *
+ * In a worker, on a canvas the page hands over. cable, line's `loadImage`
+ * and `ticker` (the worker's own frames), island's scenes, text included,
+ * and glass's filters all run there; `fitCanvas` and line's `loadVideo`
+ * need the page, and events stay on it. The page sends what only it
+ * knows, such as the display's density:
+ *
+ *   // page.ts
+ *   const canvas = document.querySelector('canvas')!
+ *   const offscreen = canvas.transferControlToOffscreen()
+ *   const worker = new Worker(new URL('./scene.ts', import.meta.url), { type: 'module' })
+ *   worker.postMessage({ canvas: offscreen, resolution: devicePixelRatio }, [offscreen])
+ *
+ *   // scene.ts, the worker
+ *   import * as cable from '@nexoamigos/nexo/cable'
+ *   self.onmessage = ({ data }) => {
+ *     const { signal } = new AbortController()
+ *     const gpu = cable.cable(data.canvas, { signal })
+ *     const view = renderer(gpu, { signal, backend: cable, resolution: data.resolution })
+ *     const stage = group()
+ *     ticker(() => draw(view, stage), { signal })
+ *   }
+ *
+ * An engine whose workers have no WebGL2 (WebKit on Linux, Safari 16)
+ * throws saying so; the same code then runs on the page's thread.
  */
 export function cable(surface: Surface, options: CableOptions): Cable {
   const gl = contextOf(surface, options)
@@ -43,6 +68,10 @@ function contextOf(
   const attributes = { antialias, premultipliedAlpha: true, stencil: true } // stencil: masks
   const gl = surface.getContext('webgl2', attributes)
   if (gl) return gl as WebGL2RenderingContext
+  if (typeof document === 'undefined')
+    throw new Error(
+      "cable: this browser gives no WebGL2 context in a worker (some give a worker's OffscreenCanvas only 2D, as WebKit on Linux and Safari 16 do, or the canvas already has another kind); run cable on the page's thread, on the same OffscreenCanvas",
+    )
   throw new Error(
     'cable: this browser gives no WebGL2 context here (none, or the canvas already has another kind); the page shows its HTML',
   )

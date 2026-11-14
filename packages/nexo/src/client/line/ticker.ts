@@ -74,7 +74,7 @@ class Ticker {
   }
 }
 
-/** The platform's frames; a worker without them needs a `source`. */
+/** The platform's frames, a dedicated worker's too (Chromium, Firefox and WebKit have them); a worker without them needs a `source`. */
 function animationFrames(): FrameSource {
   if (typeof requestAnimationFrame === 'function')
     return { request: (callback) => void requestAnimationFrame(callback) }
