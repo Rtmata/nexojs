@@ -44,10 +44,48 @@ export interface Placement {
  * How a node mixes with what's below, as Pixi names them: `normal` lays
  * it over, `add` adds light, `multiply` darkens, `screen` lightens,
  * `erase` cuts its shape out; `inherit` takes its group's (in 3D, the
- * material's own).
+ * material's own). The rest are `AdvancedBlendMode`s.
  */
 export type BlendMode =
-  'inherit' | 'normal' | 'add' | 'multiply' | 'screen' | 'erase'
+  | 'inherit'
+  | 'normal'
+  | 'add'
+  | 'multiply'
+  | 'screen'
+  | 'erase'
+  | AdvancedBlendMode
+
+/**
+ * A mix that needs what is already drawn below it (the backdrop): Pixi's
+ * 21 advanced modes and CSS's `hue`, by the formulas of W3C Compositing
+ * and Blending Level 1 where it has them (Pixi's own for `divide`,
+ * `hard-mix`, `linear-*`, `negation`, `pin-light`, `subtract`,
+ * `vivid-light`). The node is drawn alone as one picture and mixed with a
+ * copy of the backdrop, made only for the nodes that need one.
+ */
+export type AdvancedBlendMode =
+  | 'color'
+  | 'color-burn'
+  | 'color-dodge'
+  | 'darken'
+  | 'difference'
+  | 'divide'
+  | 'exclusion'
+  | 'hard-light'
+  | 'hard-mix'
+  | 'hue'
+  | 'lighten'
+  | 'linear-burn'
+  | 'linear-dodge'
+  | 'linear-light'
+  | 'luminosity'
+  | 'negation'
+  | 'overlay'
+  | 'pin-light'
+  | 'saturation'
+  | 'soft-light'
+  | 'subtract'
+  | 'vivid-light'
 
 /**
  * A shape mask: `node`'s shape hides what's outside it, or with `inverse`

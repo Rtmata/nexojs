@@ -1,7 +1,10 @@
+import { BLEND_FRAGMENTS } from '../cable/blend-modes'
+
 /**
  * The filter half of a backend, for tests that draw without a GPU: a
- * 100 × 100 target, targets that are only their size, filters and
- * upscaling that do nothing. Spread it into a test's own backend.
+ * 100 × 100 target, targets that are only their size, filters,
+ * upscaling and copies that do nothing. Spread it into a test's own
+ * backend.
  */
 export const WITHOUT_GPU_FILTERS = {
   pool: () => null,
@@ -13,4 +16,6 @@ export const WITHOUT_GPU_FILTERS = {
   targetSize: () => ({ width: 100, height: 100 }),
   applyFilters: () => {},
   upscale: () => {},
+  copyToTexture: () => {},
+  BLEND_FRAGMENTS,
 }

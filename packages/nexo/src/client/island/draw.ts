@@ -6,7 +6,7 @@ import {
   type Drawing,
   type Renderer,
 } from './renderer'
-import { filtered, poolOf } from './filtered'
+import { filtered, poolOf, type BasicBlend } from './filtered'
 import { framingOf } from './pixel-perfect'
 import type { StencilStep } from './backend'
 import { drawBitmapText, drawText } from './text-draw'
@@ -113,17 +113,14 @@ function drawNode(
   node: Node,
   world: Matrix,
   alpha: number,
-  blend: Exclude<BlendMode, 'inherit'>,
+  blend: BasicBlend,
 ): void {
   if (node.kind === 'group') {
     for (const child of byZ(node.children))
       visit(view, child, world, alpha, blend)
     return
   }
-  view.wanted = {
-    blend: view.masking ? 'normal' : blend,
-    stencil: stencilNow(view),
-  }
+  view.wanted = { blend, stencil: stencilNow(view) }
   DRAWERS[node.kind](view, node as never, world, alpha)
 }
 

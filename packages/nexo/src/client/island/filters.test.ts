@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { BLEND_FRAGMENTS } from '../cable/blend-modes'
 import { filter } from '../glass/filter'
 import { add } from '../line/tree'
 import type { QuadBackend, Quad } from './backend'
@@ -129,4 +130,75 @@ test("a sprite's turn on the screen is its parents' and its own, sizes out", () 
   draw(view, turned)
   const turn = plans[0].passes[0].uniforms.uRotation as number[]
   ;[0, 1, -1, 0].forEach((v, i) => expect(turn[i]!).toBeCloseTo(v, 12))
+})
+
+/** A recording backend that also keeps every copy, every plan run and every flush's blend. */
+function recordingAll(resolution = 1) {
+  const made = recording(resolution)
+  const copies: unknown[] = []
+  const plans: any[][] = []
+  const blends: unknown[] = []
+  Object.assign((made.view as any).backend, {
+    copyToTexture: (_g: unknown, options: { rect: unknown }) =>
+      void copies.push(options.rect),
+    applyFilters: (_g: unknown, given: any[]) => void plans.push(given),
+    flush: (_b: unknown, options: { blend?: string } = {}) =>
+      void blends.push(options.blend),
+  })
+  return { ...made, copies, plans, blends }
+}
+
+test('an advanced blend mode draws the node alone, copies what is below it, and mixes them in a pass of its own', () => {
+  const { view, lent, copies, plans, blends } = recordingAll()
+  draw(view, sprite(box, { x: 20, y: 30, blendMode: 'overlay' }))
+  expect(lent).toEqual([box, box, box]) // the node, the backdrop, the two mixed
+  expect(copies).toEqual([{ x: 20, y: 30, width: 10, height: 10 }])
+  const [pass] = plans[0]![0].passes
+  expect(pass.fragment).toBe(BLEND_FRAGMENTS.overlay)
+  expect(Object.keys(pass.samplers)).toEqual(['uBackTexture'])
+  expect(blends.at(-1)).toBe('none') // already mixed with what it covers: it replaces it
+})
+
+test('a basic blend mode needs no copy: the GPU mixes it as it draws', () => {
+  const { view, lent, copies } = recordingAll()
+  draw(view, sprite(box, { blendMode: 'multiply' }))
+  expect([lent, copies]).toEqual([[], []])
+})
+
+test('a group in an advanced mode is mixed as one picture: what it holds is drawn normally inside', () => {
+  const { view, copies, blends } = recordingAll()
+  const stage = group({ blendMode: 'difference' })
+  add(stage, sprite(box), life)
+  add(stage, sprite(box, { x: 5 }), life)
+  draw(view, stage)
+  expect(copies).toEqual([{ x: 0, y: 0, width: 15, height: 10 }])
+  expect(blends).toEqual(['normal', 'none'])
+})
+
+test('the blend mode comes after the filters; a filter with backdrop reads it as uBackTexture, one without does not', () => {
+  const { view, plans } = recordingAll()
+  const reads = filter({ ...shader, backdrop: true })
+  draw(
+    view,
+    sprite(box, { blendMode: 'hue', filters: [filter(shader), reads] }),
+  )
+  const [plain, reading, mode] = plans[0]!
+  expect(plain.passes[0].samplers).toBeUndefined()
+  expect(Object.keys(reading.passes[0].samplers)).toEqual(['uBackTexture'])
+  expect(mode.passes[0].fragment).toBe(BLEND_FRAGMENTS.hue)
+})
+
+test('a filter with backdrop alone copies it, and mixes as the node does', () => {
+  const { view, copies, blends } = recordingAll()
+  draw(view, sprite(box, { filters: [filter({ ...shader, backdrop: true })] }))
+  expect([copies.length, blends.at(-1)]).toEqual([1, 'normal'])
+})
+
+test("reading the backdrop at a filter resolution below the renderer's throws: a copy doesn't scale", () => {
+  const { view } = recordingAll(2)
+  const small = filter({ ...shader, resolution: 1 })
+  const node = sprite(box, { blendMode: 'overlay', filters: [small] })
+  expect(() => draw(view, node)).toThrow(
+    /island: a node that reads what is below it/,
+  )
 })

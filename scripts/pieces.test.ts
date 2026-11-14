@@ -59,6 +59,11 @@ const CASES: [module: string, piece: string, name: string][] = [
     'applyFilters',
   ],
   ['client/cable/index.ts', 'client/cable/pieces/upscale.ts', 'upscale'],
+  [
+    'client/cable/index.ts',
+    'client/cable/pieces/blend-modes.ts',
+    'BLEND_FRAGMENTS',
+  ],
 ]
 
 /** The minified bundle of an entry that imports `name` from `file` and keeps it. */

@@ -1,9 +1,14 @@
-import type { FilterPlan, TextureLike } from '../line/nodes'
+import type {
+  AdvancedBlendMode,
+  FilterPlan,
+  Rect,
+  TextureLike,
+} from '../line/nodes'
 
 export type { TextureLike }
 
 /**
- * What island needs from a GPU library, as a value: six functions.
+ * What island needs from a GPU library, as a value.
  * cable meets it as it is (`import * as cable from '@nexoamigos/nexo/cable'`);
  * island imports none, so the scene knows no WebGL, and another backend
  * with this shape (WebGPU, one day) needs no change here. cable's own
@@ -80,12 +85,31 @@ export interface QuadBackend<
       filterMode: 'retroAA' | 'point'
     },
   ): void
+  /**
+   * Copies `rect` (y down) of `source`, or of the surface, to the
+   * bottom-left corner of `destination`, the same size: what is drawn
+   * below a node that mixes with it.
+   */
+  copyToTexture(
+    gpu: Gpu,
+    options: { source?: Target; rect: Rect; destination: Picture },
+  ): void
+  /**
+   * Each advanced blend mode as a filter pass's fragment, in the
+   * backend's language: it reads the node's picture as `uTexture` and the
+   * backdrop as `uBackTexture`, and writes the two mixed.
+   */
+  readonly BLEND_FRAGMENTS: Readonly<Record<AdvancedBlendMode, string>>
 }
 
-/** How a flush draws, as island asks it: where, mixed how, and its part in a mask. */
+/**
+ * How a flush draws, as island asks it: where, mixed how (`none`
+ * replaces what is there: a picture already mixed with its backdrop),
+ * and its part in a mask.
+ */
 export interface Flush {
   readonly target?: unknown
-  readonly blend?: 'normal' | 'add' | 'multiply' | 'screen' | 'erase'
+  readonly blend?: 'normal' | 'add' | 'multiply' | 'screen' | 'erase' | 'none'
   readonly stencil?: StencilStep
   /** A grid every vertex snaps to, in target pixels (y down): for `roundPixels` and pixel snapping. */
   readonly pixelGrid?: PixelGrid

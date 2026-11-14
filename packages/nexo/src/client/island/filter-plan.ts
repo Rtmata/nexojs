@@ -35,12 +35,12 @@ export function paddingOf(plans: readonly FilterPlan[], resolution: number) {
   return plans.reduce((sum, plan) => sum + plan.padding, 0) * resolution
 }
 
-/** How much smaller the filters work than the renderer draws: the lowest `resolution` asked. */
+/** How much smaller the filters work than the renderer draws: the lowest `resolution` asked (none: the renderer's). */
 export function scaleOf(filters: readonly Filter[], resolution: number) {
   const asked = filters.map((f) =>
     f.resolution === 'inherit' ? resolution : f.resolution,
   )
-  return Math.min(...asked) / resolution
+  return asked.length > 0 ? Math.min(...asked) / resolution : 1
 }
 
 /** The area's size at `scale`, in whole pixels. */

@@ -1,9 +1,12 @@
 /**
  * How a draw is mixed with what is already there, premultiplied as every
  * colour in cable: `normal` lays it over, `add` adds light, `multiply`
- * darkens, `screen` lightens, `erase` cuts its shape out of what's below.
+ * darkens, `screen` lightens, `erase` cuts its shape out of what's below,
+ * `none` replaces it (Pixi's name): for a picture already mixed with its
+ * backdrop by a shader, as an advanced blend mode is.
  */
-export type BlendMode = 'normal' | 'add' | 'multiply' | 'screen' | 'erase'
+export type BlendMode =
+  'normal' | 'add' | 'multiply' | 'screen' | 'erase' | 'none'
 
 /**
  * A draw's part in a stencil mask (a shape that hides or shows). The
@@ -29,6 +32,7 @@ const BLENDS: Record<BlendMode, readonly [Factor, Factor]> = {
   multiply: ['DST_COLOR', 'ONE_MINUS_SRC_ALPHA'],
   screen: ['ONE', 'ONE_MINUS_SRC_COLOR'],
   erase: ['ZERO', 'ONE_MINUS_SRC_ALPHA'],
+  none: ['ONE', 'ZERO'],
 }
 
 /** Sets the blend for the next draws; a mode cable doesn't know throws, naming the ones it does. */

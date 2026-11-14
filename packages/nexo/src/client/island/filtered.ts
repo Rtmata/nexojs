@@ -1,4 +1,9 @@
-import type { Filter } from '../line/nodes'
+import type {
+  AdvancedBlendMode,
+  Filter,
+  FilterPlan,
+  TextureLike,
+} from '../line/nodes'
 import type { PixelGrid } from './backend'
 import { areaOf, grown } from './filter-area'
 import {
@@ -16,18 +21,23 @@ import { batchFor, drawActive, stencilNow, type Drawing } from './renderer'
 
 type Blend = Exclude<BlendMode, 'inherit'>
 
+/** A blend the GPU mixes by itself, as each draw lands: all but the advanced ones. */
+export type BasicBlend = Exclude<Blend, AdvancedBlendMode>
+
 /** A backend's target, as island sees it: something with a texture. */
 export type Target = { readonly texture: any }
 
 /** Draws a node (and what's in it) into `view`, placed by `world`, mixed by `blend`. */
-export type Inside = (view: Drawing, world: Matrix, blend: Blend) => void
+export type Inside = (view: Drawing, world: Matrix, blend: BasicBlend) => void
 
 /**
  * Draws `node` through its enabled filters: into a borrowed target the
  * size of what it covers (plus padding, at the filters' resolution),
  * through every filter, then back as one quad, mixed and masked as the
- * node. Without filters, while a mask is written, it is drawn as it is;
- * while measuring, its padding grows what is measured.
+ * node. A node with an advanced blend mode is drawn so too, filters or
+ * not, and mixed with a copy of what is below it. Without either, or
+ * while a mask is written, it is drawn as it is; while measuring, its
+ * padding grows what is measured.
  */
 export function filtered(
   view: Drawing,
@@ -36,11 +46,20 @@ export function filtered(
   blend: Blend,
   inside: Inside,
 ): void {
+  if (view.masking) return inside(view, world, 'normal') // a mask's shape is written the same, whatever it mixes with
   const filters = node.filters.filter((f) => f.enabled)
-  if (filters.length === 0 || view.masking) return inside(view, world, blend)
+  if (filters.length === 0 && !isAdvanced(blend))
+    return inside(view, world, blend)
   const job = jobOf(view, node, world, filters, inside)
-  if (job) drawFiltered(view, job, inside, blendOf(filters, blend))
+  if (job) drawFiltered(view, job, inside, filters, blendOf(filters, blend))
 }
+
+/** Whether the GPU can't mix `blend` alone: it needs the backdrop, in a pass of its own. */
+function isAdvanced(blend: Blend): blend is AdvancedBlendMode {
+  return !BASIC.includes(blend)
+}
+
+const BASIC: readonly Blend[] = ['normal', 'add', 'multiply', 'screen', 'erase']
 
 /** What drawing `node` through `filters` takes, or `null` when there is nothing to draw (or it was measured). */
 function jobOf(
@@ -72,9 +91,9 @@ function measuredWith(
   return null
 }
 
-/** The last filter's blend, unless it inherits: then the node's. */
+/** The last filter's blend, unless it inherits (or there are no filters): then the node's. */
 function blendOf(filters: readonly Filter[], blend: Blend): Blend {
-  const own = filters[filters.length - 1]!.blendMode
+  const own = filters.at(-1)?.blendMode ?? 'inherit'
   return own === 'inherit' ? blend : own
 }
 
@@ -82,15 +101,52 @@ function drawFiltered(
   view: Drawing,
   job: Job,
   inside: Inside,
+  filters: readonly Filter[],
   blend: Blend,
 ): void {
+  const [backend, pool] = [view.backend, poolOf(view)]
   const content = drawnInto(view, job.size, (lent) => {
     if (view.grid) view.grid = gridIn(view.grid, job, lent)
     inside(view, placed(job, lent), 'normal')
   })
-  const result = throughFilters(view, job, content)
-  composite(view, result, job, blend)
-  view.backend.giveBack(poolOf(view), result)
+  const reads = isAdvanced(blend) || filters.some((f) => f.backdrop)
+  if (reads && job.scale !== 1) throw new Error(BACKDROP_SCALE) // a copy is the same size: it can't make the backdrop smaller
+  const back: Target | null = reads ? backend.borrow(pool, job.size) : null
+  if (back) {
+    // what is drawn below the area now, copied into the borrowed target laid out as the node's picture
+    const source = view.target as Target | undefined
+    const destination = back.texture
+    backend.clear(view.gpu, [0, 0, 0, 0], { target: back }) // what the copy can't reach, past the target's edge, is empty
+    backend.copyToTexture(view.gpu, { source, rect: job.area, destination })
+  }
+  const backdrop = { uBackTexture: back?.texture }
+  const plans = resolved(job, content.texture).map((plan, i) =>
+    filters[i]!.backdrop ? withSamplers(plan, backdrop) : plan,
+  )
+  if (isAdvanced(blend)) {
+    // the mode's own pass, last: the node's picture mixed with the backdrop
+    const fragment = backend.BLEND_FRAGMENTS[blend]
+    plans.push({ passes: [{ fragment, samplers: backdrop }], padding: 0 })
+  }
+  const result = throughFilters(view, job, content, plans)
+  if (back) backend.giveBack(pool, back)
+  composite(view, result, job, isAdvanced(blend) ? 'none' : blend) // already mixed with what it covers: it replaces it
+  backend.giveBack(pool, result)
+}
+
+const BACKDROP_SCALE =
+  "island: a node that reads what is below it (an advanced blendMode, or a filter with backdrop) is filtered at the renderer's resolution; leave its filters' resolution at 'inherit'"
+
+/** Every pass of `plan` also reads `samplers`. */
+function withSamplers(
+  plan: FilterPlan,
+  samplers: Readonly<Record<string, TextureLike>>,
+): FilterPlan {
+  const passes = plan.passes.map((p) => ({
+    ...p,
+    samplers: { ...p.samplers, ...samplers },
+  }))
+  return { ...plan, passes }
 }
 
 /** The node drawn alone into a borrowed, cleared target, its own masks starting over. */
@@ -110,11 +166,15 @@ function drawnInto(
   return content
 }
 
-/** `content` through every filter into a borrowed target; `content` goes back. */
-function throughFilters(view: Drawing, job: Job, content: Target): Target {
+/** `content` through every plan into a borrowed target; `content` goes back. */
+function throughFilters(
+  view: Drawing,
+  job: Job,
+  content: Target,
+  plans: readonly FilterPlan[],
+): Target {
   const [backend, pool] = [view.backend, poolOf(view)]
   const result = backend.borrow(pool, job.size)
-  const plans = resolved(job, content.texture)
   const options = { input: content, target: result, pool, area: job.size }
   backend.applyFilters(view.gpu, plans, options)
   backend.giveBack(pool, content)
@@ -126,7 +186,7 @@ function composite(
   view: Drawing,
   result: Target,
   job: Job,
-  blend: Blend,
+  blend: BasicBlend | 'none',
 ): void {
   view.wanted = { blend, stencil: stencilNow(view) }
   const quad = { ...quadOver(job, result), tint: [1, 1, 1, 1] } as const

@@ -1,3 +1,4 @@
+import type { Rect } from '../line/nodes'
 import { freeWith, type Cable } from './cable'
 import { texture, type ScaleMode, type Texture } from './texture'
 
@@ -87,4 +88,35 @@ export function aim(gpu: Cable, target: Framebuffer | undefined): void {
 export function targetSize(gpu: Cable, target?: Framebuffer) {
   const { width, height } = target?.texture ?? gpu.surface
   return { width, height }
+}
+
+export interface CopyOptions {
+  /** What is copied: a framebuffer, or the surface when left out. */
+  readonly source?: Framebuffer
+  /** The part of it copied, y down, in its pixels. */
+  readonly rect: Rect
+  /**
+   * Where it goes: at this texture's bottom-left corner, rows bottom up,
+   * where a lent framebuffer holds a picture for a pass.
+   */
+  readonly destination: Texture
+}
+
+/**
+ * Copies `rect` of what draws go into (the surface or a framebuffer) into
+ * a texture, as Pixi's `copyToTexture`: what is already drawn below a
+ * node, for a blend mode that mixes with it. Through `copyTexSubImage2D`,
+ * which reads an antialiased surface too (`blitFramebuffer` can't in
+ * Chromium and WebKit). Pixels of `rect` past the edge are left as the
+ * texture had them. Same size only: a copy doesn't scale.
+ *
+ *   copyToTexture(gpu, { rect: { x: 10, y: 10, width: 64, height: 64 }, destination: back.texture })
+ */
+export function copyToTexture(gpu: Cable, options: CopyOptions): void {
+  const { gl } = gpu
+  const { x, y, width, height } = options.rect
+  const fromBottom = targetSize(gpu, options.source).height - y - height // the source's rows run bottom up
+  gl.bindFramebuffer(gl.FRAMEBUFFER, options.source?.handle ?? null)
+  gl.bindTexture(gl.TEXTURE_2D, options.destination.handle)
+  gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, x, fromBottom, width, height)
 }

@@ -5,6 +5,7 @@
  */
 export * from './pieces/apply-filters'
 export * from './pieces/batch'
+export * from './pieces/blend-modes'
 export * from './pieces/buffer'
 export * from './pieces/cable'
 export * from './pieces/clear'
