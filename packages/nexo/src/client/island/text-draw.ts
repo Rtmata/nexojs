@@ -2,7 +2,7 @@ import type { BitmapText } from './font/bitmap-text'
 import { layoutBitmap, type Placed } from './font/bitmap-text'
 import type { Matrix } from './matrix'
 import { batchFor, type Drawing } from './renderer'
-import { premultiplied } from './color'
+import { premultiplied } from '../color/css'
 import { cornersOf } from './shapes'
 import { paintText, type Text } from './text'
 
@@ -94,7 +94,7 @@ type Color = [number, number, number, number]
 /** A glyph's quad: moved by the anchor, through the world, in the fill times alpha. */
 function glyphQuad(node: BitmapText, world: Matrix, alpha: number) {
   const [dx, dy] = [node.anchor[0] * node.width, node.anchor[1] * node.height]
-  const tint = premultiplied(node.fill).map((c) => c * alpha) as Color
+  const tint = premultiplied(node.fill, 'island').map((c) => c * alpha) as Color
   return ({ rect: [l, t, r, b], uv }: Placed) => {
     const moved = [l - dx, t - dy, r - dx, b - dy] as const
     return { corners: cornersOf(moved, world), uv, tint }

@@ -71,6 +71,13 @@ export interface FilterPass<T extends TextureLike = TextureLike> {
    * `calculateSpriteMatrix`: a displacement map that moves with its sprite.
    */
   readonly spriteMatrices?: Readonly<Record<string, object>>
+  /**
+   * Uniforms the renderer fills on each draw, by name: how the sprite is
+   * turned on the screen (its parents' turn and its own, sizes taken
+   * out), a 2 × 2 matrix column by column as a vec4, as Pixi's
+   * displacement `uRotation`: a map pushes the way it is turned.
+   */
+  readonly spriteRotations?: Readonly<Record<string, object>>
 }
 
 /** What a filter draws now: its passes in order, the room it spreads into, and uniforms for every pass. */

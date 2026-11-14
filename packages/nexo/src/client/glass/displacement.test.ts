@@ -24,19 +24,6 @@ test('one pass: the map as a sampler and a sprite matrix, no padding', () => {
   expect(padding).toBe(0)
   expect(passes[0]!.samplers).toEqual({ uMapTexture: map.texture })
   expect(passes[0]!.spriteMatrices).toEqual({ uFilterMatrix: map })
-  expect(passes[0]!.uniforms).toEqual({
-    uScale: [20, 20],
-    uRotation: [1, 0, -0, 1],
-  })
-})
-
-test("the map's turn, without its size, is uRotation", () => {
-  const turned = { ...map, rotation: Math.PI / 2, scaleX: 3, scaleY: -2 }
-  const ripple = displacement({ map: turned })
-  const rotation = ripple.make(ripple).passes[0]!.uniforms!
-    .uRotation as number[]
-  ;[0, 1, 1, 0].forEach((v, i) =>
-    expect(Math.abs(rotation[i]!)).toBeCloseTo(v, 12),
-  )
-  expect([rotation[1], rotation[2]]).toEqual([1, 1]) // sin·sign(3), -sin·sign(-2)
+  expect(passes[0]!.spriteRotations).toEqual({ uRotation: map })
+  expect(passes[0]!.uniforms).toEqual({ uScale: [20, 20] })
 })

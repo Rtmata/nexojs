@@ -11,6 +11,7 @@ import {
   negative,
   noise,
   sepia,
+  tint,
 } from './index'
 
 const life = { signal: new AbortController().signal }
@@ -106,6 +107,39 @@ function line(gl: WebGL2RenderingContext, along: 'x' | 'y') {
     const plain = line(gpu.gl, along)
     draw(view, drawn(ramp(gpu, along), [displacement({ map, scale: 8 })]))
     return [plain, line(gpu.gl, along)]
+  },
+  /**
+   * The same, the ramp in a group turned a quarter: the map lies in the
+   * group's space, so its red pushes down the screen's column, not across.
+   */
+  displacedTurned() {
+    const { gpu, view } = start()
+    const turned = (filters: any[]) => {
+      const g = group({ x: 15, y: 15, rotation: Math.PI / 2, filters })
+      add(
+        g,
+        sprite(ramp(gpu, 'x'), { x: -10, y: -10, width: 20, height: 20 }),
+        life,
+      )
+      return g
+    }
+    const map = sprite(solid(gpu, [255, 128, 128]), {
+      x: -10,
+      y: -10,
+      width: 20,
+      height: 20,
+    })
+    draw(view, turned([]))
+    const plain = line(gpu.gl, 'y')
+    draw(view, turned([displacement({ map, scale: 8 })]))
+    return [plain, line(gpu.gl, 'y')]
+  },
+  /** `tint` by a CSS colour and by the same as 0xRRGGBB: the same matrix. */
+  tintedBoth() {
+    const [byName, byNumber] = [colorMatrix(), colorMatrix()]
+    tint(byName, 'tomato')
+    tint(byNumber, 0xff6347)
+    return [byName.matrix, byNumber.matrix]
   },
   /** A ramp's middle row, plain and with grain of `amount`. */
   grained(amount: number) {

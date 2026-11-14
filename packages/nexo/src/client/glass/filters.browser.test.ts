@@ -71,6 +71,16 @@ for (const [name, launch, skip] of glEngines) {
       expect(near(moved.slice(0, 8), plain.slice(4, 12))).toBe(true)
     })
 
+    test('tint takes a CSS colour as well as 0xRRGGBB', async () => {
+      const [byName, byNumber] = await play(page, 'tintedBoth')
+      expect(byName).toEqual(byNumber)
+    })
+
+    test("a turned node turns its map's push with it", async () => {
+      const [plain, moved] = await play(page, 'displacedTurned')
+      expect(near(moved.slice(0, 8), plain.slice(4, 12))).toBe(true)
+    })
+
     test('noise of amount 0 leaves the colours; more changes them', async () => {
       const [plain, none] = await play(page, 'grained', 0)
       expect(none).toEqual(plain)

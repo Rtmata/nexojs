@@ -58,16 +58,33 @@ export function resolved(job: Job, lent: Size): FilterPlan[] {
 }
 
 function withMatrices(job: Job, lent: Size, pass: FilterPass): FilterPass {
-  if (!pass.spriteMatrices) return pass
-  const entries = Object.entries(pass.spriteMatrices)
-  const matrices = entries.map(([name, sprite]) => [
-    name,
-    spriteMatrix(job, lent, sprite as Sprite | Tiling),
-  ])
-  return {
-    ...pass,
-    uniforms: { ...pass.uniforms, ...Object.fromEntries(matrices) },
-  }
+  const matrices = filled(pass.spriteMatrices, (sprite) =>
+    spriteMatrix(job, lent, sprite),
+  )
+  const turns = filled(pass.spriteRotations, (sprite) => turnOf(job, sprite))
+  if (!matrices && !turns) return pass
+  return { ...pass, uniforms: { ...pass.uniforms, ...matrices, ...turns } }
+}
+
+/** Each named sprite's uniform, worked out by `fill`; `null` when there are none. */
+function filled(
+  sprites: Readonly<Record<string, object>> | undefined,
+  fill: (sprite: Sprite | Tiling) => number[],
+): Record<string, number[]> | null {
+  if (!sprites) return null
+  const entries = Object.entries(sprites) as [string, Sprite | Tiling][]
+  return Object.fromEntries(entries.map(([name, s]) => [name, fill(s)]))
+}
+
+/**
+ * How `sprite` is turned on the screen: the node's world times its own
+ * place, each column at length 1 (sizes out, flips kept), as Pixi's
+ * displacement `uRotation`. Column by column.
+ */
+function turnOf(job: Job, sprite: Sprite | Tiling): number[] {
+  const [a, b, c, d] = times(job.world, local(sprite))
+  const [x, y] = [Math.hypot(a, b), Math.hypot(c, d)]
+  return x && y ? [a / x, b / x, c / y, d / y] : [1, 0, 0, 1]
 }
 
 /**

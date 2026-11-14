@@ -110,3 +110,23 @@ test("make is called on every draw: a filter's fields change what it draws", () 
   draw(view, node)
   expect([lent[0]!.width, lent[2]!.width]).toEqual([12, 20])
 })
+
+test("a sprite's turn on the screen is its parents' and its own, sizes out", () => {
+  const plans: any[] = []
+  const { view } = recording()
+  const backend = (view as any).backend
+  backend.applyFilters = (_g: unknown, given: any[]) =>
+    void plans.push(...given)
+  const map = sprite(box, { rotation: Math.PI / 4, scaleX: 3 })
+  const pass = { fragment: 'F', spriteRotations: { uRotation: map } }
+  const turned = group({
+    x: 50,
+    y: 50,
+    rotation: Math.PI / 4,
+    filters: [filter({ passes: [pass] })],
+  })
+  add(turned, sprite(box), life) // something to draw, or nothing is filtered
+  draw(view, turned)
+  const turn = plans[0].passes[0].uniforms.uRotation as number[]
+  ;[0, 1, -1, 0].forEach((v, i) => expect(turn[i]!).toBeCloseTo(v, 12))
+})

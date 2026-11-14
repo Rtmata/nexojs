@@ -1,3 +1,4 @@
+import { straight } from '../color/css'
 import type { Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
 
@@ -58,8 +59,10 @@ function multiplied(a: readonly number[], b: readonly number[]): number[] {
   })
 }
 
-/** Red, green and blue of `0xRRGGBB`, 0 to 1. */
-function channels(color: number): [number, number, number] {
+/** Red, green and blue, 0 to 1, of `0xRRGGBB` or a CSS colour (`'tomato'`, `'#ff6347'`). */
+function channels(color: number | string): [number, number, number] {
+  if (typeof color === 'string')
+    return straight(color, 'glass').slice(0, 3) as [number, number, number]
   return [(color >> 16) & 255, (color >> 8) & 255, color & 255].map(
     (c) => c / 255,
   ) as [number, number, number]
@@ -83,13 +86,14 @@ export function brightness(
 }
 
 /**
- * Every colour multiplied by `color` (`0xRRGGBB`).
+ * Every colour multiplied by `color`: `0xRRGGBB` or a CSS colour.
  *
  *   tint(film, 0xff8800)
+ *   tint(film, 'tomato')
  */
 export function tint(
   film: ColorMatrixFilter,
-  color: number,
+  color: number | string,
   multiply = false,
 ): void {
   const [r, g, b] = channels(color)
@@ -277,7 +281,7 @@ export function vintage(film: ColorMatrixFilter, multiply = false): void {
 }
 
 /**
- * Lights toned to `lightColor`, shadows to `darkColor` (`0xRRGGBB`);
+ * Lights toned to `lightColor`, shadows to `darkColor` (`0xRRGGBB` or CSS);
  * each left out (or 0) takes Pixi's default.
  *
  *   colorTone(film, 0.2, 0.15, 0xffe580, 0x338000)
@@ -286,8 +290,8 @@ export function colorTone(
   film: ColorMatrixFilter,
   desaturation?: number,
   toned?: number,
-  lightColor?: number,
-  darkColor?: number,
+  lightColor?: number | string,
+  darkColor?: number | string,
   multiply = false,
 ): void {
   const [lR, lG, lB] = channels(lightColor || 0xffe580)
