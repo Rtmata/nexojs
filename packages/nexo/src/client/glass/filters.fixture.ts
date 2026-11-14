@@ -6,6 +6,7 @@ import { add } from '../line/index'
 import {
   blur,
   colorMatrix,
+  crt,
   displacement,
   grayscale,
   negative,
@@ -73,6 +74,31 @@ function line(gl: WebGL2RenderingContext, along: 'x' | 'y') {
   const at = Array.from({ length: 12 }, (_, i) => 9 + i)
   return at.map((i) => (along === 'x' ? pixel(gl, i, 15) : pixel(gl, 15, i))[0])
 }
+
+/** A column of the sprite, red only, top to bottom. */
+const column = (gl: WebGL2RenderingContext) =>
+  Array.from({ length: 20 }, (_, i) => pixel(gl, 15, 5 + i)[0])
+
+/** A CRT with every effect off: each test turns on the one it looks at. */
+const quiet = { lineWidth: 0, vignetting: 0, noise: 0 }
+
+/** 160 × 120, as an old game's screen: a checkerboard over colour bars. */
+const BARS = [
+  [255, 255, 255],
+  [255, 255, 0],
+  [0, 255, 255],
+  [0, 255, 0],
+  [255, 0, 255],
+  [255, 0, 0],
+  [0, 0, 255],
+  [20, 20, 20],
+]
+const testCard = (gpu: any) =>
+  image(gpu, 160, 120, (x, y) => {
+    if (y >= 60) return BARS[Math.floor(x / 20)]!
+    const cell = (Math.floor(x / 10) + Math.floor(y / 10)) % 2
+    return cell ? [240, 240, 240] : [40, 60, 160]
+  })
 
 ;(window as any).glassTest = {
   /** A white square's left edge, blurred: a pixel 1 and one 4 outside it. */
@@ -148,6 +174,61 @@ function line(gl: WebGL2RenderingContext, along: 'x' | 'y') {
     const plain = line(gpu.gl, 'x')
     draw(view, drawn(ramp(gpu, 'x'), [noise({ amount, seed: 0.7 })]))
     return [plain, line(gpu.gl, 'x')]
+  },
+  /** A white sprite's column through scanlines of `lineContrast`, straight. */
+  scanned(lineContrast: number) {
+    const { gpu, view } = start()
+    const screen = crt({ ...quiet, lineWidth: 1, curvature: 0, lineContrast })
+    draw(view, drawn(solid(gpu, [255, 255, 255]), [screen]))
+    return column(gpu.gl)
+  },
+  /** A white sprite through the default vignette alone: its corner and its centre. */
+  vignetted() {
+    const { gpu, view } = start()
+    draw(
+      view,
+      drawn(solid(gpu, [255, 255, 255]), [crt({ ...quiet, vignetting: 0.3 })]),
+    )
+    return [pixel(gpu.gl, 5, 5), pixel(gpu.gl, 15, 15)]
+  },
+  /** One colour through a CRT with curvature 0 and every effect off: the centre pixel. */
+  crtCentre(rgb: number[]) {
+    const { gpu, view } = start()
+    draw(view, drawn(solid(gpu, rgb), [crt({ ...quiet, curvature: 0 })]))
+    return pixel(gpu.gl, 15, 15)
+  },
+  /** A ramp's middle row, plain and through a CRT's grain of `noise` alone. */
+  crtGrained(noise: number) {
+    const { gpu, view } = start()
+    draw(view, drawn(ramp(gpu, 'x'), []))
+    const plain = line(gpu.gl, 'x')
+    draw(view, drawn(ramp(gpu, 'x'), [crt({ ...quiet, noise, seed: 0.7 })]))
+    return [plain, line(gpu.gl, 'x')]
+  },
+  /**
+   * For a person to look at: a 160 × 120 test card plain and through a
+   * CRT, drawn at its own size and shown three times bigger, nearest, so
+   * each scanline is one of the card's rows.
+   */
+  crtPicture() {
+    const { gpu, view } = start(2 * 160 + 3 * 10, 120 + 2 * 10)
+    const card = testCard(gpu)
+    const screen = crt({
+      curvature: 2,
+      lineContrast: 0.5,
+      noise: 0.1,
+      seed: 0.5,
+    })
+    const stage = group()
+    const at = (x: number, filters: any[]) =>
+      sprite(card, { x, y: 10, width: 160, height: 120, filters })
+    add(stage, at(10, []), life)
+    add(stage, at(180, [screen]), life)
+    draw(view, stage)
+    const canvas = gpu.surface as HTMLCanvasElement
+    canvas.style.cssText = `width:${canvas.width * 3}px;image-rendering:pixelated`
+    document.body.append(canvas)
+    return true
   },
   /** For a person to look at: plain, blur, grayscale, sepia, displacement, noise. */
   picture() {

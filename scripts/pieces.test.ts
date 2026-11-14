@@ -46,6 +46,7 @@ const CASES: [module: string, piece: string, name: string][] = [
   ['client/glass/index.ts', 'client/glass/pieces/alpha.ts', 'alpha'],
   ['client/glass/index.ts', 'client/glass/pieces/blur.ts', 'blur'],
   ['client/glass/index.ts', 'client/glass/pieces/color-matrix.ts', 'sepia'],
+  ['client/glass/index.ts', 'client/glass/pieces/crt.ts', 'crt'],
   [
     'client/glass/index.ts',
     'client/glass/pieces/displacement.ts',

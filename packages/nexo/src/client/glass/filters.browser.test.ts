@@ -88,6 +88,41 @@ for (const [name, launch, skip] of glEngines) {
       expect(grained).not.toEqual(plain)
     })
 
+    test('crt scanlines alternate across a flat white sprite; contrast 0 draws none', async () => {
+      const lined: number[] = await play(page, 'scanned', 0.25)
+      const flat: number[] = await play(page, 'scanned', 0)
+      const differ = (rows: number[]) =>
+        rows.some((row, i) => i > 0 && row !== rows[i - 1])
+      expect(differ(lined)).toBe(true)
+      expect(flat).toEqual(Array(20).fill(255))
+    })
+
+    test("crt's vignette darkens a corner more than the centre", async () => {
+      const [corner, centre] = await play(page, 'vignetted')
+      expect(centre).toEqual([255, 255, 255, 255])
+      expect(corner[0]).toBeLessThan(64)
+    })
+
+    test('crt with curvature 0 and every effect off leaves the colour', async () => {
+      expect(await play(page, 'crtCentre', [200, 100, 50])).toEqual([
+        200, 100, 50, 255,
+      ])
+    })
+
+    test("crt's noise 0 leaves the colours; more changes them", async () => {
+      const [plain, none] = await play(page, 'crtGrained', 0)
+      expect(none).toEqual(plain)
+      const [, grained] = await play(page, 'crtGrained', 0.5)
+      expect(grained).not.toEqual(plain)
+    })
+
+    test('the crt picture draws', async () => {
+      expect(await play(page, 'crtPicture')).toBe(true)
+      const picture = process.env.CRT_PICTURE // a path, to look at the picture
+      if (picture && name === 'chromium')
+        await page.locator('canvas').last().screenshot({ path: picture })
+    })
+
     test('the filters picture draws', async () => {
       expect(await play(page, 'picture')).toBe(true)
       const picture = process.env.FILTERS_PICTURE // a path, to look at the picture
