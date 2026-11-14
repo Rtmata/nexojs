@@ -1,0 +1,166 @@
+# island
+
+2D scenes for Nexo: sprites, sheets and animations, tiling and nine-slice, vector shapes, meshes, text, particles, with blend modes, masks and filters on any node. A node is plain data; `draw(view, node)` draws it, when you call it, with the GPU library you gave the renderer. island holds no WebGL. The name is from The Witness: the island is the whole game and everything lives on it, as everything is drawn in the scene.
+
+## At a glance
+
+```ts
+import * as cable from '@nexoamigos/nexo/cable'
+import { add, loadImage, ticker } from '@nexoamigos/nexo/line'
+import {
+  draw,
+  fill,
+  graphics,
+  group,
+  rect,
+  renderer,
+  sprite,
+  text,
+} from '@nexoamigos/nexo/island'
+import { blur } from '@nexoamigos/nexo/glass'
+
+const controller = new AbortController()
+const { signal } = controller
+
+// cable is the GPU; island takes it as a value
+const gpu = cable.cable(canvas, { signal })
+cable.fitCanvas(canvas, { signal })
+const view = renderer(gpu, {
+  signal,
+  backend: cable,
+  resolution: devicePixelRatio,
+})
+
+// The scene is plain data: change any field whenever you like
+const stage = group()
+const ship = sprite(
+  cable.texture(gpu, await loadImage('/img/ship.png', { signal })),
+  {
+    x: 40,
+    y: 60,
+    anchor: [0.5, 0.5],
+  },
+)
+const panel = graphics({ x: 200, y: 20, filters: [blur({ strength: 4 })] })
+rect(panel, 0, 0, 120, 60)
+fill(panel, [0.27, 0.48, 0.62, 1])
+const title = text('Arcade', {
+  fontFamily: 'Inter',
+  fontSize: 32,
+  fill: 'white',
+  x: 20,
+  y: 120,
+})
+
+add(stage, ship, { signal })
+add(stage, panel, { signal })
+add(stage, title, { signal })
+
+// Drawing is a call in your frame, after what moves
+ticker(
+  ({ dt }) => {
+    ship.rotation += 0.002 * dt
+    cable.clear(gpu, [0, 0, 0, 1])
+    draw(view, stage)
+  },
+  { signal },
+)
+
+// Leaving: the loop stops, the nodes leave the stage, the GPU is freed
+controller.abort()
+```
+
+## Setup
+
+Every piece has its own import path: `@nexoamigos/nexo/island/scene`, `island/draw`, `island/frames`, `island/graphics`, `island/mesh`, `island/text`, `island/particles`. The index `@nexoamigos/nexo/island` lists them all. Nothing runs at import.
+
+island imports no other module's code. Its nodes have line's shape (`import type`), so line's `add`, `remove`, `ticker` and loaders work on them; the GPU library arrives as a value, `renderer(gpu, { backend: cable })`; glass's filters arrive as values in a node's `filters`. Each can be replaced by anything with the same shape.
+
+## renderer and draw
+
+- `renderer(gpu, { signal, backend, resolution, capacity, roundPixels, pixelPerfect })` is what draws scenes on one GPU. `backend` is the GPU library's functions, `import * as cable from '@nexoamigos/nexo/cable'`; island declares the shape it needs (`QuadBackend`) and nothing more.
+- `resolution` is real pixels per scene pixel: the scene is written in CSS pixels and drawn in real ones. Pass `devicePixelRatio` with cable's `fitCanvas`. 1 by default.
+- `draw(view, node, { target })` draws `node` and everything in it: siblings by `zIndex`, transform and `alpha` passed down the tree, leaves batched by kind, as few draw calls as the textures allow. `target` is a framebuffer to draw into instead of the surface. Clearing is yours (cable's `clear`).
+- Nothing draws by itself: call `draw` in line's `ticker`, after what moves.
+
+## Nodes
+
+Every node maker takes its options and line's common fields (`x`, `y`, `rotation`, `scaleX`, `alpha`, `zIndex`, `blendMode`, `mask`, `filters`…) in one object, and returns plain data with a `kind`. Change any field whenever you like; the next `draw` shows it.
+
+| Maker                                                    | What it is                                                                                                         |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `group(fields)`                                          | A node that holds others and moves them together. Groups nest.                                                     |
+| `sprite(texture, { frame, anchor, width, height, … })`   | A texture, or a frame of it. `anchor` is the point at `x, y`, 0 to 1 (`[0.5, 0.5]`: its centre).                   |
+| `tiling(texture, { width, height, offset, … })`          | A texture repeated over an area; the texture is made with `wrap: 'repeat'`, and whole. Move `offset` to scroll.    |
+| `nineSlice(texture, { width, height, borders, … })`      | A texture stretched in the middle, its corners kept: a frame or a button that grows.                               |
+| `graphics(fields)`                                       | Vector shapes: write a path, then `fill` or `stroke` it.                                                           |
+| `triangles(texture, { positions, uvs, indices, … })`     | Your own triangles with a texture.                                                                                 |
+| `bendable(texture, { width, height, columns, rows, … })` | A grid whose points you move: a flag, water. `pinCorners(node, corners)` puts it on four corners with perspective. |
+| `alongPath(texture, points, { width, … })`               | A texture stretched along a path: a trail, a rope.                                                                 |
+| `text(content, { fontFamily, fontSize, fill, … })`       | Text the browser draws, every script it knows, right-to-left included.                                             |
+| `bitmapText(font, content, { fontSize, fill, … })`       | Text from a `bitmapFont`: signed distances, sharp at any size, cheap to change every frame.                        |
+| `particles(texture, { capacity, frames, … })`            | Many quads of one texture as typed-array columns: tens of thousands moving every frame.                            |
+
+### Sheets and animations
+
+- `grid(texture, { width, height })` cuts a sheet into equal frames, left to right, then top to bottom.
+- `animation(sprite, frames, { fps, loop })` is plain data; `advance(animation, dt)` moves it on, in your ticker. Nothing runs by itself.
+- Atlases come from line's `loadAtlas`: `sprite(cable.texture(gpu, atlas.image), { frame: atlas.frames.walk_0 })`.
+
+### Graphics
+
+- Path: `moveTo`, `lineTo`, `quadraticTo`, `bezierTo`, `arc`, `closePath`. Shapes, each its own closed run: `rect`, `roundRect`, `circle`, `ellipse`, `poly`. The words are Canvas 2D's.
+- `fill(g, color)` and `stroke(g, { width, color, join, cap })` take the path written since the last one. `cut(g)` takes it out of the last fill: a hole. `erase(g)` empties the node.
+- Colours here are four numbers, premultiplied: half-transparent red is `[0.5, 0, 0, 0.5]`. Smooth edges come from cable's `antialias: true`.
+- Triangles are made again only when the node changed, or when its scale on screen moves to another power of two (curves are flattened by their size on screen).
+
+### Text
+
+- `text` has Pixi's `TextStyle` names: `fontFamily`, `fontSize`, `fontWeight`, `fill`, `align`, `wordWrap`, `wordWrapWidth`, `lineHeight`, `stroke { color, width }`, `dropShadow { color, blur, distance, angle }`. Colours are CSS colours, since the browser draws it. Change `content` or `style` and it is drawn again on the next `draw`, and only then.
+- `bitmapFont({ fontFamily, characters, signal })` draws a font's characters once into a signed-distance atlas, in the browser; its `signal` frees it. `bitmapText` lays text out from it. A character the font doesn't have is reported once and skipped.
+- There is no HTML text in the canvas: real HTML goes over it.
+
+### Particles
+
+- `addParticle(container, fields)` adds one, with Pixi's `Particle` fields (`x`, `y`, `rotation`, `scaleX`, `scaleY`, `anchorX`, `anchorY`, `tint` as `0xRRGGBB`, `alpha`) and `frame`, which of the container's `frames` it shows. `removeParticle(container, index)` puts the last one in its place.
+- `container.columns` holds one typed array per field; change them in place, and the first `count` entries are drawn. The capacity is fixed: past it, `addParticle` throws.
+- The container is a node: it moves, fades, masks and filters as any other. `bun packages/nexo/src/client/island/particles.bench.ts` measures it (100 000 particles in about 14 ms a frame, measured on the maintainer's machine).
+
+## Blend modes, masks, filters
+
+These are line's shared fields; island draws them.
+
+- `blendMode`: `normal`, `add`, `multiply`, `screen`, `erase` are the GPU's own blending. The 22 advanced ones (`overlay`, `soft-light`, `color-dodge`, `hue`, …) draw the node alone, copy what is below it only for the nodes that need it, and mix the two in one pass. A group in an advanced mode mixes as one picture.
+- `mask: { node, inverse }` is a shape (stencil) mask: the mask node's shape hides what's outside it, or inside it with `inverse`. A sprite counts as its rectangle. The mask node isn't drawn as itself, sits in the masked node's own space, and needn't be in the tree. Masks nest.
+- `mask: { node, soft: true, channel }` is a soft mask: the mask node is drawn as a picture, and each pixel of the masked node is kept as much as its `alpha` (the default) or `red` says.
+- `filters: [blur(), crt()]` draws the node into a lent framebuffer (its measured box plus the filters' padding), runs the filters, and draws the result back, mixed and masked as the node. `filterArea` sets that box by hand.
+
+## Pixel art
+
+- `roundPixels: true` snaps every vertex to a whole real pixel, as Pixi's.
+- `pixelPerfect: { referenceResolution: [320, 180], cropFrame, gridSnapping, filterMode }` is Unity's Pixel Perfect Camera, with Unity's names: the scene is written in reference pixels and drawn at the largest whole zoom that fits. `cropFrame` is `none`, `pillarbox`, `letterbox`, `windowbox` or `stretchFill`; `gridSnapping` is `none`, `pixelSnapping` or `upscaleRenderTexture`; `filterMode` is `retroAA` or `point`. It sets its own zoom: with `resolution` beside it, `renderer` throws.
+- A texture with cable's `scaleMode: 'sharp'` keeps even blocks at a zoom that isn't whole.
+
+## In a worker
+
+Scenes draw on an `OffscreenCanvas` in a worker as on the page: sprites from line's `loadImage`, graphics, `text`, `bitmapText`, glass's filters and masks (see cable for the setup). `loadVideo` and `fitCanvas` need the page. WebKit on Linux gives workers no WebGL2; there the same scene runs on the page's thread.
+
+## Known limits
+
+- **No events yet.** Hit testing and pointer events on nodes (step 13 of Phase 8) are a proposal waiting for the user's decision. Events will stay on the main thread.
+- **Blend modes follow the W3C spec, not Pixi.** The formulas are W3C Compositing and Blending Level 1's, as CSS `mix-blend-mode` and Canvas 2D, so a colour matches the HTML around the canvas. Pixi mixes premultiplied colours, and its `linear-light`, `vivid-light` (dividing by 0) and saturation modes differ.
+- **Other differences from Pixi:** `anchor` is Pixi's `Sprite.anchor` (0 to 1) and `originX`/`originY` its `origin`, with no Pixi `pivot`; a filter's `blendMode` and `resolution` default to `inherit` (Pixi: `normal` and 1); any one of a node's filters with `antialias: true` turns it on for the node (in Pixi one filter can turn it off); a soft mask's `red` channel is read premultiplied, so a see-through mask is less soft than in Pixi; `removeParticle` doesn't keep the order; Pixi's `dynamicProperties` and `update()` for particles aren't built.
+- A shape mask inside an inverse shape mask throws. Soft masks nest in any combination.
+- An advanced blend mode, or a filter with `backdrop`, under a filter `resolution` below the renderer's throws: a copy can't scale.
+- A see-through stroke shows its inner overlap darker where a line turns. Polygons are triangulated by ear clipping, fine for shapes, slow for huge polygons.
+- `bitmapText` has no kerning pairs and no right-to-left; `text` has both, from the browser.
+- `particles`, `addParticle`, `removeParticle`, `Particles`, `ParticleFields`, `ParticleColumns` and the `island/particles` piece are provisional names.
+
+## Why it works this way
+
+- **A node is plain data; drawing is a call.** Fields you can read and change, no class hierarchy, no automatic rendering. What a frame does is the code in your ticker: move, then `draw`. A Pixi-style tree of classes that renders by itself was set aside, and so was a JSX-only scene, which would tie the scene to omino.
+- **Two levels: groups and leaves.** Groups nest to any depth, but there are only two kinds of node: what holds and what is drawn. Leaves are batched by kind, so the order you see is the order they are drawn.
+- **The GPU arrives as a value.** island holds no WebGL and no GLSL, so it is tested without a GPU, and a WebGPU backend one day changes nothing here. The connection is declared (`QuadBackend`), so any library with that shape works.
+- **Lifetimes are signals.** A node leaves its group when `add`'s signal aborts; a renderer, a font, a texture end with theirs. Nothing is freed in a destructor behind your back.
+- **Particles are columns, decided by measurement.** A benchmark ships with them (10 000 and 100 000 particles against a 16 ms frame): typed arrays inside the container, written straight into cable's batch, keep 100 000 under it. The rest of the scene stays objects, since nothing measured asked otherwise.
+- **The canvas is decoration.** What matters lives in the page's HTML (layer 0), so there is no Pixi-style accessibility overlay and no HTML text inside the canvas.

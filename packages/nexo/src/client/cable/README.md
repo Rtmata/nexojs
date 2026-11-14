@@ -1,0 +1,140 @@
+# cable
+
+The GPU for Nexo, through WebGL2: a context, textures, shaders, batches of quads and triangles, framebuffers, filter passes and the blends and masks they need. It draws what it is told, as plain function calls; it knows nothing of scenes. The name is from The Witness: the cables that carry a solved panel's power to the door or machine it drives, the channel from your code to the GPU.
+
+## At a glance
+
+```ts
+import * as cable from '@nexoamigos/nexo/cable'
+import { loadImage, ticker } from '@nexoamigos/nexo/line'
+import { renderer } from '@nexoamigos/nexo/island'
+
+const controller = new AbortController()
+const { signal } = controller
+
+// One context on the canvas, its buffer kept at CSS size × devicePixelRatio
+const gpu = cable.cable(canvas, { signal })
+cable.fitCanvas(canvas, { signal })
+
+// A picture on the GPU, and room for many quads
+const coin = cable.texture(gpu, await loadImage('/img/coin.png', { signal }), {
+  scaleMode: 'nearest',
+})
+const sprites = cable.batch(gpu, { capacity: 1000, signal })
+
+ticker(
+  ({ now }) => {
+    cable.clear(gpu, [0, 0, 0, 1])
+    const x = 100 + 50 * Math.sin(now / 500)
+    cable.addQuad(sprites, coin, {
+      corners: [x, 40, x + 32, 40, x + 32, 72, x, 72],
+    })
+    cable.flush(sprites) // one draw call for everything added since the last flush
+  },
+  { signal },
+)
+
+// The same functions, as a value, are what island draws scenes with
+const view = renderer(gpu, { signal, backend: cable })
+
+// Leaving: the loop stops and the context and all it made are freed
+controller.abort()
+```
+
+## Setup
+
+Every piece has its own import path: `@nexoamigos/nexo/cable/cable`, `cable/texture`, `cable/batch`, `cable/render`, … The index `@nexoamigos/nexo/cable` lists them all. Nothing runs at import: `cable(canvas, { signal })` starts a context.
+
+cable imports no other module's code; it takes a few types from line (`FilterPlan`, `Rect`, `AdvancedBlendMode`) with `import type`. island draws with it without importing it either: `renderer(gpu, { backend: cable })` takes the whole module as a value (`import * as cable`), and cable meets island's `QuadBackend` shape as it is.
+
+## cable and fitCanvas
+
+- `cable(surface, { signal, antialias })` opens a WebGL2 context on a `<canvas>` or an `OffscreenCanvas`, with a stencil buffer (for masks). Aborting `signal` loses the context at once and frees everything made with it. `antialias` (off by default) smooths edges drawn straight to the surface; pixel art stays sharp without it.
+- What it returns is plain data: `{ gl, surface, signal }`. `gl` is the platform's own context, for whatever cable doesn't wrap.
+- **Colours are premultiplied everywhere.** Textures are uploaded so, and blending is `source + destination × (1 − source alpha)`, so transparent edges never show a dark fringe. A half-transparent red is `[0.5, 0, 0, 0.5]`.
+- Without WebGL2 it throws, saying so; the page's HTML is what stays.
+- `fitCanvas(canvas, { signal })` keeps the canvas's buffer at its CSS size × `devicePixelRatio`, rounded, as Pixi does, after resizes, zoom and moves to another monitor. Size the canvas with CSS; read `canvas.width` for its pixels. Page only.
+
+## Drawing one call at a time
+
+| Piece                                | What it is                                                                                                          |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `program(gpu, { vertex, fragment })` | GLSL ES 3.00 shaders, compiled and linked. A mistake throws with the driver's message and the source line it names. |
+| `buffer(gpu, data)`                  | A `Float32Array` copied to the GPU, for `render`'s `attributes`.                                                    |
+| `texture(gpu, source, options)`      | An image, canvas, video frame or pixels on the GPU; `{ width, height }` makes an empty one.                         |
+| `upload(gpu, texture, source)`       | New pixels of the same size: a video's frame, a canvas that changed. Another size throws: make a new texture.       |
+| `render(gpu, draw)`                  | One draw call: `program`, `attributes`, `uniforms`, `samplers`, `vertices`, `primitive`, `target`.                  |
+| `clear(gpu, color, { target })`      | Fills the surface or a framebuffer with one colour and empties its stencil.                                         |
+
+- `texture` options: `scaleMode` (`linear` by default; `nearest` keeps pixel art sharp; `sharp` is RetroArch's sharp-bilinear, even blocks at any zoom, read by a batch), `wrap` (`clamp`, `repeat`, `mirror`), `mipmaps` (for textures drawn much smaller than their size: no shimmer), `signal`.
+- A name `render` doesn't find in the program (an attribute, uniform or sampler) throws, naming the ones it has: a typo would otherwise draw nothing, silently.
+- Everything made takes an optional `signal` of its own, and is freed with the context anyway.
+
+## Batches
+
+`batch(gpu, { capacity, signal, fragment })` is room for `capacity` quads, made once, drawn in as few calls as the textures allow (up to 16 textures per call, or as many units as the GPU has).
+
+- `addQuad(batch, texture, { corners, uv, tint })` adds one quad. Corners are four points in surface pixels, y down, already transformed. When the batch is full, or out of texture units, it draws what it has first.
+- `addTriangles(batch, texture, { positions, uvs, tint })` adds loose triangles to the same batch, so shapes and sprites keep their order. `null` as the texture draws in the tint alone.
+- `flush(batch, { target, uniforms, blend, stencil, pixelGrid })` draws what was added and empties the batch. `blend` is `normal`, `add`, `multiply`, `screen`, `erase` or `none` (replace); `stencil` is `{ mode: 'increment' | 'decrement' | 'test', level }`; `pixelGrid` snaps every vertex to a grid (Pixi's `roundPixels`).
+- `fragment` is a batch's own fragment shader: cable writes the header and `sampleTexture(uv)`, you write uniforms and `main`. `SDF_FRAGMENT` is the one island's `bitmapText` uses.
+
+## Framebuffers and passes
+
+- `framebuffer(gpu, size, { scaleMode, antialias, signal })` is a texture to draw into instead of the surface, then read like any other. With `antialias`, draws go to a multisampled twin, and `resolve(gpu, target)` turns them into the texture before it is read.
+- `pass(gpu, { fragment, vertex, input, target, area, uniforms, samplers })` draws a texture through a fragment shader written as Pixi writes one: it reads `uTexture` at `vTextureCoord` and writes `finalColor`, and gets Pixi's `uInputSize`, `uInputPixel`, `uInputClamp`, `uOutputFrame`, `uOutputTexture`.
+- `pool(gpu, { signal })`, `borrow(pool, size, { antialias })` and `giveBack(pool, target)` lend framebuffers, each side the next power of two (as Pixi's `TexturePool`), so a filter doesn't make new ones every frame.
+- `applyFilters(gpu, plans, { input, target, pool, area })` runs every pass of every filter's plan, each reading what the last one drew.
+- `copyToTexture(gpu, { source, rect, destination })` copies what is already drawn (for a blend mode that mixes with it). Same size only: a copy doesn't scale.
+- `upscale(gpu, { input, area, target, rect, filterMode })` draws a small picture bigger, `retroAA` or `point`: the last step of a pixel-perfect scene.
+- `targetSize(gpu, target)` is the size draws go into, in real pixels.
+- `BLEND_FRAGMENTS` holds each advanced blend mode as a pass's fragment, and `MASK_FRAGMENT` a soft mask's. island reaches them through the backend value.
+
+## In a worker
+
+cable runs on an `OffscreenCanvas` the page hands over, and so do line's `loadImage` and `ticker`, island's scenes and glass's filters. `fitCanvas` needs the page: the page measures the canvas and posts the size, and the worker sets the `OffscreenCanvas`'s `width` and `height`.
+
+```ts
+// page.ts
+const offscreen = canvas.transferControlToOffscreen()
+const worker = new Worker(new URL('./scene.ts', import.meta.url), {
+  type: 'module',
+})
+worker.postMessage({ canvas: offscreen, resolution: devicePixelRatio }, [
+  offscreen,
+])
+
+// scene.ts, the worker
+import * as cable from '@nexoamigos/nexo/cable'
+import { ticker } from '@nexoamigos/nexo/line'
+import { draw, group, renderer } from '@nexoamigos/nexo/island'
+
+self.onmessage = ({ data }) => {
+  const { signal } = new AbortController()
+  const gpu = cable.cable(data.canvas, { signal })
+  const view = renderer(gpu, {
+    signal,
+    backend: cable,
+    resolution: data.resolution,
+  })
+  const stage = group()
+  ticker(() => draw(view, stage), { signal })
+}
+```
+
+WebKit on Linux (and Safari before 17) gives a worker's `OffscreenCanvas` no WebGL2: there cable throws saying so, and the same code runs on the page's thread, on the same `OffscreenCanvas`.
+
+## Known limits
+
+- WebGL2 only. There is no Canvas 2D fallback and no WebGPU backend yet; WebGPU is planned when Linux and WebKitGTK ship it by default.
+- Provisional names, not yet approved: `resolve`, `Framebuffer.multisampled` and the `antialias` option of `framebuffer` and `borrow`; `MASK_FRAGMENT` and the `cable/mask` piece.
+- A filter needing the filter's original input in a later pass (bloom, advanced bloom, backdrop blur, a drop shadow drawn with its node) has no way to read it yet: see glass.
+
+## Why it works this way
+
+- **A GPU core apart from the scene.** The scene knows no WebGL, so it can be tested without a GPU, and only this module changes when WebGPU arrives. 3D and AR will use the same core, as a value.
+- **WebGL2-shaped, not abstract.** An interface general enough for WebGPU would be designed before its second case exists. It is designed when WebGPU arrives; until then cable says what WebGL2 does, in fewer words.
+- **WebGL2 only.** A Canvas 2D fallback would duplicate the renderer for about 3% of browsers, and Safari's Canvas 2D has no `ctx.filter`. Without WebGL2 the page's HTML is the answer: what matters lives there.
+- **Plain data and a signal.** A context, a texture, a batch are plain objects; one signal frees them all, in a visible call, never in a destructor. `gl` stays in reach for what cable doesn't wrap.
+- **Premultiplied alpha everywhere.** One rule for uploads, blending and filters, so a see-through edge is never darkened and filters compose without fixing colours between steps.
+- **A typo throws.** WebGL ignores a uniform or attribute it doesn't have; cable names the one you wrote and the ones there are.

@@ -58,9 +58,11 @@ export type BlendMode =
 /**
  * A mix that needs what is already drawn below it (the backdrop): Pixi's
  * 21 advanced modes and CSS's `hue`, by the formulas of W3C Compositing
- * and Blending Level 1 where it has them (Pixi's own for `divide`,
- * `hard-mix`, `linear-*`, `negation`, `pin-light`, `subtract`,
- * `vivid-light`). The node is drawn alone as one picture and mixed with a
+ * and Blending Level 1 where it has them; the spec has no `divide`,
+ * `hard-mix`, `linear-*`, `negation`, `pin-light`, `subtract` or
+ * `vivid-light`, so those follow Pixi's, with its mistakes fixed
+ * (`linear-light` dodges in its upper half; `vivid-light` never divides
+ * by zero). The node is drawn alone as one picture and mixed with a
  * copy of the backdrop, made only for the nodes that need one.
  */
 export type AdvancedBlendMode =
