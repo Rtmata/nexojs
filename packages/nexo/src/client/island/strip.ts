@@ -1,4 +1,4 @@
-import type { PathStrip } from './triangles'
+import type { PathStrip, Triangles } from './triangles'
 
 /** Flat triangles ready for the backend: positions and uvs, three points each. */
 export interface FlatTriangles {
@@ -80,5 +80,17 @@ function segments(
       positions.push(sides[at]!, sides[at + 1]!)
       uvs.push(along[i + step]!, side)
     }
+  return { positions, uvs }
+}
+
+/** Every triangle's three points in a row: indices expanded, a path strip built. */
+export function flat(node: Triangles | PathStrip): FlatTriangles {
+  if (node.kind === 'pathStrip') return stripOf(node)
+  if (!node.indices) return { positions: node.positions, uvs: node.uvs }
+  const [positions, uvs] = [[] as number[], [] as number[]]
+  for (const i of node.indices) {
+    positions.push(node.positions[i * 2]!, node.positions[i * 2 + 1]!)
+    uvs.push(node.uvs[i * 2]!, node.uvs[i * 2 + 1]!)
+  }
   return { positions, uvs }
 }

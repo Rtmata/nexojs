@@ -92,6 +92,11 @@ export const COMMON = (): Common => ({
   mask: null,
   filters: [],
   filterArea: null,
+  eventMode: 'passive',
+  cursor: null,
+  hitArea: null,
+  interactiveChildren: true,
+  listeners: {},
 })
 
 /** What a leaf starts with: in place, its anchor at the top left. */

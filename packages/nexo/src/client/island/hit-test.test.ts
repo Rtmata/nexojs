@@ -1,0 +1,170 @@
+/**
+ * island's hit test, toLocal/toGlobal and mapPosition without a GPU:
+ * shapes tested through line's walk (`hitPath`), as `events` runs it.
+ */
+import { describe, expect, test } from 'bun:test'
+import { hitPath } from '../line/hit'
+import { add } from '../line/tree'
+import type { QuadBackend } from './backend'
+import { toGlobal, toLocal } from './coordinates'
+import { circle, cut, fill, graphics, rect, stroke } from './graphics'
+import { hitTest, mapPosition } from './hit-test'
+import { group, sprite, type Node } from './nodes'
+import { particles, addParticle } from './particles'
+import { renderer } from './renderer'
+import { text } from './text'
+import { triangles } from './triangles'
+import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
+
+const life = { signal: new AbortController().signal }
+const box = { width: 10, height: 10 }
+
+/** Whether (x, y) in the scene hits `node`, alone under a passive stage. */
+function hits(node: Node, x: number, y: number): boolean {
+  const stage = group()
+  node.eventMode = 'static'
+  stage.children.push(node) // a fresh stage each time: line's add would refuse a node already in one
+  return hitPath(stage, x, y, hitTest).path.at(-1) === node
+}
+
+describe('island: what each node is hit by', () => {
+  test('a sprite: its rectangle around the anchor, turned and scaled with it', () => {
+    const coin = sprite(box, { x: 50, y: 50, anchor: [0.5, 0.5] })
+    expect([
+      hits(coin, 50, 50),
+      hits(coin, 45, 45),
+      hits(coin, 44, 50),
+    ]).toEqual([true, true, false])
+    const turned = sprite(box, {
+      x: 50,
+      y: 50,
+      rotation: Math.PI / 2,
+      scaleX: 3,
+    }) // 30 wide, turned to point down
+    expect([
+      hits(turned, 45, 75),
+      hits(turned, 55, 75),
+      hits(turned, 70, 52),
+    ]).toEqual([true, false, false])
+  })
+
+  test('graphics: by their triangles, so a circle’s corner and a cut hole miss', () => {
+    const disc = graphics({ x: 20, y: 20 })
+    circle(disc, 0, 0, 10)
+    fill(disc, [1, 0, 0, 1])
+    expect([
+      hits(disc, 20, 20),
+      hits(disc, 28, 20),
+      hits(disc, 28, 28),
+    ]).toEqual([true, true, false])
+    const frame = graphics()
+    rect(frame, 0, 0, 30, 30)
+    fill(frame, [1, 1, 1, 1])
+    rect(frame, 10, 10, 10, 10)
+    cut(frame)
+    expect([hits(frame, 5, 5), hits(frame, 15, 15)]).toEqual([true, false])
+  })
+
+  test('a stroke counts where it is drawn, not inside it', () => {
+    const ring = graphics()
+    circle(ring, 50, 50, 20)
+    stroke(ring, { color: [1, 1, 1, 1], width: 4 })
+    expect([
+      hits(ring, 50, 50),
+      hits(ring, 70, 50),
+      hits(ring, 75, 50),
+    ]).toEqual([false, true, false])
+  })
+
+  test('a mesh: its triangles', () => {
+    const shard = triangles(box, {
+      positions: [0, 0, 20, 0, 0, 20],
+      uvs: [0, 0, 1, 0, 0, 1],
+    })
+    expect([hits(shard, 5, 5), hits(shard, 15, 15)]).toEqual([true, false])
+  })
+
+  test('text: its measured rectangle around the anchor', () => {
+    const title = text('Arcade', { anchor: [1, 0], width: 60, height: 20 }) // as a draw measured it
+    expect([hits(title, -30, 10), hits(title, 30, 10)]).toEqual([true, false])
+  })
+
+  test('particles: never by themselves, as in Pixi; by a hitArea when given', () => {
+    const sparks = particles(box, { capacity: 4 })
+    addParticle(sparks, { x: 5, y: 5 })
+    expect(hits(sparks, 5, 5)).toBe(false)
+    sparks.hitArea = {
+      contains: (x, y) => x >= 0 && x < 100 && y >= 0 && y < 100,
+    }
+    expect(hits(sparks, 5, 5)).toBe(true)
+  })
+
+  test('a mask hides what is outside it from the pointer too', () => {
+    const lens = graphics()
+    circle(lens, 5, 5, 5)
+    fill(lens, [1, 1, 1, 1])
+    const card = sprite(box, { x: 100, mask: { node: lens } })
+    expect([hits(card, 105, 5), hits(card, 100.5, 0.5)]).toEqual([true, false])
+  })
+})
+
+describe('island: toLocal and toGlobal', () => {
+  test('a point goes into a node through its parents, and back out', () => {
+    const stage = group({ x: 100 })
+    const ship = sprite(box, { x: 10, y: 20, rotation: Math.PI / 2, scaleX: 2 })
+    add(stage, ship, life)
+    const [x, y] = toGlobal(ship, [5, 0], { root: stage })
+    expect([x, y].map(Math.round)).toEqual([110, 30])
+    expect(
+      toLocal(ship, [x, y], { root: stage }).map(
+        (v) => Math.round(v * 1e6) / 1e6,
+      ),
+    ).toEqual([5, 0])
+  })
+
+  test('a node outside root is refused, with what to do', () => {
+    expect(() => toLocal(sprite(box), [0, 0], { root: group() })).toThrow(
+      "island: toLocal and toGlobal take a node under root; this one isn't there (add it, or pass the root it is under)",
+    )
+  })
+})
+
+describe('island: mapPosition, from the canvas to the scene', () => {
+  /** A renderer on a target `width × height` real pixels. */
+  const onTarget = (width: number, height: number, more = {}) =>
+    renderer(null, {
+      ...life,
+      backend: {
+        ...WITHOUT_GPU_FILTERS,
+        targetSize: () => ({ width, height }),
+      } as unknown as QuadBackend<null>,
+      ...more,
+    })
+
+  test('resolution: a CSS pixel is a scene pixel, whatever the real pixels', () => {
+    const map = mapPosition(onTarget(200, 100, { resolution: 2 }))
+    expect(map(50, 25, 100, 50)).toEqual([50, 25])
+  })
+
+  test('pixelPerfect: the zoom and the centred area (10 × 10 on 35 × 25: zoom 2 at 7, 2)', () => {
+    const map = mapPosition(
+      onTarget(35, 25, { pixelPerfect: { referenceResolution: [10, 10] } }),
+    )
+    expect(map(9, 4, 35, 25)).toEqual([1, 1])
+    expect(map(9, 4, 70, 50)).toEqual([-1.25, 0]) // the canvas shown at twice its size
+  })
+
+  test('pixelPerfect drawn apart and stretched: stretchFill’s 25 × 25 at (5, 0) is the 10 × 10 scene', () => {
+    const map = mapPosition(
+      onTarget(35, 25, {
+        pixelPerfect: {
+          referenceResolution: [10, 10],
+          cropFrame: 'stretchFill',
+        },
+      }),
+    )
+    expect(map(5, 0, 35, 25)).toEqual([0, 0])
+    expect(map(17.5, 12.5, 35, 25)).toEqual([5, 5])
+    expect(map(30, 25, 35, 25)).toEqual([10, 10])
+  })
+})

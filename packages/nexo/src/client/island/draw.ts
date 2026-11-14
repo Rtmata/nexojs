@@ -16,7 +16,7 @@ import type { Graphics } from './graphics'
 import type { BlendMode, Mask, Node } from './nodes'
 import { meshesOf } from './vector/mesh'
 import { cornersOf, piecesOf, type Leaf } from './shapes'
-import { stripOf, type FlatTriangles } from './strip'
+import { flat } from './strip'
 import type { PathStrip, Triangles } from './triangles'
 
 /**
@@ -256,16 +256,4 @@ function drawMesh(
   const tint = [alpha, alpha, alpha, alpha] as const
   const triangles = { positions: moved(positions, world), uvs, tint }
   view.backend.addTriangles(batchFor(view, 'plain'), node.texture, triangles)
-}
-
-/** Every triangle's three points in a row: indices expanded, a path strip built. */
-function flat(node: Triangles | PathStrip): FlatTriangles {
-  if (node.kind === 'pathStrip') return stripOf(node)
-  if (!node.indices) return { positions: node.positions, uvs: node.uvs }
-  const [positions, uvs] = [[] as number[], [] as number[]]
-  for (const i of node.indices) {
-    positions.push(node.positions[i * 2]!, node.positions[i * 2 + 1]!)
-    uvs.push(node.uvs[i * 2]!, node.uvs[i * 2 + 1]!)
-  }
-  return { positions, uvs }
 }

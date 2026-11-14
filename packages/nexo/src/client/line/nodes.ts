@@ -4,6 +4,8 @@
  * them, and the compiler checks the shape instead of a copy kept by hand.
  */
 
+import type { Listeners } from './events'
+
 /** What a module reads of a texture: its size. cable's textures have it. */
 export interface TextureLike {
   readonly width: number
@@ -176,6 +178,27 @@ export interface Filter<T extends TextureLike = TextureLike> {
   backdrop: boolean
 }
 
+/**
+ * How a node takes part in pointer events, as Pixi's `eventMode`:
+ * `none` ignores them, for it and everything in it; `passive` (the
+ * default) gets none itself, and its children still can; `auto` gets
+ * none itself and is hit-tested only when a parent is `static` or
+ * `dynamic`; `static` gets them; `dynamic` gets them too, and also gets
+ * moves while the pointer stands still and the scene moves under it.
+ */
+export type EventMode = 'none' | 'passive' | 'auto' | 'static' | 'dynamic'
+
+/**
+ * A shape in the node's own space that is hit instead of the node's own,
+ * as Pixi's `hitArea`: anything with `contains(x, y)`. A point outside
+ * it reaches neither the node nor anything in it.
+ *
+ *   button.hitArea = { contains: (x, y) => Math.hypot(x, y) <= 40 }
+ */
+export interface HitArea {
+  contains(x: number, y: number): boolean
+}
+
 /** What every node has, in every module: its place, how see-through, whether drawn, its order and how it mixes. */
 export interface Common extends Placement {
   /** 0 to 1, multiplied down the tree. */
@@ -194,6 +217,20 @@ export interface Common extends Placement {
    * own space: measured from what it draws, plus `padding`, when `null`.
    */
   filterArea: readonly [number, number, number, number] | null
+  /** How it takes part in pointer events: `passive` by default (see `EventMode`). */
+  eventMode: EventMode
+  /** The CSS cursor over the canvas while the pointer is on it (a mouse or a pen): `null`, the canvas's own. */
+  cursor: string | null
+  /** What is hit instead of its own shape: `null`, its own shape. */
+  hitArea: HitArea | null
+  /** Whether what's in it can be hit: `true` by default. */
+  interactiveChildren: boolean
+  /**
+   * Its event handlers, in sight, by type: `{ pointertap: [ƒ] }`, and
+   * `pointertapcapture` for the capture phase. `on` adds one until a
+   * signal aborts; you may also write them yourself.
+   */
+  listeners: Listeners
 }
 
 /** A node that holds others: what `add` and `remove` need. */

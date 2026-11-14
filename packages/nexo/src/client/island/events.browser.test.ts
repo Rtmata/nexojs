@@ -1,0 +1,190 @@
+/**
+ * line's events on an island scene in real engines, with real pointer
+ * input from Playwright: the node an event reaches is the one drawn
+ * under the pointer, at resolution 1 and 2, with pixelPerfect's zoom,
+ * with a canvas shown at another size than its own; touches where the
+ * engine gives them; the cursor; preventDefault reaching the page.
+ */
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import type { Browser, Page } from 'playwright'
+import { glEngines, LAUNCH } from '../cable/gl.fixture'
+
+const entry = new URL('./events.fixture.ts', import.meta.url).pathname
+const built = await Bun.build({ entrypoints: [entry], format: 'iife' })
+if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
+const code = await built.outputs[0]!.text()
+
+const call = (page: Page, name: string, ...args: unknown[]) =>
+  page.evaluate(
+    ([name, args]) =>
+      (window as any).eventsTest[name as string](...(args as unknown[])),
+    [name, args] as const,
+  )
+const log = (page: Page): Promise<string[]> =>
+  page.evaluate(() => (window as any).eventsTest.log.splice(0))
+
+/** The red square at scene (20, 20), 40 wide; the blue at (120, 20). */
+const SQUARES = { red: [20, 20, 40], blue: [120, 20, 40] } as const
+
+for (const [name, launch, skip] of glEngines) {
+  describe.skipIf(skip)(`scene events with real input in ${name}`, () => {
+    let browser: Browser
+    let page: Page
+
+    beforeAll(async () => {
+      browser = await launch()
+      page = await browser.newPage()
+      await page.setContent(
+        '<!doctype html><title>events</title><body style="margin:0;height:3000px">',
+      )
+      await page.addScriptTag({ content: code })
+    }, LAUNCH)
+    afterAll(async () => {
+      await browser?.close()
+    })
+
+    test('a click reaches the square drawn under the mouse, with enter, over and the cursor', async () => {
+      await call(page, 'start', {
+        css: [200, 100],
+        real: [200, 100],
+        ...SQUARES,
+      })
+      expect(await call(page, 'touchAction')).toBe('none')
+      await page.mouse.move(40, 40)
+      expect(await call(page, 'cursor')).toBe('pointer')
+      await page.mouse.down()
+      await page.mouse.up()
+      expect(await log(page)).toEqual([
+        'pointerover:red:mouse',
+        'pointerenter:red:mouse',
+        'pointerdown:red:mouse',
+        'pointerup:red:mouse',
+        'click:red:mouse',
+        'pointertap:red:mouse',
+      ])
+      expect(await call(page, 'colorAt', 40, 40)).toBe('red')
+      await page.mouse.move(140, 40, { steps: 4 })
+      expect(await log(page)).toEqual([
+        'pointerout:red:mouse',
+        'pointerleave:red:mouse',
+        'pointerover:blue:mouse',
+        'pointerenter:blue:mouse',
+      ])
+      expect(await call(page, 'cursor')).toBe('') // blue asks for none: the canvas's own
+    })
+
+    test('resolution 2: the canvas has twice the pixels, the scene the same CSS ones', async () => {
+      await call(page, 'start', {
+        css: [200, 100],
+        real: [400, 200],
+        renderer: { resolution: 2 },
+        ...SQUARES,
+      })
+      await page.mouse.click(140, 40)
+      await page.mouse.click(70, 40) // past red's right edge (60): nothing
+      expect(
+        (await log(page)).filter((e) => e.startsWith('pointertap')),
+      ).toEqual(['pointertap:blue:mouse'])
+      expect(await call(page, 'colorAt', 140, 40)).toBe('blue')
+      expect(await call(page, 'colorAt', 70, 40)).toBe('none')
+    })
+
+    test('pixelPerfect: a 40 × 20 scene zoomed 5 and centred on 300 × 100, shown at twice that', async () => {
+      await call(page, 'start', {
+        css: [600, 200],
+        real: [300, 100],
+        renderer: { pixelPerfect: { referenceResolution: [40, 20] } }, // zoom 5, the scene's (0, 0) at real (50, 0)
+        red: [2, 2, 6],
+        blue: [30, 10, 6],
+      })
+      const at = (x: number, y: number) =>
+        [(50 + x * 5) * 2, y * 5 * 2] as const // a scene point on the page
+      await page.mouse.click(...at(5, 5))
+      await page.mouse.click(...at(33, 13))
+      await page.mouse.click(...at(9, 5)) // past red's right edge (8)
+      expect(
+        (await log(page)).filter((e) => e.startsWith('pointertap')),
+      ).toEqual(['pointertap:red:mouse', 'pointertap:blue:mouse'])
+      expect(await call(page, 'colorAt', ...at(5, 5))).toBe('red')
+      expect(await call(page, 'colorAt', ...at(33, 13))).toBe('blue')
+      expect(await call(page, 'colorAt', ...at(9, 5))).toBe('none')
+    })
+
+    test('released off the canvas: upoutside, and no click', async () => {
+      await call(page, 'start', {
+        css: [200, 100],
+        real: [200, 100],
+        ...SQUARES,
+      })
+      await page.mouse.move(40, 40)
+      await page.mouse.down()
+      await page.mouse.move(40, 400, { steps: 4 })
+      await page.mouse.up()
+      const seen = await log(page)
+      expect(seen).toContain('pointerupoutside:red:mouse')
+      expect(seen.some((e) => e.startsWith('pointertap'))).toBe(false)
+      expect(seen.at(-1)).toBe('pointerupoutside:red:mouse')
+    })
+
+    test('a wheel handler’s preventDefault keeps the page from scrolling', async () => {
+      await call(page, 'start', {
+        css: [200, 100],
+        real: [200, 100],
+        ...SQUARES,
+      })
+      await page.mouse.move(40, 40)
+      await log(page)
+      await page.mouse.wheel(0, 120)
+      await page.waitForTimeout(100) // a scroll would land by now
+      expect(await log(page)).toEqual(['wheel:red:120'])
+      expect(await page.evaluate(() => scrollY)).toBe(0)
+    })
+
+    test('stopping gives the canvas its own touch-action and cursor back', async () => {
+      await call(page, 'start', {
+        css: [200, 100],
+        real: [200, 100],
+        ...SQUARES,
+      })
+      await page.mouse.move(40, 40)
+      await call(page, 'stop')
+      expect([
+        await call(page, 'touchAction'),
+        await call(page, 'cursor'),
+      ]).toEqual(['', ''])
+    })
+  })
+
+  describe.skipIf(skip)(`scene events with a touchscreen in ${name}`, () => {
+    test(
+      'a tap: touchstart’s pointer events, then tap and pointertap',
+      async () => {
+        const browser = await launch()
+        try {
+          const context = await browser.newContext({ hasTouch: true })
+          const page = await context.newPage()
+          await page.setContent(
+            '<!doctype html><title>touch</title><body style="margin:0">',
+          )
+          await page.addScriptTag({ content: code })
+          await call(page, 'start', {
+            css: [200, 100],
+            real: [200, 100],
+            ...SQUARES,
+          })
+          await page.touchscreen.tap(40, 40)
+          await page.waitForTimeout(50)
+          const seen = await log(page)
+          expect(seen).toContain('pointerdown:red:touch')
+          expect(seen.filter((e) => /tap/.test(e))).toEqual([
+            'tap:red:touch',
+            'pointertap:red:touch',
+          ])
+        } finally {
+          await browser.close()
+        }
+      },
+      LAUNCH,
+    )
+  })
+}

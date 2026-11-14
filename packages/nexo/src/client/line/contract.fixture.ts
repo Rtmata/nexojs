@@ -27,6 +27,11 @@ export const SHARED_DEFAULTS: Common = {
   mask: null,
   filters: [],
   filterArea: null,
+  eventMode: 'passive',
+  cursor: null,
+  hitArea: null,
+  interactiveChildren: true,
+  listeners: {},
 }
 
 /**

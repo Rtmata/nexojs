@@ -12,27 +12,31 @@ export interface Mesh {
 /** The furthest a curve's segments stray from it on screen, in surface pixels. */
 const SCREEN_TOLERANCE = 0.25
 
-/** What was made for a node: for which version and which size on screen. */
+/** What was made for a node: for which version, and by size on screen. */
 const made = new WeakMap<
   Graphics,
-  { version: number; bucket: number; meshes: Mesh[] }
+  { version: number; byBucket: Map<number, Mesh[]> }
 >()
 
 /**
  * The node's triangles for its size on screen (`scale`): made once per
  * version and per doubling of size, so a still shape costs nothing and a
- * growing one gets finer curves as it grows.
+ * growing one gets finer curves as it grows. Each size is kept until the
+ * shape changes: a draw at one and a hit test at another don't remake
+ * each other's.
  */
 export function meshesOf(g: Graphics, scale: number): Mesh[] {
   const bucket = 2 ** Math.round(Math.log2(Math.max(scale, 1e-6)))
-  const known = made.get(g)
-  if (known && known.version === g.version && known.bucket === bucket)
-    return known.meshes
-  const meshes = g.drawn.map((drawn) =>
-    meshOf(drawn, SCREEN_TOLERANCE / bucket),
-  )
-  made.set(g, { version: g.version, bucket, meshes })
-  return meshes
+  let known = made.get(g)
+  if (known?.version !== g.version) {
+    known = { version: g.version, byBucket: new Map() }
+    made.set(g, known)
+  }
+  const meshes = known.byBucket.get(bucket)
+  if (meshes) return meshes
+  const fresh = g.drawn.map((drawn) => meshOf(drawn, SCREEN_TOLERANCE / bucket))
+  known.byBucket.set(bucket, fresh)
+  return fresh
 }
 
 function meshOf(drawn: Drawn, tolerance: number): Mesh {
