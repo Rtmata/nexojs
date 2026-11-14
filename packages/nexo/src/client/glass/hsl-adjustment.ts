@@ -3,7 +3,7 @@ import { filterBase, type FilterOptions } from './filter'
 
 /** Hue, saturation and lightness changed, as pixi-filters' `HslAdjustmentFilter`. */
 export interface HslAdjustmentFilter extends Filter {
-  /** Every hue turned by this many degrees, -180 to 180: 0 by default. */
+  /** Every hue turned by this much, in radians, -π to π: 0 by default. pixi-filters takes degrees: wrap a ported number in `radians()`. */
   hue: number
   /** -1 (grey) to 1 (fullest): 0 by default, no change. */
   saturation: number
@@ -27,7 +27,7 @@ export interface HslAdjustmentOptions extends FilterOptions {
  * The node's hue, saturation and lightness changed, as pixi-filters'
  * `HslAdjustmentFilter`; no change by default.
  *
- *   const night = hslAdjustment({ hue: 200, colorize: true, lightness: -0.3 })
+ *   const night = hslAdjustment({ hue: radians(200), colorize: true, lightness: -0.3 })
  *   street.filters = [night]
  */
 export function hslAdjustment(
@@ -39,10 +39,10 @@ export function hslAdjustment(
   return { ...filterBase(settings), ...fields, make }
 }
 
-/** One pass, the hue in radians as pixi-filters' setter keeps it; no padding. */
+/** One pass; no padding. */
 function make(shift: HslAdjustmentFilter): FilterPlan {
   const uniforms = {
-    uHsl: [shift.hue * (Math.PI / 180), shift.saturation, shift.lightness],
+    uHsl: [shift.hue, shift.saturation, shift.lightness],
     uColorize: shift.colorize ? 1 : 0,
     uAlpha: shift.alpha,
   }

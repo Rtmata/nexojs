@@ -11,9 +11,9 @@ test("pixi-filters' defaults (HslAdjustmentFilter.DEFAULT_OPTIONS)", () => {
   })
 })
 
-test('the fields are packed into the next make, the hue in radians; no padding', () => {
+test('the fields are packed into the next make; no padding', () => {
   const shift = hslAdjustment({ resolution: 0.5 })
-  Object.assign(shift, { hue: 90, saturation: 0.5, lightness: -0.25 })
+  Object.assign(shift, { hue: Math.PI / 2, saturation: 0.5, lightness: -0.25 })
   Object.assign(shift, { colorize: true, alpha: 0.75 })
   const plan = shift.make(shift)
   const uniforms = plan.passes[0]!.uniforms!

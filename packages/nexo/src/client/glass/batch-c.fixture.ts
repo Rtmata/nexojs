@@ -216,7 +216,7 @@ const colourful = (gpu: any) =>
       [oldFilm({ seed: 0.2, noise: 0.2 })],
       [outline({ thickness: 4, color: 'gold' })],
       [pixelate({ size: 8 })],
-      [radialBlur({ angle: 30, center: middle, kernelSize: 15 })],
+      [radialBlur({ angle: Math.PI / 6, center: middle, kernelSize: 15 })],
       [reflection({ amplitude: [0, 3], waveLength: [10, 30] })],
       [rgbSplit({ red: [-4, 0], green: [0, 4], blue: [0, 0] })],
       [

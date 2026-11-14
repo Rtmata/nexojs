@@ -209,7 +209,7 @@ const LIME = [0x00ff00, 'lime'] as const
             { offset: 0, color: 'orange', alpha: 0.9 },
             { offset: 1, color: 'purple', alpha: 0.2 },
           ],
-          angle: 180,
+          angle: Math.PI,
         }),
       ],
       [colorMap({ colorMap: swapRedBlue })],

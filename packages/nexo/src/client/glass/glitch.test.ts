@@ -26,9 +26,9 @@ test('it starts with random slices: one size and one offset each, the sizes addi
   }
 })
 
-test('the fields are the uniforms of the next make, the direction in radians; no padding', () => {
+test('the fields are the uniforms of the next make; no padding', () => {
   const broken = glitch()
-  Object.assign(broken, { offset: 50, direction: 180, fillMode: 'mirror' })
+  Object.assign(broken, { offset: 50, direction: Math.PI, fillMode: 'mirror' })
   Object.assign(broken, { seed: 0.5, red: [2, 0], blue: [-2, 1] })
   Object.assign(broken, { sizes: [0.5, 0.5], offsets: [1, -1], slices: 2 })
   const plan = broken.make(broken)

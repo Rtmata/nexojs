@@ -4,7 +4,7 @@ import { filterBase, type FilterOptions } from './filter'
 
 /** A raised edge, lit on one side and shaded on the other, as pixi-filters' `BevelFilter`. */
 export interface BevelFilter extends Filter {
-  /** Where the light comes from, in degrees: 45 by default (from the top left). */
+  /** Where the light comes from, in radians: π / 4 (45°) by default, from the top left. pixi-filters takes degrees: wrap a ported number in `radians()`. */
   rotation: number
   /** How wide the edge is, in the filter's pixels: 2 by default. */
   thickness: number
@@ -32,12 +32,12 @@ export interface BevelOptions extends FilterOptions {
  * defaults, its shader): where the picture's alpha drops toward the
  * light the edge takes `lightColor`, away from it `shadowColor`.
  *
- *   const button = bevel({ thickness: 3, rotation: 135 })
+ *   const button = bevel({ thickness: 3, rotation: radians(135) })
  *   panel.filters = [button]
  *   button.lightColor = 'gold' // the next draw lights it gold
  */
 export function bevel(options: BevelOptions = {}): BevelFilter {
-  const { rotation = 45, thickness = 2, ...rest } = options
+  const { rotation = Math.PI / 4, thickness = 2, ...rest } = options
   const { lightColor = 0xffffff, lightAlpha = 0.7, ...more } = rest
   const { shadowColor = 0x000000, shadowAlpha = 0.7, ...settings } = more
   const light = { lightColor, lightAlpha, shadowColor, shadowAlpha }
@@ -50,11 +50,10 @@ export function bevel(options: BevelOptions = {}): BevelFilter {
  * transparent pixel around the picture to show.
  */
 function make(button: BevelFilter): FilterPlan {
-  const angle = (button.rotation * Math.PI) / 180
   const uniforms = {
     uTransform: [
-      button.thickness * Math.cos(angle),
-      button.thickness * Math.sin(angle),
+      button.thickness * Math.cos(button.rotation),
+      button.thickness * Math.sin(button.rotation),
     ],
     uLightColor: channels(button.lightColor),
     uLightAlpha: button.lightAlpha,

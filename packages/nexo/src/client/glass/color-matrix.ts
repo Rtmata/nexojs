@@ -124,16 +124,17 @@ export function blackAndWhite(film: ColorMatrixFilter, multiply = false): void {
 }
 
 /**
- * Every hue turned by `rotation` degrees.
+ * Every hue turned by `rotation`, in radians (Pixi's `hue` takes degrees:
+ * wrap a ported number in `radians()`).
  *
- *   hue(film, 90)
+ *   hue(film, radians(90))
  */
 export function hue(
   film: ColorMatrixFilter,
   rotation: number,
   multiply = false,
 ): void {
-  const angle = ((rotation || 0) / 180) * Math.PI
+  const angle = rotation || 0
   const [cos, sin, w] = [Math.cos(angle), Math.sin(angle), 1 / 3]
   const [same, plus, minus] = [
     cos + (1 - cos) * w,

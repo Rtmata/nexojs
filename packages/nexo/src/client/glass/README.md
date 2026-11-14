@@ -92,11 +92,12 @@ glass imports no other module's code; its filters have line's `Filter` shape (`i
 
 Each has pixi-filters' (or Pixi's) defaults and shaders, and a doc comment with an example. A few work differently:
 
-- **`colorMatrix`** holds a 5 × 4 `matrix` and an `alpha`. Its 21 helpers set the matrix, verb and object, as Pixi's methods: `sepia(film)`, `brightness(film, 1.5)`, `hue(film, 90)` (degrees, as Pixi's), `tint(film, 'tomato')`, … Most take `multiply` to combine with the matrix already there; `reset(film)` goes back to no change.
+- **`colorMatrix`** holds a 5 × 4 `matrix` and an `alpha`. Its 21 helpers set the matrix, verb and object, as Pixi's methods: `sepia(film)`, `brightness(film, 1.5)`, `hue(film, radians(90))`, `tint(film, 'tomato')`, … Most take `multiply` to combine with the matrix already there; `reset(film)` goes back to no change.
 - **`displacement({ map, scale })`**: `map` is a sprite placed in the filtered node's own space, as a mask is, and never drawn itself. Move it and the ripples drift; turn the node and the push turns with it.
 - **`crt` and `noise`** move nothing by themselves: advance `time` and `seed` in your ticker. A CRT whose `seed` stays at its default 0 shows flat grain, as pixi-filters'.
 - **`luma()`** is pixi-filters' `GrayscaleFilter`; `colorMatrix`'s `grayscale(film, scale)` helper is Pixi's, a grey you can mix or fade.
 - **`bloom`, `advancedBloom` and `backdropBlur`** have no padding, as pixi-filters': the glow and the frost stay inside the node's box. `backdropBlur` turns `backdrop` on and needs see-through parts in the node to show what is behind; it can't run at a filter `resolution` below the renderer's (a backdrop copy can't scale).
+- **Angles are in radians**, as a node's `rotation` is: `hue`'s rotation, `hslAdjustment`'s `hue`, the `angle` of `godray`, `colorGradient` and `radialBlur`, `bevel`'s `rotation`, `glitch`'s `direction` (`dot` and `twist` already took radians in pixi-filters). pixi-filters and Pixi take degrees for these: wrap a ported number in line's `radians()`, as `godray({ angle: radians(30) })`.
 - **Colours** in `tint`, `colorTone` and the pixi-filters ports take a CSS colour or `0xRRGGBB`. Points are `[x, y]` tuples (no `centerX` aliases); sizes are in filter pixels.
 
 ## In a worker

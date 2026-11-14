@@ -72,11 +72,11 @@ test("negative, toBGR, blackAndWhite, saturate and night are Pixi's", () => {
   expect(made.matrix.slice(0, 3)).toEqual([-0.2, -0.1, 0])
 })
 
-test('hue 0 is the identity; 180 is the same as Pixi computes it', () => {
+test('hue 0 is the identity; π (180°) is the same as Pixi computes it', () => {
   const made = film.colorMatrix()
   film.hue(made, 0)
   made.matrix.forEach((v, i) => expect(v).toBeCloseTo(IDENTITY[i]!, 12))
-  film.hue(made, 180)
+  film.hue(made, Math.PI)
   expect(made.matrix[0]).toBeCloseTo(-1 / 3, 12) // cos + (1 - cos) / 3
   expect(made.matrix[1]).toBeCloseTo(2 / 3, 12)
 })

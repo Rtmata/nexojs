@@ -3,7 +3,7 @@ import { godray } from './godray'
 
 test("pixi-filters' defaults (GodrayFilter.DEFAULT_OPTIONS)", () => {
   expect(godray()).toMatchObject({
-    angle: 30,
+    angle: Math.PI / 6,
     gain: 0.5,
     lacunarity: 2.5,
     parallel: true,
@@ -14,7 +14,7 @@ test("pixi-filters' defaults (GodrayFilter.DEFAULT_OPTIONS)", () => {
 })
 
 test('parallel rays take the angle as their light; no padding', () => {
-  const light = godray({ angle: 90 })
+  const light = godray({ angle: Math.PI / 2 })
   const plan = light.make(light)
   const uniforms = plan.passes[0]!.uniforms!
   const [x, y] = uniforms.uLight as number[]

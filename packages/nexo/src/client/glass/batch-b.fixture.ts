@@ -184,7 +184,7 @@ const colourful = (gpu: any) =>
       [glow({ color: 'cyan', distance: 8 })],
       [godray({ gain: 0.6, time: 1 })],
       [luma()],
-      [hslAdjustment({ hue: 120, saturation: 0.3 })],
+      [hslAdjustment({ hue: (2 * Math.PI) / 3, saturation: 0.3 })],
       [kawaseBlur({ strength: 6 })],
       [motionBlur({ velocity: [12, 4], kernelSize: 9 })],
       [swap],

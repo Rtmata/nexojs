@@ -3,7 +3,7 @@ import { filterBase, type FilterOptions } from './filter'
 
 /** A blur turning around a point, as pixi-filters' `RadialBlurFilter`: change any field whenever you like. */
 export interface RadialBlurFilter extends Filter {
-  /** How far around each pixel is smeared, in degrees: 0 (no blur) by default. */
+  /** How far around each pixel is smeared, in radians: 0 (no blur) by default. pixi-filters takes degrees: wrap a ported number in `radians()`. */
   angle: number
   /** The point it turns around, `[x, y]` in the filter's pixels from the top-left: `[0, 0]` by default. */
   center: [number, number]
@@ -23,11 +23,11 @@ export interface RadialBlurOptions extends FilterOptions {
 /**
  * The node blurred around a point, as pixi-filters' `RadialBlurFilter`
  * (its defaults, its shader): each pixel is the average of `kernelSize`
- * reads along an arc of `angle` degrees around `center`.
+ * reads along an arc of `angle` radians around `center`.
  *
- *   const spin = radialBlur({ angle: 20, center: [80, 60] })
+ *   const spin = radialBlur({ angle: radians(20), center: [80, 60] })
  *   wheel.filters = [spin]
- *   spin.angle = 40 // a faster spin
+ *   spin.angle = radians(40) // a faster spin
  */
 export function radialBlur(options: RadialBlurOptions = {}): RadialBlurFilter {
   const {
@@ -43,13 +43,13 @@ export function radialBlur(options: RadialBlurOptions = {}): RadialBlurFilter {
 
 /**
  * One pass, the fields turned into Pixi's uniforms as its setters do:
- * the angle in radians, no reads at all at angle 0, every radius below 0
+ * no reads at all at angle 0, every radius below 0
  * (or infinite) as -1. No padding, as Pixi's.
  */
 function make(spin: RadialBlurFilter): FilterPlan {
   const everywhere = spin.radius < 0 || spin.radius === Infinity
   const uniforms = {
-    uRadian: (spin.angle * Math.PI) / 180,
+    uRadian: spin.angle,
     uCenter: spin.center,
     uKernelSize: spin.angle !== 0 ? spin.kernelSize : 0,
     uRadius: everywhere ? -1 : spin.radius,

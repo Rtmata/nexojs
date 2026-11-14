@@ -3,7 +3,7 @@ import { bevel } from './bevel'
 
 test("pixi-filters' defaults (BevelFilter.DEFAULT_OPTIONS)", () => {
   expect(bevel()).toMatchObject({
-    rotation: 45,
+    rotation: Math.PI / 4,
     thickness: 2,
     lightColor: 0xffffff,
     lightAlpha: 0.7,
@@ -12,7 +12,7 @@ test("pixi-filters' defaults (BevelFilter.DEFAULT_OPTIONS)", () => {
   })
 })
 
-test('the default offset is 2 at 45°: √2 each way; padding 1, as Pixi', () => {
+test('the default offset is 2 at π / 4 (45°): √2 each way; padding 1, as Pixi', () => {
   const button = bevel()
   const { passes, padding } = button.make(button)
   const [x, y] = passes[0]!.uniforms!.uTransform as number[]
@@ -23,7 +23,11 @@ test('the default offset is 2 at 45°: √2 each way; padding 1, as Pixi', () =>
 
 test('the fields are packed into the uniforms of the next make', () => {
   const button = bevel()
-  Object.assign(button, { rotation: 90, thickness: 3, lightColor: 0xff0000 })
+  Object.assign(button, {
+    rotation: Math.PI / 2,
+    thickness: 3,
+    lightColor: 0xff0000,
+  })
   Object.assign(button, { lightAlpha: 0.2, shadowColor: 0x0000ff })
   button.shadowAlpha = 0.9
   const uniforms = button.make(button).passes[0]!.uniforms!

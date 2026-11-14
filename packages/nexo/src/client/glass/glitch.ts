@@ -12,7 +12,7 @@ export interface GlitchFilter extends Filter {
   slices: number
   /** How far a slice can move, in the filter's pixels: 100 by default. */
   offset: number
-  /** Which way the slices move, in degrees (as pixi-filters takes it): 0 (sideways) by default. */
+  /** Which way the slices move, in radians: 0 (sideways) by default; `radians(90)` moves them up and down. pixi-filters takes degrees: wrap a ported number in `radians()`. */
   direction: number
   /** What fills the gaps: `'transparent'` by default. */
   fillMode: GlitchFillMode
@@ -156,7 +156,7 @@ function make(broken: GlitchFilter): FilterPlan {
     uSeed: broken.seed,
     uFillMode: FILL_MODES.indexOf(broken.fillMode),
     uOffset: broken.offset,
-    uDirection: (broken.direction * Math.PI) / 180,
+    uDirection: broken.direction,
     uRed: broken.red,
     uGreen: broken.green,
     uBlue: broken.blue,

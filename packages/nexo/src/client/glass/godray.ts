@@ -3,7 +3,7 @@ import { filterBase, type FilterOptions } from './filter'
 
 /** Rays of light, as pixi-filters' `GodrayFilter`: change any field whenever you like. */
 export interface GodrayFilter extends Filter {
-  /** Which way parallel rays fall, in degrees (as pixi-filters takes it), clockwise from the right: 30 by default. */
+  /** Which way parallel rays fall, in radians, clockwise from the right: π / 6 (30°) by default. pixi-filters takes degrees: wrap a ported number in `radians()`. */
   angle: number
   /** How bright the rays are against the dark between them, 0 to 1: 0.5 by default. */
   gain: number
@@ -35,7 +35,7 @@ export interface GodrayOptions extends FilterOptions {
  * fading toward the bottom. Nothing moves by itself: advance `time` in
  * your ticker.
  *
- *   const light = godray({ angle: 45, gain: 0.6 })
+ *   const light = godray({ angle: radians(45), gain: 0.6 })
  *   forest.filters = [light]
  *   ticker(({ dt }) => {
  *     light.time += dt / 1000
@@ -43,7 +43,7 @@ export interface GodrayOptions extends FilterOptions {
  *   }, { signal })
  */
 export function godray(options: GodrayOptions = {}): GodrayFilter {
-  const { angle = 30, gain = 0.5, lacunarity = 2.5, ...rest } = options
+  const { angle = Math.PI / 6, gain = 0.5, lacunarity = 2.5, ...rest } = options
   const {
     parallel = true,
     center = [0, 0],
@@ -66,10 +66,9 @@ export function godray(options: GodrayOptions = {}): GodrayFilter {
  * picks it.
  */
 function make(light: GodrayFilter): FilterPlan {
-  const radians = (light.angle * Math.PI) / 180
   const uniforms = {
     uLight: light.parallel
-      ? [Math.cos(radians), Math.sin(radians)]
+      ? [Math.cos(light.angle), Math.sin(light.angle)]
       : light.center,
     uParallel: light.parallel ? 1 : 0,
     uTime: light.time,

@@ -84,11 +84,11 @@ for (const [name, launch, skip] of glEngines) {
       expect(changed.every((i: number) => i >= 1 && i <= 9)).toBe(true)
     })
 
-    test('color-gradient runs red to blue left to right by default, top to bottom at 180°', async () => {
+    test('color-gradient runs red to blue left to right by default, top to bottom at π (180°)', async () => {
       const [left, right] = await play(page, 'gradient', {})
       expect(left[0]).toBeGreaterThan(200)
       expect(right[2]).toBeGreaterThan(200)
-      const [, , top, bottom] = await play(page, 'gradient', { angle: 180 })
+      const [, , top, bottom] = await play(page, 'gradient', { angle: Math.PI })
       expect(top[0]).toBeGreaterThan(200)
       expect(bottom[2]).toBeGreaterThan(200)
     })

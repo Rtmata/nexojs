@@ -15,9 +15,9 @@ test('angle 0 reads nothing, as Pixi zeroes the kernel', () => {
   expect(spin.make(spin).passes[0]!.uniforms!.uKernelSize).toBe(0)
 })
 
-test('the next make: degrees in radians, the kernel, a radius below 0 as -1; no padding', () => {
+test('the next make: the angle, the kernel, a radius below 0 as -1; no padding', () => {
   const spin = radialBlur()
-  Object.assign(spin, { angle: 90, center: [30, 40], kernelSize: 9 })
+  Object.assign(spin, { angle: Math.PI / 2, center: [30, 40], kernelSize: 9 })
   spin.radius = -5
   expect(spin.make(spin)).toEqual({
     passes: [

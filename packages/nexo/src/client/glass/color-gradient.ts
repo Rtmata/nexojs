@@ -15,7 +15,7 @@ export interface ColorGradientFilter extends Filter {
   type: 'linear' | 'radial' | 'conic'
   /** Two to 32 colours, in any order (they are drawn by `offset`): red to blue by default. */
   stops: ColorStop[]
-  /** The gradient's angle in degrees, as CSS's (`linear`, `conic`): 90 by default, left to right. */
+  /** The gradient's angle in radians, turned as CSS's (`linear`, `conic`): π / 2 (90°) by default, left to right. pixi-filters takes degrees: wrap a ported number in `radians()`. */
   angle: number
   /** How much of the gradient shows, 0 to 1: 1 by default. */
   alpha: number
@@ -45,10 +45,10 @@ export interface ColorGradientOptions extends FilterOptions {
  *       { offset: 0, color: 'orange', alpha: 1 },
  *       { offset: 1, color: 'purple', alpha: 0.5 },
  *     ],
- *     angle: 180,
+ *     angle: radians(180),
  *   })
  *   sky.filters = [sunset]
- *   sunset.angle = 135 // the next draw turns it
+ *   sunset.angle = radians(135) // the next draw turns it
  */
 export function colorGradient(
   options: ColorGradientOptions = {},
@@ -56,7 +56,7 @@ export function colorGradient(
   const {
     type = 'linear',
     stops = DEFAULT_STOPS,
-    angle = 90,
+    angle = Math.PI / 2,
     ...rest
   } = options
   const { alpha = 1, maxColors = 0, replace = false, ...settings } = rest
@@ -73,7 +73,8 @@ const DEFAULT_STOPS: readonly ColorStop[] = [
 /**
  * One pass, no padding, as Pixi's. The stops are sorted by offset and
  * packed as its setter packs them; the rest of the 32 slots are zeros.
- * The angle is stored 90° less, as Pixi's setter stores it.
+ * The angle is stored a quarter turn (π / 2) less, as Pixi's setter
+ * stores it 90° less; the shader reads it in radians as it comes.
  */
 function make(sunset: ColorGradientFilter): FilterPlan {
   const stops = sorted(sunset.stops)
@@ -82,7 +83,12 @@ function make(sunset: ColorGradientFilter): FilterPlan {
   const offsets = stops.flatMap((stop) => [stop.offset, stop.alpha, 0, 0])
   const type = TYPES.indexOf(sunset.type)
   const uniforms = {
-    uOptions: [type, sunset.angle - 90, sunset.alpha, sunset.replace ? 1 : 0],
+    uOptions: [
+      type,
+      sunset.angle - Math.PI / 2,
+      sunset.alpha,
+      sunset.replace ? 1 : 0,
+    ],
     uCounts: [stops.length, sunset.maxColors],
     uColors: [...colors, ...Array<number>(empty * 3).fill(0)],
     uStops: [...offsets, ...Array<number>(empty * 4).fill(0)],
@@ -190,7 +196,7 @@ void main(void) {
     finalColor = currentColor;
     return;
   }
-  float y = projectPosition(vFilterCoord, int(uType), radians(uAngle));
+  float y = projectPosition(vFilterCoord, int(uType), uAngle);
   float offsetMin = uStops[0][0];
   float offsetMax = 0.0;
   int numStops = int(uNumStops);

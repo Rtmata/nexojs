@@ -82,12 +82,12 @@ for (const [name, launch, skip] of glEngines) {
       expect(col[3]).not.toBe(col[2])
     })
 
-    test('radial blur of angle 0 leaves the picture; 90 degrees changes it', async () => {
+    test('radial blur of angle 0 leaves the picture; π / 2 (90°) changes it', async () => {
       const [plain, same] = await play(page, 'whole', 'radialBlur', {
         angle: 0,
       })
       expect(near(same, plain)).toBe(true)
-      const spin = { angle: 90, center: [10, 10] }
+      const spin = { angle: Math.PI / 2, center: [10, 10] }
       const [, spun] = await play(page, 'whole', 'radialBlur', spin)
       expect(near(spun, plain)).toBe(false)
     })

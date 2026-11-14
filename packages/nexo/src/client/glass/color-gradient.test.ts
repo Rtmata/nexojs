@@ -1,21 +1,21 @@
 import { expect, test } from 'bun:test'
 import { colorGradient } from './color-gradient'
 
-test("pixi-filters' defaults (ColorGradientFilter.defaults): linear, red to blue, 90°", () => {
+test("pixi-filters' defaults (ColorGradientFilter.defaults): linear, red to blue, π / 2 (90°)", () => {
   expect(colorGradient()).toMatchObject({
     type: 'linear',
     stops: [
       { offset: 0, color: 0xff0000, alpha: 1 },
       { offset: 1, color: 0x0000ff, alpha: 1 },
     ],
-    angle: 90,
+    angle: Math.PI / 2,
     alpha: 1,
     maxColors: 0,
     replace: false,
   })
 })
 
-test('the stops are packed by offset, the 32 slots filled with zeros; the angle 90° less, as Pixi stores it', () => {
+test('the stops are packed by offset, the 32 slots filled with zeros; the angle π / 2 (90°) less, as Pixi stores it', () => {
   const sunset = colorGradient({
     type: 'conic',
     stops: [
@@ -23,12 +23,14 @@ test('the stops are packed by offset, the 32 slots filled with zeros; the angle 
       { offset: 0, color: 0xff0000, alpha: 1 },
       { offset: 0.5, color: 0x00ff00, alpha: 1 },
     ],
-    angle: 30,
+    angle: Math.PI / 6,
   })
   const { passes, padding } = sunset.make(sunset)
   const uniforms = passes[0]!.uniforms!
   expect(padding).toBe(0)
-  expect(uniforms.uOptions).toEqual([2, -60, 1, 0])
+  const [type, angle, ...rest] = uniforms.uOptions as number[]
+  expect([type, ...rest]).toEqual([2, 1, 0])
+  expect(angle).toBeCloseTo(-Math.PI / 3, 12)
   expect(uniforms.uCounts).toEqual([3, 0])
   expect((uniforms.uColors as number[]).slice(0, 10)).toEqual([
     1, 0, 0, 0, 1, 0, 0, 0, 1, 0,
