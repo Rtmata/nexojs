@@ -1,0 +1,89 @@
+import type { Filter, FilterPlan } from '../line/nodes'
+import { channels } from './channels'
+import { filterBase, type FilterOptions } from './filter'
+
+/** A raised edge, lit on one side and shaded on the other, as pixi-filters' `BevelFilter`. */
+export interface BevelFilter extends Filter {
+  /** Where the light comes from, in degrees: 45 by default (from the top left). */
+  rotation: number
+  /** How wide the edge is, in the filter's pixels: 2 by default. */
+  thickness: number
+  /** The lit edge's colour, `0xRRGGBB` or CSS: white by default. */
+  lightColor: number | string
+  /** How strong the lit edge is, 0 to 1: 0.7 by default. */
+  lightAlpha: number
+  /** The shaded edge's colour, `0xRRGGBB` or CSS: black by default. */
+  shadowColor: number | string
+  /** How strong the shaded edge is, 0 to 1: 0.7 by default. */
+  shadowAlpha: number
+}
+
+export interface BevelOptions extends FilterOptions {
+  readonly rotation?: number
+  readonly thickness?: number
+  readonly lightColor?: number | string
+  readonly lightAlpha?: number
+  readonly shadowColor?: number | string
+  readonly shadowAlpha?: number
+}
+
+/**
+ * The node's edges bevelled, as pixi-filters' `BevelFilter` (its
+ * defaults, its shader): where the picture's alpha drops toward the
+ * light the edge takes `lightColor`, away from it `shadowColor`.
+ *
+ *   const button = bevel({ thickness: 3, rotation: 135 })
+ *   panel.filters = [button]
+ *   button.lightColor = 'gold' // the next draw lights it gold
+ */
+export function bevel(options: BevelOptions = {}): BevelFilter {
+  const { rotation = 45, thickness = 2, ...rest } = options
+  const { lightColor = 0xffffff, lightAlpha = 0.7, ...more } = rest
+  const { shadowColor = 0x000000, shadowAlpha = 0.7, ...settings } = more
+  const light = { lightColor, lightAlpha, shadowColor, shadowAlpha }
+  return { ...filterBase(settings), rotation, thickness, ...light, make }
+}
+
+/**
+ * One pass, as Pixi's: `uTransform` is the offset to the light, as its
+ * setters work it out. A padding of 1, as Pixi's: the edge needs a
+ * transparent pixel around the picture to show.
+ */
+function make(button: BevelFilter): FilterPlan {
+  const angle = (button.rotation * Math.PI) / 180
+  const uniforms = {
+    uTransform: [
+      button.thickness * Math.cos(angle),
+      button.thickness * Math.sin(angle),
+    ],
+    uLightColor: channels(button.lightColor),
+    uLightAlpha: button.lightAlpha,
+    uShadowColor: channels(button.shadowColor),
+    uShadowAlpha: button.shadowAlpha,
+  }
+  return { passes: [{ fragment: BEVEL, uniforms }], padding: 1 }
+}
+
+/**
+ * pixi-filters' bevel fragment. The offset is y down, as the scene runs;
+ * the filter's texture rows run bottom up (Pixi's run top down), hence
+ * the -1 on its y: the light comes from the top left at 45°, as in Pixi.
+ */
+const BEVEL = `in vec2 vTextureCoord;
+out vec4 finalColor;
+uniform sampler2D uTexture;
+uniform vec2 uTransform;
+uniform vec3 uLightColor;
+uniform float uLightAlpha;
+uniform vec3 uShadowColor;
+uniform float uShadowAlpha;
+uniform vec4 uInputSize;
+void main(void) {
+  vec2 transform = vec2(1.0 / uInputSize) * vec2(uTransform.x, uTransform.y) * vec2(1.0, -1.0);
+  vec4 color = texture(uTexture, vTextureCoord);
+  float light = texture(uTexture, vTextureCoord - transform).a;
+  float shadow = texture(uTexture, vTextureCoord + transform).a;
+  color.rgb = mix(color.rgb, uLightColor, clamp((color.a - light) * uLightAlpha, 0.0, 1.0));
+  color.rgb = mix(color.rgb, uShadowColor, clamp((color.a - shadow) * uShadowAlpha, 0.0, 1.0));
+  finalColor = vec4(color.rgb * color.a, color.a);
+}`

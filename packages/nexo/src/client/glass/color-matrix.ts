@@ -1,4 +1,4 @@
-import { straight } from '../color/css'
+import { channels } from './channels'
 import type { Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
 
@@ -57,15 +57,6 @@ function multiplied(a: readonly number[], b: readonly number[]): number[] {
     )
     return column === 4 ? sum + a[row + 4]! : sum
   })
-}
-
-/** Red, green and blue, 0 to 1, of `0xRRGGBB` or a CSS colour (`'tomato'`, `'#ff6347'`). */
-function channels(color: number | string): [number, number, number] {
-  if (typeof color === 'string')
-    return straight(color, 'glass').slice(0, 3) as [number, number, number]
-  return [(color >> 16) & 255, (color >> 8) & 255, color & 255].map(
-    (c) => c / 255,
-  ) as [number, number, number]
 }
 
 /**

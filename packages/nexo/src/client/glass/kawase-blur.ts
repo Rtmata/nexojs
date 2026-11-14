@@ -1,0 +1,119 @@
+import type { Filter, FilterPass, FilterPlan } from '../line/nodes'
+import { filterBase, type FilterOptions } from './filter'
+
+/** A fast blur, as pixi-filters' `KawaseBlurFilter`: change any field whenever you like. */
+export interface KawaseBlurFilter extends Filter {
+  /** How far it spreads, in the filter's pixels: 4 by default. */
+  strength: number
+  /** Passes: more is smoother and slower. 3 by default; rounded, at least 1. */
+  quality: number
+  /** Each pass's reach, in the filter's pixels, one pass each; `null` (the default) works them out from `strength` and `quality`. */
+  kernels: number[] | null
+  /** How far apart, `[x, y]` in the filter's pixels, the samples are read: `[1, 1]` by default. */
+  pixelSize: [number, number]
+  /** Reads no further than the node's own edge, so nothing fades in from outside: false by default. */
+  clamp: boolean
+}
+
+export interface KawaseBlurOptions extends FilterOptions {
+  readonly strength?: number
+  readonly quality?: number
+  readonly kernels?: readonly number[] | null
+  readonly pixelSize?: number | readonly [number, number]
+  readonly clamp?: boolean
+}
+
+/**
+ * The node blurred, as pixi-filters' `KawaseBlurFilter` (its defaults,
+ * its shaders): each pass averages four samples diagonally around each
+ * pixel, a little nearer each time. Cheaper than `blur` for the same
+ * spread.
+ *
+ *   const soft = kawaseBlur({ strength: 8 })
+ *   cabinet.filters = [soft]
+ *   soft.quality = 5 // smoother on the next draw
+ */
+export function kawaseBlur(options: KawaseBlurOptions = {}): KawaseBlurFilter {
+  const { strength = 4, quality = 3, kernels = null, ...rest } = options
+  const { pixelSize = 1, clamp = false, ...settings } = rest
+  const fields = { strength, quality, kernels: kernels && [...kernels] }
+  const size = pairOf(pixelSize)
+  return { ...filterBase(settings), ...fields, pixelSize: size, clamp, make }
+}
+
+/** A number for both, or `[x, y]`, as a new pair. */
+export function pairOf(value: number | readonly [number, number]) {
+  const [x, y] = typeof value === 'number' ? [value, value] : value
+  return [x, y] as [number, number]
+}
+
+/** One pass per kernel; the padding is every pass's reach added up, as pixi-filters'. */
+function make(soft: KawaseBlurFilter): FilterPlan {
+  const kernels = soft.kernels ?? kernelsOf(soft.strength, soft.quality)
+  const padding = Math.ceil(kernels.reduce((sum, k) => sum + k + 0.5, 0))
+  return { passes: kawasePasses(kernels, soft.pixelSize, soft.clamp), padding }
+}
+
+/**
+ * pixi-filters' kernels: `strength` first, each next one `strength /
+ * quality` nearer; one kernel of 0 when the strength is 0.
+ *
+ *   kernelsOf(4, 3) // [4, 2.666…, 1.333…]
+ */
+export function kernelsOf(strength: number, quality: number): number[] {
+  const count = Math.max(1, Math.round(quality))
+  if (strength <= 0) return [strength]
+  const step = strength / count
+  return Array.from({ length: count }, (_, i) => strength - i * step)
+}
+
+/**
+ * The passes for `kernels`, each reading half a pixel past its kernel:
+ * the drop shadow blurs its shadow with them too. pixi-filters works the
+ * offset out per draw from the input's size; here the pass gets it in
+ * pixels and the shader turns it with `uInputSize`, the same size.
+ */
+export function kawasePasses(
+  kernels: readonly number[],
+  pixelSize: readonly [number, number],
+  clamp: boolean,
+): FilterPass[] {
+  const fragment = clamp ? KAWASE_CLAMP : KAWASE
+  return kernels.map((k) => ({
+    fragment,
+    uniforms: { uOffset: [(k + 0.5) * pixelSize[0], (k + 0.5) * pixelSize[1]] },
+  }))
+}
+
+/** pixi-filters' Kawase fragment: four diagonal samples averaged (it reads the same either way up). */
+const KAWASE = `in vec2 vTextureCoord;
+out vec4 finalColor;
+uniform sampler2D uTexture;
+uniform vec2 uOffset;
+uniform vec4 uInputSize;
+void main(void) {
+  vec2 offset = uOffset * uInputSize.zw;
+  vec4 color = vec4(0.0);
+  color += texture(uTexture, vec2(vTextureCoord.x - offset.x, vTextureCoord.y + offset.y));
+  color += texture(uTexture, vec2(vTextureCoord.x + offset.x, vTextureCoord.y + offset.y));
+  color += texture(uTexture, vec2(vTextureCoord.x + offset.x, vTextureCoord.y - offset.y));
+  color += texture(uTexture, vec2(vTextureCoord.x - offset.x, vTextureCoord.y - offset.y));
+  finalColor = color * 0.25;
+}`
+
+/** The same, each sample read no further than the input's edge. */
+const KAWASE_CLAMP = `in vec2 vTextureCoord;
+out vec4 finalColor;
+uniform sampler2D uTexture;
+uniform vec2 uOffset;
+uniform vec4 uInputSize;
+uniform vec4 uInputClamp;
+void main(void) {
+  vec2 offset = uOffset * uInputSize.zw;
+  vec4 color = vec4(0.0);
+  color += texture(uTexture, clamp(vec2(vTextureCoord.x - offset.x, vTextureCoord.y + offset.y), uInputClamp.xy, uInputClamp.zw));
+  color += texture(uTexture, clamp(vec2(vTextureCoord.x + offset.x, vTextureCoord.y + offset.y), uInputClamp.xy, uInputClamp.zw));
+  color += texture(uTexture, clamp(vec2(vTextureCoord.x + offset.x, vTextureCoord.y - offset.y), uInputClamp.xy, uInputClamp.zw));
+  color += texture(uTexture, clamp(vec2(vTextureCoord.x - offset.x, vTextureCoord.y - offset.y), uInputClamp.xy, uInputClamp.zw));
+  finalColor = color * 0.25;
+}`

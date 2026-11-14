@@ -1,0 +1,34 @@
+import { expect, test } from 'bun:test'
+import { convolution } from './convolution'
+
+test("pixi-filters' defaults (ConvolutionFilter.DEFAULT_OPTIONS): nine zeros, 200 × 200", () => {
+  expect(convolution()).toMatchObject({
+    matrix: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    width: 200,
+    height: 200,
+  })
+})
+
+test('the matrix given is copied: changing the one passed in changes nothing', () => {
+  const given = [0, 0, 0, 0, 1, 0, 0, 0, 0]
+  const edges = convolution({ matrix: given })
+  given[4] = 7
+  expect(edges.matrix[4]).toBe(1)
+})
+
+test('the fields are the uniforms of the next make, the step 1 / size; no padding', () => {
+  const edges = convolution()
+  Object.assign(edges, { matrix: [1, 2, 3, 4, 5, 6, 7, 8, 9], width: 100 })
+  edges.height = 50
+  expect(edges.make(edges)).toMatchObject({
+    passes: [
+      {
+        uniforms: {
+          uMatrix: [1, 2, 3, 4, 5, 6, 7, 8, 9],
+          uTexelSize: [0.01, 0.02],
+        },
+      },
+    ],
+    padding: 0,
+  })
+})

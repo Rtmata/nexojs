@@ -1,0 +1,79 @@
+import type { Filter, FilterPlan } from '../line/nodes'
+import { filterBase, type FilterOptions } from './filter'
+
+/** A blur along a direction, as pixi-filters' `MotionBlurFilter`: change any field whenever you like. */
+export interface MotionBlurFilter extends Filter {
+  /** How far and which way the node moves, `[x, y]` in the filter's pixels, y down: `[0, 0]` (no blur) by default. */
+  velocity: [number, number]
+  /** Samples along the way: more is smoother and slower. 5 by default; an odd number is best. */
+  kernelSize: number
+  /** Moves the blur along `velocity`, in pixels: 0 (centred on the node) by default. */
+  offset: number
+}
+
+export interface MotionBlurOptions extends FilterOptions {
+  readonly velocity?: readonly [number, number]
+  readonly kernelSize?: number
+  readonly offset?: number
+}
+
+/**
+ * The node smeared along `velocity`, as pixi-filters' `MotionBlurFilter`
+ * (its defaults, its shader): `kernelSize` copies spread over the way
+ * it moves.
+ *
+ *   const speed = motionBlur({ velocity: [12, 0] })
+ *   car.filters = [speed]
+ *   speed.velocity = [car.x - lastX, car.y - lastY]
+ */
+export function motionBlur(options: MotionBlurOptions = {}): MotionBlurFilter {
+  const { velocity = [0, 0], kernelSize = 5, offset = 0, ...rest } = options
+  const [x, y] = velocity
+  return { ...filterBase(rest), velocity: [x, y], kernelSize, offset, make }
+}
+
+/**
+ * One pass; no samples when it doesn't move, as pixi-filters' setters
+ * leave it. The padding is the larger velocity, whole, plus one.
+ */
+function make(speed: MotionBlurFilter): FilterPlan {
+  const [x, y] = speed.velocity
+  const moving = x !== 0 || y !== 0
+  const uniforms = {
+    uVelocity: [x, y],
+    uKernelSize: moving ? Math.trunc(speed.kernelSize) : 0,
+    uOffset: speed.offset,
+  }
+  const padding = Math.trunc(Math.max(Math.abs(x), Math.abs(y))) + 1
+  return { passes: [{ fragment: MOTION_BLUR, uniforms }], padding }
+}
+
+/**
+ * pixi-filters' motion blur fragment. The velocity is y down, as the
+ * scene; the filter's texture rows run bottom up (Pixi's run top down):
+ * hence the -1.
+ */
+const MOTION_BLUR = `in vec2 vTextureCoord;
+out vec4 finalColor;
+uniform sampler2D uTexture;
+uniform vec2 uVelocity;
+uniform int uKernelSize;
+uniform float uOffset;
+uniform vec4 uInputSize;
+const int MAX_KERNEL_SIZE = 2048;
+void main(void) {
+  vec4 color = texture(uTexture, vTextureCoord);
+  if (uKernelSize == 0) {
+    finalColor = color;
+    return;
+  }
+  vec2 velocity = uVelocity * vec2(1.0, -1.0) / uInputSize.xy;
+  float offset = -uOffset / length(uVelocity) - 0.5;
+  int k = uKernelSize - 1;
+  for (int i = 0; i < MAX_KERNEL_SIZE - 1; i++) {
+    if (i == k) break;
+    vec2 bias = velocity * (float(i) / float(k) + offset);
+    color += texture(uTexture, vTextureCoord + bias);
+  }
+  finalColor = color / float(uKernelSize);
+}`
