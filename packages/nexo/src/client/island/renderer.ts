@@ -1,4 +1,5 @@
-import type { Flush, QuadBackend, StencilStep } from './backend'
+import type { Flush, PixelGrid, QuadBackend, StencilStep } from './backend'
+import type { PixelPerfect } from './pixel-perfect'
 
 /** The batches a scene draws with: plain textures, and signed-distance text. */
 export type BatchKind = 'plain' | 'sdf'
@@ -16,8 +17,12 @@ export interface Drawing {
   readonly gpu: unknown
   readonly signal: AbortSignal
   readonly capacity: number
-  /** Real pixels per scene pixel: the scene is written in CSS pixels. */
-  readonly resolution: number
+  /** Real pixels per scene pixel in the draw under way: the renderer's `resolution`, or pixelPerfect's zoom. */
+  resolution: number
+  readonly roundPixels: boolean
+  readonly pixelPerfect: PixelPerfect | undefined
+  /** The grid the draw under way snaps vertices to, if any. */
+  grid: PixelGrid | undefined
   readonly batches: Map<BatchKind, unknown>
   /** Textures the renderer made itself (text, font atlases), by what they show. */
   readonly made: WeakMap<object, unknown>
@@ -57,6 +62,14 @@ export interface RendererOptions<Gpu> {
   readonly resolution?: number
   /** Quads drawn per call at most: 10 000 by default. */
   readonly capacity?: number
+  /** Every vertex rounded to a whole target pixel, as Pixi's `roundPixels`: pixel art never lands between two. Off by default. */
+  readonly roundPixels?: boolean
+  /**
+   * The scene in reference pixels at a whole zoom, as Unity's Pixel
+   * Perfect Camera (see `PixelPerfect`). It sets the zoom itself: leave
+   * `resolution` out.
+   */
+  readonly pixelPerfect?: PixelPerfect
 }
 
 /**
@@ -73,9 +86,12 @@ export function renderer<Gpu>(
   const { backend, signal } = options
   const resolution = checkedResolution(options.resolution ?? 1)
   const capacity = options.capacity ?? 10_000
+  const pixelPerfect = checkedPixelPerfect(options)
+  const roundPixels = options.roundPixels ?? false
   const view: Renderer = { backend, resolution }
   const given = { backend, gpu, signal, capacity, resolution }
-  drawings.set(view, { ...given, ...nothingYet() })
+  const pixels = { pixelPerfect, roundPixels }
+  drawings.set(view, { ...given, ...pixels, ...nothingYet() })
   return view
 }
 
@@ -99,6 +115,7 @@ function nothingYet() {
     ...{ active, target: undefined, wanted: plain(), held: plain() },
     ...{ level: 0, inverted: 0, masking: undefined },
     ...{ measuring: null as Box | null, pool: undefined as unknown },
+    grid: undefined as PixelGrid | undefined,
   }
 }
 
@@ -121,7 +138,7 @@ function same(a: DrawState, b: DrawState): boolean {
 export function drawActive(view: Drawing): void {
   if (view.active === null) return
   const { blend, stencil } = view.held
-  const options = { target: view.target, blend, stencil }
+  const options = { target: view.target, blend, stencil, pixelGrid: view.grid }
   view.backend.flush(view.batches.get(view.active), options)
 }
 
@@ -144,5 +161,24 @@ function checkedResolution(resolution: number): number {
   if (Number.isFinite(resolution) && resolution > 0) return resolution
   throw new RangeError(
     `island: resolution is ${resolution}; it's a number above 0, such as devicePixelRatio`,
+  )
+}
+
+/** pixelPerfect's reference resolution is whole pixels above 0, and the zoom is its own: no `resolution` beside it. */
+function checkedPixelPerfect(
+  options: RendererOptions<unknown>,
+): PixelPerfect | undefined {
+  const settings = options.pixelPerfect
+  if (!settings) return undefined
+  if (options.resolution !== undefined)
+    throw new Error(
+      'island: pixelPerfect sets its own zoom; leave resolution out',
+    )
+  const whole = settings.referenceResolution.every(
+    (side) => Number.isInteger(side) && side > 0,
+  )
+  if (whole) return settings
+  throw new RangeError(
+    `island: pixelPerfect.referenceResolution is [${settings.referenceResolution}]; it's two whole numbers above 0, such as [320, 180]`,
   )
 }

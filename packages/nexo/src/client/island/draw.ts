@@ -6,7 +6,8 @@ import {
   type Drawing,
   type Renderer,
 } from './renderer'
-import { filtered } from './filtered'
+import { filtered, poolOf } from './filtered'
+import { framingOf } from './pixel-perfect'
 import type { StencilStep } from './backend'
 import { drawBitmapText, drawText } from './text-draw'
 import { apply, local, times, type Matrix } from './matrix'
@@ -20,7 +21,9 @@ import type { PathStrip, Triangles } from './triangles'
 /**
  * Draws `node` and everything in it, in order: siblings by `zIndex`, a
  * transform and alpha passed down the tree. Clearing is yours (cable's
- * `clear`). As few draw calls as the textures allow.
+ * `clear`). As few draw calls as the textures allow. With `pixelPerfect`,
+ * the scene is placed (and cut, or drawn apart and upscaled) as Unity's
+ * Pixel Perfect Camera does.
  *
  *   draw(view, stage)
  */
@@ -30,11 +33,59 @@ export function draw(
   options: { readonly target?: unknown } = {},
 ): void {
   const view = drawingOf(renderer)
-  const r = view.resolution
-  view.target = options.target
-  visit(view, node, [r, 0, 0, r, 0, 0], 1, 'normal') // the scene in CSS pixels, drawn in real ones
+  const target = options.target
+  const settings = view.pixelPerfect
+  const r = renderer.resolution
+  if (!settings) return drawFramed(view, node, [r, 0, 0, r, 0, 0], target) // the scene in CSS pixels, drawn in real ones
+  const size = view.backend.targetSize(view.gpu, target)
+  const {
+    scale: k,
+    origin: [x, y],
+    apart,
+  } = framingOf(settings, size)
+  if (!apart) return drawFramed(view, node, [k, 0, 0, k, x, y], target)
+  {
+    // drawn apart into a lent target, at its bottom-left corner as filters' are, then upscaled onto the real one
+    const [backend, pool, area] = [view.backend, poolOf(view), apart.size]
+    const lent = backend.borrow(pool, area)
+    backend.clear(view.gpu, [0, 0, 0, 0], { target: lent })
+    const fromTop = lent.texture.height - area.height // in draw pixels, y down, that corner is this far from the top
+    drawFramed(view, node, [k, 0, 0, k, x, y + fromTop], lent)
+    const { rect, filterMode } = apart
+    backend.upscale(view.gpu, {
+      input: lent.texture,
+      area,
+      target,
+      rect,
+      filterMode,
+    })
+    backend.giveBack(pool, lent)
+  }
+}
+
+/**
+ * The scene drawn into `target` under `root`, the matrix that puts it
+ * there: its scale is the draw's real pixels per scene pixel, and with
+ * `roundPixels` or pixel snapping, every vertex snaps to a grid.
+ */
+function drawFramed(
+  view: Drawing,
+  node: Node,
+  root: Matrix,
+  target: unknown,
+): void {
+  {
+    // where it goes, how big a scene pixel is there, and the grid vertices snap to
+    const [scale, , , , x, y] = root
+    const snapping = view.pixelPerfect?.gridSnapping === 'pixelSnapping'
+    const reference = { size: scale, origin: [x, y] as const } // whole reference pixels, from the scene's corner
+    const whole = { size: 1, origin: [0, 0] as const } // whole target pixels
+    const grid = snapping ? reference : view.roundPixels ? whole : undefined
+    Object.assign(view, { target, resolution: scale, grid })
+  }
+  visit(view, node, root, 1, 'normal')
   drawActive(view)
-  Object.assign(view, { active: null, level: 0, inverted: 0 })
+  Object.assign(view, { active: null, level: 0, inverted: 0, grid: undefined })
 }
 
 function visit(

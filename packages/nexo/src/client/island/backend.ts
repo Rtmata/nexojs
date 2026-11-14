@@ -65,6 +65,21 @@ export interface QuadBackend<
       area: { width: number; height: number }
     },
   ): void
+  /**
+   * Draws `area` of `input` (from its bottom-left corner, as a lent
+   * target holds it) into `rect` of `target` (y down), any size, read as
+   * `filterMode` says: the last step of a pixel-perfect scene drawn apart.
+   */
+  upscale(
+    gpu: Gpu,
+    options: {
+      input: Picture
+      area: { width: number; height: number }
+      target?: Target
+      rect: { x: number; y: number; width: number; height: number }
+      filterMode: 'retroAA' | 'point'
+    },
+  ): void
 }
 
 /** How a flush draws, as island asks it: where, mixed how, and its part in a mask. */
@@ -72,6 +87,14 @@ export interface Flush {
   readonly target?: unknown
   readonly blend?: 'normal' | 'add' | 'multiply' | 'screen' | 'erase'
   readonly stencil?: StencilStep
+  /** A grid every vertex snaps to, in target pixels (y down): for `roundPixels` and pixel snapping. */
+  readonly pixelGrid?: PixelGrid
+}
+
+/** A grid's cell side and one of its corners, in target pixels. */
+export interface PixelGrid {
+  readonly size: number
+  readonly origin: readonly [number, number]
 }
 
 /**

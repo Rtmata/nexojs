@@ -7,6 +7,7 @@ import {
   flush,
   texture,
   type Cable,
+  type ScaleMode,
   type Texture,
 } from './index'
 
@@ -135,6 +136,30 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
     })
     flush(shaded, { uniforms: { u_level: 0.5 } })
     return pixel(gpu.gl, 4, 4, 8)
+  },
+  /**
+   * A row of four texels, black and white in turn, drawn `scale` times
+   * as wide with `scaleMode`: the red of every pixel of the row.
+   */
+  stripe([scale, scaleMode]: [number, ScaleMode]) {
+    const width = 4 * scale
+    const gpu = start(Math.ceil(width), 2)
+    const sprites = batch(gpu, { capacity: 1 })
+    const [b, w] = [
+      [0, 0, 0, 255],
+      [255, 255, 255, 255],
+    ]
+    const data = new Uint8ClampedArray([...b, ...w, ...b, ...w])
+    const stripe = texture(gpu, new ImageData(data, 4, 1), { scaleMode })
+    clear(gpu, [0, 0, 0, 1])
+    addQuad(sprites, stripe, {
+      corners: [0, 0, width, 0, width, 2, 0, 2],
+    })
+    flush(sprites)
+    return Array.from(
+      { length: Math.ceil(width) },
+      (_, x) => pixel(gpu.gl, x, 0, 2)[0],
+    )
   },
   /** For the eye: 4 000 quads of four colours over a 400×300 canvas, one draw call. */
   picture() {

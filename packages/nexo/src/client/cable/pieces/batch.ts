@@ -4,6 +4,7 @@ export type {
   Batch,
   BatchOptions,
   FlushOptions,
+  PixelGrid,
   QuadOptions,
   TrianglesOptions,
 } from '../batch'

@@ -3,6 +3,7 @@ import type { Color } from './clear'
 import { aim, type Framebuffer } from './framebuffer'
 import { program, type Program } from './program'
 import { setUniformValues, type UniformValue } from './render'
+import { SHARP_UV } from './sharp'
 import {
   resetState,
   useBlend,
@@ -191,6 +192,20 @@ export interface FlushOptions {
   readonly blend?: BlendMode
   /** Its part in a stencil mask: none by default. */
   readonly stencil?: Stencil
+  /**
+   * Every vertex moved to the nearest corner of a grid of `size` × `size`
+   * target pixels with a corner at `origin` (y down), in the vertex
+   * shader, as Pixi's `roundPixels`: pixel art never lands between two
+   * pixels. `{ size: 1, origin: [0, 0] }` rounds to whole pixels. Off by
+   * default.
+   */
+  readonly pixelGrid?: PixelGrid
+}
+
+/** A grid vertices snap to: its cell's side and one of its corners, in target pixels. */
+export interface PixelGrid {
+  readonly size: number
+  readonly origin: readonly [number, number]
 }
 
 /** Draws what was added, into the surface or `target`, and empties the batch. */
@@ -266,6 +281,12 @@ function draw(
   gl.useProgram(source.program.handle)
   const resolution = source.program.uniforms.get('u_resolution')!
   gl.uniform2f(resolution.location, width, height)
+  {
+    // the pixel grid's corner and cell side; a side of 0 tells the shader not to snap
+    const [x, y] = options.pixelGrid?.origin ?? [0, 0]
+    const grid = source.program.uniforms.get('u_grid')!
+    gl.uniform3f(grid.location, x, y, options.pixelGrid?.size ?? 0)
+  }
   setUniformValues(gl, source.program, options.uniforms ?? {})
   bindUnits(gl, source)
   drawWith(gl, source, options)
@@ -292,6 +313,10 @@ function bindUnits(gl: WebGL2RenderingContext, source: Batch): void {
   })
   const units = Int32Array.from({ length: source.units }, (_, i) => i)
   gl.uniform1iv(source.program.uniforms.get('u_textures')!.location, units)
+  const sharp = Int32Array.from({ length: source.units }, (_, i) =>
+    source.textures[i]?.scaleMode === 'sharp' ? 1 : 0,
+  )
+  gl.uniform1iv(source.program.uniforms.get('u_sharp')!.location, sharp)
 }
 
 /** The vertex array: where each attribute is in a vertex, and the index buffer. */
@@ -363,8 +388,10 @@ function shaders(units: number, own = DEFAULT_MAIN) {
 
 const DEFAULT_MAIN = 'void main() { color = sampleTexture(v_uv) * v_tint; }\n'
 
+/** `u_grid`: the pixel grid's corner and cell side (0: no snapping). */
 const VERTEX = `#version 300 es
 uniform vec2 u_resolution;
+uniform vec3 u_grid;
 in vec2 a_position;
 in vec2 a_uv;
 in vec4 a_tint;
@@ -372,32 +399,47 @@ in float a_texture;
 out vec2 v_uv;
 out vec4 v_tint;
 flat out int v_texture;
+vec2 snapped(vec2 position) {
+  if (u_grid.z == 0.0) return position;
+  return floor((position - u_grid.xy) / u_grid.z + 0.5) * u_grid.z + u_grid.xy;
+}
 void main() {
-  vec2 clip = a_position / u_resolution * 2.0 - 1.0;
+  vec2 clip = snapped(a_position) / u_resolution * 2.0 - 1.0;
   gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
   v_uv = a_uv;
   v_tint = a_tint;
   v_texture = int(a_texture + 0.5);
 }`
 
-/** Everything before a fragment's own part: inputs, output, and the texture read. */
+/**
+ * Everything before a fragment's own part: inputs, output, and the
+ * texture read. The uv is high precision: in medium (half floats, as
+ * WebKit keeps them) its derivative is too coarse to tell 3 pixels per
+ * texel from 2.9. A `sharp` texture's unit (`u_sharp`) reads it where
+ * sharp-bilinear says, with its size from `textureSize`.
+ */
 function fragmentHeader(units: number): string {
   const pick = Array.from(
     { length: units },
     (_, i) =>
-      `${i ? 'else ' : ''}if (v_texture == ${i}) return texture(u_textures[${i}], uv);`,
+      `${i ? 'else ' : ''}if (v_texture == ${i}) return texture(u_textures[${i}], u_sharp[${i}] ? sharpUv(uv, vec2(textureSize(u_textures[${i}], 0)), uvPerPixel) : uv);`,
   ).join('\n  ')
-  return HEADER.replace('UNITS', String(units)).replace('PICK', pick)
+  return HEADER.replaceAll('UNITS', String(units))
+    .replace('SHARP_UV', SHARP_UV)
+    .replace('PICK', pick)
 }
 
 const HEADER = `#version 300 es
 precision mediump float;
 uniform sampler2D u_textures[UNITS];
-in vec2 v_uv;
+uniform bool u_sharp[UNITS];
+in highp vec2 v_uv;
 in vec4 v_tint;
 flat in int v_texture;
 out vec4 color;
-vec4 sampleTexture(vec2 uv) {
+SHARP_UV
+vec4 sampleTexture(highp vec2 uv) {
+  highp vec2 uvPerPixel = fwidth(uv); // before the branch: see SHARP_UV
   PICK
   return vec4(0.0);
 }

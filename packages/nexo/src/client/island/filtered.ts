@@ -1,4 +1,5 @@
 import type { Filter } from '../line/nodes'
+import type { PixelGrid } from './backend'
 import { areaOf, grown } from './filter-area'
 import {
   paddingOf,
@@ -82,9 +83,10 @@ function drawFiltered(
   inside: Inside,
   blend: Blend,
 ): void {
-  const content = drawnInto(view, job.size, (lent) =>
-    inside(view, placed(job, lent), 'normal'),
-  )
+  const content = drawnInto(view, job.size, (lent) => {
+    if (view.grid) view.grid = gridIn(view.grid, job, lent)
+    inside(view, placed(job, lent), 'normal')
+  })
   const result = throughFilters(view, job, content)
   composite(view, result, job, blend)
   view.backend.giveBack(poolOf(view), result)
@@ -97,13 +99,13 @@ function drawnInto(
   draw: (lent: Target) => void,
 ): Target {
   drawActive(view)
-  const { target, level, inverted } = view
+  const { target, level, inverted, grid } = view
   const content = view.backend.borrow(poolOf(view), size)
   view.backend.clear(view.gpu, [0, 0, 0, 0], { target: content })
   Object.assign(view, { target: content, level: 0, inverted: 0, active: null })
   draw(content)
   drawActive(view)
-  Object.assign(view, { target, level, inverted, active: null })
+  Object.assign(view, { target, level, inverted, grid, active: null })
   return content
 }
 
@@ -127,9 +129,11 @@ function composite(
 ): void {
   view.wanted = { blend, stencil: stencilNow(view) }
   const quad = { ...quadOver(job, result), tint: [1, 1, 1, 1] } as const
+  const grid = view.grid
+  view.grid = undefined // the area is whole target pixels already, maybe off a reference-pixel grid
   view.backend.addQuad(batchFor(view, 'plain'), result.texture, quad)
   drawActive(view)
-  view.active = null
+  Object.assign(view, { active: null, grid })
 }
 
 /** The area's corners, and the part of the lent target the filters drew: bottom-left, rows bottom up. */
@@ -155,7 +159,17 @@ function placed(job: Job, lent: Target): Matrix {
   return [a * k, b * k, c * k, d * k, (tx - x) * k, (ty - y) * k + fromTop]
 }
 
-function poolOf(view: Drawing): unknown {
+/** Where filters and pixel-perfect drawing borrow their targets, made when first needed. */
+export /** The draw's pixel grid as the lent target sees it: moved and scaled as `placed` moves the node. */
+function gridIn(grid: PixelGrid, job: Job, lent: Target): PixelGrid {
+  const [k, { x, y }] = [job.scale, job.area]
+  const fromTop = lent.texture.height - job.size.height
+  const [gx, gy] = grid.origin
+  return { size: grid.size * k, origin: [(gx - x) * k, (gy - y) * k + fromTop] }
+}
+
+/** Where filters and pixel-perfect drawing borrow their targets, made when first needed. */
+export function poolOf(view: Drawing): unknown {
   view.pool ??= view.backend.pool(view.gpu, { signal: view.signal })
   return view.pool
 }

@@ -3,8 +3,15 @@ import { freeWith, type Cable } from './cable'
 /** What a texture can be made from: anything the browser can upload. */
 export type TextureSource = TexImageSource
 
-/** How a texture is sampled: `nearest` keeps pixel art sharp, `linear` smooths. */
-export type ScaleMode = 'nearest' | 'linear'
+/**
+ * How a texture is sampled: `nearest` keeps pixel art sharp, `linear`
+ * smooths, `sharp` is sharp-bilinear (RetroArch's): each texel drawn as
+ * a block of the whole screen pixels it covers, only the pixel left over
+ * at its edge blended. Pixel art scaled by 2.5 stays even and sharp,
+ * where `nearest` makes uneven blocks and `linear` blurs. `sharp` is read
+ * by a batch's `sampleTexture`; elsewhere it samples as `linear`.
+ */
+export type ScaleMode = 'nearest' | 'linear' | 'sharp'
 
 /** Past its edge: `clamp` repeats the edge pixel, `repeat` tiles, `mirror` tiles flipped. */
 export type Wrap = 'clamp' | 'repeat' | 'mirror'
@@ -24,6 +31,8 @@ export interface Texture {
   readonly height: number
   /** Whether its smaller copies are kept, remade on every `upload`. */
   readonly mipmaps: boolean
+  /** How it is sampled: a batch reads `sharp` ones its own way. */
+  readonly scaleMode: ScaleMode
 }
 
 /**
@@ -42,10 +51,10 @@ export function texture(
   const handle = gl.createTexture()!
   upload(gl, handle, source)
   sampling(gl, options)
-  const mipmaps = options.mipmaps ?? false
+  const { mipmaps = false, scaleMode = 'linear' } = options
   if (mipmaps && isSource(source)) gl.generateMipmap(gl.TEXTURE_2D)
   freeWith(gpu, options.signal, () => gl.deleteTexture(handle))
-  return { handle, mipmaps, ...sizeOf(source) }
+  return { handle, mipmaps, scaleMode, ...sizeOf(source) }
 }
 
 /** The pixels, or room for `width × height` of them when there are none yet. */
@@ -61,7 +70,8 @@ function upload(
   gl.texImage2D(T, 0, RGBA, w, h, 0, RGBA, BYTE, null)
 }
 
-const MODES = { nearest: 'NEAREST', linear: 'LINEAR' } as const
+/** `sharp` samples linearly: the blend at a texel's edge is what makes it sharp-bilinear. */
+const MODES = { nearest: 'NEAREST', linear: 'LINEAR', sharp: 'LINEAR' } as const
 const WRAPS = {
   clamp: 'CLAMP_TO_EDGE',
   repeat: 'REPEAT',
@@ -82,6 +92,7 @@ function sampling(gl: WebGL2RenderingContext, options: TextureOptions): void {
 const MIPMAPPED = {
   nearest: 'NEAREST_MIPMAP_LINEAR',
   linear: 'LINEAR_MIPMAP_LINEAR',
+  sharp: 'LINEAR_MIPMAP_LINEAR',
 } as const
 
 /** Not a bare `{ width, height }`: something with pixels to upload. */

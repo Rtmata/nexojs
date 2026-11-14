@@ -8,8 +8,16 @@ const built = await Bun.build({ entrypoints: [entry], format: 'iife' })
 if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
 const code = await built.outputs[0]!.text()
 
-const play = (page: Page, name: string) =>
-  page.evaluate((name) => (window as any).batchTest[name](), name)
+const play = (page: Page, name: string, arg?: unknown) =>
+  page.evaluate(
+    ([name, arg]) => (window as any).batchTest[name as string](arg),
+    [name, arg] as const,
+  )
+
+/** Pixels at least a fifth of the way between black and white: blended, not a texel's own colour. */
+const blended = (row: number[]) =>
+  row.flatMap((red, x) => (red >= 51 && red <= 204 ? [x] : []))
+const touching = (xs: number[]) => xs.some((x, i) => xs[i + 1] === x + 1)
 
 for (const [name, launch, skip] of glEngines) {
   describe.skipIf(skip)(`batches in ${name}`, () => {
@@ -55,6 +63,25 @@ for (const [name, launch, skip] of glEngines) {
       const [r, g, b, a] = await play(page, 'ownFragment')
       expect([r, g, b].every((c: number) => Math.abs(c - 128) <= 1)).toBe(true)
       expect(a).toBe(255)
+    })
+
+    test('sharp at a whole scale is nearest', async () => {
+      for (const scale of [1, 2, 3]) {
+        const sharp: number[] = await play(page, 'stripe', [scale, 'sharp'])
+        const nearest = await play(page, 'stripe', [scale, 'nearest'])
+        expect(sharp.every((red, x) => Math.abs(red - nearest[x]) <= 2)).toBe(
+          true,
+        )
+      }
+    })
+
+    test('sharp at 2.5×: at most one blended pixel per texel edge, where linear blends two side by side', async () => {
+      const sharp = blended(await play(page, 'stripe', [2.5, 'sharp']))
+      const linear = blended(await play(page, 'stripe', [2.5, 'linear']))
+      expect(sharp.length).toBeLessThanOrEqual(3) // three edges between four texels
+      expect(touching(sharp)).toBe(false)
+      expect(touching(linear)).toBe(true)
+      expect(linear.length).toBeGreaterThan(sharp.length)
     })
 
     test('4 000 quads in four textures are one draw call', async () => {
