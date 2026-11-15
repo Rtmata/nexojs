@@ -91,7 +91,7 @@ test('updateCacheTexture draws it again on the next draw, into the same framebuf
   updateCacheTexture(node)
   draw(view, node)
   expect(made).toHaveLength(1)
-  expect(quads.map((q) => q.target)).toEqual([made[0], undefined]) // the visible sprite, then the cache
+  expect(quads.map((q) => q.target)).toStrictEqual([made[0], undefined]) // the visible sprite, then the cache
 })
 
 test('a size, resolution or setting that changes gives it a new framebuffer, and frees the old one', () => {
@@ -126,7 +126,7 @@ test('cacheAsTexture back to null frees it on the next draw, and the node is dra
   quads.length = 0
   draw(view, node)
   expect(made[0]!.given.signal.aborted).toBe(true)
-  expect(quads.map((q) => q.target)).toEqual([undefined, undefined])
+  expect(quads.map((q) => q.target)).toStrictEqual([undefined, undefined])
 })
 
 test('a cached node no longer drawn is freed on the next draw of anything, once it turns its cache off', () => {
