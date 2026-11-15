@@ -8,7 +8,7 @@ export type GlitchFillMode =
 
 /** Slices of the node pushed sideways, as pixi-filters' `GlitchFilter`: change any field whenever you like. */
 export interface GlitchFilter extends Filter {
-  /** How many slices: 5 by default. After changing it, `refreshGlitch` gives the slices new sizes and offsets. */
+  /** How many slices, a whole number from 1: 5 by default. A new count gets new random sizes and offsets on the next draw, as `refreshGlitch` makes them. */
   slices: number
   /** How far a slice can move, in the filter's pixels: 100 by default. */
   offset: number
@@ -90,10 +90,10 @@ export function glitch(options: GlitchOptions = {}): GlitchFilter {
 /**
  * New random sizes and offsets for `slices` slices, as pixi-filters'
  * `refresh`: each size at least `minSize` of `sampleSize`, shuffled; each
- * offset -1 to 1.
+ * offset -1 to 1. A new `slices` count gets them on the next draw by
+ * itself; call this for a new look at the same count.
  *
- *   broken.slices = 12
- *   refreshGlitch(broken)
+ *   if (Math.random() < 0.1) refreshGlitch(broken)
  */
 export function refreshGlitch(broken: GlitchFilter): void {
   const count = broken.slices
@@ -143,16 +143,27 @@ const FILL_MODES: readonly GlitchFillMode[] = [
  * here the shader gets the sizes and offsets themselves, as uniform
  * arrays, so glass needs no texture of its own (the canvas' rounding to
  * whole rows and 1/255 steps is gone).
+ *
+ * A new `slices` count gets new slices here, as pixi-filters' setter
+ * refreshes them. The arrays are sized to the next power of two, the
+ * rest zeros, and the shader stops at `uSlices`: changing the count
+ * every frame reuses a handful of shaders instead of compiling one per
+ * count.
  */
 function make(broken: GlitchFilter): FilterPlan {
-  const { slices, sizes, offsets } = broken
-  if (slices < 1 || sizes.length !== slices || offsets.length !== slices)
+  const { slices } = broken
+  if (!Number.isInteger(slices) || slices < 1)
     throw new Error(
-      `glass: glitch has slices ${slices} but ${sizes.length} sizes and ${offsets.length} offsets: call refreshGlitch after changing slices (at least 1)`,
+      `glass: glitch's slices is ${slices}; write a whole number, 1 or more`,
     )
+  if (broken.sizes.length !== slices || broken.offsets.length !== slices)
+    refreshGlitch(broken)
+  const room = 2 ** Math.ceil(Math.log2(slices))
+  const zeros = Array<number>(room - slices).fill(0)
   const uniforms = {
-    uSizes: sizes,
-    uOffsets: offsets,
+    uSlices: slices,
+    uSizes: [...broken.sizes, ...zeros],
+    uOffsets: [...broken.offsets, ...zeros],
     uSeed: broken.seed,
     uFillMode: FILL_MODES.indexOf(broken.fillMode),
     uOffset: broken.offset,
@@ -161,7 +172,7 @@ function make(broken: GlitchFilter): FilterPlan {
     uGreen: pointOf(broken.green, "glitch's green"),
     uBlue: pointOf(broken.blue, "glitch's blue"),
   }
-  return { passes: [{ fragment: GLITCH(slices), uniforms }], padding: 0 }
+  return { passes: [{ fragment: GLITCH(room), uniforms }], padding: 0 }
 }
 
 /**
@@ -173,12 +184,13 @@ function make(broken: GlitchFilter): FilterPlan {
  * (Pixi's run top down), so `flipped` turns them over on the way in
  * and back on every read: the shader's own lines stay pixi-filters'.
  */
-const GLITCH = (slices: number) => `in vec2 vTextureCoord;
+const GLITCH = (room: number) => `in vec2 vTextureCoord;
 out vec4 finalColor;
-const int SLICES = ${slices.toFixed(0)};
+const int ROOM = ${room.toFixed(0)};
 uniform sampler2D uTexture;
-uniform float uSizes[SLICES];
-uniform float uOffsets[SLICES];
+uniform float uSlices;
+uniform float uSizes[ROOM];
+uniform float uOffsets[ROOM];
 uniform float uSeed;
 uniform float uFillMode;
 uniform float uOffset;
@@ -199,7 +211,8 @@ vec2 flipped(vec2 coord) {
 }
 float sliceOffset(float ny) {
   float bottom = 0.0;
-  for (int i = 0; i < SLICES; i++) {
+  for (int i = 0; i < ROOM; i++) {
+    if (float(i) >= uSlices) break;
     bottom += uSizes[i];
     if (ny < bottom) return uOffsets[i];
   }
