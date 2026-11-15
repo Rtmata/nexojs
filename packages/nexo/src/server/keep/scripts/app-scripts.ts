@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { isNexoPath, NEXO_PREFIX } from '../../../shared/http/nexo-paths'
 import type { Context } from '../../../shared/http/types'
 import type { KeepRouter } from '../keep'
 import { isFile } from '../static/safe-file'
@@ -12,9 +13,6 @@ export interface ScriptEntry {
 }
 
 export type ScriptOption = ScriptEntry | readonly ScriptEntry[]
-
-/** Every path under it is Nexo's own (bridge's script, witness, terminal). */
-const NEXO_PREFIX = '/_nexo/'
 
 /** One script, ready to answer at its path. */
 interface Served {
@@ -61,7 +59,7 @@ export class AppScripts {
         )
 
       // Nexo serves its own scripts and streams there.
-      if (at.startsWith(NEXO_PREFIX) || at === NEXO_PREFIX.slice(0, -1))
+      if (isNexoPath(at))
         throw new Error(
           `keep: ${what} is under "${NEXO_PREFIX}", which is Nexo's own; give it another path`,
         )

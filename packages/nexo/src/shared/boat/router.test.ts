@@ -302,3 +302,45 @@ describe('notFound() from a loader', () => {
     expect(await response.text()).toBe('no such book')
   })
 })
+
+describe("routes under /_nexo/, Nexo's own", () => {
+  const owned = (path: string) =>
+    `boat: route "${path}" is under "/_nexo/", which is Nexo's own; give the route another path`
+
+  test('throw where they are registered, for every method', () => {
+    expect(() => boat().get('/_nexo/app.js', ok)).toThrow(
+      owned('/_nexo/app.js'),
+    )
+    expect(() => boat().post('/_nexo/terminal/:name', ok)).toThrow(
+      owned('/_nexo/terminal/:name'),
+    )
+    expect(() => boat().delete('/_nexo', ok)).toThrow(owned('/_nexo'))
+    expect(() => boat().get('/_nexo/*', ok)).toThrow(owned('/_nexo/*'))
+  })
+
+  test('a redirect from there throws too', () => {
+    expect(() => boat().redirect('/_nexo/old', '/new')).toThrow(
+      owned('/_nexo/old'),
+    )
+  })
+
+  test('one language under /_nexo/ throws, and leaves nothing behind', () => {
+    const router = boat({ languages: ['en', 'es'] })
+    const tools = route('tools', { en: '/tools', es: '/_nexo/herramientas' })
+    expect(() => router.get(tools, () => new Response('ok'))).toThrow(
+      owned('/_nexo/herramientas'),
+    )
+    expect(router.routes).toEqual([])
+  })
+
+  test('the pattern counts as written: a look-alike, a param or a language prefix is fine', () => {
+    const router = boat({ languages: ['en', 'es'], langFrom: 'prefix' })
+      .get('/_nexos', () => new Response('ok'))
+      .get('/:slug', () => new Response('ok'))
+      .get(
+        route('tools', { en: '/en/_nexo/tools', es: '/es/_nexo/tools' }),
+        () => new Response('ok'),
+      )
+    expect(router.routes).toHaveLength(4)
+  })
+})

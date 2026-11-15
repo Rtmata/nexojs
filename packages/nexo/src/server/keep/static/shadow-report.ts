@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { isNexoPath, NEXO_PREFIX } from '../../../shared/http/nexo-paths'
 import type { KeepRouter } from '../keep'
 import { FolderWalker } from './folder-index'
 import { isFile } from './safe-file'
@@ -50,7 +51,7 @@ export class ShadowReport {
     pathname: string,
     mount: Mount,
   ): Promise<string | undefined> {
-    if (pathname.startsWith(NEXO_PREFIX)) return `${NEXO_PREFIX} is Nexo's own`
+    if (isNexoPath(pathname)) return `${NEXO_PREFIX} is Nexo's own`
     const route = this.router.match('GET', encoded(pathname))
     if (route) return `route: GET ${route.route.pattern?.path ?? '?'}`
     for (const m of this.mounts.slice(0, this.mounts.indexOf(mount)))
@@ -65,9 +66,6 @@ export class ShadowReport {
     return isFile(join(mount.dir, relative))
   }
 }
-
-/** Every path under it is Nexo's own (bridge's script, witness, terminal). */
-const NEXO_PREFIX = '/_nexo/'
 
 /** The URL path of a file path: `/100%.png` is served at `/100%25.png`. */
 function encoded(relative: string): string {

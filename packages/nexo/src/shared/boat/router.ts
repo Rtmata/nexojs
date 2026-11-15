@@ -1,6 +1,7 @@
 import { Languages, type LangFrom } from './language'
 import { Links } from './links'
 import { NameBook } from './name-book'
+import { isNexoPath, NEXO_PREFIX } from '../http/nexo-paths'
 import { isNotFound } from '../http/not-found'
 import type { Pattern } from './pattern'
 import { redirect, type RedirectStatus } from './redirect'
@@ -308,6 +309,12 @@ class BoatRouter<L extends string> implements Router<L> {
     variants: Variants,
     redirectInfo?: Route['redirect'],
   ): void {
+    // Nexo answers there itself (bridge's script, witness, terminal), before any route.
+    for (const [, { path }] of variants.entries())
+      if (isNexoPath(path))
+        throw new Error(
+          `boat: route "${path}" is under "${NEXO_PREFIX}", which is Nexo's own; give the route another path`,
+        )
     registration.ensureLanguages(variants, this.langs)
     const routes = variants
       .entries()

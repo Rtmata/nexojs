@@ -52,6 +52,7 @@ The server router is `@nexoamigos/nexo/boat`; the browser one is `@nexoamigos/ne
 - `HEAD` is answered by the `GET` route, and a path that exists for other methods gets 405: both are keep's work, using the router's `match` and `allowed`.
 - **A route in two parts:** `{ load, page }`. `load` gets the data; `page` turns it into a `Response`. A `Response` returned or thrown by `load` ends the request there, which is how a loader redirects. `notFound()` from `load` says "the route matched, but what it names isn't there", and the router answers with its `notFound` page.
 - `router.notFound(handler)` and `router.onError(handler)` replace the default 404 and 500 answers.
+- Paths under `/_nexo/` are Nexo's own (bridge's script, witness, terminal): a route or a redirect written there throws where it is registered. The check reads the path as written, so `/:slug` or `/en/_nexo/…` are fine.
 
 ## Names and links
 
