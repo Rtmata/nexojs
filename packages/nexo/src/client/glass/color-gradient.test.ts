@@ -60,3 +60,14 @@ test('fewer than 2 stops or more than 32 throw, when made and when drawn', () =>
   sunset.stops = Array(33).fill(one[0])
   expect(() => sunset.make(sunset)).toThrow('not 33')
 })
+
+test('a type it does not know throws, made or changed, naming the three it knows', () => {
+  const message =
+    "glass: colorGradient's type is 'diagonal'; write 'linear', 'radial' or 'conic'"
+  expect(() =>
+    colorGradient({ type: 'diagonal' as unknown as 'linear' }),
+  ).toThrow(message)
+  const sunset = colorGradient()
+  Object.assign(sunset, { type: 'diagonal' })
+  expect(() => sunset.make(sunset)).toThrow(message)
+})

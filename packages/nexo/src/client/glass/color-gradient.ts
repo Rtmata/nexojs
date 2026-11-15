@@ -1,6 +1,7 @@
 import type { ColorSource, Filter, FilterPlan } from '../line/nodes'
 import { rgb } from '../color/css'
 import { filterBase, type FilterOptions } from './filter'
+import { shown } from './point'
 
 /** One colour of a gradient, as pixi-filters' `ColorStop`: where it is (0 to 1), which colour, how opaque. */
 export interface ColorStop {
@@ -61,6 +62,7 @@ export function colorGradient(
   } = options
   const { alpha = 1, maxColors = 0, replace = false, ...settings } = rest
   sorted(stops) // fewer than 2 stops or more than 32 throw now, not on a draw
+  typeIndex(type) // and so does a type it doesn't know
   const fields = { type, stops: [...stops], angle, alpha, maxColors, replace }
   return { ...filterBase(settings), ...fields, make }
 }
@@ -81,7 +83,7 @@ function make(sunset: ColorGradientFilter): FilterPlan {
   const empty = MAX_STOPS - stops.length
   const colors = stops.flatMap((stop) => rgb(stop.color, 'glass', 'alpha'))
   const offsets = stops.flatMap((stop) => [stop.offset, stop.alpha, 0, 0])
-  const type = TYPES.indexOf(sunset.type)
+  const type = typeIndex(sunset.type)
   const uniforms = {
     uOptions: [
       type,
@@ -102,6 +104,15 @@ function make(sunset: ColorGradientFilter): FilterPlan {
 }
 
 const TYPES = ['linear', 'radial', 'conic'] as const
+
+/** The type's number in the shader; one it doesn't know throws (it would draw a vertical gradient). */
+function typeIndex(type: string): number {
+  const index = (TYPES as readonly string[]).indexOf(type)
+  if (index !== -1) return index
+  throw new Error(
+    `glass: colorGradient's type is ${shown(type)}; write 'linear', 'radial' or 'conic'`,
+  )
+}
 
 const MAX_STOPS = 32
 
