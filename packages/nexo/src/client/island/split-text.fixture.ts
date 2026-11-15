@@ -1,6 +1,7 @@
 /** splitText in a real engine: the characters drawn apart look as the whole text did. */
 import * as cable from '../cable/index'
 import { clear, readPixels } from '../cable/index'
+import { add } from '../line/index'
 import { draw, renderer, splitText, text } from './index'
 
 const life = { signal: new AbortController().signal }
@@ -29,7 +30,12 @@ const life = { signal: new AbortController().signal }
     }
     const whole = shown(make())
     const parts = shown(
-      splitText(make(), { charAnchor: [0.5, 0.5], lineAnchor: [1, 1] }).group,
+      splitText(make(), {
+        add,
+        ...life,
+        charAnchor: [0.5, 0.5],
+        lineAnchor: [1, 1],
+      }).group,
     )
     // a lit pixel of one with nothing lit within a pixel of it in the other: a part out of place, not an edge rounded
     const at = (pixels: Uint8Array, x: number, y: number) =>

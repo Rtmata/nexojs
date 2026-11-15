@@ -1,11 +1,22 @@
 import { bitmapText, layoutBitmap, linesOf } from './font/bitmap-text'
 import type { BitmapText } from './font/bitmap-text'
 import { alignedX } from './lines'
-import { COMMON, group, type Common, type Group } from './nodes'
+import { COMMON, group, type Common, type Group, type Node } from './nodes'
 import { context2d, fontOf, laidOut, text, textSize, type Text } from './text'
 
-/** Where each part's anchor is, `[x, y]` from 0 to 1 as a leaf's `anchor`: the top left (`[0, 0]`) by default. */
-interface Anchors {
+/**
+ * How a split puts its parts in their groups: line's `add`, given as a
+ * value (`splitText(node, { add, signal })`), so line knows each part's
+ * group; `signal` takes them out again. Each part's anchor is `[x, y]`
+ * from 0 to 1, as a leaf's `anchor`: the top left (`[0, 0]`) by default.
+ */
+interface SplitOptions {
+  readonly add: (
+    parent: Group,
+    child: Node,
+    options: { readonly signal: AbortSignal },
+  ) => void
+  readonly signal: AbortSignal
   readonly charAnchor?: readonly [number, number]
   readonly wordAnchor?: readonly [number, number]
   readonly lineAnchor?: readonly [number, number]
@@ -17,21 +28,22 @@ interface Anchors {
  * field of it but its listeners), holding a group per line, a group per
  * word in each, and a `text` per character in each word. Each part's
  * anchor is the point at its `x, y`: it turns and scales around it.
- * Spaces have no node. The text itself is left as it was; a change to
- * it is a new call.
+ * Spaces have no node. The parts go in their groups with the `add`
+ * given, until `signal` aborts. The text itself is left as it was; a
+ * change to it is a new call.
  *
- *   const title = splitText(text('GAME OVER', { fontSize: 64 }), { charAnchor: [0.5, 1] })
+ *   const title = splitText(text('GAME OVER', { fontSize: 64 }), { add, signal, charAnchor: [0.5, 1] })
  *   add(stage, title.group, { signal })
  *   title.chars.forEach((c, i) => (c.rotation = Math.sin(now / 200 + i) * 0.2))
  */
 export function splitText(
   node: Text,
-  anchors: Anchors = {},
+  options: SplitOptions,
 ): { group: Group; chars: Text[]; words: Group[]; lines: Group[] } {
   const ctx = context2d(1, 1)
   ctx.font = fontOf(node.style)
   const layout = laidOut(node, ctx)
-  return assembled(node, anchors, {
+  return assembled(node, options, {
     block: textSize(node),
     pad: layout.pad,
     lineHeight: layout.lineHeight,
@@ -53,15 +65,15 @@ export function splitText(
  * `text`: each character a `bitmapText` of its own, sharing the font's
  * atlas, so a hundred of them still draw together.
  *
- *   const score = splitBitmapText(bitmapText(digits, '1200'), { charAnchor: [0.5, 0.5] })
+ *   const score = splitBitmapText(bitmapText(digits, '1200'), { add, signal, charAnchor: [0.5, 0.5] })
  */
 export function splitBitmapText(
   node: BitmapText,
-  anchors: Anchors = {},
+  options: SplitOptions,
 ): { group: Group; chars: BitmapText[]; words: Group[]; lines: Group[] } {
   const { lines, widths, width, lineHeight, measure } = linesOf(node)
   const { fontSize, fill, font } = node
-  return assembled(node, anchors, {
+  return assembled(node, options, {
     block: layoutBitmap(node),
     pad: 0,
     lineHeight,
@@ -107,14 +119,15 @@ interface Laid<C> {
  */
 function assembled<C extends Text | BitmapText>(
   node: Text | BitmapText,
-  anchors: Anchors,
+  options: SplitOptions,
   laid: Laid<C>,
 ): { group: Group; chars: C[]; words: Group[]; lines: Group[] } {
   const [ax, ay] = node.anchor
-  const [cx, cy] = anchors.charAnchor ?? [0, 0]
-  const [wx, wy] = anchors.wordAnchor ?? [0, 0]
-  const [lx, ly] = anchors.lineAnchor ?? [0, 0]
+  const [cx, cy] = options.charAnchor ?? [0, 0]
+  const [wx, wy] = options.wordAnchor ?? [0, 0]
+  const [lx, ly] = options.lineAnchor ?? [0, 0]
   const { pad, lineHeight: height, measure } = laid
+  const { add, signal } = options
   const whole = group({
     // in the node's place, with its look: every common field but its listeners, which stay its own
     ...(Object.fromEntries(
@@ -145,16 +158,16 @@ function assembled<C extends Text | BitmapText>(
           const { node: made, size } = laid.char(character, [cx, cy])
           made.x = charLeft - wx * width + cx * size.width
           made.y = -pad - wy * height + cy * size.height
-          wordGroup.children.push(made)
+          add(wordGroup, made, { signal })
           chars.push(made)
           at += character.length
         }
-        lineGroup.children.push(wordGroup)
+        add(lineGroup, wordGroup, { signal })
         words.push(wordGroup)
       }
       start += word.length + 1 // the word and the space after it
     }
-    whole.children.push(lineGroup)
+    add(whole, lineGroup, { signal })
     lines.push(lineGroup)
   })
   return { group: whole, chars, words, lines }

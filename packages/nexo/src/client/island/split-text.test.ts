@@ -1,9 +1,11 @@
 /** splitBitmapText without a GPU: the parts draw the same glyphs where the whole text drew them. */
 import { expect, test } from 'bun:test'
+import { add } from '../line/tree'
 import type { QuadBackend } from './backend'
 import { draw } from './draw'
 import type { BitmapFont } from './font/bitmap-font'
 import { bitmapText } from './font/bitmap-text'
+import { group as makeGroup } from './nodes'
 import { renderer } from './renderer'
 import { splitBitmapText } from './split-text'
 import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
@@ -61,13 +63,16 @@ test('every character drawn by itself lands where the whole text drew it, whatev
     {},
     { charAnchor: [0.5, 1], wordAnchor: [0.5, 0.5], lineAnchor: [1, 0] },
   ] as const) {
-    const split = splitBitmapText(whole(), anchors)
+    const split = splitBitmapText(whole(), { add, ...life, ...anchors })
     expect(quadsOf(split.group)).toEqual(expected)
   }
 })
 
 test('chars, words and lines are the parts, in reading order; spaces have no node', () => {
-  const { group, chars, words, lines } = splitBitmapText(whole())
+  const { group, chars, words, lines } = splitBitmapText(whole(), {
+    add,
+    ...life,
+  })
   expect(chars.map((c) => c.content).join('')).toBe('abbaab')
   expect(words.map((w) => w.children.length)).toEqual([2, 2, 2])
   expect(lines.map((l) => l.children.length)).toEqual([2, 1])
@@ -80,7 +85,7 @@ test('chars, words and lines are the parts, in reading order; spaces have no nod
 test('the group stands where the text stood; the text is left as it was', () => {
   const node = whole()
   const before = JSON.stringify(node)
-  const { group } = splitBitmapText(node)
+  const { group } = splitBitmapText(node, { add, ...life })
   expect(JSON.stringify(node)).toBe(before)
   expect(group).toMatchObject({ x: 100, y: 50, rotation: 0.3, scaleX: 1.5 })
   expect(group.listeners).not.toBe(node.listeners)
@@ -89,8 +94,22 @@ test('the group stands where the text stood; the text is left as it was', () => 
 test('a part’s anchor is the point at its x, y: a character turns around it', () => {
   const { chars } = splitBitmapText(
     bitmapText(font, 'a', { fontSize: 16, fill: 0xffffff }),
-    { charAnchor: [0.5, 1] },
+    { add, ...life, charAnchor: [0.5, 1] },
   )
   expect(chars[0]!.anchor).toEqual([0.5, 1])
   expect([chars[0]!.x, chars[0]!.y]).toEqual([4, 20]) // the middle of its 8 wide advance, the bottom of its 20 high line
+})
+
+test('the parts go in their groups with line’s add: one is in a group, until the signal takes it out', () => {
+  const stop = new AbortController()
+  const { chars, words } = splitBitmapText(whole(), {
+    add,
+    signal: stop.signal,
+  })
+  expect(() => add(makeGroup(), chars[0]!, life)).toThrow(
+    'line: this node is already in a group; remove it from there first',
+  )
+  stop.abort()
+  expect(words[0]!.children).toEqual([])
+  add(makeGroup(), chars[0]!, life)
 })

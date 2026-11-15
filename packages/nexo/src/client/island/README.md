@@ -174,10 +174,12 @@ Beside line's fields, every island node has `skewX` and `skewY`, in radians, 0 b
 - `text` takes a `TextStyle`: `fontFamily`, `fontSize`, `fontWeight`, `fill`, `align`, `wordWrap`, `wordWrapWidth`, `lineHeight`, `stroke { color, width }`, `dropShadow { color, blur, distance, angle }`. Colours are any `ColorSource`; a CSS colour reaches the browser as written. Change `content` or `style` and it is drawn again on the next `draw`, and only then.
 - `bitmapFont({ fontFamily, characters, signal })` draws a font's characters once into a signed-distance atlas, in the browser; its `signal` frees it. `bitmapText` lays text out from it. A character the font doesn't have is reported once and skipped.
 - There is no HTML text in the canvas: real HTML goes over it.
-- `splitText(node, { charAnchor, wordAnchor, lineAnchor })` and `splitBitmapText(node, …)` cut a text into a node per character, each where it was drawn, and give `{ group, chars, words, lines }`: `group` stands where the text stood (every common field of it but its listeners) and holds a group per line, a group per word in each, and a `text` (or `bitmapText`) per character in each word. Each anchor is `[x, y]` from 0 to 1, as a leaf's `anchor`: the point at the part's `x, y`, which it turns and scales around (the top left by default). Spaces have no node. The text you split is left as it is: add `group` to the scene instead, and split again when the text changes.
+- `splitText(node, { add, signal, charAnchor, wordAnchor, lineAnchor })` and `splitBitmapText(node, …)` cut a text into a node per character, each where it was drawn, and give `{ group, chars, words, lines }`: `group` stands where the text stood (every common field of it but its listeners) and holds a group per line, a group per word in each, and a `text` (or `bitmapText`) per character in each word. Each anchor is `[x, y]` from 0 to 1, as a leaf's `anchor`: the point at the part's `x, y`, which it turns and scales around (the top left by default). Spaces have no node. The parts go in their groups with line's `add`, given as a value (island imports no other module's code), so line knows each one's group, until `signal` aborts. The text you split is left as it is: add `group` to the scene instead, and split again when the text changes.
 
 ```ts
 const title = splitBitmapText(bitmapText(font, 'GAME OVER', { fontSize: 64 }), {
+  add,
+  signal,
   charAnchor: [0.5, 1],
 })
 add(stage, title.group, { signal })
@@ -190,7 +192,6 @@ ticker(
 )
 ```
 
-- The parts are put in their groups as plain data, not with line's `add`: to move one to another group, `remove` it from its own first.
 - Split, a `text` loses what joins its characters: ligatures, kerning past each character's start, scripts whose letters connect (Arabic). Each of its characters is a texture of its own; a `bitmapText`'s share the font's atlas.
 
 ### Particles
