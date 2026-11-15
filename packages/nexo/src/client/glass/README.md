@@ -65,15 +65,15 @@ glass imports no other module's code; its filters have line's `Filter` shape (`i
 - A node's `filters` run in order, each reading what the last one drew, over the node and everything in it. The node is drawn into a lent framebuffer (its measured box plus the filters' padding, or line's `filterArea`), filtered, then drawn back, mixed and masked as the node.
 - Every filter takes these options, all with defaults:
 
-| Option           | Default   | What it does                                                                                      |
-| ---------------- | --------- | ------------------------------------------------------------------------------------------------- |
-| `enabled`        | `true`    | `false` skips it.                                                                                 |
-| `resolution`     | `inherit` | Real pixels per scene pixel for its work: lower is cheaper and softer. `inherit`: the renderer's. |
-| `blendMode`      | `inherit` | How the filtered node mixes with what's below. `inherit`: the node's.                             |
-| `antialias`      | `inherit` | Draws the node multisampled first. `inherit`: as the surface. Any filter's `false` turns it off.  |
-| `clipToViewport` | `true`    | Only the part on the screen (or framebuffer) is filtered.                                         |
-| `backdrop`       | `false`   | The shader also gets what is already drawn below the node, as `uBackTexture`.                     |
-| `uniforms`       | `{}`      | Values given to every pass.                                                                       |
+| Option           | Default   | What it does                                                                                               |
+| ---------------- | --------- | ---------------------------------------------------------------------------------------------------------- |
+| `enabled`        | `true`    | `false` skips it.                                                                                          |
+| `resolution`     | `inherit` | Real pixels per scene pixel for its work: lower is cheaper and softer. `inherit`: the renderer's.          |
+| `blendMode`      | `inherit` | How the filtered node mixes with what's below. `inherit`: the node's.                                      |
+| `antialias`      | `inherit` | Draws the node multisampled first. `inherit`: as the surface. Any filter's `false` turns it off.           |
+| `clipToViewport` | `true`    | Only the part on the screen (or framebuffer) is filtered.                                                  |
+| `backdrop`       | `false`   | The shader also gets what is already drawn below the node, as `uBackTexture`.                              |
+| `uniforms`       | `{}`      | Values given to every pass. A name the filter also sets itself, in its plan or a pass, throws on the draw. |
 
 ## Your own filters
 
@@ -98,7 +98,10 @@ Each has a doc comment with an example. A few need a word more:
 - **`luma()`** is a plain grey, in one pass (Rec. 601 luma); `colorMatrix`'s `grayscale(film, scale)` helper is a grey you can mix or fade.
 - **`bloom`, `advancedBloom` and `backdropBlur`** have no padding: the glow and the frost stay inside the node's box. `backdropBlur` turns `backdrop` on and needs see-through parts in the node to show what is behind; it can't run at a filter `resolution` below the renderer's (a backdrop copy can't scale).
 - **Angles are in radians**, as a node's `rotation` is: `hue`'s rotation, `hslAdjustment`'s `hue`, the `angle` of `godray`, `colorGradient` and `radialBlur`, `bevel`'s `rotation`, `glitch`'s `direction`, `dot`'s and `twist`'s angles. From degrees, wrap the number in line's `radians()`, as `godray({ angle: radians(30) })`.
-- **Colours** in `tint`, `colorTone` and every filter take any `ColorSource` (line's): `0xRRGGBB`, a CSS colour or `[r, g, b, a?]` from 0 to 1. A filter's colours are opaque: one with an alpha below 1 throws, and where the filter has an `alpha` (or `lightAlpha`, `shadowAlpha`) beside the colour, the message says to put it there. Points are `[x, y]` tuples; sizes are in filter pixels.
+- **Colours** in `tint`, `colorTone` and every filter take any `ColorSource` (line's): `0xRRGGBB`, a CSS colour or `[r, g, b, a?]` from 0 to 1. A filter's colours are opaque: one with an alpha below 1 throws, and where the filter has an `alpha` (or `lightAlpha`, `shadowAlpha`) beside the colour, the message says to put it there. `colorTone` and `night` take 0 as a value (black, no tone, no change); only what is left out takes the default.
+- **Points** are `[x, y]` tuples; sizes are in filter pixels. Anything else (`{ x, y }`, a NaN) throws when the filter is made or on the next draw, saying how to write it. Where a number is taken for both (`bloom`'s `strength`, `pixelate`'s `size`, `displacement`'s `scale`, `bulgePinch`'s `center`, the `pixelSize` of `kawaseBlur`, `advancedBloom` and `dropShadow`), the field takes one too.
+- **`kernels`** in `kawaseBlur`, `advancedBloom` and `dropShadow` wins while it isn't null; set it back to null to use blur (or `strength`) and quality.
+- **`glitch`** gets new random slices on the next draw when `slices` changes; `refreshGlitch` gives new ones at the same count.
 
 ## In a worker
 
@@ -118,7 +121,8 @@ Filters are plain data and shader text: they run wherever island and cable run, 
 - **Name mappings:** `luma()` is pixi-filters' `GrayscaleFilter`, and `colorMatrix`'s `grayscale` helper is Pixi's method. The `colorMatrix` helpers are Pixi's `ColorMatrixFilter` methods as functions (`sepia(film)`). `refreshGlitch` and `shuffleGlitch` are the glitch filter's `refresh()` and `shuffle()`.
 - **Angles:** pixi-filters and Pixi take degrees for `hue`, `hslAdjustment`, `godray`, `colorGradient`, `radialBlur`, `bevel` and `glitch`; glass takes radians, so wrap a ported number in `radians()`. `dot` and `twist` already took radians.
 - **Points** are `[x, y]` tuples, with no `centerX` aliases.
-- **One pass more** in `bloom`, `backdropBlur` and `dropShadow`: pixi-filters mixes in a pass's blend mode or blurs its back texture directly; here a pass of its own does it, reading `uFilterInput` (or `uBackTexture`). The picture is the same.
+- **One pass more** in `backdropBlur` only: pixi-filters blurs its back texture directly; here a first pass copies it in from `uBackTexture`, since a pass reads its picture from `uTexture`. `bloom`, `advancedBloom` and `dropShadow` draw as many passes as pixi-filters', with the mix over the node as a last pass reading `uFilterInput`. The picture is the same.
+- **0 in `colorTone` and `night`** is a value here; Pixi's take 0 as left out and use the default.
 - **Blend mode formulas** follow the W3C spec, not Pixi's (see island).
 
 ## Why it works this way

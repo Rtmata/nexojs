@@ -41,7 +41,7 @@ test('changing a field changes the next make', () => {
   expect(plan.padding).toBe(10 + 6 * 2 + 2 * 4)
 })
 
-test('by default the node is drawn over its shadow, read as uFilterInput: one pass more', () => {
+test("by default the node is drawn over its shadow, read as uFilterInput, as pixi-filters' base pass", () => {
   const shadow = dropShadow()
   const passes = shadow.make(shadow).passes
   expect(passes).toHaveLength(1 + 3 + 1)
