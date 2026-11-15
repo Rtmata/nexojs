@@ -96,16 +96,29 @@ const red = (gpu: any, fields = {}) =>
    * surface really is antialiased.
    */
   edge({
-    antialias,
+    antialias = 'inherit',
     surface = false,
+    apart = 'filter',
   }: {
-    antialias: boolean | 'inherit'
+    antialias?: boolean | 'inherit'
     surface?: boolean
+    /** What draws the node apart: a filter, an advanced blend mode alone, or a soft mask alone. */
+    apart?: 'filter' | 'blend' | 'soft'
   }) {
     const { gpu, view } = start(20, 20, surface)
-    const slope = graphics({ filters: [passthrough({ antialias })] })
-    poly(slope, [0, 0, 20, 0, 0, 13])
-    fill(slope, [1, 1, 1, 1])
+    const triangle = (fields = {}) => {
+      const shape = graphics(fields)
+      poly(shape, [0, 0, 20, 0, 0, 13])
+      fill(shape, [1, 1, 1, 1])
+      return shape
+    }
+    let slope = triangle({ filters: [passthrough({ antialias })] })
+    if (apart === 'blend') slope = triangle({ blendMode: 'difference' }) // white on black stays white
+    if (apart === 'soft') {
+      slope = graphics({ mask: { node: triangle(), soft: true } })
+      rect(slope, 0, 0, 20, 20)
+      fill(slope, [1, 1, 1, 1])
+    }
     draw(view, slope)
     const all = new Uint8Array(20 * 20 * 4)
     gpu.gl.readPixels(0, 0, 20, 20, gpu.gl.RGBA, gpu.gl.UNSIGNED_BYTE, all)

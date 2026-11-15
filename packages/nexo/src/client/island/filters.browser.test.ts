@@ -78,6 +78,19 @@ for (const [name, launch, skip] of glEngines) {
       expect([sharp.surface, sharp.grey]).toEqual([false, 0])
     })
 
+    test('a node drawn apart by an advanced blend mode or a soft mask alone is as smooth as the surface', async () => {
+      for (const apart of ['blend', 'soft']) {
+        const smooth = await play(page, 'edge', { apart, surface: true })
+        if (!smooth.surface || smooth.samples < 2)
+          console.warn(
+            `${name} gives no antialiased surface here (MAX_SAMPLES ${smooth.samples}): its smooth ${apart} edge is not checked`,
+          )
+        else expect(smooth.grey).toBeGreaterThan(5)
+        const sharp = await play(page, 'edge', { apart })
+        expect([apart, sharp.surface, sharp.grey]).toEqual([apart, false, 0]) // apart: which one failed
+      }
+    })
+
     test("an antialiased filter's node is still cut by its mask", async () => {
       expect(await play(page, 'masked', true)).toEqual([CYAN, BLACK])
     })

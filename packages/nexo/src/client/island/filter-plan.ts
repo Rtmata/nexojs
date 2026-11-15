@@ -44,15 +44,16 @@ export function scaleOf(filters: readonly Filter[], resolution: number) {
 }
 
 /**
- * Whether a node's filters draw it antialiased, as Pixi decides: yes,
- * unless one says `false`, or says `inherit` on a `surface` that isn't.
- * No filters (only an advanced blend mode or a soft mask): no, as Pixi's
- * own filters for those are off.
+ * Whether a node drawn apart (its filters, an advanced blend mode, a soft
+ * mask) is drawn antialiased: yes, unless a filter says `false`, or says
+ * `inherit` on a `surface` that isn't. With no filters, as the surface:
+ * its edges as smooth as every other node's.
  *
  *   antialiasOf([glow, blur], true) // both inherit: true on an antialiased surface
+ *   antialiasOf([], true) // only a blend mode or a soft mask: as the surface
  */
 export function antialiasOf(filters: readonly Filter[], surface: boolean) {
-  if (filters.length === 0) return false
+  if (filters.length === 0) return surface
   return filters.every((f) =>
     f.antialias === 'inherit' ? surface : f.antialias,
   )

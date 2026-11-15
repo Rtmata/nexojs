@@ -184,7 +184,7 @@ function withSamplers(
 
 /**
  * The node drawn alone into a borrowed, cleared target, its own masks
- * starting over. Antialiased when its filters are (`antialiasOf`): drawn
+ * starting over. Antialiased as `antialiasOf` says: drawn
  * multisampled, then resolved so the passes read smooth edges.
  */
 function drawnInto(
