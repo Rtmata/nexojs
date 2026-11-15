@@ -1,10 +1,19 @@
 import { premultiplied } from '../color/css'
-import type { ColorSource, Rect } from '../line/nodes'
+import type { ColorSource, Rect, TextureLike } from '../line/nodes'
 import { localBoundsOf } from './bounds'
 import { drawFramed } from './draw'
 import { inverse, local, times, type Matrix } from './matrix'
 import type { Node } from './nodes'
 import { checkedResolution, drawingOf, type Renderer } from './renderer'
+
+/**
+ * What `generateTexture` gives, as island needs it: the backend's
+ * framebuffer, its picture in `texture`. With cable it is cable's
+ * `Framebuffer`.
+ */
+export interface GeneratedTexture {
+  readonly texture: TextureLike
+}
 
 /**
  * `node` drawn once into a texture of its own, as Pixi's
@@ -30,7 +39,7 @@ export function generateTexture(
     readonly antialias?: boolean
     readonly clearColor?: ColorSource
   },
-): ReturnType<Renderer['backend']['framebuffer']> {
+): GeneratedTexture {
   const view = drawingOf(renderer)
   const frame = options.frame ?? localBoundsOf(node)
   const r = checkedResolution(options.resolution ?? renderer.resolution)

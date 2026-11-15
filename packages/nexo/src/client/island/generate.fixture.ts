@@ -1,6 +1,7 @@
 /** Textures made from nodes, and pixels read back with cable's readPixels, top row first. */
 import * as cable from '../cable/index'
 import { clear, framebuffer, readPixels, texture } from '../cable/index'
+import type { Framebuffer } from '../cable/index'
 import { add } from '../line/index'
 import {
   addParticle,
@@ -69,7 +70,7 @@ function ends(pixels: Uint8Array, width: number) {
     const made = generateTexture(view, redOverBlue(gpu, { x: 50, y: 70 }), {
       ...life,
       antialias,
-    })
+    }) as Framebuffer // cable's framebuffer, as cable's backend made it
     const read = ends(readPixels(gpu, { target: made }), 20)
     clear(gpu, [0, 0, 0, 1])
     draw(view, sprite(made.texture))
@@ -92,7 +93,7 @@ function ends(pixels: Uint8Array, width: number) {
       }),
       life,
     )
-    const made = generateTexture(view, scene, life)
+    const made = generateTexture(view, scene, life) as Framebuffer
     return ends(readPixels(gpu, { target: made }), 20) // cyan over yellow
   },
   /** Particles drawn into a generated texture land where they are. */
@@ -103,7 +104,7 @@ function ends(pixels: Uint8Array, width: number) {
     const made = generateTexture(view, sparks, {
       ...life,
       frame: { x: 0, y: 0, width: 20, height: 20 },
-    })
+    }) as Framebuffer
     return ends(readPixels(gpu, { target: made }), 20) // red on top, nothing below
   },
   /** A pixel-perfect scene drawn apart, upscaled into a framebuffer storing its top row first. */
@@ -133,7 +134,7 @@ function ends(pixels: Uint8Array, width: number) {
     const controller = new AbortController()
     const made = generateTexture(view, redOverBlue(gpu), {
       signal: controller.signal,
-    })
+    }) as Framebuffer
     const before = gpu.gl.isFramebuffer(made.handle)
     controller.abort()
     return [before, gpu.gl.isFramebuffer(made.handle)]

@@ -55,6 +55,8 @@ test('by default the frame is what the node covers in its own space, from its co
   const { view, made, clears, corners } = recording({ resolution: 2 })
   const target = generateTexture(view, placed(), life)
   expect(target).toBe(made[0])
+  // @ts-expect-error what comes back is the shape island declares, not any: a backend's own fields need the backend's type
+  void target.handle
   expect(made[0].texture).toEqual({ width: 20, height: 40 })
   expect(made[0].given).toEqual({
     antialias: false,

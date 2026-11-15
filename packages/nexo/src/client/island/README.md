@@ -81,12 +81,12 @@ island imports no other module's code. Its nodes have line's shape (`import type
 
 ### Textures made from nodes
 
-`generateTexture(view, node, { signal, resolution, frame, antialias, clearColor })` draws a node once into a texture of its own: a star drawn with graphics once and used by a thousand particles, a thumbnail of a screen. `frame` is line's `Rect` in the node's own space, by default what it covers (`localBoundsOf(node)`); the node's own place, turn and scale are left out, and the frame's corner is the texture's. `resolution` is the renderer's by default, `clearColor` see-through, and it is antialiased as the surface is unless `antialias` says. What comes back is the backend's framebuffer, its picture in `.texture`, stored top row first so it is upright as a sprite, and freed when `signal` aborts.
+`generateTexture(view, node, { signal, resolution, frame, antialias, clearColor })` draws a node once into a texture of its own: a star drawn with graphics once and used by a thousand particles, a thumbnail of a screen. `frame` is line's `Rect` in the node's own space, by default what it covers (`localBoundsOf(node)`); the node's own place, turn and scale are left out, and the frame's corner is the texture's. `resolution` is the renderer's by default, `clearColor` see-through, and it is antialiased as the surface is unless `antialias` says. What comes back is the backend's framebuffer, typed as island knows it (`GeneratedTexture`: its picture in `.texture`; with cable, a `cable.Framebuffer`), stored top row first so it is upright as a sprite, and freed when `signal` aborts.
 
 ```ts
 const star = generateTexture(view, starShape, { signal, resolution: 2 })
 const field = particles(star.texture, { capacity: 1000 })
-const pixels = cable.readPixels(gpu, { target: star }) // RGBA, premultiplied, top row first
+const pixels = cable.readPixels(gpu, { target: star as cable.Framebuffer }) // RGBA, premultiplied, top row first
 ```
 
 island holds no DOM: a PNG is the platform's work. With an `OffscreenCanvas` (on the page or in a worker), the pixels made straight again first:
