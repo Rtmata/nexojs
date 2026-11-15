@@ -1,6 +1,6 @@
 # glass
 
-Filters for Nexo's graphics: blur, colour matrices, displacement, noise, the CRT screen and the rest of pixi-filters, and filters of your own from a fragment shader. A filter is plain data a node lists in its `filters`; the same filter works on a 2D node and, later, a 3D one. The name is from The Witness: in the bunker, panels are read through tinted glass, and the colour you read depends on the glass in front of you; a filter changes what you see without changing what is there.
+Filters for Nexo's graphics: blur, colour matrices, displacement, noise, the CRT screen and some forty more, and filters of your own from a fragment shader. A filter is plain data a node lists in its `filters`; the same filter works on a 2D node and, later, a 3D one. The name is from The Witness: in the bunker, panels are read through tinted glass, and the colour you read depends on the glass in front of you; a filter changes what you see without changing what is there.
 
 ## At a glance
 
@@ -26,7 +26,7 @@ const screen = crt({ noise: 0.2, lineContrast: 0.3 })
 const cabinet = sprite(shot, { filters: [film, screen] })
 add(stage, cabinet, { signal })
 
-// A filter of your own: a fragment shader as Pixi writes one
+// A filter of your own, from a fragment shader
 const fade = filter({
   fragment: `in vec2 vTextureCoord;
 uniform sampler2D uTexture;
@@ -61,7 +61,7 @@ glass imports no other module's code; its filters have line's `Filter` shape (`i
 
 ## How a filter works
 
-- A filter is an object with fields named as Pixi names them (`soft.strength = 12`) and a `make` function. On every draw, the renderer calls `make(filter)`, which turns the fields as they are now into a plan: the passes to run, the padding, and uniforms. Nothing is recomputed behind your back.
+- A filter is an object with plain fields (`soft.strength = 12`) and a `make` function. On every draw, the renderer calls `make(filter)`, which turns the fields as they are now into a plan: the passes to run, the padding, and uniforms. Nothing is recomputed behind your back.
 - A node's `filters` run in order, each reading what the last one drew, over the node and everything in it. The node is drawn into a lent framebuffer (its measured box plus the filters' padding, or line's `filterArea`), filtered, then drawn back, mixed and masked as the node.
 - Every filter takes these options, all with defaults:
 
@@ -77,28 +77,28 @@ glass imports no other module's code; its filters have line's `Filter` shape (`i
 
 ## Your own filters
 
-`filter({ fragment, vertex, uniforms, samplers, padding, …options })` makes a filter from one fragment shader; `filter({ passes: [...] })` from several, run one after another. Shaders are written as Pixi's: GLSL ES 3.00, reading `uTexture` at `vTextureCoord` and writing `finalColor`. Each pass also gets Pixi's `uInputSize`, `uInputPixel`, `uInputClamp`, `uOutputFrame` and `uOutputTexture`, and, when it declares it, `uFilterInput`: what the filter received before its first pass, so a later pass can lay the node back over what the earlier ones drew (Pixi keeps that input inside a filter's `apply()`; the name is provisional). `padding` is the room around the node the filter spreads into, in scene pixels.
+`filter({ fragment, vertex, uniforms, samplers, padding, …options })` makes a filter from one fragment shader; `filter({ passes: [...] })` from several, run one after another. Shaders are GLSL ES 3.00, reading `uTexture` at `vTextureCoord` and writing `finalColor`. Each pass also gets `uInputSize`, `uInputPixel`, `uInputClamp`, `uOutputFrame` and `uOutputTexture`, and, when it declares it, `uFilterInput`: what the filter received before its first pass, so a later pass can lay the node back over what the earlier ones drew (the name is provisional). `padding` is the room around the node the filter spreads into, in scene pixels.
 
 ## The filters
 
-| Kind                | Filters                                                                                                                                                                                        |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Basic               | `alpha` (the node faded as one flat picture), `passthrough`                                                                                                                                    |
-| Blur                | `blur` (Pixi's Gaussian: `strength`, `strengthX`, `strengthY`, `quality`, `kernelSize`, `repeatEdgePixels`), `kawaseBlur`, `motionBlur`, `radialBlur`, `zoomBlur`, `tiltShift`, `backdropBlur` |
-| Colour              | `colorMatrix`, `adjustment`, `hslAdjustment`, `luma`, `colorOverlay`, `colorReplace`, `multiColorReplace`, `colorMap`, `colorGradient`, `simpleLightmap`                                       |
-| Distortion          | `displacement`, `bulgePinch`, `twist`, `shockwave`, `reflection`, `rgbSplit`, `glitch`                                                                                                         |
-| Light and edges     | `glow`, `bloom`, `advancedBloom`, `outline`, `bevel`, `emboss`, `dropShadow`, `godray`, `convolution`                                                                                          |
-| Texture and screens | `crt`, `oldFilm`, `noise`, `simplexNoise`, `pixelate`, `dot`, `crossHatch`, `ascii`, `fxaa`                                                                                                    |
+| Kind                | Filters                                                                                                                                                                                 |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Basic               | `alpha` (the node faded as one flat picture), `passthrough`                                                                                                                             |
+| Blur                | `blur` (Gaussian: `strength`, `strengthX`, `strengthY`, `quality`, `kernelSize`, `repeatEdgePixels`), `kawaseBlur`, `motionBlur`, `radialBlur`, `zoomBlur`, `tiltShift`, `backdropBlur` |
+| Colour              | `colorMatrix`, `adjustment`, `hslAdjustment`, `luma`, `colorOverlay`, `colorReplace`, `multiColorReplace`, `colorMap`, `colorGradient`, `simpleLightmap`                                |
+| Distortion          | `displacement`, `bulgePinch`, `twist`, `shockwave`, `reflection`, `rgbSplit`, `glitch`                                                                                                  |
+| Light and edges     | `glow`, `bloom`, `advancedBloom`, `outline`, `bevel`, `emboss`, `dropShadow`, `godray`, `convolution`                                                                                   |
+| Texture and screens | `crt`, `oldFilm`, `noise`, `simplexNoise`, `pixelate`, `dot`, `crossHatch`, `ascii`, `fxaa`                                                                                             |
 
-Each has pixi-filters' (or Pixi's) defaults and shaders, and a doc comment with an example. A few work differently:
+Each has a doc comment with an example. A few need a word more:
 
-- **`colorMatrix`** holds a 5 × 4 `matrix` and an `alpha`. Its 21 helpers set the matrix, verb and object, as Pixi's methods: `sepia(film)`, `brightness(film, 1.5)`, `hue(film, radians(90))`, `tint(film, 'tomato')`, … Most take `multiply` to combine with the matrix already there; `reset(film)` goes back to no change.
+- **`colorMatrix`** holds a 5 × 4 `matrix` and an `alpha`. Its 21 helpers set the matrix, verb and object: `sepia(film)`, `brightness(film, 1.5)`, `hue(film, radians(90))`, `tint(film, 'tomato')`, … Most take `multiply` to combine with the matrix already there; `reset(film)` goes back to no change.
 - **`displacement({ map, scale })`**: `map` is a sprite placed in the filtered node's own space, as a mask is, and never drawn itself. Move it and the ripples drift; turn the node and the push turns with it.
-- **`crt` and `noise`** move nothing by themselves: advance `time` and `seed` in your ticker. A CRT whose `seed` stays at its default 0 shows flat grain, as pixi-filters'.
-- **`luma()`** is pixi-filters' `GrayscaleFilter`; `colorMatrix`'s `grayscale(film, scale)` helper is Pixi's, a grey you can mix or fade.
-- **`bloom`, `advancedBloom` and `backdropBlur`** have no padding, as pixi-filters': the glow and the frost stay inside the node's box. `backdropBlur` turns `backdrop` on and needs see-through parts in the node to show what is behind; it can't run at a filter `resolution` below the renderer's (a backdrop copy can't scale).
-- **Angles are in radians**, as a node's `rotation` is: `hue`'s rotation, `hslAdjustment`'s `hue`, the `angle` of `godray`, `colorGradient` and `radialBlur`, `bevel`'s `rotation`, `glitch`'s `direction` (`dot` and `twist` already took radians in pixi-filters). pixi-filters and Pixi take degrees for these: wrap a ported number in line's `radians()`, as `godray({ angle: radians(30) })`.
-- **Colours** in `tint`, `colorTone` and the pixi-filters ports take any `ColorSource` (line's): `0xRRGGBB`, a CSS colour or `[r, g, b, a?]` from 0 to 1. Where a filter has an `alpha` of its own beside its colour, the colour's own alpha is left out, as in Pixi. Points are `[x, y]` tuples (no `centerX` aliases); sizes are in filter pixels.
+- **`crt` and `noise`** move nothing by themselves: advance `time` and `seed` in your ticker. A CRT whose `seed` stays at its default 0 shows flat grain.
+- **`luma()`** is a plain grey, in one pass (Rec. 601 luma); `colorMatrix`'s `grayscale(film, scale)` helper is a grey you can mix or fade.
+- **`bloom`, `advancedBloom` and `backdropBlur`** have no padding: the glow and the frost stay inside the node's box. `backdropBlur` turns `backdrop` on and needs see-through parts in the node to show what is behind; it can't run at a filter `resolution` below the renderer's (a backdrop copy can't scale).
+- **Angles are in radians**, as a node's `rotation` is: `hue`'s rotation, `hslAdjustment`'s `hue`, the `angle` of `godray`, `colorGradient` and `radialBlur`, `bevel`'s `rotation`, `glitch`'s `direction`, `dot`'s and `twist`'s angles. From degrees, wrap the number in line's `radians()`, as `godray({ angle: radians(30) })`.
+- **Colours** in `tint`, `colorTone` and every filter take any `ColorSource` (line's): `0xRRGGBB`, a CSS colour or `[r, g, b, a?]` from 0 to 1. Where a filter has an `alpha` of its own beside its colour, the colour's own alpha is left out. Points are `[x, y]` tuples; sizes are in filter pixels.
 
 ## In a worker
 
@@ -106,15 +106,23 @@ Filters are plain data and shader text: they run wherever island and cable run, 
 
 ## Known limits
 
-- **One pass more than pixi-filters** in `bloom`, `backdropBlur` and `dropShadow`: pixi-filters mixes in a pass's blend mode or blurs its back texture directly; here a pass of its own does it, reading `uFilterInput` (or `uBackTexture`). The picture is the same.
 - **Effects that need depth** (SSAO, depth of field, motion blur from velocities) come with the 3D phase.
-- **Provisional names:** `uFilterInput`, `luma` (beside `colorMatrix`'s `grayscale`), `refreshGlitch` and `shuffleGlitch` (Pixi's `refresh()` and `shuffle()`), `GlitchFillMode`, `ColorStop`.
+- **Provisional names:** `uFilterInput`, `luma` (beside `colorMatrix`'s `grayscale`), `refreshGlitch`, `shuffleGlitch`, `GlitchFillMode`, `ColorStop`.
 - `colorGradient` takes its stops as values, with no CSS-gradient string; `simpleLightmap` and `colorMap` need their texture.
-- Blend modes are line's and island's: their formulas follow the W3C spec, not Pixi's.
+- Blend modes are line's and island's: their formulas follow the W3C spec.
+
+## Coming from Pixi
+
+- **pixi-filters' shaders and defaults** are kept, with the same names and fields, so the two can be compared side by side. Where glass differs (a framebuffer's rows run bottom up, a read is premultiplied), the filter's doc comment says so and why.
+- **Fields are named as Pixi names them**, so `soft.strength = 12` reads as it does there. Shaders are written as Pixi's, with the same `uInput*` and `uOutput*` uniforms; `uFilterInput` is what Pixi keeps inside a filter's `apply()`.
+- **Name mappings:** `luma()` is pixi-filters' `GrayscaleFilter`, and `colorMatrix`'s `grayscale` helper is Pixi's method. The `colorMatrix` helpers are Pixi's `ColorMatrixFilter` methods as functions (`sepia(film)`). `refreshGlitch` and `shuffleGlitch` are the glitch filter's `refresh()` and `shuffle()`.
+- **Angles:** pixi-filters and Pixi take degrees for `hue`, `hslAdjustment`, `godray`, `colorGradient`, `radialBlur`, `bevel` and `glitch`; glass takes radians, so wrap a ported number in `radians()`. `dot` and `twist` already took radians.
+- **Points** are `[x, y]` tuples, with no `centerX` aliases.
+- **One pass more** in `bloom`, `backdropBlur` and `dropShadow`: pixi-filters mixes in a pass's blend mode or blurs its back texture directly; here a pass of its own does it, reading `uFilterInput` (or `uBackTexture`). The picture is the same.
+- **Blend mode formulas** follow the W3C spec, not Pixi's (see island).
 
 ## Why it works this way
 
-- **Its own module.** Inside cable, dozens of effects would bury the GPU core; inside island, a 3D module would have to import 2D to filter, and the scene would hold GLSL. On its own, glass works on any module's nodes, as pixi-filters and Three's post-processing do.
-- **Fields plus `make`.** A filter keeps Pixi's field names, so `soft.strength = 12` reads as it does there. A setter per setting would mean hundreds of functions; making a new filter on each change would make garbage and lose its state. `make` is called by the renderer on every draw, in sight.
-- **Per node, not per screen.** A node's `filters` field gives one object a CRT without layers, material swaps or a second composer, which is what Three's selective post-processing asks for.
-- **pixi-filters' shaders and defaults.** Someone who knows pixi-filters finds the same names, fields and picture, and the two can be compared side by side. Where glass differs (a framebuffer's rows run bottom up, a read is premultiplied), the filter's doc comment says so and why.
+- **Its own module.** Inside cable, dozens of effects would bury the GPU core; inside island, a 3D module would have to import 2D to filter, and the scene would hold GLSL. On its own, glass works on any module's nodes.
+- **Fields plus `make`.** A filter is fields you set, as `soft.strength = 12`. A setter per setting would mean hundreds of functions; making a new filter on each change would make garbage and lose its state. `make` is called by the renderer on every draw, in sight.
+- **Per node, not per screen.** A node's `filters` field gives one object a CRT without layers, material swaps or a second composer, which is what a post-process made for the whole screen asks for when only one object should get it.

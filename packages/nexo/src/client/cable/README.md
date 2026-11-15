@@ -54,7 +54,7 @@ cable imports no other module's code; it takes a few types from line (`FilterPla
 - **Colours are premultiplied everywhere.** Textures are uploaded so, and blending is `source + destination × (1 − source alpha)`, so transparent edges never show a dark fringe. A half-transparent red is `[0.5, 0, 0, 0.5]`.
 - Without WebGL2 it throws, saying so; the page's HTML is what stays.
 - `surfaceAntialias(gpu)` says whether the surface really got `antialias` (what its context reports): island's filters that `inherit` follow it.
-- `fitCanvas(canvas, { signal, renderer, worker })` keeps the canvas's buffer at its CSS size × `devicePixelRatio`, rounded, as Pixi does, after resizes, zoom and moves to another monitor. Size the canvas with CSS; read `canvas.width` for its pixels. With `renderer` (island's, or anything with a `resolution` field), its `resolution` follows `devicePixelRatio` too. Page only; for a canvas handed to a worker, see below.
+- `fitCanvas(canvas, { signal, renderer, worker })` keeps the canvas's buffer at its CSS size × `devicePixelRatio`, rounded, after resizes, zoom and moves to another monitor. Size the canvas with CSS; read `canvas.width` for its pixels. With `renderer` (island's, or anything with a `resolution` field), its `resolution` follows `devicePixelRatio` too. Page only; for a canvas handed to a worker, see below.
 
 ## Drawing one call at a time
 
@@ -67,7 +67,7 @@ cable imports no other module's code; it takes a few types from line (`FilterPla
 | `render(gpu, draw)`                  | One draw call: `program`, `attributes`, `uniforms`, `samplers`, `vertices`, `primitive`, `target`.                  |
 | `clear(gpu, color, { target })`      | Fills the surface or a framebuffer with one colour and empties its stencil.                                         |
 
-- `texture` options: `scaleMode` (`linear` by default; `nearest` keeps pixel art sharp; `sharp` is RetroArch's sharp-bilinear, even blocks at any zoom, read by a batch), `wrap` (`clamp`, `repeat`, `mirror`), `mipmaps` (for textures drawn much smaller than their size: no shimmer), `signal`.
+- `texture` options: `scaleMode` (`linear` by default; `nearest` keeps pixel art sharp; `sharp` is sharp-bilinear, even blocks at any zoom, read by a batch), `wrap` (`clamp`, `repeat`, `mirror`), `mipmaps` (for textures drawn much smaller than their size: no shimmer), `signal`.
 - A name `render` doesn't find in the program (an attribute, uniform or sampler) throws, naming the ones it has: a typo would otherwise draw nothing, silently.
 - Everything made takes an optional `signal` of its own, and is freed with the context anyway.
 
@@ -77,20 +77,20 @@ cable imports no other module's code; it takes a few types from line (`FilterPla
 
 - `addQuad(batch, texture, { corners, uv, tint })` adds one quad. Corners are four points in surface pixels, y down, already transformed. When the batch is full, or out of texture units, it draws what it has first.
 - `addTriangles(batch, texture, { positions, uvs, tint })` adds loose triangles to the same batch, so shapes and sprites keep their order. `null` as the texture draws in the tint alone.
-- `flush(batch, { target, uniforms, blend, stencil, pixelGrid })` draws what was added and empties the batch. `blend` is `normal`, `add`, `multiply`, `screen`, `erase` or `none` (replace); `stencil` is `{ mode: 'increment' | 'decrement' | 'test', level }`; `pixelGrid` snaps every vertex to a grid (Pixi's `roundPixels`).
+- `flush(batch, { target, uniforms, blend, stencil, pixelGrid })` draws what was added and empties the batch. `blend` is `normal`, `add`, `multiply`, `screen`, `erase` or `none` (replace); `stencil` is `{ mode: 'increment' | 'decrement' | 'test', level }`; `pixelGrid` snaps every vertex to a grid.
 - `fragment` is a batch's own fragment shader: cable writes the header and `sampleTexture(uv)`, you write uniforms and `main`. `SDF_FRAGMENT` is the one island's `bitmapText` uses.
 
 ## Particles
 
-`particleBuffers(gpu, { capacity, signal })` is particles' own room on the GPU (Pixi's `ParticleBuffer`): a buffer per column (`x`, `y`, `rotation`, `scaleX`, `scaleY`, `anchorX`, `anchorY`, `tint`, `alpha`, `frame`), each read once per particle, and the frames.
+`particleBuffers(gpu, { capacity, signal })` is particles' own room on the GPU: a buffer per column (`x`, `y`, `rotation`, `scaleX`, `scaleY`, `anchorX`, `anchorY`, `tint`, `alpha`, `frame`), each read once per particle, and the frames.
 
 - `drawParticles(buffers, texture, { columns, count, upload, frames, matrix, tint, target, blend, stencil, pixelGrid })` draws `count` particles in one call, in order. `upload` names the columns copied first, as they are, with no packing; the others keep what was copied before. Each quad's corners are worked out in the vertex shader: the frame's size scaled, around the anchor, turned, placed, then through `matrix`. A particle with no alpha covers nothing.
 
 ## Framebuffers and passes
 
 - `framebuffer(gpu, size, { scaleMode, antialias, signal })` is a texture to draw into instead of the surface, then read like any other. With `antialias`, draws go to a multisampled twin, and `resolveSamples(gpu, target)` turns them into the texture before it is read.
-- `pass(gpu, { fragment, vertex, input, filterInput, target, area, uniforms, samplers })` draws a texture through a fragment shader written as Pixi writes one: it reads `uTexture` at `vTextureCoord` and writes `finalColor`, and gets Pixi's `uInputSize`, `uInputPixel`, `uInputClamp`, `uOutputFrame`, `uOutputTexture`. The reserved samplers `uTexture`, `uFilterInput` and `uBackTexture` are bound only when the shader declares them; any other sampler or uniform it lacks throws.
-- `pool(gpu, { signal })`, `borrow(pool, size, { antialias })` and `giveBack(pool, target)` lend framebuffers, each side the next power of two (as Pixi's `TexturePool`), so a filter doesn't make new ones every frame.
+- `pass(gpu, { fragment, vertex, input, filterInput, target, area, uniforms, samplers })` draws a texture through a fragment shader: it reads `uTexture` at `vTextureCoord` and writes `finalColor`, and gets `uInputSize`, `uInputPixel`, `uInputClamp`, `uOutputFrame`, `uOutputTexture`. The reserved samplers `uTexture`, `uFilterInput` and `uBackTexture` are bound only when the shader declares them; any other sampler or uniform it lacks throws.
+- `pool(gpu, { signal })`, `borrow(pool, size, { antialias })` and `giveBack(pool, target)` lend framebuffers, each side the next power of two, so a filter doesn't make new ones every frame.
 - `applyFilters(gpu, plans, { input, target, pool, area })` runs every pass of every filter's plan, each reading what the last one drew. Every pass of a plan can also read what that filter received, before its first pass, as `uFilterInput` (provisional name): a bloom adds the node back over its blur.
 - `copyToTexture(gpu, { source, rect, destination })` copies what is already drawn (for a blend mode that mixes with it). Same size only: a copy doesn't scale.
 - `upscale(gpu, { input, area, target, rect, filterMode })` draws a small picture bigger, `retroAA` or `point`: the last step of a pixel-perfect scene.
@@ -133,6 +133,11 @@ WebKit on Linux (and Safari before 17) gives a worker's `OffscreenCanvas` no Web
 - WebGL2 only. There is no Canvas 2D fallback and no WebGPU backend yet; WebGPU is planned when Linux and WebKitGTK ship it by default.
 - Provisional names, not yet approved: the `antialias` option of `framebuffer` and `borrow`, and `ParticleColumn`.
 - `uFilterInput` is read at `vTextureCoord`, so it is meant to be the size of the pass's input: island always lends them so; calling `applyFilters` yourself with an `input` of another size than the pool lends makes later passes read it misplaced.
+
+## Coming from Pixi and RetroArch
+
+- **Pixi:** `fitCanvas` rounds the buffer as Pixi does; `pixelGrid` is `roundPixels`; `particleBuffers` is `ParticleBuffer`; `pool` lends as `TexturePool`, by powers of two. A `pass` shader is written as a Pixi filter's, with the same `uInput*` and `uOutput*` uniforms.
+- **RetroArch:** `scaleMode: 'sharp'` is its sharp-bilinear.
 
 ## Why it works this way
 

@@ -73,8 +73,8 @@ Every piece takes a `signal`: aborting it stops what the piece started. Nothing 
 
 ## Curves: easings and springs
 
-- `easing` takes any CSS easing (`'ease-out'`, `cubic-bezier(…)`, `steps(…)`, `linear(…)`) or a function `t → t`. The families `backIn`/`backOut`/`backInOut`, `bounce…`, `circ…`, `cubic…`, `elastic…`, `expo…`, `quad…`, `quart…`, `quint…`, `sine…` are Robert Penner's, with the same values as Svelte's; `out(fn)` and `inOut(fn)` build the other forms of your own. A function easing is sampled into CSS `linear()` for WAAPI.
-- `spring` is either how it looks, `{ duration, bounce }` (500 ms and no bounce by default, as SwiftUI's), or how it's built, `{ stiffness, damping, mass }`. Both run the same oscillator, and its duration is computed.
+- `easing` takes any CSS easing (`'ease-out'`, `cubic-bezier(…)`, `steps(…)`, `linear(…)`) or a function `t → t`. The families `backIn`/`backOut`/`backInOut`, `bounce…`, `circ…`, `cubic…`, `elastic…`, `expo…`, `quad…`, `quart…`, `quint…`, `sine…` are Robert Penner's; `out(fn)` and `inOut(fn)` build the other forms of your own. A function easing is sampled into CSS `linear()` for WAAPI.
+- `spring` is either how it looks, `{ duration, bounce }` (500 ms and no bounce by default), or how it's built, `{ stiffness, damping, mass }`. Both run the same oscillator, and its duration is computed.
 - `inertia` (on values; elements get it through `drag`) is a fling from a `velocity`, with `power`, `timeConstant`, `bounds` that spring back at the `edge`, and `snap` points.
 
 ## Sequences
@@ -117,6 +117,11 @@ Every piece takes a `signal`: aborting it stops what the piece started. Nothing 
 
 - `testClock(page)` (Playwright) drives both engines with one clock: `await clock.advance(200)` moves CSS animations, WAAPI animations and theater's frame loop together, so a test sees an exact frame.
 - `flashes(page, { seconds, clock })` captures the page's real frames on that clock and counts them by WCAG 2.3.1, region by region: `report.failures` should be empty. `predictFlashes()` gives the same check, predicted from the running animations' keyframes, cheap enough for development; it can't see images, video or canvas.
+
+## Coming from Svelte and SwiftUI
+
+- **Svelte:** the easing families give the same values as `svelte/easing`'s.
+- **SwiftUI:** `spring({ duration, bounce })` is SwiftUI's spring, with its defaults.
 
 ## Why it works this way
 

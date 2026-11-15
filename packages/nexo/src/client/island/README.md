@@ -112,31 +112,31 @@ Every node maker takes its options and line's common fields (`x`, `y`, `rotation
 
 ### Text
 
-- `text` has Pixi's `TextStyle` names: `fontFamily`, `fontSize`, `fontWeight`, `fill`, `align`, `wordWrap`, `wordWrapWidth`, `lineHeight`, `stroke { color, width }`, `dropShadow { color, blur, distance, angle }`. Colours are any `ColorSource`; a CSS colour reaches the browser as written. Change `content` or `style` and it is drawn again on the next `draw`, and only then.
+- `text` takes a `TextStyle`: `fontFamily`, `fontSize`, `fontWeight`, `fill`, `align`, `wordWrap`, `wordWrapWidth`, `lineHeight`, `stroke { color, width }`, `dropShadow { color, blur, distance, angle }`. Colours are any `ColorSource`; a CSS colour reaches the browser as written. Change `content` or `style` and it is drawn again on the next `draw`, and only then.
 - `bitmapFont({ fontFamily, characters, signal })` draws a font's characters once into a signed-distance atlas, in the browser; its `signal` frees it. `bitmapText` lays text out from it. A character the font doesn't have is reported once and skipped.
 - There is no HTML text in the canvas: real HTML goes over it.
 
 ### Particles
 
-- `addParticle(container, fields)` adds one, with Pixi's `Particle` fields (`x`, `y`, `rotation`, `scaleX`, `scaleY`, `anchorX`, `anchorY`, `tint` as any `ColorSource`, kept in its column as `0xRRGGBB` with the colour's own alpha left out, `alpha`) and `frame`, which of the container's `frames` it shows. `removeParticle(container, index)` moves the later ones down, so the order (which is on top) is kept, as Pixi keeps it.
+- `addParticle(container, fields)` adds one, with these fields (`x`, `y`, `rotation`, `scaleX`, `scaleY`, `anchorX`, `anchorY`, `tint` as any `ColorSource`, kept in its column as `0xRRGGBB` with the colour's own alpha left out, `alpha`) and `frame`, which of the container's `frames` it shows. `removeParticle(container, index)` moves the later ones down, so the order (which is on top) is kept. A particle with no alpha covers nothing, not even a mask's stencil.
 - `container.columns` holds one typed array per field; change them in place, and the first `count` entries are drawn. The capacity is fixed: past it, `addParticle` throws.
-- Drawn as Pixi's `ParticleContainer`: in one call of its own, each quad's corners worked out on the GPU from the columns. `dynamicProperties` (Pixi's: `position`, `rotation`, `vertex`, `uvs`, `color`; only `position` by default) says which columns are copied to the GPU on every draw; the rest are copied on the first draw and again after `updateParticles(container)`, `addParticle` or `removeParticle`. A changed tint with `color` not dynamic shows after `updateParticles`.
-- The container is a node: it moves, fades, masks and filters as any other. `bun packages/nexo/src/client/island/particles.bench.ts` measures it with Pixi's two rows (100 000 particles in about 0.9 ms of CPU a frame with position and rotation dynamic, 1.3 ms with everything, against Pixi's 3.9 and 7.7, measured on the maintainer's machine). A filter on the container measures what it covers on the CPU, particle by particle; a `filterArea` skips that.
+- Drawn in one call of its own, each quad's corners worked out on the GPU from the columns. `dynamicProperties` (`position`, `rotation`, `vertex`, `uvs`, `color`; only `position` by default) says which columns are copied to the GPU on every draw; the rest are copied on the first draw and again after `updateParticles(container)`, `addParticle` or `removeParticle`. A changed tint with `color` not dynamic shows after `updateParticles`.
+- The container is a node: it moves, fades, masks and filters as any other. `bun packages/nexo/src/client/island/particles.bench.ts` measures it in two cases (100 000 particles in about 0.9 ms of CPU a frame with position and rotation dynamic, 1.3 ms with everything, measured on the maintainer's machine). A filter on the container measures what it covers on the CPU, particle by particle; a `filterArea` skips that.
 
 ## Blend modes, masks, filters
 
 These are line's shared fields; island draws them.
 
-- `blendMode`: `normal`, `add`, `multiply`, `screen`, `erase` are the GPU's own blending. The 22 advanced ones (`overlay`, `soft-light`, `color-dodge`, `hue`, …) draw the node alone, copy what is below it only for the nodes that need it, and mix the two in one pass. A group in an advanced mode mixes as one picture.
+- `blendMode`: `normal`, `add`, `multiply`, `screen`, `erase` are the GPU's own blending. The 22 advanced ones (`overlay`, `soft-light`, `color-dodge`, `hue`, …) draw the node alone, copy what is below it only for the nodes that need it, and mix the two in one pass. A group in an advanced mode mixes as one picture. The formulas are W3C Compositing and Blending Level 1's, as CSS `mix-blend-mode` and Canvas 2D, so a colour matches the HTML around the canvas.
 - `mask: { node, inverse }` is a shape (stencil) mask: the mask node's shape hides what's outside it, or inside it with `inverse`. A sprite counts as its rectangle. The mask node isn't drawn as itself, sits in the masked node's own space, and needn't be in the tree. Masks nest.
-- `mask: { node, soft: true, channel }` is a soft mask: the mask node is drawn as a picture, and each pixel of the masked node is kept as much as its `alpha` (the default) or `red` says.
+- `mask: { node, soft: true, channel }` is a soft mask: the mask node is drawn as a picture, and each pixel of the masked node is kept as much as its `alpha` (the default) or `red` says. `red` is read premultiplied.
 - `filters: [blur(), crt()]` draws the node into a lent framebuffer (its measured box plus the filters' padding), runs the filters, and draws the result back, mixed and masked as the node. `filterArea` sets that box by hand.
 - That framebuffer is antialiased unless one of the node's enabled filters says `antialias: false`, or says `inherit` (the default) and the surface isn't antialiased (cable's `antialias`). A node drawn apart with no filters, for an advanced blend mode or a soft mask, is as smooth as the surface.
 
 ## Pixel art
 
-- `roundPixels: true` snaps every vertex to a whole real pixel, as Pixi's.
-- `pixelPerfect: { referenceResolution: [320, 180], cropFrame, gridSnapping, filterMode }` is Unity's Pixel Perfect Camera, with Unity's names: the scene is written in reference pixels and drawn at the largest whole zoom that fits. `cropFrame` is `none`, `pillarbox`, `letterbox`, `windowbox` or `stretchFill`; `gridSnapping` is `none`, `pixelSnapping` or `upscaleRenderTexture`; `filterMode` is `retroAA` or `point`. It sets its own zoom: with `resolution` beside it, `renderer` throws.
+- `roundPixels: true` snaps every vertex to a whole real pixel.
+- `pixelPerfect: { referenceResolution: [320, 180], cropFrame, gridSnapping, filterMode }` is a pixel-perfect camera: the scene is written in reference pixels and drawn at the largest whole zoom that fits. `cropFrame` is `none`, `pillarbox`, `letterbox`, `windowbox` or `stretchFill`; `gridSnapping` is `none`, `pixelSnapping` or `upscaleRenderTexture`; `filterMode` is `retroAA` or `point`. It sets its own zoom: with `resolution` beside it, `renderer` throws.
 - A texture with cable's `scaleMode: 'sharp'` keeps even blocks at a zoom that isn't whole.
 
 ## Events
@@ -154,9 +154,9 @@ on(card, 'pointertap', (event) => console.log(event.getLocalPosition(card)), {
 events(canvas, stage, { signal, view: mapPosition(view), hitTest })
 ```
 
-- `hitTest` tests a point: sprites, tilings, nine-slices, `text` and `bitmapText` by their rectangle around the anchor; graphics and meshes by their triangles (holes stay holes; a stroke is hit on its line); groups and particles by nothing of their own, as Pixi's containers and `ParticleContainer`: give them a `hitArea` to make them a target.
-- `mapPosition(renderer)` maps a canvas point to the scene, as Pixi's `mapPositionToPoint`: CSS pixels to the canvas's own, then through the renderer's `resolution`, or its `pixelPerfect` zoom, centring and stretch. It reads the renderer on each event, so a resize is followed.
-- `toLocal(node, point, { root })` and `toGlobal(node, point, { root })` move a point between the scene and a node's own space, as Pixi's. Nodes are plain data and don't know their parent, so the root they are under is given.
+- `hitTest` tests a point: sprites, tilings, nine-slices, `text` and `bitmapText` by their rectangle around the anchor; graphics and meshes by their triangles (holes stay holes; a stroke is hit on its line); groups and particles by nothing of their own: give them a `hitArea` to make them a target.
+- `mapPosition(renderer)` maps a canvas point to the scene: CSS pixels to the canvas's own, then through the renderer's `resolution`, or its `pixelPerfect` zoom, centring and stretch. It reads the renderer on each event, so a resize is followed.
+- `toLocal(node, point, { root })` and `toGlobal(node, point, { root })` move a point between the scene and a node's own space. Nodes are plain data and don't know their parent, so the root they are under is given.
 - In a worker, the same `events` call takes `pointerMessages(self)` instead of the canvas, with `forwardEvents` on the page (see line).
 
 ## In a worker
@@ -165,20 +165,27 @@ Scenes draw on an `OffscreenCanvas` in a worker as on the page: sprites from lin
 
 ## Known limits
 
-- **Events differ from Pixi's** as line lists (enter and leave as the DOM, a fresh event per dispatch, `wheel` not passive, …). In island's hit test, inverse masks and whole mask groups count.
-- **Blend modes follow the W3C spec, not Pixi.** The formulas are W3C Compositing and Blending Level 1's, as CSS `mix-blend-mode` and Canvas 2D, so a colour matches the HTML around the canvas. Pixi mixes premultiplied colours, and its `linear-light`, `vivid-light` (dividing by 0) and saturation modes differ.
-- **Other differences from Pixi:** `anchor` is Pixi's `Sprite.anchor` (0 to 1) and `originX`/`originY` its `origin`, with no Pixi `pivot`; a filter's `blendMode`, `resolution` and `antialias` default to `inherit` (Pixi: `normal`, 1 and `off`); a soft mask's `red` channel is read premultiplied, so a see-through mask is less soft than in Pixi; Pixi's `container.update()` is a function, `updateParticles(container)`, and a particle with no alpha covers nothing, not even a mask's stencil.
 - A shape mask inside an inverse shape mask throws. Soft masks nest in any combination.
 - An advanced blend mode, or a filter with `backdrop`, under a filter `resolution` below the renderer's throws: a copy can't scale.
 - A see-through stroke shows its inner overlap darker where a line turns. Polygons are triangulated by ear clipping, fine for shapes, slow for huge polygons.
 - `bitmapText` has no kerning pairs and no right-to-left; `text` has both, from the browser.
 - `Particles`, `ParticleFields`, `ParticleProperties` and the `island/particles` piece are provisional names.
 
+## Coming from Pixi and Unity
+
+- **Pixi, names:** `anchor` is `Sprite.anchor` (0 to 1) and `originX`/`originY` is `origin`; there is no `pivot`. `text`'s style has `TextStyle`'s names, a particle `Particle`'s fields, and the particle container is drawn as `ParticleContainer`, with the same `dynamicProperties`. `container.update()` is a function, `updateParticles(container)`. `roundPixels`, `mapPosition` (`mapPositionToPoint`), `toLocal` and `toGlobal` work as Pixi's; groups and particles are hit only through a `hitArea`, as Pixi's containers.
+- **Pixi, defaults:** a filter's `blendMode`, `resolution` and `antialias` default to `inherit` (Pixi: `normal`, 1 and `off`).
+- **Pixi, blend modes:** Pixi mixes premultiplied colours, and its `linear-light`, `vivid-light` (dividing by 0) and saturation modes differ from the W3C formulas used here.
+- **Pixi, masks:** a soft mask's `red` channel is read premultiplied, so a see-through mask is less soft than in Pixi. A particle with no alpha covers nothing, not even a mask's stencil.
+- **Pixi, events:** they differ as line lists (enter and leave as the DOM, a fresh event per dispatch, `wheel` not passive, …). In island's hit test, inverse masks and whole mask groups count.
+- **Pixi, particles:** the benchmark runs Pixi's two cases; Pixi takes about 3.9 and 7.7 ms for them on the same machine.
+- **Unity:** `pixelPerfect` is Unity's Pixel Perfect Camera, with Unity's names for `referenceResolution`, `cropFrame`, `gridSnapping` and `filterMode`.
+
 ## Why it works this way
 
-- **A node is plain data; drawing is a call.** Fields you can read and change, no class hierarchy, no automatic rendering. What a frame does is the code in your ticker: move, then `draw`. A Pixi-style tree of classes that renders by itself was set aside, and so was a JSX-only scene, which would tie the scene to omino.
+- **A node is plain data; drawing is a call.** Fields you can read and change, no class hierarchy, no automatic rendering. What a frame does is the code in your ticker: move, then `draw`. A tree of classes that renders by itself was set aside, and so was a JSX-only scene, which would tie the scene to omino.
 - **Two levels: groups and leaves.** Groups nest to any depth, but there are only two kinds of node: what holds and what is drawn. Leaves are batched by kind, so the order you see is the order they are drawn.
 - **The GPU arrives as a value.** island holds no WebGL and no GLSL, so it is tested without a GPU, and a WebGPU backend one day changes nothing here. The connection is declared (`QuadBackend`), so any library with that shape works.
 - **Lifetimes are signals.** A node leaves its group when `add`'s signal aborts; a renderer, a font, a texture end with theirs. Nothing is freed in a destructor behind your back.
 - **Particles are columns, decided by measurement.** A benchmark ships with them (10 000 and 100 000 particles against a 16 ms frame): typed arrays inside the container, each copied as it is into a GPU buffer of its own and read once per particle (instanced), with corners worked out in the vertex shader, keep 100 000 under 2 ms of CPU. The rest of the scene stays objects, since nothing measured asked otherwise.
-- **The canvas is decoration.** What matters lives in the page's HTML (layer 0), so there is no Pixi-style accessibility overlay and no HTML text inside the canvas.
+- **The canvas is decoration.** What matters lives in the page's HTML (layer 0), so there is no hidden HTML layer copying the canvas for accessibility and no HTML text inside the canvas.
