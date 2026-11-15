@@ -8,7 +8,7 @@ export interface Framebuffer {
   readonly texture: Texture
   /**
    * Where draws go instead when it is antialiased: a multisampled twin,
-   * smoothed into `texture` by `resolve`. `null` when it is not.
+   * smoothed into `texture` by `resolveSamples`. `null` when it is not.
    */
   readonly multisampled: WebGLFramebuffer | null
 }
@@ -18,7 +18,7 @@ export interface Framebuffer {
  * filter, a cached layer. Freed with the context, or with `signal`.
  * `antialias` smooths the edges drawn into it, as the surface's own
  * option does: draws go to a multisampled twin (4 samples, or fewer if
- * the GPU has fewer), and `resolve` turns them into the texture.
+ * the GPU has fewer), and `resolveSamples` turns them into the texture.
  *
  *   const pass = framebuffer(gpu, { width: 320, height: 240 })
  *   render(gpu, { …, target: pass })
@@ -104,9 +104,9 @@ function renderbuffer(
  * texture, each pixel the average of its samples: call it after drawing
  * and before the texture is read (a filter's passes, a sprite).
  *
- *   resolve(gpu, layer)
+ *   resolveSamples(gpu, layer)
  */
-export function resolve(gpu: Cable, target: Framebuffer): void {
+export function resolveSamples(gpu: Cable, target: Framebuffer): void {
   const { gl } = gpu
   if (!target.multisampled) throw new Error(NOT_ANTIALIASED)
   const { width: w, height: h } = target.texture
@@ -117,7 +117,7 @@ export function resolve(gpu: Cable, target: Framebuffer): void {
 }
 
 const NOT_ANTIALIASED =
-  'cable: resolve: this framebuffer is not antialiased, its texture is already what was drawn; make it with framebuffer(gpu, size, { antialias: true }) to smooth its edges'
+  'cable: resolveSamples: this framebuffer is not antialiased, its texture is already what was drawn; make it with framebuffer(gpu, size, { antialias: true }) to smooth its edges'
 
 /** Points drawing at a framebuffer (its multisampled twin, if antialiased), or the surface when none, sized to it. */
 export function aim(gpu: Cable, target: Framebuffer | undefined): void {
@@ -166,7 +166,7 @@ export function copyToTexture(gpu: Cable, options: CopyOptions): void {
   const { gl } = gpu
   const { x, y, width, height } = options.rect
   const fromBottom = targetSize(gpu, options.source).height - y - height // the source's rows run bottom up
-  if (options.source?.multisampled) resolve(gpu, options.source)
+  if (options.source?.multisampled) resolveSamples(gpu, options.source)
   gl.bindFramebuffer(gl.FRAMEBUFFER, options.source?.handle ?? null)
   gl.bindTexture(gl.TEXTURE_2D, options.destination.handle)
   gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, x, fromBottom, width, height)

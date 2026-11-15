@@ -1,8 +1,10 @@
+import { premultiplied } from '../color/css'
+import type { ColorSource } from '../line/nodes'
 import { COMMON, type Common } from './nodes'
 import type { Command } from './vector/path'
 import type { StrokeStyle } from './vector/stroke'
 
-/** A colour as four numbers from 0 to 1, premultiplied as the backend draws it: half-transparent red is `[0.5, 0, 0, 0.5]`. */
+/** A colour as `fill` and `stroke` keep it: four numbers from 0 to 1, premultiplied as the backend draws it (half-transparent red is `[0.5, 0, 0, 0.5]`). */
 export type Color = readonly [number, number, number, number]
 
 /** What a graphics node has drawn so far: fills (with their holes) and strokes, each with its path. */
@@ -37,7 +39,7 @@ export interface Graphics extends Common {
  *
  *   const g = graphics({ x: 50 })
  *   rect(g, 0, 0, 100, 60)
- *   fill(g, [0.27, 0.48, 0.62, 1])
+ *   fill(g, 0x457b9d)
  */
 export function graphics(fields: Partial<Common> = {}): Graphics {
   return {
@@ -187,19 +189,33 @@ export function roundRect(
   write(g, corner(x + r, y + r, Math.PI), { op: 'close' })
 }
 
-/** Fills the path written since the last fill or stroke, and starts a new one. */
-export function fill(g: Graphics, color: Color): void {
+/**
+ * Fills the path written since the last fill or stroke in `color`, any
+ * `ColorSource` (kept premultiplied), and starts a new one.
+ *
+ *   fill(g, 'tomato')
+ *   fill(g, [1, 0, 0, 0.5]) // half-transparent red
+ */
+export function fill(g: Graphics, color: ColorSource): void {
+  const kept = premultiplied(color, 'island')
   const path = taken(g, 'fill')
-  g.drawn.push({ kind: 'fill', path, color, holes: [] })
+  g.drawn.push({ kind: 'fill', path, color: kept, holes: [] })
 }
 
-/** Strokes the path written since the last fill or stroke, and starts a new one. */
+/**
+ * Strokes the path written since the last fill or stroke in `color`, any
+ * `ColorSource` (kept premultiplied), and starts a new one.
+ *
+ *   stroke(g, { width: 4, color: 0xffffff, cap: 'round' })
+ */
 export function stroke(
   g: Graphics,
-  style: StrokeStyle & { readonly color: Color },
+  style: StrokeStyle & { readonly color: ColorSource },
 ): void {
   const { color, ...line } = style
-  g.drawn.push({ kind: 'stroke', path: taken(g, 'stroke'), color, style: line })
+  const kept = premultiplied(color, 'island')
+  const path = taken(g, 'stroke')
+  g.drawn.push({ kind: 'stroke', path, color: kept, style: line })
 }
 
 /** Takes the path written since the last fill, stroke or cut out of the last fill: a hole. */

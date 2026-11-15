@@ -1,3 +1,4 @@
+import type { ColorSource } from '../../line/nodes'
 import { alignedX, wrapLines } from '../lines'
 import { COMMON, type Common } from '../nodes'
 import type { BitmapFont, Glyph } from './bitmap-font'
@@ -9,8 +10,8 @@ export interface BitmapText extends Common {
   content: string
   /** In CSS pixels: the font's own size by default. */
   fontSize: number
-  /** A CSS colour, as `text`'s: white by default. */
-  fill: string
+  /** Any `ColorSource`, as `text`'s: white by default. */
+  fill: ColorSource
   align: 'left' | 'center' | 'right'
   wordWrap: boolean
   wordWrapWidth: number

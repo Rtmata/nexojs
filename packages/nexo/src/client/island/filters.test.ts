@@ -246,3 +246,37 @@ test('the area is the masked node’s: a bigger soft mask doesn’t grow it', ()
   draw(view, sprite(box, { x: 5, y: 5, mask: { node: big, soft: true } }))
   expect(lent[1]).toEqual(box)
 })
+
+test("a node's picture is antialiased as Pixi decides: unless a filter says false, or inherits a sharp surface", () => {
+  const asked = (surface: boolean, ...settings: (boolean | 'inherit')[]) => {
+    const antialiased: (boolean | undefined)[] = []
+    const backend: QuadBackend<null> = {
+      ...WITHOUT_GPU_FILTERS,
+      batch: () => ({}),
+      addQuad: () => {},
+      addTriangles: () => {},
+      flush: () => {},
+      texture: () => ({ width: 1, height: 1 }),
+      upload: () => {},
+      SDF_FRAGMENT: '',
+      surfaceAntialias: () => surface,
+      borrow: (_p, size, options) => (
+        antialiased.push(options?.antialias),
+        { texture: { ...size } }
+      ),
+    }
+    const view = renderer(null, { ...life, backend })
+    const filters = settings.map((antialias) =>
+      filter({ ...shader, antialias }),
+    )
+    draw(view, sprite(box, { filters }))
+    return antialiased[0]
+  }
+  expect([asked(true, 'inherit'), asked(false, 'inherit')]).toEqual([
+    true,
+    false,
+  ])
+  expect([asked(false, true), asked(true, true, false)]).toEqual([true, false])
+  expect(asked(false, true, 'inherit')).toBe(false) // Pixi: an inherit on a sharp surface turns it off too
+  expect(asked(true, true, 'inherit')).toBe(true)
+})

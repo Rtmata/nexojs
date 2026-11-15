@@ -7,8 +7,14 @@ export type BatchKind = 'plain' | 'sdf'
 /** What draws scenes on one GPU: what you gave it. Its drawing state is island's own, kept apart. */
 export interface Renderer {
   readonly backend: QuadBackend<any, any, any, any>
-  /** Real pixels per scene pixel: the scene is written in CSS pixels. */
-  readonly resolution: number
+  /**
+   * Real pixels per scene pixel: the scene is written in CSS pixels. A
+   * plain field read on every draw: cable's `fitCanvas(canvas, { signal,
+   * renderer })` keeps it at `devicePixelRatio`, or set it yourself. With
+   * `pixelPerfect` it is not read: the zoom follows the target's size,
+   * which `fitCanvas` already keeps in real pixels.
+   */
+  resolution: number
 }
 
 /** A renderer's inside: its batches made when first needed, and what it is drawing now. Not public. */
@@ -58,7 +64,7 @@ export interface RendererOptions<Gpu> {
   readonly signal: AbortSignal
   /** The GPU library's functions, as a value: `import * as cable from '@nexoamigos/nexo/cable'`. */
   readonly backend: QuadBackend<Gpu, any, any, any>
-  /** Real pixels per scene pixel: `devicePixelRatio` on a HiDPI screen (with cable's `fitCanvas`); 1 by default. */
+  /** Real pixels per scene pixel to start with (the renderer's `resolution` field, changeable); 1 by default. */
   readonly resolution?: number
   /** Quads drawn per call at most: 10 000 by default. */
   readonly capacity?: number
@@ -89,7 +95,7 @@ export function renderer<Gpu>(
   const pixelPerfect = checkedPixelPerfect(options)
   const roundPixels = options.roundPixels ?? false
   const view: Renderer = { backend, resolution }
-  const given = { backend, gpu, signal, capacity, resolution }
+  const given = { backend, gpu, signal, capacity }
   const pixels = { pixelPerfect, roundPixels }
   drawings.set(view, { ...given, ...pixels, ...nothingYet() })
   return view
@@ -116,6 +122,7 @@ function nothingYet() {
     ...{ level: 0, inverted: 0, masking: undefined },
     ...{ measuring: null as Box | null, pool: undefined as unknown },
     grid: undefined as PixelGrid | undefined,
+    resolution: 1, // each draw sets it
   }
 }
 
@@ -157,7 +164,8 @@ export function stencilNow(view: Drawing): StencilStep | undefined {
   return open ? { mode: 'test', level: view.level } : undefined
 }
 
-function checkedResolution(resolution: number): number {
+/** A resolution is a number above 0: checked when the renderer is made, and on each draw, since it can change. */
+export function checkedResolution(resolution: number): number {
   if (Number.isFinite(resolution) && resolution > 0) return resolution
   throw new RangeError(
     `island: resolution is ${resolution}; it's a number above 0, such as devicePixelRatio`,

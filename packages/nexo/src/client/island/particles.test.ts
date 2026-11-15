@@ -3,7 +3,12 @@ import { filter } from '../glass/filter'
 import type { ParticleDraw } from './backend'
 import { draw } from './draw'
 import { group, sprite } from './nodes'
-import { addParticle, particles, removeParticle, update } from './particles'
+import {
+  addParticle,
+  particles,
+  removeParticle,
+  updateParticles,
+} from './particles'
 import { particleCorners } from './particles-draw'
 import { renderer } from './renderer'
 import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
@@ -44,6 +49,17 @@ test("addParticle writes its fields at count, the rest Pixi's defaults", () => {
   expect([sparks.count, sparks.columns.tint[1]]).toEqual([2, 0xffffff])
 })
 
+test('a tint in any form is kept as 0xRRGGBB, its own alpha left out', () => {
+  const sparks = particles(texture, { capacity: 2 })
+  addParticle(sparks, { tint: [1, 0.5, 0, 0.25] })
+  addParticle(sparks, { tint: [0, 0, 1] })
+  expect([...sparks.columns.tint]).toEqual([0xff8000, 0x0000ff])
+  expect(sparks.columns.alpha[0]).toBe(1)
+  expect(() =>
+    addParticle(particles(texture, { capacity: 1 }), { tint: -1 }),
+  ).toThrow('island: -1 is not a colour')
+})
+
 test('full particles throw instead of growing', () => {
   const sparks = particles(texture, { capacity: 1 })
   addParticle(sparks)
@@ -82,12 +98,12 @@ test("dynamicProperties are Pixi's: only position unless told", () => {
   })
 })
 
-test('addParticle, removeParticle and update move staticVersion', () => {
+test('addParticle, removeParticle and updateParticles move staticVersion', () => {
   const sparks = particles(texture, { capacity: 2 })
   expect(sparks.staticVersion).toBe(0)
   addParticle(sparks)
   removeParticle(sparks, 0)
-  update(sparks)
+  updateParticles(sparks)
   expect(sparks.staticVersion).toBe(3)
 })
 
@@ -126,7 +142,7 @@ test("particles are drawn in one call: their columns, the container's alpha as t
   })
 })
 
-test('the static columns are copied on the first draw and after update; the dynamic ones on every draw', () => {
+test('the static columns are copied on the first draw and after updateParticles; the dynamic ones on every draw', () => {
   const sparks = particles(texture, { capacity: 2 })
   addParticle(sparks)
   const stage = group()
@@ -140,7 +156,7 @@ test('the static columns are copied on the first draw and after update; the dyna
   )
   draw()
   expect(uploads()).toEqual([['x', 'y']])
-  update(sparks)
+  updateParticles(sparks)
   draw()
   expect(uploads()[0]!.length).toBe(10)
   addParticle(sparks)

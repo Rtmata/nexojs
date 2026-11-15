@@ -12,7 +12,7 @@ export interface FilterOptions {
   readonly resolution?: number | 'inherit'
   readonly enabled?: boolean
   readonly blendMode?: BlendMode
-  readonly antialias?: boolean
+  readonly antialias?: boolean | 'inherit'
   readonly clipToViewport?: boolean
   readonly backdrop?: boolean
 }
@@ -79,7 +79,7 @@ const DEFAULTS = () => ({
   resolution: 'inherit' as number | 'inherit',
   enabled: true,
   blendMode: 'inherit' as BlendMode,
-  antialias: false,
+  antialias: 'inherit' as boolean | 'inherit',
   clipToViewport: true,
   backdrop: false,
 })

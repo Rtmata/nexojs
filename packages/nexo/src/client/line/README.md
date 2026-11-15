@@ -1,6 +1,6 @@
 # line
 
-What every Nexo graphics module shares: the shape of a node, putting nodes in a parent, the frame loop, and loading pictures with a cache. 2D, 3D, AR and VR use the same words, so a node from one module goes where another expects one. The name is from The Witness: in every area of the island you do the same thing, draw a line from the start circle to the exit, and only each area's rules change.
+What every Nexo graphics module shares: the shape of a node, putting nodes in a parent, the frame loop, loading pictures with a cache, and pointer events. 2D, 3D, AR and VR use the same words, so a node from one module goes where another expects one. The name is from The Witness: in every area of the island you do the same thing, draw a line from the start circle to the exit, and only each area's rules change.
 
 ## At a glance
 
@@ -57,7 +57,7 @@ controller.abort()
 
 ## Setup
 
-Every piece has its own import path: `@nexoamigos/nexo/line/tree`, `line/node`, `line/ticker`, `line/assets`, `line/radians`. The index `@nexoamigos/nexo/line` lists them all. Nothing runs at import.
+Every piece has its own import path: `@nexoamigos/nexo/line/tree`, `line/node`, `line/ticker`, `line/assets`, `line/radians`, `line/events`, `line/forward-events`. The index `@nexoamigos/nexo/line` lists them all. Nothing runs at import.
 
 line imports no other module, and no module imports line's code. The graphics modules (cable, island, glass) take only its **types**, with `import type`, which is gone at runtime: the shape their nodes share is checked by the compiler instead of copied by hand. `line/contract.fixture.ts` runs every island node through line's defaults and `add`/`remove` in island's tests, so the shape is also checked by a machine, not by memory.
 
@@ -65,22 +65,28 @@ line imports no other module, and no module imports line's code. The graphics mo
 
 `Common` is what every node has, in every module. A module's node makers fill these with the same defaults.
 
-| Field                | Default   | What it does                                                                                         |
-| -------------------- | --------- | ---------------------------------------------------------------------------------------------------- |
-| `x`, `y`             | 0         | Where it is, in its parent's space. 2D runs y down; 3D (a later phase) runs y up.                    |
-| `rotation`           | 0         | Radians, about Z: the only turn on a screen, so 2D and 3D mean the same. `radians(45)` from degrees. |
-| `scaleX`, `scaleY`   | 1         |                                                                                                      |
-| `originX`, `originY` | 0         | The point it turns and scales around, in its own units, without moving it (Pixi's `origin`).         |
-| `alpha`              | 1         | 0 to 1, multiplied down the tree.                                                                    |
-| `visible`            | `true`    |                                                                                                      |
-| `zIndex`             | 0         | Higher draws over lower among siblings; equal ones keep the order they were added in.                |
-| `blendMode`          | `inherit` | How it mixes with what's below. `inherit` takes its group's.                                         |
-| `mask`               | `null`    | `{ node, inverse?, soft?, channel? }`: a shape, or with `soft` a picture, that hides part of it.     |
-| `filters`            | `[]`      | Effects drawn over the node and everything in it, in order (glass makes them).                       |
-| `filterArea`         | `null`    | The rectangle filters work on, in the node's own space; measured when `null`.                        |
+| Field                 | Default   | What it does                                                                                         |
+| --------------------- | --------- | ---------------------------------------------------------------------------------------------------- |
+| `x`, `y`              | 0         | Where it is, in its parent's space. 2D runs y down; 3D (a later phase) runs y up.                    |
+| `rotation`            | 0         | Radians, about Z: the only turn on a screen, so 2D and 3D mean the same. `radians(45)` from degrees. |
+| `scaleX`, `scaleY`    | 1         |                                                                                                      |
+| `originX`, `originY`  | 0         | The point it turns and scales around, in its own units, without moving it (Pixi's `origin`).         |
+| `alpha`               | 1         | 0 to 1, multiplied down the tree.                                                                    |
+| `visible`             | `true`    |                                                                                                      |
+| `zIndex`              | 0         | Higher draws over lower among siblings; equal ones keep the order they were added in.                |
+| `blendMode`           | `inherit` | How it mixes with what's below. `inherit` takes its group's.                                         |
+| `mask`                | `null`    | `{ node, inverse?, soft?, channel? }`: a shape, or with `soft` a picture, that hides part of it.     |
+| `filters`             | `[]`      | Effects drawn over the node and everything in it, in order (glass makes them).                       |
+| `filterArea`          | `null`    | The rectangle filters work on, in the node's own space; measured when `null`.                        |
+| `eventMode`           | `passive` | How it takes part in pointer events (see events).                                                    |
+| `cursor`              | `null`    | The CSS cursor while a mouse or pen is over it; `null`, the canvas's own.                            |
+| `hitArea`             | `null`    | Anything with `contains(x, y)`, hit instead of its own shape; `null`, its own shape.                 |
+| `interactiveChildren` | `true`    | Whether what's in it can be hit.                                                                     |
+| `listeners`           | `{}`      | Its event handlers by type, in sight: `{ pointertap: [ƒ] }`.                                         |
 
 - **Blend modes** are Pixi's names: `normal`, `add`, `multiply`, `screen`, `erase`, and 22 `AdvancedBlendMode`s that need what is already drawn below (`overlay`, `soft-light`, `color-dodge`, … and CSS's `hue`). Their formulas are W3C Compositing and Blending Level 1's, as CSS `mix-blend-mode` and Canvas 2D, not Pixi's: see island.
 - **A filter** is plain fields you change whenever you like, plus `make`, which turns them into passes (`FilterPlan`: `passes`, `padding`, `uniforms`). The renderer calls `make` on every draw. Every filter also has `uniforms`, `resolution` (`inherit` by default), `enabled`, `blendMode`, `antialias`, `clipToViewport` and `backdrop`.
+- **Colours** are `ColorSource`, as Pixi's, in every module that takes one: `0xRRGGBB` (opaque), a CSS colour (`'tomato'`, `'#ff6347'`, `'rgb(255 99 71 / 50%)'`) or `[r, g, b, a?]` from 0 to 1, not premultiplied: the modules premultiply it themselves. Where a colour has an alpha of its own beside it (a filter's, a particle's), the colour's own alpha is left out, as in Pixi. Of Pixi's other forms, `Uint8Array`s and `{ r, g, b }`, `{ h, s, l }` and `{ h, s, v }` objects are left out (a CSS colour writes each: `'hsl(0 100% 50%)'`), and so are hex texts without `#` (`'ff0000'`, `'0xff0000'`), which aren't CSS.
 - **Other shared types:** `TextureLike` (anything with `width` and `height`), `Frame` (`[x, y, width, height]` of a texture), `Rect`, `Placement`, `Parent` (anything with `children`).
 
 ## tree: add and remove
@@ -105,9 +111,58 @@ line imports no other module, and no module imports line's code. The graphics mo
 - `assets({ signal })` is a cache, as a value. With `cache`, the same URL is loaded once and the loading lives by the cache's signal; a caller's `signal` only stops that caller's waiting. Without one, the caller's `signal` stops the loading. Aborting the cache's signal forgets everything and closes every image it holds.
 - A failed fetch, a bad status or an image the browser can't decode rejects with a message that starts with `line:` and names the URL.
 
+## events: pointer events on nodes
+
+```ts
+import { events, on } from '@nexoamigos/nexo/line'
+import { hitTest, mapPosition } from '@nexoamigos/nexo/island'
+
+const button = sprite(play, { eventMode: 'static', cursor: 'pointer' })
+on(button, 'pointertap', () => start(), { signal })
+on(stage, 'pointerdown', (event) => console.log(event.target), { signal })
+
+// one per canvas: the module's hit test and how the canvas maps to the scene, as values
+events(canvas, stage, { signal, view: mapPosition(view), hitTest })
+```
+
+- Pixi's names and rules: `pointerdown`, `pointerup`, `pointerupoutside`, `pointermove`, `pointerover`, `pointerout`, `pointerenter`, `pointerleave`, `pointertap`, their `mouse*`, `right*` and `touch*` twins, `click`, `tap`, `wheel`, and the global moves (`globalpointermove`, `globalmousemove`, `globaltouchmove`) that every target gets wherever the pointer is.
+- `eventMode` is Pixi's: `none` ignores events for the node and everything in it; `passive` (the default) gets none itself, and its children still can; `auto` is hit-tested only under a `static` or `dynamic` parent; `static` gets them; `dynamic` gets them too, and also gets moves while the pointer stands still and the scene moves under it (every 10 sixtieths of a second, as Pixi's ticker).
+- `on(node, type, handler, { signal, capture })` puts `handler` in the node's `listeners` until `signal` aborts. There is no `off`: the signal takes it out, and `listeners` shows what is there. You may also write `listeners` yourself.
+- An event travels as in the DOM: capture from the root down to the target (`capture: true`, kept under `pointertapcapture`), then the target, then bubbling back up. `stopPropagation()` ends it after this node; `stopImmediatePropagation()` skips this node's other handlers too. `enter` and `leave` don't travel: each node entered or left gets its own.
+- A `SceneEvent` is plain data with Pixi's `FederatedPointerEvent` and `FederatedWheelEvent` fields: `target`, `currentTarget`, `eventPhase`, `path`, `global` (scene pixels), the pointer's data, `detail` (clicks in a row), the wheel's deltas, and `getLocalPosition(node)`.
+- `hitArea` is tested instead of a node's own shape; a point outside it reaches neither the node nor anything in it. Masks count: a point a mask hides hits nothing under it. Siblings are tested topmost first, by `zIndex`.
+- `cursor` shows while a mouse or pen is over the node: the canvas's `style.cursor` is set, and given back when the signal aborts.
+- The hit test is the module's, as a value (`HitTest`: `start`, `into`, `contains`, `point`): island's tests a point, a 3D module would test a ray. line walks the tree; the module says where a node is and what its shape covers. `view` maps a point of the canvas to the scene (island's `mapPosition(renderer)`).
+- Input is read where Pixi's EventSystem reads it: presses, entering and leaving on the canvas, moves on the whole document (a drag goes on off the canvas), releases on the whole window (one off the canvas is `pointerupoutside`). While `events` runs, the canvas takes touches itself (`touch-action: none`) instead of scrolling the page.
+- A handler that throws is reported (`reportError`), and the next one still runs.
+
 ## In a worker
 
 All of line runs in a worker except `loadVideo`. The ticker uses the worker's own `requestAnimationFrame`.
+
+Events work with a scene in a worker, with the same scene code. The page forwards its canvas's input as plain messages, and the worker runs the same `events` fed by them; the cursor the worker asks for comes back the same way:
+
+```ts
+// page
+const offscreen = canvas.transferControlToOffscreen()
+worker.postMessage({ canvas: offscreen }, [offscreen])
+forwardEvents(canvas, worker, { signal })
+
+// worker
+events(pointerMessages(self), stage, {
+  signal,
+  view: mapPosition(view),
+  hitTest,
+})
+```
+
+The messages are `{ type: 'line:pointer', input }` and `{ type: 'line:cursor', cursor }`; your own `onmessage` sees them too, so skip the `line:` ones. `preventDefault()` in a worker comes too late to stop the browser.
+
+## Known limits
+
+- **Differences from Pixi's events:** `pointerenter` goes only to the nodes newly entered, as in the DOM; every release forgets the press, wherever it lands; inverse masks and whole mask groups count in the hit test; each dispatch makes a fresh event; `wheel` isn't passive, so `preventDefault()` stops the page scrolling; nothing calls `preventDefault()` on `pointerdown` by itself; with no node's `cursor`, the canvas's own CSS cursor shows; a global move over nothing has `target: null`; a throwing handler is reported and the next one still runs.
+- **Not included:** `contextmenu`, `pointercancel` and `touchcancel`, and the events' `client`, `page` and `movement` fields.
+- **Provisional names:** the types `EventMode`, `HitArea`, `HitTest` (`start`, `into`, `contains`, `point`), `ListenerKey`, `Listeners`, `SceneEvent`, `SceneEventType`, `GlobalMoveType`, `PointerInput`, `PointerSource` (`listen`, `cursor`), `ViewMap`, `EventsOptions` and `MessageEnd`; the messages `line:pointer` and `line:cursor`; the capture keys (`pointertapcapture`); and the pieces `line/events` and `line/forward-events`.
 
 ## Why it works this way
 
@@ -115,4 +170,6 @@ All of line runs in a worker except `loadVideo`. The ticker uses the worker's ow
 - **Flat fields: `x`, `scaleX`, `originX`.** 3D adds `z`, `scaleZ`, `originZ` beside them, so line never has to tell 2D from 3D. `rotation` turns about Z in both, so 2D has no duplicate field. Degrees go through `radians()`, a visible call, not an `angle` alias that would be a second name for the same value.
 - **Fields shared now if 3D would use them too.** `alpha`, `blendMode`, `mask`, `filters` and `zIndex` live here so a 3D node gets per-object effects with the same words. In Three.js, opacity, blending and stencil live on the material, never inherited, and per-object post-processing needs layers and two composers.
 - **The ticker is a loop you write in.** A frame's work is a function in order: move, then draw. Nothing renders by itself, so what happens in a frame is in sight. Another clock arrives as a value, so tests and fixed steps need no special mode.
+- **Handlers live in sight, on the node.** `listeners` is a field you can read, so what a node answers to is never in a hidden registry; a signal removes a handler, as everywhere in Nexo. Nodes stay plain data, not `EventTarget`s.
+- **The hit test arrives as a value.** line knows the tree and the rules; each module knows its shapes. A 3D module gives a ray test, and `events` doesn't change.
 - **The cache is a value, not a global.** You choose what shares a cache and when it ends. Aborting it frees its images in a visible call, never in a destructor.

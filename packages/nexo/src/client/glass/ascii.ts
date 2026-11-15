@@ -1,20 +1,20 @@
-import type { Filter, FilterPlan } from '../line/nodes'
-import { channels } from './channels'
+import type { ColorSource, Filter, FilterPlan } from '../line/nodes'
+import { rgb } from '../color/css'
 import { filterBase, type FilterOptions } from './filter'
 
 /** The picture drawn as text characters, as pixi-filters' `AsciiFilter`: change any field whenever you like. */
 export interface AsciiFilter extends Filter {
   /** Each character's cell, in the filter's pixels: 8 by default. */
   size: number
-  /** The characters' colour with `replaceColor`, `0xRRGGBB` or CSS: white by default. */
-  color: number | string
+  /** The characters' colour with `replaceColor`, any `ColorSource`: white by default. */
+  color: ColorSource
   /** Draw the characters in `color` instead of the picture's own colours. */
   replaceColor: boolean
 }
 
 export interface AsciiOptions extends FilterOptions {
   readonly size?: number
-  readonly color?: number | string
+  readonly color?: ColorSource
   /** Without it, giving a `color` turns it on, as in Pixi. */
   readonly replaceColor?: boolean
 }
@@ -41,7 +41,7 @@ export function ascii(options: AsciiOptions = {}): AsciiFilter {
 function make(terminal: AsciiFilter): FilterPlan {
   const uniforms = {
     uSize: terminal.size,
-    uColor: channels(terminal.color),
+    uColor: rgb(terminal.color, 'glass'),
     uReplaceColor: terminal.replaceColor ? 1 : 0,
   }
   return { passes: [{ fragment: ASCII, uniforms }], padding: 0 }

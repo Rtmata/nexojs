@@ -1,14 +1,14 @@
-import type { Filter, FilterPlan } from '../line/nodes'
+import type { ColorSource, Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
 import { kawasePasses, kernelsOf, pairOf } from './kawase-blur'
-import { channels } from './channels'
+import { rgb } from '../color/css'
 
 /** A soft shadow, as pixi-filters' `DropShadowFilter`: change any field whenever you like. */
 export interface DropShadowFilter extends Filter {
   /** Where the shadow falls from the node, `[x, y]` in the filter's pixels, y down: `[4, 4]` by default. */
   offset: [number, number]
-  /** The shadow's colour: `0xRRGGBB` or a CSS colour. Black (0) by default. */
-  color: number | string
+  /** The shadow's colour: any `ColorSource` (its own alpha left out: `alpha` is the filter's). Black (0) by default. */
+  color: ColorSource
   /** How dark the shadow is, 0 to 1: 0.5 by default. */
   alpha: number
   /** The shadow alone, without the node: false by default. */
@@ -25,7 +25,7 @@ export interface DropShadowFilter extends Filter {
 
 export interface DropShadowOptions extends FilterOptions {
   readonly offset?: readonly [number, number]
-  readonly color?: number | string
+  readonly color?: ColorSource
   readonly alpha?: number
   readonly shadowOnly?: boolean
   readonly blur?: number
@@ -74,7 +74,7 @@ function make(shadow: DropShadowFilter): FilterPlan {
   const [x, y] = shadow.offset
   const uniforms = {
     uOffset: [x, y],
-    uColor: channels(shadow.color),
+    uColor: rgb(shadow.color, 'glass'),
     uAlpha: shadow.alpha,
   }
   const passes = [

@@ -1,20 +1,25 @@
-import type { Filter, FilterPlan, TextureLike } from '../line/nodes'
-import { channels } from './channels'
+import type {
+  ColorSource,
+  Filter,
+  FilterPlan,
+  TextureLike,
+} from '../line/nodes'
+import { rgb } from '../color/css'
 import { filterBase, type FilterOptions } from './filter'
 
 /** The node lit by a lightmap, as pixi-filters' `SimpleLightmapFilter`: change any field whenever you like. */
 export interface SimpleLightmapFilter extends Filter {
   /** The light: a texture stretched over the filtered area, its colours added to the ambient light. */
   lightMap: TextureLike
-  /** The ambient light's colour, a CSS colour or `0xRRGGBB`: black (`0x000000`, none) by default. */
-  color: number | string
+  /** The ambient light's colour, any `ColorSource` (its own alpha left out: `alpha` is the filter's): black (`0x000000`, none) by default. */
+  color: ColorSource
   /** How strong the ambient light is, 0 to 1: 1 by default. */
   alpha: number
 }
 
 export interface SimpleLightmapOptions extends FilterOptions {
   readonly lightMap: TextureLike
-  readonly color?: number | string
+  readonly color?: ColorSource
   readonly alpha?: number
 }
 
@@ -38,7 +43,7 @@ export function simpleLightmap(
 
 /** One pass, the lightmap as a sampler; no padding, as Pixi's. */
 function make(night: SimpleLightmapFilter): FilterPlan {
-  const uniforms = { uColor: channels(night.color), uAlpha: night.alpha }
+  const uniforms = { uColor: rgb(night.color, 'glass'), uAlpha: night.alpha }
   const samplers = { uMapTexture: night.lightMap }
   return { passes: [{ fragment: LIGHTMAP, uniforms, samplers }], padding: 0 }
 }

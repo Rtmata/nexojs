@@ -7,6 +7,7 @@ import type {
 import type { PixelGrid } from './backend'
 import { areaOf, grown } from './filter-area'
 import {
+  antialiasOf,
   paddingOf,
   plansOf,
   resolved,
@@ -117,7 +118,8 @@ function drawFiltered(
   soft: SoftMask | null,
 ): void {
   const [backend, pool] = [view.backend, poolOf(view)]
-  const room = { size: job.size, antialias: filters.some((f) => f.antialias) }
+  const surface = backend.surfaceAntialias(view.gpu)
+  const room = { size: job.size, antialias: antialiasOf(filters, surface) }
   const content = drawnInto(view, room, (lent) => {
     if (view.grid) view.grid = gridIn(view.grid, job, lent)
     inside(view, placed(job, lent), 'normal')
@@ -182,7 +184,7 @@ function withSamplers(
 
 /**
  * The node drawn alone into a borrowed, cleared target, its own masks
- * starting over. Antialiased when one of its filters asks: drawn
+ * starting over. Antialiased when its filters are (`antialiasOf`): drawn
  * multisampled, then resolved so the passes read smooth edges.
  */
 function drawnInto(
@@ -198,7 +200,7 @@ function drawnInto(
   Object.assign(view, { target: content, level: 0, inverted: 0, active: null })
   draw(content)
   drawActive(view)
-  if (antialias) view.backend.resolve(view.gpu, content)
+  if (antialias) view.backend.resolveSamples(view.gpu, content)
   Object.assign(view, { target, level, inverted, grid, active: null })
   return content
 }

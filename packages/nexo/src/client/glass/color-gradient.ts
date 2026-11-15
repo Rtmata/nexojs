@@ -1,11 +1,11 @@
-import type { Filter, FilterPlan } from '../line/nodes'
-import { channels } from './channels'
+import type { ColorSource, Filter, FilterPlan } from '../line/nodes'
+import { rgb } from '../color/css'
 import { filterBase, type FilterOptions } from './filter'
 
 /** One colour of a gradient, as pixi-filters' `ColorStop`: where it is (0 to 1), which colour, how opaque. */
 export interface ColorStop {
   readonly offset: number
-  readonly color: number | string
+  readonly color: ColorSource
   readonly alpha: number
 }
 
@@ -79,7 +79,7 @@ const DEFAULT_STOPS: readonly ColorStop[] = [
 function make(sunset: ColorGradientFilter): FilterPlan {
   const stops = sorted(sunset.stops)
   const empty = MAX_STOPS - stops.length
-  const colors = stops.flatMap((stop) => channels(stop.color))
+  const colors = stops.flatMap((stop) => rgb(stop.color, 'glass'))
   const offsets = stops.flatMap((stop) => [stop.offset, stop.alpha, 0, 0])
   const type = TYPES.indexOf(sunset.type)
   const uniforms = {

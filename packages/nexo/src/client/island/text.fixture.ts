@@ -63,6 +63,46 @@ const block = () =>
       outside: pixel(gpu.gl, 150, 110),
     }
   },
+  /**
+   * The same outlined, shadowed text and bitmap text with their colours
+   * written as CSS, as 0xRRGGBB and as arrays: how many pixels differ
+   * from the CSS one, and how many are red at all.
+   */
+  colorForms() {
+    const forms = [
+      { fill: 'red', stroke: 'lime', shadow: 'rgb(0 0 255 / 50%)' },
+      { fill: 0xff0000, stroke: 0x00ff00, shadow: [0, 0, 1, 0.5] as const },
+      {
+        fill: [1, 0, 0] as const,
+        stroke: [0, 1, 0, 1] as const,
+        shadow: [0, 0, 1, 0.5] as const,
+      },
+    ]
+    const drawn = forms.map((form) => {
+      const { gpu, view } = start(120, 80)
+      const stage = group()
+      const effects = {
+        stroke: { color: form.stroke, width: 4 },
+        dropShadow: { color: form.shadow, blur: 0, distance: 6, angle: 0 },
+      }
+      const style = { fontFamily: 'monospace', fontSize: 30, fill: form.fill }
+      add(stage, text('█', { ...style, ...effects, x: 4, y: 4 }), life)
+      add(
+        stage,
+        bitmapText(block(), '█', { fill: form.fill, x: 70, y: 4 }),
+        life,
+      )
+      draw(view, stage)
+      return everyPixel(gpu.gl)
+    })
+    const differing = (a: Uint8Array, b: Uint8Array) =>
+      a.filter((value, i) => value !== b[i]).length
+    const red = drawn[0]!.filter((value, i) => i % 4 === 0 && value > 200)
+    return {
+      differing: drawn.slice(1).map((pixels) => differing(pixels, drawn[0]!)),
+      red: red.length,
+    }
+  },
   /** A signed-distance block drawn at four times its size: solid inside, black outside, a narrow edge. */
   crisp() {
     const { gpu, view } = start(220, 220)

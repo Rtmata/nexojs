@@ -53,13 +53,29 @@ for (const [name, launch, skip] of glEngines) {
     })
 
     test('a filter with antialias smooths the edges drawn into it', async () => {
-      const smooth = await play(page, 'edge', true)
+      const smooth = await play(page, 'edge', { antialias: true })
       if (smooth.samples < 2) {
         console.warn(
           `${name} gives no multisampling here (MAX_SAMPLES ${smooth.samples}): its smooth edge is not checked`,
         )
       } else expect(smooth.grey).toBeGreaterThan(5)
-      expect((await play(page, 'edge', false)).grey).toBe(0) // without it, every pixel is in or out
+      const sharp = { antialias: false, surface: true } // false wins, even on an antialiased surface
+      expect((await play(page, 'edge', sharp)).grey).toBe(0) // every pixel is in or out
+    })
+
+    test("a filter's antialias 'inherit' follows the surface: smooth on an antialiased one, sharp on one that isn't", async () => {
+      const inherit = 'inherit'
+      const smooth = await play(page, 'edge', {
+        antialias: inherit,
+        surface: true,
+      })
+      if (!smooth.surface || smooth.samples < 2) {
+        console.warn(
+          `${name} gives no antialiased surface here (MAX_SAMPLES ${smooth.samples}): its smooth edge is not checked`,
+        )
+      } else expect(smooth.grey).toBeGreaterThan(5)
+      const sharp = await play(page, 'edge', { antialias: inherit })
+      expect([sharp.surface, sharp.grey]).toEqual([false, 0])
     })
 
     test("an antialiased filter's node is still cut by its mask", async () => {

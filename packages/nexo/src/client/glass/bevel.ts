@@ -1,5 +1,5 @@
-import type { Filter, FilterPlan } from '../line/nodes'
-import { channels } from './channels'
+import type { ColorSource, Filter, FilterPlan } from '../line/nodes'
+import { rgb } from '../color/css'
 import { filterBase, type FilterOptions } from './filter'
 
 /** A raised edge, lit on one side and shaded on the other, as pixi-filters' `BevelFilter`. */
@@ -8,12 +8,12 @@ export interface BevelFilter extends Filter {
   rotation: number
   /** How wide the edge is, in the filter's pixels: 2 by default. */
   thickness: number
-  /** The lit edge's colour, `0xRRGGBB` or CSS: white by default. */
-  lightColor: number | string
+  /** The lit edge's colour, any `ColorSource`: white by default. */
+  lightColor: ColorSource
   /** How strong the lit edge is, 0 to 1: 0.7 by default. */
   lightAlpha: number
-  /** The shaded edge's colour, `0xRRGGBB` or CSS: black by default. */
-  shadowColor: number | string
+  /** The shaded edge's colour, any `ColorSource`: black by default. */
+  shadowColor: ColorSource
   /** How strong the shaded edge is, 0 to 1: 0.7 by default. */
   shadowAlpha: number
 }
@@ -21,9 +21,9 @@ export interface BevelFilter extends Filter {
 export interface BevelOptions extends FilterOptions {
   readonly rotation?: number
   readonly thickness?: number
-  readonly lightColor?: number | string
+  readonly lightColor?: ColorSource
   readonly lightAlpha?: number
-  readonly shadowColor?: number | string
+  readonly shadowColor?: ColorSource
   readonly shadowAlpha?: number
 }
 
@@ -55,9 +55,9 @@ function make(button: BevelFilter): FilterPlan {
       button.thickness * Math.cos(button.rotation),
       button.thickness * Math.sin(button.rotation),
     ],
-    uLightColor: channels(button.lightColor),
+    uLightColor: rgb(button.lightColor, 'glass'),
     uLightAlpha: button.lightAlpha,
-    uShadowColor: channels(button.shadowColor),
+    uShadowColor: rgb(button.shadowColor, 'glass'),
     uShadowAlpha: button.shadowAlpha,
   }
   return { passes: [{ fragment: BEVEL, uniforms }], padding: 1 }

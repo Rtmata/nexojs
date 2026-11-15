@@ -11,7 +11,7 @@ import {
   removeParticle,
   renderer,
   sprite,
-  update,
+  updateParticles,
 } from './index'
 import { local } from './matrix'
 import { particleCorners } from './particles-draw'
@@ -83,7 +83,7 @@ const strip = (gpu: any) =>
   tinted() {
     const { gpu, view } = start()
     const sparks = particles(white(gpu), { capacity: 1, alpha: 0.5 })
-    addParticle(sparks, { scaleX: 20, scaleY: 20, tint: 0x00ff00, alpha: 0.5 })
+    addParticle(sparks, { scaleX: 20, scaleY: 20, tint: 'lime', alpha: 0.5 }) // a CSS colour: 0x00ff00
     const stage = group()
     add(stage, sparks, life)
     draw(view, stage)
@@ -241,7 +241,7 @@ const strip = (gpu: any) =>
     }
     return { differing, lit }
   },
-  /** A tint changed in place: not shown while color isn't dynamic, shown after update. */
+  /** A tint changed in place: not shown while color isn't dynamic, shown after updateParticles. */
   staticAfterUpdate() {
     const { gpu, view } = start()
     const sparks = particles(white(gpu), { capacity: 1 })
@@ -254,7 +254,7 @@ const strip = (gpu: any) =>
     clear(gpu, [0, 0, 0, 1])
     draw(view, stage)
     const unchanged = pixel(gpu.gl, 10, 10)
-    update(sparks)
+    updateParticles(sparks)
     clear(gpu, [0, 0, 0, 1])
     draw(view, stage)
     return { unchanged, updated: pixel(gpu.gl, 10, 10) }

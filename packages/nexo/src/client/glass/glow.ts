@@ -1,6 +1,6 @@
-import type { Filter, FilterPlan } from '../line/nodes'
+import type { ColorSource, Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
-import { channels } from './channels'
+import { rgb } from '../color/css'
 
 /** A glow around the node's edges, as pixi-filters' `GlowFilter`: change any field whenever you like. */
 export interface GlowFilter extends Filter {
@@ -10,8 +10,8 @@ export interface GlowFilter extends Filter {
   outerStrength: number
   /** How strong it is inside, from the edge in: 0 by default. */
   innerStrength: number
-  /** The glow's colour: `0xRRGGBB` or a CSS colour. White (0xffffff) by default. */
-  color: number | string
+  /** The glow's colour: any `ColorSource`. White (0xffffff) by default. */
+  color: ColorSource
   /** How see-through the glow is, 0 to 1: 1 by default. */
   alpha: number
   /** 0 to 1: higher reads more directions around each pixel, smoother and slower. 0.1 by default. */
@@ -24,7 +24,7 @@ export interface GlowOptions extends FilterOptions {
   readonly distance?: number
   readonly outerStrength?: number
   readonly innerStrength?: number
-  readonly color?: number | string
+  readonly color?: ColorSource
   readonly alpha?: number
   readonly quality?: number
   readonly knockout?: boolean
@@ -61,7 +61,7 @@ export function glow(options: GlowOptions = {}): GlowFilter {
 function make(halo: GlowFilter): FilterPlan {
   const uniforms = {
     uStrength: [halo.innerStrength, halo.outerStrength],
-    uColor: channels(halo.color),
+    uColor: rgb(halo.color, 'glass'),
     uAlpha: halo.alpha,
     uKnockout: halo.knockout ? 1 : 0,
   }

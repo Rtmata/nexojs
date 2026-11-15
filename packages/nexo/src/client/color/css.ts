@@ -1,12 +1,15 @@
 /**
- * CSS colours read by the browser itself, for the graphics modules
- * (island's text, glass's colour adjustments). Internal: not a module.
+ * Colours as the graphics modules take them (line's `ColorSource`: a
+ * number, a CSS colour, an array), read into four numbers. CSS colours
+ * are read by the browser itself. Internal: not a module.
  */
 
-/** Red, green, blue, alpha, 0 to 1. */
-export type Rgba = [number, number, number, number]
+import type { ColorSource } from '../line/nodes'
 
-/** Colours read once each: a bitmap text's fill is read every frame. */
+/** Red, green, blue, alpha, 0 to 1. */
+export type Rgba = readonly [number, number, number, number]
+
+/** CSS colours read once each: a bitmap text's fill and a filter's colour are read every frame. */
 const read = new Map<string, Rgba>()
 
 type Probe = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D
@@ -14,34 +17,69 @@ type Probe = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D
 let probe: Probe | undefined
 
 /**
- * A CSS colour (`'#e63946'`, `'rgb(0 0 0 / 50%)'`, `'white'`) premultiplied
- * by its alpha, as the GPU takes it. A text that isn't a colour throws,
- * naming it and `owner` (the module asking).
+ * A colour as it is, not premultiplied: `0xRRGGBB` (opaque), a CSS
+ * colour (`'tomato'`, `'#ff6347'`, `'rgb(255 99 71 / 50%)'`) or
+ * `[r, g, b, a?]` from 0 to 1 (alpha 1 when left out). Anything else
+ * throws, naming it and `owner` (the module asking).
+ *
+ *   straight(0xff0000, 'island') // [1, 0, 0, 1]
+ *   straight('rgb(0 0 255 / 50%)', 'island') // [0, 0, 1, 0.5…]
+ *   straight([1, 0, 0], 'island') // [1, 0, 0, 1]
  */
-export function premultiplied(css: string, owner: string): Rgba {
-  const [r, g, b, a] = straight(css, owner)
+export function straight(color: ColorSource, owner: string): Rgba {
+  if (typeof color === 'string') return read.get(color) ?? readCss(color, owner)
+  if (typeof color === 'number') {
+    if (!Number.isInteger(color) || color < 0 || color > 0xffffff)
+      throw notAColor(String(color), owner)
+    const [r, g, b] = [(color >> 16) & 255, (color >> 8) & 255, color & 255]
+    return [r / 255, g / 255, b / 255, 1]
+  }
+  const fits = color.length === 3 || color.length === 4
+  if (!fits || !color.every((c) => c >= 0 && c <= 1))
+    throw notAColor(`[${color.join(', ')}]`, owner)
+  return [color[0], color[1], color[2], color[3] ?? 1]
+}
+
+/**
+ * A colour premultiplied by its alpha, as the GPU takes it: half-
+ * transparent red, `'rgb(255 0 0 / 50%)'` or `[1, 0, 0, 0.5]`, is
+ * `[0.5, 0, 0, 0.5]`.
+ *
+ *   premultiplied([1, 0, 0, 0.5], 'island') // [0.5, 0, 0, 0.5]
+ */
+export function premultiplied(color: ColorSource, owner: string): Rgba {
+  const [r, g, b, a] = straight(color, owner)
   return [r * a, g * a, b * a, a]
 }
 
-/** A CSS colour as it is, not premultiplied. */
-export function straight(css: string, owner: string): Rgba {
-  const known = read.get(css)
-  if (known) return known
-  const made = painted(css, owner)
-  read.set(css, made)
-  return made
+/**
+ * Red, green and blue, 0 to 1, without the colour's own alpha: for the
+ * places that keep an alpha of their own beside a colour, as Pixi's
+ * (a filter's `alpha`, a particle's).
+ *
+ *   rgb('white', 'glass') // [1, 1, 1]
+ */
+export function rgb(
+  color: ColorSource,
+  owner: string,
+): [number, number, number] {
+  const [r, g, b] = straight(color, owner)
+  return [r, g, b]
 }
 
-/** The browser paints one pixel in `css`; a text it can't read leaves the marker colour. */
-function painted(css: string, owner: string): Rgba {
+/** The browser paints one pixel in `css`, kept for the next read; a text it can't read leaves the marker colour. */
+function readCss(css: string, owner: string): Rgba {
   const ctx = (probe ??= onePixel())
   ctx.clearRect(0, 0, 1, 1)
   ctx.fillStyle = MARKER
   ctx.fillStyle = css
-  if (ctx.fillStyle === MARKER && !isMarker(css)) throw notAColor(css, owner)
+  if (ctx.fillStyle === MARKER && !isMarker(css))
+    throw notAColor(`"${css}"`, owner)
   ctx.fillRect(0, 0, 1, 1)
   const data = ctx.getImageData(0, 0, 1, 1).data
-  return [...data].map((c) => c / 255) as Rgba
+  const made = [...data].map((c) => c / 255) as unknown as Rgba
+  read.set(css, made)
+  return made
 }
 
 /** A 1 × 1 canvas: offscreen where the browser has it (a worker too), else one of the page. */
@@ -58,8 +96,8 @@ const MARKER = '#010203'
 
 const isMarker = (css: string) => css.trim().toLowerCase() === MARKER
 
-function notAColor(css: string, owner: string): Error {
+function notAColor(shown: string, owner: string): Error {
   return new Error(
-    `${owner}: "${css}" is not a CSS colour; write one such as '#e63946' or 'white'`,
+    `${owner}: ${shown} is not a colour; write 0xRRGGBB (0xff6347), a CSS colour ('tomato', '#ff6347') or [r, g, b, a] from 0 to 1`,
   )
 }

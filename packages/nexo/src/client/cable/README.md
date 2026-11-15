@@ -53,7 +53,8 @@ cable imports no other module's code; it takes a few types from line (`FilterPla
 - What it returns is plain data: `{ gl, surface, signal }`. `gl` is the platform's own context, for whatever cable doesn't wrap.
 - **Colours are premultiplied everywhere.** Textures are uploaded so, and blending is `source + destination × (1 − source alpha)`, so transparent edges never show a dark fringe. A half-transparent red is `[0.5, 0, 0, 0.5]`.
 - Without WebGL2 it throws, saying so; the page's HTML is what stays.
-- `fitCanvas(canvas, { signal })` keeps the canvas's buffer at its CSS size × `devicePixelRatio`, rounded, as Pixi does, after resizes, zoom and moves to another monitor. Size the canvas with CSS; read `canvas.width` for its pixels. Page only.
+- `surfaceAntialias(gpu)` says whether the surface really got `antialias` (what its context reports): island's filters that `inherit` follow it.
+- `fitCanvas(canvas, { signal, renderer, worker })` keeps the canvas's buffer at its CSS size × `devicePixelRatio`, rounded, as Pixi does, after resizes, zoom and moves to another monitor. Size the canvas with CSS; read `canvas.width` for its pixels. With `renderer` (island's, or anything with a `resolution` field), its `resolution` follows `devicePixelRatio` too. Page only; for a canvas handed to a worker, see below.
 
 ## Drawing one call at a time
 
@@ -87,7 +88,7 @@ cable imports no other module's code; it takes a few types from line (`FilterPla
 
 ## Framebuffers and passes
 
-- `framebuffer(gpu, size, { scaleMode, antialias, signal })` is a texture to draw into instead of the surface, then read like any other. With `antialias`, draws go to a multisampled twin, and `resolve(gpu, target)` turns them into the texture before it is read.
+- `framebuffer(gpu, size, { scaleMode, antialias, signal })` is a texture to draw into instead of the surface, then read like any other. With `antialias`, draws go to a multisampled twin, and `resolveSamples(gpu, target)` turns them into the texture before it is read.
 - `pass(gpu, { fragment, vertex, input, filterInput, target, area, uniforms, samplers })` draws a texture through a fragment shader written as Pixi writes one: it reads `uTexture` at `vTextureCoord` and writes `finalColor`, and gets Pixi's `uInputSize`, `uInputPixel`, `uInputClamp`, `uOutputFrame`, `uOutputTexture`. The reserved samplers `uTexture`, `uFilterInput` and `uBackTexture` are bound only when the shader declares them; any other sampler or uniform it lacks throws.
 - `pool(gpu, { signal })`, `borrow(pool, size, { antialias })` and `giveBack(pool, target)` lend framebuffers, each side the next power of two (as Pixi's `TexturePool`), so a filter doesn't make new ones every frame.
 - `applyFilters(gpu, plans, { input, target, pool, area })` runs every pass of every filter's plan, each reading what the last one drew. Every pass of a plan can also read what that filter received, before its first pass, as `uFilterInput` (provisional name): a bloom adds the node back over its blur.
@@ -98,7 +99,7 @@ cable imports no other module's code; it takes a few types from line (`FilterPla
 
 ## In a worker
 
-cable runs on an `OffscreenCanvas` the page hands over, and so do line's `loadImage` and `ticker`, island's scenes and glass's filters. `fitCanvas` needs the page: the page measures the canvas and posts the size, and the worker sets the `OffscreenCanvas`'s `width` and `height`.
+cable runs on an `OffscreenCanvas` the page hands over, and so do line's `loadImage` and `ticker`, island's scenes and glass's filters. `fitCanvas` needs the page: `fitCanvas(canvas, { signal, worker })` measures the canvas there and posts `{ type: 'cable:size', width, height, resolution }` to the worker, where `followSize(gpu, { signal, renderer })` sets the `OffscreenCanvas`'s `width` and `height` and the renderer's `resolution`. Your own `onmessage` sees those messages too: skip the `cable:` ones.
 
 ```ts
 // page.ts
@@ -106,9 +107,8 @@ const offscreen = canvas.transferControlToOffscreen()
 const worker = new Worker(new URL('./scene.ts', import.meta.url), {
   type: 'module',
 })
-worker.postMessage({ canvas: offscreen, resolution: devicePixelRatio }, [
-  offscreen,
-])
+worker.postMessage({ canvas: offscreen }, [offscreen])
+cable.fitCanvas(canvas, { signal, worker })
 
 // scene.ts, the worker
 import * as cable from '@nexoamigos/nexo/cable'
@@ -116,13 +116,11 @@ import { ticker } from '@nexoamigos/nexo/line'
 import { draw, group, renderer } from '@nexoamigos/nexo/island'
 
 self.onmessage = ({ data }) => {
+  if (!data.canvas) return // fitCanvas's own messages, read by followSize
   const { signal } = new AbortController()
   const gpu = cable.cable(data.canvas, { signal })
-  const view = renderer(gpu, {
-    signal,
-    backend: cable,
-    resolution: data.resolution,
-  })
+  const view = renderer(gpu, { signal, backend: cable })
+  cable.followSize(gpu, { signal, renderer: view })
   const stage = group()
   ticker(() => draw(view, stage), { signal })
 }
@@ -133,7 +131,7 @@ WebKit on Linux (and Safari before 17) gives a worker's `OffscreenCanvas` no Web
 ## Known limits
 
 - WebGL2 only. There is no Canvas 2D fallback and no WebGPU backend yet; WebGPU is planned when Linux and WebKitGTK ship it by default.
-- Provisional names, not yet approved: `resolve`, `Framebuffer.multisampled` and the `antialias` option of `framebuffer` and `borrow`; `MASK_FRAGMENT` and the `cable/mask` piece; `particleBuffers`, `drawParticles`, `ParticleBuffers`, `DrawParticlesOptions`, `ParticleColumn(s)` and the `cable/particles` piece.
+- Provisional names, not yet approved: `Framebuffer.multisampled` and the `antialias` option of `framebuffer` and `borrow`; `MASK_FRAGMENT` and the `cable/mask` piece; `particleBuffers`, `drawParticles`, `ParticleBuffers`, `DrawParticlesOptions`, `ParticleColumn(s)` and the `cable/particles` piece; `surfaceAntialias`, and the `cable:size` message of `fitCanvas` and `followSize`.
 - `uFilterInput` is read at `vTextureCoord`, so it is meant to be the size of the pass's input: island always lends them so; calling `applyFilters` yourself with an `input` of another size than the pool lends makes later passes read it misplaced.
 
 ## Why it works this way

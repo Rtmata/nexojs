@@ -159,3 +159,18 @@ test('erase empties the node, and a change makes new triangles', () => {
   lineTo(g, 0, 0)
   expect(g.path).toHaveLength(1)
 })
+
+test('fill and stroke take a colour in any form and keep it premultiplied; a wrong one keeps the path', () => {
+  const g = graphics()
+  rect(g, 0, 0, 10, 10)
+  fill(g, [1, 0, 0, 0.5])
+  rect(g, 0, 0, 10, 10)
+  stroke(g, { width: 2, color: 0x00ff00 })
+  expect(g.drawn.map((d) => d.color)).toEqual([
+    [0.5, 0, 0, 0.5],
+    [0, 1, 0, 1],
+  ])
+  rect(g, 0, 0, 10, 10)
+  expect(() => fill(g, [2, 0, 0])).toThrow('island: [2, 0, 0] is not a colour')
+  expect(g.path).toHaveLength(5) // still there to fill
+})

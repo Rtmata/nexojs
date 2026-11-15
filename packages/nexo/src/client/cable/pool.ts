@@ -38,7 +38,7 @@ export function pool(
  * next power of two, or the surface's when that is smaller and enough.
  * So few sizes are ever made. What is in it is whatever was drawn last:
  * clear it. When the surface changes size, the ones waiting are freed.
- * `antialias` lends an antialiased one (`resolve` it before reading),
+ * `antialias` lends an antialiased one (`resolveSamples` it before reading),
  * kept apart from the others.
  *
  *   const pass = borrow(spare, { width: 300, height: 200 }) // 512 × 256

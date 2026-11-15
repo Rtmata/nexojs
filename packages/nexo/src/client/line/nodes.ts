@@ -20,6 +20,24 @@ export interface Rect {
   readonly height: number
 }
 
+/**
+ * A colour, in every module that takes one, as Pixi's `ColorSource`:
+ * `0xRRGGBB` (opaque), a CSS colour (`'tomato'`, `'#ff6347'`,
+ * `'rgb(255 99 71 / 50%)'`), or red, green, blue and an optional alpha
+ * from 0 to 1 (`[1, 0.39, 0.28, 0.5]`), not premultiplied: the modules
+ * premultiply it themselves. Where a colour has an alpha of its own beside
+ * it (a filter's, a particle's), the colour's alpha is left out, as Pixi's.
+ *
+ *   fill(g, 'tomato')
+ *   fill(g, 0xff6347)
+ *   fill(g, [1, 0.39, 0.28, 0.5])
+ */
+export type ColorSource =
+  | number
+  | string
+  | readonly [number, number, number]
+  | readonly [number, number, number, number]
+
 /** A rectangle of a texture: `[x, y, width, height]` in the texture's pixels. */
 export type Frame = readonly [number, number, number, number]
 
@@ -168,10 +186,12 @@ export interface Filter<T extends TextureLike = TextureLike> {
   blendMode: BlendMode
   /**
    * Smooths the edges drawn into the filter's texture, multisampled as
-   * the surface's own `antialias`: one of a node's filters asking is
-   * enough. Off by default: pixel art stays sharp, and it costs memory.
+   * the surface's own `antialias`. `inherit` (the default) follows the
+   * surface, so pixel art on a sharp one stays sharp. As in Pixi, a
+   * node's picture is antialiased unless one of its enabled filters
+   * says `false` (or `inherit`s a sharp surface).
    */
-  antialias: boolean
+  antialias: boolean | 'inherit'
   /** Only the part on the screen (or framebuffer) is filtered. */
   clipToViewport: boolean
   /** The shader also gets what is already drawn below the node, as `uBackTexture`. */

@@ -1,24 +1,26 @@
+import { straight } from '../color/css'
+import type { ColorSource } from '../line/nodes'
 import { alignedX, wrapLines } from './lines'
 import { COMMON, type Common } from './nodes'
 
-/** How a `text` looks: Pixi's `TextStyle` names; colours are CSS colours, since the browser draws it. */
+/** How a `text` looks: Pixi's `TextStyle` names; colours are any `ColorSource`, as everywhere. */
 export interface TextStyle {
   fontFamily: string
   /** In CSS pixels. */
   fontSize: number
   fontWeight: string | number
-  /** A CSS colour: `'#e63946'`, `'white'`. */
-  fill: string
+  /** `'#e63946'`, `'white'`, `0xe63946`, `[0.9, 0.22, 0.27]`. */
+  fill: ColorSource
   align: 'left' | 'center' | 'right'
   /** Wraps lines at `wordWrapWidth`. */
   wordWrap: boolean
   wordWrapWidth: number
   /** In CSS pixels; 0 is the font's own. */
   lineHeight: number
-  stroke: { color: string; width: number } | null
+  stroke: { color: ColorSource; width: number } | null
   /** `distance` in CSS pixels along `angle` (radians). */
   dropShadow: {
-    color: string
+    color: ColorSource
     blur: number
     distance: number
     angle: number
@@ -172,7 +174,7 @@ function prepare(ctx: Context2d, style: TextStyle, resolution: number): void {
   ctx.scale(resolution, resolution)
   Object.assign(ctx, {
     font: fontOf(style),
-    fillStyle: style.fill,
+    fillStyle: canvasColor(style.fill),
     textBaseline: 'alphabetic',
   })
   if (style.stroke) outline(ctx, style.stroke)
@@ -184,7 +186,7 @@ function outline(
   stroke: NonNullable<TextStyle['stroke']>,
 ): void {
   Object.assign(ctx, {
-    strokeStyle: stroke.color,
+    strokeStyle: canvasColor(stroke.color),
     lineWidth: stroke.width,
     lineJoin: 'round',
   })
@@ -196,10 +198,17 @@ function shadow(
   s: NonNullable<TextStyle['dropShadow']>,
   resolution: number,
 ): void {
-  ctx.shadowColor = s.color
+  ctx.shadowColor = canvasColor(s.color)
   ctx.shadowBlur = s.blur * resolution
   ctx.shadowOffsetX = Math.cos(s.angle) * s.distance * resolution
   ctx.shadowOffsetY = Math.sin(s.angle) * s.distance * resolution
+}
+
+/** A colour as the canvas takes it: a CSS colour as written, a number or an array as `rgb()`; anything else throws. */
+function canvasColor(color: ColorSource): string {
+  const [r, g, b, a] = straight(color, 'island')
+  if (typeof color === 'string') return color
+  return `rgb(${r * 255} ${g * 255} ${b * 255} / ${a})`
 }
 
 export type Context2d =

@@ -2,6 +2,7 @@
 export type {
   AdvancedBlendMode,
   BlendMode,
+  ColorSource,
   Common,
   Filter,
   FilterPass,

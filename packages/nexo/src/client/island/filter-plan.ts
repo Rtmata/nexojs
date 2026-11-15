@@ -43,6 +43,21 @@ export function scaleOf(filters: readonly Filter[], resolution: number) {
   return asked.length > 0 ? Math.min(...asked) / resolution : 1
 }
 
+/**
+ * Whether a node's filters draw it antialiased, as Pixi decides: yes,
+ * unless one says `false`, or says `inherit` on a `surface` that isn't.
+ * No filters (only an advanced blend mode or a soft mask): no, as Pixi's
+ * own filters for those are off.
+ *
+ *   antialiasOf([glow, blur], true) // both inherit: true on an antialiased surface
+ */
+export function antialiasOf(filters: readonly Filter[], surface: boolean) {
+  if (filters.length === 0) return false
+  return filters.every((f) =>
+    f.antialias === 'inherit' ? surface : f.antialias,
+  )
+}
+
 /** The area's size at `scale`, in whole pixels. */
 export function scaledSize({ width, height }: Rect, scale: number): Size {
   return { width: Math.ceil(width * scale), height: Math.ceil(height * scale) }

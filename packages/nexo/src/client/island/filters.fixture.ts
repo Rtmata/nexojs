@@ -16,10 +16,11 @@ import {
 
 const life = { signal: new AbortController().signal }
 
-function start(width = 20, height = 20) {
+function start(width = 20, height = 20, antialias = false) {
   const canvas = document.createElement('canvas')
   Object.assign(canvas, { width, height })
-  const gpu = cable.cable(canvas, { signal: new AbortController().signal })
+  const signal = new AbortController().signal
+  const gpu = cable.cable(canvas, { signal, antialias })
   clear(gpu, [0, 0, 0, 1])
   return { gpu, view: renderer(gpu, { ...life, backend: cable }) }
 }
@@ -89,11 +90,19 @@ const red = (gpu: any, fields = {}) =>
   },
   /**
    * A white triangle's slanted edge on black, through a passthrough
-   * filter: how many pixels are grey (between black and white), and how
-   * many samples a pixel can have here (0 or 1: no multisampling).
+   * filter (its `antialias` as given, on a surface antialiased or not):
+   * how many pixels are grey (between black and white), how many samples
+   * a pixel can have here (0 or 1: no multisampling), and whether the
+   * surface really is antialiased.
    */
-  edge(antialias: boolean) {
-    const { gpu, view } = start()
+  edge({
+    antialias,
+    surface = false,
+  }: {
+    antialias: boolean | 'inherit'
+    surface?: boolean
+  }) {
+    const { gpu, view } = start(20, 20, surface)
     const slope = graphics({ filters: [passthrough({ antialias })] })
     poly(slope, [0, 0, 20, 0, 0, 13])
     fill(slope, [1, 1, 1, 1])
@@ -102,7 +111,8 @@ const red = (gpu: any, fields = {}) =>
     gpu.gl.readPixels(0, 0, 20, 20, gpu.gl.RGBA, gpu.gl.UNSIGNED_BYTE, all)
     const reds = all.filter((_, i) => i % 4 === 0)
     const grey = reds.filter((red) => red > 20 && red < 235).length
-    return { grey, samples: gpu.gl.getParameter(gpu.gl.MAX_SAMPLES) }
+    const samples = gpu.gl.getParameter(gpu.gl.MAX_SAMPLES)
+    return { grey, samples, surface: cable.surfaceAntialias(gpu) }
   },
   /** A mask cuts the filtered node: the left half shows, inverted. */
   masked(antialias = false) {

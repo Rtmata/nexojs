@@ -89,12 +89,11 @@ export function drawBitmapText(
     view.backend.addQuad(batch, atlas, quad(glyph))
 }
 
-type Color = [number, number, number, number]
-
 /** A glyph's quad: moved by the anchor, through the world, in the fill times alpha. */
 function glyphQuad(node: BitmapText, world: Matrix, alpha: number) {
   const [dx, dy] = [node.anchor[0] * node.width, node.anchor[1] * node.height]
-  const tint = premultiplied(node.fill, 'island').map((c) => c * alpha) as Color
+  const [r, g, b, a] = premultiplied(node.fill, 'island')
+  const tint = [r * alpha, g * alpha, b * alpha, a * alpha] as const
   return ({ rect: [l, t, r, b], uv }: Placed) => {
     const moved = [l - dx, t - dy, r - dx, b - dy] as const
     return { corners: cornersOf(moved, world), uv, tint }

@@ -1,13 +1,13 @@
-import type { Filter, FilterPlan } from '../line/nodes'
-import { channels } from './channels'
+import type { ColorSource, Filter, FilterPlan } from '../line/nodes'
+import { rgb } from '../color/css'
 import { filterBase, type FilterOptions } from './filter'
 
 /** A line around the node's shape, as pixi-filters' `OutlineFilter`: change any field whenever you like. */
 export interface OutlineFilter extends Filter {
   /** How thick the line is, in the filter's pixels: 1 by default. It is the padding too, as Pixi's. */
   thickness: number
-  /** The line's colour, a CSS colour or `0xRRGGBB`: black (`0x000000`) by default. */
-  color: number | string
+  /** The line's colour, any `ColorSource`: black (`0x000000`) by default. */
+  color: ColorSource
   /** How opaque the line is, 0 to 1: 1 by default. */
   alpha: number
   /** How many directions are looked in, 0 to 1 (of 100): 0.1 by default. Higher is rounder and slower. */
@@ -18,7 +18,7 @@ export interface OutlineFilter extends Filter {
 
 export interface OutlineOptions extends FilterOptions {
   readonly thickness?: number
-  readonly color?: number | string
+  readonly color?: ColorSource
   readonly alpha?: number
   readonly quality?: number
   readonly knockout?: boolean
@@ -56,7 +56,7 @@ function make(edge: OutlineFilter): FilterPlan {
   const angleStep = parseFloat(((Math.PI * 2) / steps).toFixed(7))
   const uniforms = {
     uThickness: edge.thickness,
-    uColor: channels(edge.color),
+    uColor: rgb(edge.color, 'glass'),
     uAlpha: edge.alpha,
     uKnockout: edge.knockout ? 1 : 0,
   }

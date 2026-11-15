@@ -1,20 +1,20 @@
-import type { Filter, FilterPlan } from '../line/nodes'
-import { channels } from './channels'
+import type { ColorSource, Filter, FilterPlan } from '../line/nodes'
+import { rgb } from '../color/css'
 import { filterBase, type FilterOptions } from './filter'
 
 /** One colour swapped for another, as pixi-filters' `ColorReplaceFilter`. */
 export interface ColorReplaceFilter extends Filter {
-  /** The colour replaced, `0xRRGGBB` or CSS: red by default. */
-  originalColor: number | string
-  /** What it becomes, `0xRRGGBB` or CSS: black by default. */
-  targetColor: number | string
+  /** The colour replaced, any `ColorSource`: red by default. */
+  originalColor: ColorSource
+  /** What it becomes, any `ColorSource`: black by default. */
+  targetColor: ColorSource
   /** How far a colour may be from `originalColor` and still be replaced (lower is more exact): 0.4 by default. */
   tolerance: number
 }
 
 export interface ColorReplaceOptions extends FilterOptions {
-  readonly originalColor?: number | string
-  readonly targetColor?: number | string
+  readonly originalColor?: ColorSource
+  readonly targetColor?: ColorSource
   readonly tolerance?: number
 }
 
@@ -40,8 +40,8 @@ export function colorReplace(
 /** One pass, no padding, as Pixi's. */
 function make(team: ColorReplaceFilter): FilterPlan {
   const uniforms = {
-    uOriginalColor: channels(team.originalColor),
-    uTargetColor: channels(team.targetColor),
+    uOriginalColor: rgb(team.originalColor, 'glass'),
+    uTargetColor: rgb(team.targetColor, 'glass'),
     uTolerance: team.tolerance,
   }
   return { passes: [{ fragment: COLOR_REPLACE, uniforms }], padding: 0 }

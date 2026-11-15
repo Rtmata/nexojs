@@ -24,12 +24,8 @@ const { signal } = controller
 
 // cable is the GPU; island takes it as a value
 const gpu = cable.cable(canvas, { signal })
-cable.fitCanvas(canvas, { signal })
-const view = renderer(gpu, {
-  signal,
-  backend: cable,
-  resolution: devicePixelRatio,
-})
+const view = renderer(gpu, { signal, backend: cable })
+cable.fitCanvas(canvas, { signal, renderer: view }) // the buffer and view.resolution follow the screen
 
 // The scene is plain data: change any field whenever you like
 const stage = group()
@@ -43,7 +39,7 @@ const ship = sprite(
 )
 const panel = graphics({ x: 200, y: 20, filters: [blur({ strength: 4 })] })
 rect(panel, 0, 0, 120, 60)
-fill(panel, [0.27, 0.48, 0.62, 1])
+fill(panel, 0x457b9d)
 const title = text('Arcade', {
   fontFamily: 'Inter',
   fontSize: 32,
@@ -72,14 +68,14 @@ controller.abort()
 
 ## Setup
 
-Every piece has its own import path: `@nexoamigos/nexo/island/scene`, `island/draw`, `island/frames`, `island/graphics`, `island/mesh`, `island/text`, `island/particles`. The index `@nexoamigos/nexo/island` lists them all. Nothing runs at import.
+Every piece has its own import path: `@nexoamigos/nexo/island/scene`, `island/draw`, `island/frames`, `island/graphics`, `island/mesh`, `island/text`, `island/particles`, `island/hit-test`, `island/coordinates`. The index `@nexoamigos/nexo/island` lists them all. Nothing runs at import.
 
 island imports no other module's code. Its nodes have line's shape (`import type`), so line's `add`, `remove`, `ticker` and loaders work on them; the GPU library arrives as a value, `renderer(gpu, { backend: cable })`; glass's filters arrive as values in a node's `filters`. Each can be replaced by anything with the same shape.
 
 ## renderer and draw
 
 - `renderer(gpu, { signal, backend, resolution, capacity, roundPixels, pixelPerfect })` is what draws scenes on one GPU. `backend` is the GPU library's functions, `import * as cable from '@nexoamigos/nexo/cable'`; island declares the shape it needs (`QuadBackend`) and nothing more.
-- `resolution` is real pixels per scene pixel: the scene is written in CSS pixels and drawn in real ones. Pass `devicePixelRatio` with cable's `fitCanvas`. 1 by default.
+- `view.resolution` is real pixels per scene pixel: the scene is written in CSS pixels and drawn in real ones. 1 by default. It is a plain field read on every draw: cable's `fitCanvas(canvas, { signal, renderer: view })` keeps it at `devicePixelRatio` (in a worker, `followSize`), or set it yourself. With `pixelPerfect` it is not read: the zoom follows the target's size.
 - `draw(view, node, { target })` draws `node` and everything in it: siblings by `zIndex`, transform and `alpha` passed down the tree, leaves batched by kind, as few draw calls as the textures allow. `target` is a framebuffer to draw into instead of the surface. Clearing is yours (cable's `clear`).
 - Nothing draws by itself: call `draw` in line's `ticker`, after what moves.
 
@@ -111,20 +107,20 @@ Every node maker takes its options and line's common fields (`x`, `y`, `rotation
 
 - Path: `moveTo`, `lineTo`, `quadraticTo`, `bezierTo`, `arc`, `closePath`. Shapes, each its own closed run: `rect`, `roundRect`, `circle`, `ellipse`, `poly`. The words are Canvas 2D's.
 - `fill(g, color)` and `stroke(g, { width, color, join, cap })` take the path written since the last one. `cut(g)` takes it out of the last fill: a hole. `erase(g)` empties the node.
-- Colours here are four numbers, premultiplied: half-transparent red is `[0.5, 0, 0, 0.5]`. Smooth edges come from cable's `antialias: true`.
+- Colours are line's `ColorSource`, as everywhere in island: `0xRRGGBB`, a CSS colour (`'tomato'`, `'rgb(255 99 71 / 50%)'`) or `[r, g, b, a?]` from 0 to 1, not premultiplied (half-transparent red is `[1, 0, 0, 0.5]`); island premultiplies it. Smooth edges come from cable's `antialias: true`.
 - Triangles are made again only when the node changed, or when its scale on screen moves to another power of two (curves are flattened by their size on screen).
 
 ### Text
 
-- `text` has Pixi's `TextStyle` names: `fontFamily`, `fontSize`, `fontWeight`, `fill`, `align`, `wordWrap`, `wordWrapWidth`, `lineHeight`, `stroke { color, width }`, `dropShadow { color, blur, distance, angle }`. Colours are CSS colours, since the browser draws it. Change `content` or `style` and it is drawn again on the next `draw`, and only then.
+- `text` has Pixi's `TextStyle` names: `fontFamily`, `fontSize`, `fontWeight`, `fill`, `align`, `wordWrap`, `wordWrapWidth`, `lineHeight`, `stroke { color, width }`, `dropShadow { color, blur, distance, angle }`. Colours are any `ColorSource`; a CSS colour reaches the browser as written. Change `content` or `style` and it is drawn again on the next `draw`, and only then.
 - `bitmapFont({ fontFamily, characters, signal })` draws a font's characters once into a signed-distance atlas, in the browser; its `signal` frees it. `bitmapText` lays text out from it. A character the font doesn't have is reported once and skipped.
 - There is no HTML text in the canvas: real HTML goes over it.
 
 ### Particles
 
-- `addParticle(container, fields)` adds one, with Pixi's `Particle` fields (`x`, `y`, `rotation`, `scaleX`, `scaleY`, `anchorX`, `anchorY`, `tint` as `0xRRGGBB`, `alpha`) and `frame`, which of the container's `frames` it shows. `removeParticle(container, index)` moves the later ones down, so the order (which is on top) is kept, as Pixi keeps it.
+- `addParticle(container, fields)` adds one, with Pixi's `Particle` fields (`x`, `y`, `rotation`, `scaleX`, `scaleY`, `anchorX`, `anchorY`, `tint` as any `ColorSource`, kept in its column as `0xRRGGBB` with the colour's own alpha left out, `alpha`) and `frame`, which of the container's `frames` it shows. `removeParticle(container, index)` moves the later ones down, so the order (which is on top) is kept, as Pixi keeps it.
 - `container.columns` holds one typed array per field; change them in place, and the first `count` entries are drawn. The capacity is fixed: past it, `addParticle` throws.
-- Drawn as Pixi's `ParticleContainer`: in one call of its own, each quad's corners worked out on the GPU from the columns. `dynamicProperties` (Pixi's: `position`, `rotation`, `vertex`, `uvs`, `color`; only `position` by default) says which columns are copied to the GPU on every draw; the rest are copied on the first draw and again after `update(container)`, `addParticle` or `removeParticle`. A changed tint with `color` not dynamic shows after `update`.
+- Drawn as Pixi's `ParticleContainer`: in one call of its own, each quad's corners worked out on the GPU from the columns. `dynamicProperties` (Pixi's: `position`, `rotation`, `vertex`, `uvs`, `color`; only `position` by default) says which columns are copied to the GPU on every draw; the rest are copied on the first draw and again after `updateParticles(container)`, `addParticle` or `removeParticle`. A changed tint with `color` not dynamic shows after `updateParticles`.
 - The container is a node: it moves, fades, masks and filters as any other. `bun packages/nexo/src/client/island/particles.bench.ts` measures it with Pixi's two rows (100 000 particles in about 0.9 ms of CPU a frame with position and rotation dynamic, 1.3 ms with everything, against Pixi's 3.9 and 7.7, measured on the maintainer's machine). A filter on the container measures what it covers on the CPU, particle by particle; a `filterArea` skips that.
 
 ## Blend modes, masks, filters
@@ -135,6 +131,7 @@ These are line's shared fields; island draws them.
 - `mask: { node, inverse }` is a shape (stencil) mask: the mask node's shape hides what's outside it, or inside it with `inverse`. A sprite counts as its rectangle. The mask node isn't drawn as itself, sits in the masked node's own space, and needn't be in the tree. Masks nest.
 - `mask: { node, soft: true, channel }` is a soft mask: the mask node is drawn as a picture, and each pixel of the masked node is kept as much as its `alpha` (the default) or `red` says.
 - `filters: [blur(), crt()]` draws the node into a lent framebuffer (its measured box plus the filters' padding), runs the filters, and draws the result back, mixed and masked as the node. `filterArea` sets that box by hand.
+- That framebuffer is antialiased as Pixi decides: unless one of the node's enabled filters says `antialias: false`, or says `inherit` (the default) and the surface isn't antialiased (cable's `antialias`).
 
 ## Pixel art
 
@@ -142,20 +139,41 @@ These are line's shared fields; island draws them.
 - `pixelPerfect: { referenceResolution: [320, 180], cropFrame, gridSnapping, filterMode }` is Unity's Pixel Perfect Camera, with Unity's names: the scene is written in reference pixels and drawn at the largest whole zoom that fits. `cropFrame` is `none`, `pillarbox`, `letterbox`, `windowbox` or `stretchFill`; `gridSnapping` is `none`, `pixelSnapping` or `upscaleRenderTexture`; `filterMode` is `retroAA` or `point`. It sets its own zoom: with `resolution` beside it, `renderer` throws.
 - A texture with cable's `scaleMode: 'sharp'` keeps even blocks at a zoom that isn't whole.
 
+## Events
+
+line's `events` runs pointer events; island gives it what only island knows, as values: where a canvas point is in the scene, and what each node's shape covers.
+
+```ts
+import { events, on } from '@nexoamigos/nexo/line'
+import { hitTest, mapPosition } from '@nexoamigos/nexo/island'
+
+const card = sprite(cardTexture, { eventMode: 'static', cursor: 'grab' })
+on(card, 'pointertap', (event) => console.log(event.getLocalPosition(card)), {
+  signal,
+})
+events(canvas, stage, { signal, view: mapPosition(view), hitTest })
+```
+
+- `hitTest` tests a point: sprites, tilings, nine-slices, `text` and `bitmapText` by their rectangle around the anchor; graphics and meshes by their triangles (holes stay holes; a stroke is hit on its line); groups and particles by nothing of their own, as Pixi's containers and `ParticleContainer`: give them a `hitArea` to make them a target.
+- `mapPosition(renderer)` maps a canvas point to the scene, as Pixi's `mapPositionToPoint`: CSS pixels to the canvas's own, then through the renderer's `resolution`, or its `pixelPerfect` zoom, centring and stretch. It reads the renderer on each event, so a resize is followed.
+- `toLocal(node, point, { root })` and `toGlobal(node, point, { root })` move a point between the scene and a node's own space, as Pixi's. Nodes are plain data and don't know their parent, so the root they are under is given.
+- In a worker, the same `events` call takes `pointerMessages(self)` instead of the canvas, with `forwardEvents` on the page (see line).
+
 ## In a worker
 
-Scenes draw on an `OffscreenCanvas` in a worker as on the page: sprites from line's `loadImage`, graphics, `text`, `bitmapText`, glass's filters and masks (see cable for the setup). `loadVideo` and `fitCanvas` need the page. WebKit on Linux gives workers no WebGL2; there the same scene runs on the page's thread.
+Scenes draw on an `OffscreenCanvas` in a worker as on the page: sprites from line's `loadImage`, graphics, `text`, `bitmapText`, glass's filters and masks (see cable for the setup). `loadVideo` needs the page; `fitCanvas(canvas, { signal, worker })` measures on the page and the worker's `followSize(gpu, { signal, renderer: view })` applies the size and the resolution. WebKit on Linux gives workers no WebGL2; there the same scene runs on the page's thread.
 
 ## Known limits
 
-- **No events yet.** Hit testing and pointer events on nodes (step 13 of Phase 8) are a proposal waiting for the user's decision. Events will stay on the main thread.
+- **Events differ from Pixi's** as line lists (enter and leave as the DOM, a fresh event per dispatch, `wheel` not passive, …). In island's hit test, inverse masks and whole mask groups count.
+- `Probe`, `mapPosition` and the `island/hit-test` and `island/coordinates` pieces are provisional names.
 - **Blend modes follow the W3C spec, not Pixi.** The formulas are W3C Compositing and Blending Level 1's, as CSS `mix-blend-mode` and Canvas 2D, so a colour matches the HTML around the canvas. Pixi mixes premultiplied colours, and its `linear-light`, `vivid-light` (dividing by 0) and saturation modes differ.
-- **Other differences from Pixi:** `anchor` is Pixi's `Sprite.anchor` (0 to 1) and `originX`/`originY` its `origin`, with no Pixi `pivot`; a filter's `blendMode` and `resolution` default to `inherit` (Pixi: `normal` and 1); any one of a node's filters with `antialias: true` turns it on for the node (in Pixi one filter can turn it off); a soft mask's `red` channel is read premultiplied, so a see-through mask is less soft than in Pixi; particles' `update` is a function (`update(container)`), and a particle with no alpha covers nothing, not even a mask's stencil.
+- **Other differences from Pixi:** `anchor` is Pixi's `Sprite.anchor` (0 to 1) and `originX`/`originY` its `origin`, with no Pixi `pivot`; a filter's `blendMode`, `resolution` and `antialias` default to `inherit` (Pixi: `normal`, 1 and `off`); a soft mask's `red` channel is read premultiplied, so a see-through mask is less soft than in Pixi; Pixi's `container.update()` is a function, `updateParticles(container)`, and a particle with no alpha covers nothing, not even a mask's stencil.
 - A shape mask inside an inverse shape mask throws. Soft masks nest in any combination.
 - An advanced blend mode, or a filter with `backdrop`, under a filter `resolution` below the renderer's throws: a copy can't scale.
 - A see-through stroke shows its inner overlap darker where a line turns. Polygons are triangulated by ear clipping, fine for shapes, slow for huge polygons.
 - `bitmapText` has no kerning pairs and no right-to-left; `text` has both, from the browser.
-- `particles`, `addParticle`, `removeParticle`, `update`, `Particles`, `ParticleFields`, `ParticleColumns`, `ParticleProperties`, `dynamicProperties`, `staticVersion` and the `island/particles` piece are provisional names.
+- `particles`, `addParticle`, `removeParticle`, `updateParticles`, `Particles`, `ParticleFields`, `ParticleColumns`, `ParticleProperties`, `dynamicProperties`, `staticVersion` and the `island/particles` piece are provisional names.
 
 ## Why it works this way
 

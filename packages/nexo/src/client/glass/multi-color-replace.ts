@@ -1,11 +1,11 @@
-import type { Filter, FilterPlan } from '../line/nodes'
+import type { ColorSource, Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
-import { channels } from './channels'
+import { rgb } from '../color/css'
 
 /** Colours swapped for others, as pixi-filters' `MultiColorReplaceFilter`: change any field whenever you like. */
 export interface MultiColorReplaceFilter extends Filter {
-  /** Pairs `[from, to]`, each `0xRRGGBB` or a CSS colour: red to blue by default. */
-  replacements: [number | string, number | string][]
+  /** Pairs `[from, to]`, each any `ColorSource`: red to blue by default. */
+  replacements: [ColorSource, ColorSource][]
   /** How near a colour must be to `from` to be swapped, 0 to 1: 0.05 by default. */
   tolerance: number
   /** How many pairs the shader has room for: the number given at first by default. */
@@ -13,10 +13,7 @@ export interface MultiColorReplaceFilter extends Filter {
 }
 
 export interface MultiColorReplaceOptions extends FilterOptions {
-  readonly replacements?: readonly (readonly [
-    number | string,
-    number | string,
-  ])[]
+  readonly replacements?: readonly (readonly [ColorSource, ColorSource])[]
   readonly tolerance?: number
   readonly maxColors?: number
 }
@@ -39,9 +36,10 @@ export function multiColorReplace(
     ...rest
   } = options
   const { maxColors = replacements.length, ...settings } = rest
-  const pairs = replacements.map(
-    ([from, to]): [number | string, number | string] => [from, to],
-  )
+  const pairs = replacements.map(([from, to]): [ColorSource, ColorSource] => [
+    from,
+    to,
+  ])
   return {
     ...filterBase(settings),
     replacements: pairs,
@@ -65,8 +63,8 @@ function make(team: MultiColorReplaceFilter): FilterPlan {
   const originals = Array<number>(maxColors * 3).fill(0)
   const targets = Array<number>(maxColors * 3).fill(0)
   replacements.forEach(([from, to], i) => {
-    originals.splice(i * 3, 3, ...channels(from))
-    targets.splice(i * 3, 3, ...channels(to))
+    originals.splice(i * 3, 3, ...rgb(from, 'glass'))
+    targets.splice(i * 3, 3, ...rgb(to, 'glass'))
   })
   if (replacements.length < maxColors) originals[replacements.length * 3] = -1
   const uniforms = {

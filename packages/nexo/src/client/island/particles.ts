@@ -1,4 +1,5 @@
-import type { Frame, TextureLike } from '../line/nodes'
+import { rgb } from '../color/css'
+import type { ColorSource, Frame, TextureLike } from '../line/nodes'
 import { COMMON, type Common } from './nodes'
 
 /**
@@ -15,8 +16,12 @@ export interface ParticleFields {
   /** The point that sits at x, y, from 0 to 1: 0.5, 0.5 is its centre. */
   anchorX: number
   anchorY: number
-  /** `0xRRGGBB`, multiplied into the texture: white (`0xffffff`) by default. */
-  tint: number
+  /**
+   * Multiplied into the texture: any `ColorSource`, kept in the `tint`
+   * column as `0xRRGGBB` (its own alpha left out: `alpha` is the
+   * particle's). White by default.
+   */
+  tint: ColorSource
   /** 0 to 1. */
   alpha: number
   /** Which of the container's `frames` it shows: the first by default. */
@@ -27,7 +32,7 @@ export interface ParticleFields {
  * The particles' fields as columns, one typed array per field: particle
  * `i` is `x[i]`, `y[i]`, … Change them in place whenever you like: the
  * next draw shows the dynamic ones (`dynamicProperties`), and the rest
- * after `update`. Only the first `count` entries are particles.
+ * after `updateParticles`. Only the first `count` entries are particles.
  */
 export interface ParticleColumns {
   readonly x: Float32Array
@@ -62,7 +67,7 @@ export interface Particles extends Common {
   readonly columns: ParticleColumns
   /**
    * Which columns are copied to the GPU on every draw (Pixi's): the rest
-   * are copied on the first draw, and again after `update`, `addParticle`
+   * are copied on the first draw, and again after `updateParticles`, `addParticle`
    * or `removeParticle`. `position` is x, y; `vertex` scaleX, scaleY,
    * anchorX, anchorY; `uvs` frame (and the `frames` list); `color` tint
    * and alpha. Only `position` by default, as Pixi.
@@ -169,6 +174,7 @@ function columnsFor(capacity: number): ParticleColumns {
  * column you hold is never left behind.
  *
  *   addParticle(sparks, { x: 100, y: 50, anchorX: 0.5, anchorY: 0.5, tint: 0xffcc00 })
+ *   addParticle(sparks, { x: 120, y: 50, tint: 'gold' })
  */
 export function addParticle(
   target: Particles,
@@ -179,7 +185,10 @@ export function addParticle(
       `island: these particles are full (capacity ${target.capacity}); make them with a larger capacity, or remove some first`,
     )
   const at = target.count
-  const particle = { ...PARTICLE_DEFAULTS, ...fields }
+  const [r, g, b] = rgb(fields.tint ?? PARTICLE_DEFAULTS.tint, 'island')
+  const byte = (channel: number) => Math.round(channel * 255)
+  const tint = (byte(r) << 16) | (byte(g) << 8) | byte(b) // as the column keeps it: 0xRRGGBB
+  const particle = { ...PARTICLE_DEFAULTS, ...fields, tint }
   for (const name of FIELDS) target.columns[name][at] = particle[name]
   target.count++
   target.staticVersion++
@@ -211,8 +220,8 @@ export function removeParticle(target: Particles, index: number): void {
  * on the next draw (Pixi's `update()`): after you change them in place.
  *
  *   sparks.columns.tint[3] = 0xff0000
- *   update(sparks)
+ *   updateParticles(sparks)
  */
-export function update(target: Particles): void {
+export function updateParticles(target: Particles): void {
   target.staticVersion++
 }

@@ -11,7 +11,7 @@ test("a filter is plain data: one pass, Pixi's defaults where they fit a scene i
     resolution: 'inherit',
     enabled: true,
     blendMode: 'inherit',
-    antialias: false,
+    antialias: 'inherit',
     clipToViewport: true,
     backdrop: false,
   })

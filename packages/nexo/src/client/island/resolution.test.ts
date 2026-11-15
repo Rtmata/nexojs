@@ -39,3 +39,26 @@ test('a resolution that is not a number above 0 is refused', () => {
     "island: resolution is 0; it's a number above 0, such as devicePixelRatio",
   )
 })
+
+test('resolution is a plain field read on every draw: changed mid-life, the next draw is at the new density', () => {
+  const { backend, corners } = recording()
+  const view = renderer(null, { ...life, backend })
+  const stage = group()
+  add(stage, sprite({ width: 10, height: 10 }, { x: 5, y: 5 }), life)
+  draw(view, stage)
+  view.resolution = 3
+  draw(view, stage)
+  expect(corners).toEqual([
+    [5, 5, 15, 5, 15, 15, 5, 15],
+    [15, 15, 45, 15, 45, 45, 15, 45],
+  ])
+})
+
+test('a resolution changed to something that is not a number above 0 is refused at the next draw', () => {
+  const { backend } = recording()
+  const view = renderer(null, { ...life, backend })
+  view.resolution = Number.NaN
+  expect(() => draw(view, group())).toThrow(
+    "island: resolution is NaN; it's a number above 0, such as devicePixelRatio",
+  )
+})

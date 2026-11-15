@@ -3,7 +3,7 @@ import { MASK_FRAGMENT } from '../cable/mask'
 
 /**
  * The filter half of a backend, for tests that draw without a GPU: a
- * 100 × 100 target, targets that are only their size, filters,
+ * 100 × 100 target that isn't antialiased, targets that are only their size, filters,
  * upscaling and copies that do nothing; particles' buffers and draws
  * too. Spread it into a test's own backend.
  */
@@ -13,7 +13,8 @@ export const WITHOUT_GPU_FILTERS = {
     texture: { ...size },
   }),
   giveBack: () => {},
-  resolve: () => {},
+  resolveSamples: () => {},
+  surfaceAntialias: () => false,
   clear: () => {},
   targetSize: () => ({ width: 100, height: 100 }),
   applyFilters: () => {},

@@ -34,6 +34,12 @@ for (const [name, launch, skip] of glEngines) {
       expect(outside).toEqual([0, 0, 0, 255])
     })
 
+    test('text and bitmap text colours as CSS, 0xRRGGBB or arrays draw the same pixels', async () => {
+      const { differing, red } = await play(page, 'colorForms')
+      expect(red).toBeGreaterThan(0)
+      expect(differing).toEqual([0, 0])
+    })
+
     test('a signed-distance text four times its size keeps a hard edge', async () => {
       const { inside, outside, ramp, width } = await play(page, 'crisp')
       expect(width).toBeGreaterThan(0)

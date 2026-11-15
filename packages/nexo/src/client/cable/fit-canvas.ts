@@ -1,3 +1,13 @@
+import type { Cable } from './cable'
+
+/** What `fitCanvas` posts to a worker, and `followSize` applies: the buffer's size, and the density. */
+type SizeMessage = {
+  readonly type: 'cable:size'
+  readonly width: number
+  readonly height: number
+  readonly resolution: number
+}
+
 /**
  * Keeps the canvas's buffer at its size on screen times the display's
  * density, until `signal` aborts: sharp on a HiDPI screen, after a zoom,
@@ -5,60 +15,70 @@
  * Pixi does, in every browser: one way, the same in all (the device-pixel
  * box isn't in Safari, and can't be checked under a test's emulated
  * density). Size the canvas with CSS; read `canvas.width` for the pixels
- * it has.
+ * it has. With `renderer` (island's, or anything with a `resolution`),
+ * its `resolution` follows `devicePixelRatio` too, from now on, so the
+ * scene's CSS pixels are drawn in the canvas's real ones.
  *
- *   fitCanvas(canvas, { signal })
+ *   fitCanvas(canvas, { signal, renderer: view })
  *
- * Only on the page, and only on a canvas still its own: a worker has no
- * ResizeObserver, matchMedia or devicePixelRatio, and a canvas handed to
- * a worker with `transferControlToOffscreen()` can't be resized from the
- * page. For that one, the page measures it and posts the size; the
- * worker sets the OffscreenCanvas's `width` and `height`.
+ * Only on the page: a worker has no ResizeObserver, matchMedia or
+ * `devicePixelRatio`. A canvas handed to a worker can't be resized from
+ * the page: give `worker`, and the size and density are posted to it
+ * (`{ type: 'cable:size', width, height, resolution }`; your own
+ * `onmessage` sees it too: skip the `cable:` ones), where `followSize`
+ * applies them.
+ *
+ *   const offscreen = canvas.transferControlToOffscreen()
+ *   worker.postMessage({ canvas: offscreen }, [offscreen])
+ *   fitCanvas(canvas, { signal, worker })
  */
 export function fitCanvas(
   canvas: HTMLCanvasElement,
-  options: { readonly signal: AbortSignal },
+  options: {
+    readonly signal: AbortSignal
+    readonly renderer?: { resolution: number }
+    readonly worker?: { postMessage(message: unknown): void }
+  },
 ): void {
   if (typeof ResizeObserver === 'undefined')
     throw new Error(
-      "cable: fitCanvas needs the page (ResizeObserver, matchMedia), not a worker; the page measures its canvas and posts the size, and the worker sets the OffscreenCanvas's width and height",
+      'cable: fitCanvas needs the page (ResizeObserver, matchMedia), not a worker; on the page, fitCanvas(canvas, { signal, worker }) measures the canvas and posts its size, and in the worker followSize(gpu, { signal }) sets it',
     )
-  if (options.signal.aborted) return
-  const observer = new ResizeObserver(([entry]) => resize(canvas, entry!))
+  const { signal, renderer, worker } = options
+  if (signal.aborted) return
+  /** The buffer for a CSS size, at the density now: set, or posted to the worker. */
+  const fit = (cssWidth: number, cssHeight: number) => {
+    const resolution = devicePixelRatio
+    const width = Math.max(1, Math.round(cssWidth * resolution))
+    const height = Math.max(1, Math.round(cssHeight * resolution))
+    if (renderer) renderer.resolution = resolution
+    if (worker) {
+      const message: SizeMessage = {
+        type: 'cable:size',
+        width,
+        height,
+        resolution,
+      }
+      worker.postMessage(message)
+    } else {
+      // only when it changes: setting the size clears the canvas
+      if (canvas.width !== width) canvas.width = width
+      if (canvas.height !== height) canvas.height = height
+    }
+  }
+  const observer = new ResizeObserver(([entry]) => {
+    const css = entry!.contentBoxSize[0]!
+    fit(css.inlineSize, css.blockSize)
+  })
   observer.observe(canvas)
-  onDensityChange(() => resizeNow(canvas), options.signal)
-  options.signal.addEventListener('abort', () => observer.disconnect(), {
+  onDensityChange(() => {
+    // a density change alone doesn't resize the CSS box: measure again
+    const { width, height } = canvas.getBoundingClientRect()
+    fit(width, height)
+  }, signal)
+  signal.addEventListener('abort', () => observer.disconnect(), {
     once: true,
   })
-}
-
-function resize(canvas: HTMLCanvasElement, entry: ResizeObserverEntry): void {
-  const css = entry.contentBoxSize[0]!
-  setSize(
-    canvas,
-    css.inlineSize * devicePixelRatio,
-    css.blockSize * devicePixelRatio,
-  )
-}
-
-/** A density change alone doesn't resize the CSS box: measure again. */
-function resizeNow(canvas: HTMLCanvasElement): void {
-  const { width, height } = canvas.getBoundingClientRect()
-  setSize(canvas, width * devicePixelRatio, height * devicePixelRatio)
-}
-
-/** Only when it changes: setting the size clears the canvas. */
-function setSize(
-  canvas: HTMLCanvasElement,
-  width: number,
-  height: number,
-): void {
-  const [w, h] = [
-    Math.max(1, Math.round(width)),
-    Math.max(1, Math.round(height)),
-  ]
-  if (canvas.width !== w) canvas.width = w
-  if (canvas.height !== h) canvas.height = h
 }
 
 /** Calls `changed` each time `devicePixelRatio` changes (zoom, another monitor), until `signal` aborts. */
@@ -66,4 +86,32 @@ function onDensityChange(changed: () => void, signal: AbortSignal): void {
   const query = matchMedia(`(resolution: ${devicePixelRatio}dppx)`)
   const next = () => (changed(), onDensityChange(changed, signal))
   query.addEventListener('change', next, { once: true, signal })
+}
+
+/**
+ * The worker's half of `fitCanvas(canvas, { signal, worker })`: each
+ * size the page posts is set on the surface (the `OffscreenCanvas`), and
+ * the density on `renderer`'s `resolution`, until `signal` aborts. It
+ * listens to the worker's own messages, on `self`.
+ *
+ *   const gpu = cable(data.canvas, { signal })
+ *   const view = renderer(gpu, { signal, backend: cable })
+ *   followSize(gpu, { signal, renderer: view })
+ */
+export function followSize(
+  gpu: Cable,
+  options: {
+    readonly signal: AbortSignal
+    readonly renderer?: { resolution: number }
+  },
+): void {
+  const { signal, renderer } = options
+  const apply = ({ data }: MessageEvent<SizeMessage>) => {
+    if (data?.type !== 'cable:size') return
+    const { surface } = gpu
+    if (surface.width !== data.width) surface.width = data.width // only when it changes: setting the size clears it
+    if (surface.height !== data.height) surface.height = data.height
+    if (renderer) renderer.resolution = data.resolution
+  }
+  self.addEventListener('message', apply as EventListener, { signal })
 }

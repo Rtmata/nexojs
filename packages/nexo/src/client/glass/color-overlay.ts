@@ -1,17 +1,17 @@
-import type { Filter, FilterPlan } from '../line/nodes'
-import { channels } from './channels'
+import type { ColorSource, Filter, FilterPlan } from '../line/nodes'
+import { rgb } from '../color/css'
 import { filterBase, type FilterOptions } from './filter'
 
 /** One colour laid over the picture, as pixi-filters' `ColorOverlayFilter`. */
 export interface ColorOverlayFilter extends Filter {
-  /** The colour, `0xRRGGBB` or CSS: black by default. */
-  color: number | string
+  /** The colour, any `ColorSource` (its own alpha left out: `alpha` is the filter's): black by default. */
+  color: ColorSource
   /** How much of it shows, 0 to 1: 1 by default. */
   alpha: number
 }
 
 export interface ColorOverlayOptions extends FilterOptions {
-  readonly color?: number | string
+  readonly color?: ColorSource
   readonly alpha?: number
 }
 
@@ -33,7 +33,7 @@ export function colorOverlay(
 
 /** One pass, no padding, as Pixi's. */
 function make(hit: ColorOverlayFilter): FilterPlan {
-  const uniforms = { uColor: channels(hit.color), uAlpha: hit.alpha }
+  const uniforms = { uColor: rgb(hit.color, 'glass'), uAlpha: hit.alpha }
   return { passes: [{ fragment: COLOR_OVERLAY, uniforms }], padding: 0 }
 }
 

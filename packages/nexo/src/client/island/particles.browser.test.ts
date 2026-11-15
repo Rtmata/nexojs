@@ -71,7 +71,7 @@ for (const [name, launch, skip] of glEngines) {
         expect(differing).toBeLessThanOrEqual(2) // none here in all three; an edge pixel where another GPU rounds otherwise
       })
 
-    test('a static column changed in place shows only after update', async () => {
+    test('a static column changed in place shows only after updateParticles', async () => {
       expect(await play(page, 'staticAfterUpdate')).toEqual({
         unchanged: [255, 0, 0, 255],
         updated: [0, 0, 255, 255],

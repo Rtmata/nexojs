@@ -1,5 +1,5 @@
-import { channels } from './channels'
-import type { Filter, FilterPlan } from '../line/nodes'
+import { rgb } from '../color/css'
+import type { ColorSource, Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
 
 /**
@@ -77,17 +77,17 @@ export function brightness(
 }
 
 /**
- * Every colour multiplied by `color`: `0xRRGGBB` or a CSS colour.
+ * Every colour multiplied by `color`: any `ColorSource`.
  *
  *   tint(film, 0xff8800)
  *   tint(film, 'tomato')
  */
 export function tint(
   film: ColorMatrixFilter,
-  color: number | string,
+  color: ColorSource,
   multiply = false,
 ): void {
-  const [r, g, b] = channels(color)
+  const [r, g, b] = rgb(color, 'glass')
   load(
     film,
     [r, 0, 0, 0, 0, 0, g, 0, 0, 0, 0, 0, b, 0, 0, 0, 0, 0, 1, 0],
@@ -273,7 +273,7 @@ export function vintage(film: ColorMatrixFilter, multiply = false): void {
 }
 
 /**
- * Lights toned to `lightColor`, shadows to `darkColor` (`0xRRGGBB` or CSS);
+ * Lights toned to `lightColor`, shadows to `darkColor` (any `ColorSource`);
  * each left out (or 0) takes Pixi's default.
  *
  *   colorTone(film, 0.2, 0.15, 0xffe580, 0x338000)
@@ -282,12 +282,12 @@ export function colorTone(
   film: ColorMatrixFilter,
   desaturation?: number,
   toned?: number,
-  lightColor?: number | string,
-  darkColor?: number | string,
+  lightColor?: ColorSource,
+  darkColor?: ColorSource,
   multiply = false,
 ): void {
-  const [lR, lG, lB] = channels(lightColor || 0xffe580)
-  const [dR, dG, dB] = channels(darkColor || 0x338000)
+  const [lR, lG, lB] = rgb(lightColor || 0xffe580, 'glass')
+  const [dR, dG, dB] = rgb(darkColor || 0x338000, 'glass')
   const [light, dark] = [
     [lR, lG, lB, desaturation || 0.2, 0],
     [dR, dG, dB, toned || 0.15, 0],

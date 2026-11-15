@@ -1,5 +1,10 @@
 /** The `particles` piece: many quads of one texture as typed-array columns (Pixi's ParticleContainer). */
-export { addParticle, particles, removeParticle, update } from '../particles'
+export {
+  addParticle,
+  particles,
+  removeParticle,
+  updateParticles,
+} from '../particles'
 export type {
   ParticleColumns,
   ParticleFields,

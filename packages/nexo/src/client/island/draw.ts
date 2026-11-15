@@ -1,5 +1,6 @@
 import {
   batchFor,
+  checkedResolution,
   drawActive,
   drawingOf,
   stencilNow,
@@ -36,8 +37,10 @@ export function draw(
   const view = drawingOf(renderer)
   const target = options.target
   const settings = view.pixelPerfect
-  const r = renderer.resolution
-  if (!settings) return drawFramed(view, node, [r, 0, 0, r, 0, 0], target) // the scene in CSS pixels, drawn in real ones
+  if (!settings) {
+    const r = checkedResolution(renderer.resolution) // read now: it may have changed since the last draw
+    return drawFramed(view, node, [r, 0, 0, r, 0, 0], target) // the scene in CSS pixels, drawn in real ones
+  }
   const size = view.backend.targetSize(view.gpu, target)
   const {
     scale: k,

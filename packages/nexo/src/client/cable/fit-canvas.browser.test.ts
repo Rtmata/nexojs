@@ -1,4 +1,4 @@
-/** fitCanvas in real engines, on a display of density 2: the buffer follows the CSS size. */
+/** fitCanvas in real engines, on a display of density 2: the buffer, and a renderer's resolution, follow the CSS size and the density. */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import {
   chromium,
@@ -58,6 +58,25 @@ for (const [name, engine] of engines) {
         ;(window as any).canvas.style.width = '50px'
       })
       expect(await sizeOf(page)).toEqual([300, 100])
+      await context.close()
+    })
+
+    test("a renderer's resolution starts at the density and follows its changes, the buffer with it", async () => {
+      const context = await browser.newContext({ deviceScaleFactor: 2 })
+      const page = await context.newPage()
+      await page.setContent(
+        '<!doctype html><title>fit</title><body style="margin:0">',
+      )
+      await page.addScriptTag({ content: code })
+      const resolution = () =>
+        page.evaluate(() => (window as any).fitTest.resolution())
+      await page.evaluate(() => (window as any).fitTest.start())
+      expect([await sizeOf(page), await resolution()]).toEqual([[200, 100], 2])
+      await page.evaluate(() => (window as any).fitTest.density(3))
+      expect([await sizeOf(page), await resolution()]).toEqual([[300, 150], 3])
+      await page.evaluate(() => (window as any).stop.abort())
+      await page.evaluate(() => (window as any).fitTest.density(1))
+      expect([await sizeOf(page), await resolution()]).toEqual([[300, 150], 3]) // stopped: nothing follows
       await context.close()
     })
   })

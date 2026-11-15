@@ -70,7 +70,7 @@ glass imports no other module's code; its filters have line's `Filter` shape (`i
 | `enabled`        | `true`    | `false` skips it.                                                                                 |
 | `resolution`     | `inherit` | Real pixels per scene pixel for its work: lower is cheaper and softer. `inherit`: the renderer's. |
 | `blendMode`      | `inherit` | How the filtered node mixes with what's below. `inherit`: the node's.                             |
-| `antialias`      | `false`   | Draws the node multisampled before the passes. One of a node's filters asking is enough.          |
+| `antialias`      | `inherit` | Draws the node multisampled first. `inherit`: as the surface. Any filter's `false` turns it off.  |
 | `clipToViewport` | `true`    | Only the part on the screen (or framebuffer) is filtered.                                         |
 | `backdrop`       | `false`   | The shader also gets what is already drawn below the node, as `uBackTexture`.                     |
 | `uniforms`       | `{}`      | Values given to every pass.                                                                       |
@@ -98,7 +98,7 @@ Each has pixi-filters' (or Pixi's) defaults and shaders, and a doc comment with 
 - **`luma()`** is pixi-filters' `GrayscaleFilter`; `colorMatrix`'s `grayscale(film, scale)` helper is Pixi's, a grey you can mix or fade.
 - **`bloom`, `advancedBloom` and `backdropBlur`** have no padding, as pixi-filters': the glow and the frost stay inside the node's box. `backdropBlur` turns `backdrop` on and needs see-through parts in the node to show what is behind; it can't run at a filter `resolution` below the renderer's (a backdrop copy can't scale).
 - **Angles are in radians**, as a node's `rotation` is: `hue`'s rotation, `hslAdjustment`'s `hue`, the `angle` of `godray`, `colorGradient` and `radialBlur`, `bevel`'s `rotation`, `glitch`'s `direction` (`dot` and `twist` already took radians in pixi-filters). pixi-filters and Pixi take degrees for these: wrap a ported number in line's `radians()`, as `godray({ angle: radians(30) })`.
-- **Colours** in `tint`, `colorTone` and the pixi-filters ports take a CSS colour or `0xRRGGBB`. Points are `[x, y]` tuples (no `centerX` aliases); sizes are in filter pixels.
+- **Colours** in `tint`, `colorTone` and the pixi-filters ports take any `ColorSource` (line's): `0xRRGGBB`, a CSS colour or `[r, g, b, a?]` from 0 to 1. Where a filter has an `alpha` of its own beside its colour, the colour's own alpha is left out, as in Pixi. Points are `[x, y]` tuples (no `centerX` aliases); sizes are in filter pixels.
 
 ## In a worker
 

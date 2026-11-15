@@ -43,7 +43,6 @@ function pixel(gl: WebGL2RenderingContext, x: number, y: number, height = 20) {
 }
 
 const red = [1, 0, 0, 1] as const
-const blue = [0, 0, 1, 1] as const
 
 ;(window as any).graphicsTest = {
   filledRect() {
@@ -51,7 +50,7 @@ const blue = [0, 0, 1, 1] as const
     const stage = group()
     const g = graphics()
     rect(g, 5, 5, 10, 10)
-    fill(g, red)
+    fill(g, 'red') // a CSS colour: the same as [1, 0, 0, 1]
     add(stage, g, life)
     draw(view, stage)
     return { inside: pixel(gpu.gl, 10, 10), outside: pixel(gpu.gl, 2, 2) }
@@ -93,7 +92,7 @@ const blue = [0, 0, 1, 1] as const
     add(stage, sprite(redTexture, { width: 20, height: 20 }), life)
     const g = graphics({ zIndex: 1 })
     rect(g, 0, 0, 20, 20)
-    fill(g, blue)
+    fill(g, 0x0000ff)
     add(stage, g, life)
     draw(view, stage)
     return { top: pixel(gpu.gl, 10, 10), calls }
