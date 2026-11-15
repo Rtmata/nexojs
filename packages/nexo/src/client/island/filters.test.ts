@@ -113,6 +113,33 @@ test("make is called on every draw: a filter's fields change what it draws", () 
   expect([lent[0]!.width, lent[2]!.width]).toEqual([12, 20])
 })
 
+test("a uniform set both in a filter's uniforms and by its plan or a pass throws, instead of the pass winning in silence", () => {
+  const { view } = recording()
+  const pass = { ...shader, uniforms: { uAlpha: 1 } }
+  const twice = filter({ passes: [pass, pass], uniforms: { uAlpha: 0.5 } })
+  const off = filter({ ...shader, enabled: false })
+  expect(() => draw(view, sprite(box, { filters: [off, twice] }))).toThrow(
+    "island: uAlpha is set both in a filter's uniforms and by its pass 0 (enabled filter 0 of the node, from 0); set it in one place: for a glass filter, change the field it makes uAlpha from",
+  )
+  const planned = { ...filter(shader), uniforms: { uAmount: 1 } }
+  const made = {
+    ...planned,
+    make: () => ({ ...twice.make(twice), uniforms: { uAmount: 2 } }),
+  }
+  expect(() => draw(view, sprite(box, { filters: [made] }))).toThrow(
+    "island: uAmount is set both in a filter's uniforms and by its plan",
+  )
+  const sprites = filter({
+    passes: [{ ...shader, spriteRotations: { uTurn: {} } }],
+    uniforms: { uTurn: 0 },
+  })
+  expect(() => draw(view, sprite(box, { filters: [sprites] }))).toThrow(
+    'uTurn is set both',
+  )
+  const apart = filter({ passes: [pass], uniforms: { uOther: 1 } })
+  expect(() => draw(view, sprite(box, { filters: [apart] }))).not.toThrow()
+})
+
 test("a sprite's turn on the screen is its parents' and its own, sizes out", () => {
   const plans: any[] = []
   const { view } = recording()

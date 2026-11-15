@@ -22,12 +22,35 @@ export interface Job {
   readonly world: Matrix
 }
 
-/** What each filter draws now: its `make`, its uniforms under the plan's own. */
+/**
+ * What each filter draws now: its `make`, with the filter's `uniforms`.
+ * A name in the filter's `uniforms` that its plan or one of its passes
+ * also sets throws: the plan's value would win, and a change to the
+ * filter's would do nothing.
+ */
 export function plansOf(filters: readonly Filter[]): FilterPlan[] {
-  return filters.map((filter) => {
+  return filters.map((filter, i) => {
     const made = filter.make(filter)
+    for (const name of Object.keys(filter.uniforms)) {
+      const by = setterOf(made, name)
+      if (by)
+        throw new Error(
+          `island: ${name} is set both in a filter's uniforms and by its ${by} (enabled filter ${i} of the node, from 0); set it in one place: for a glass filter, change the field it makes ${name} from`,
+        )
+    }
     return { ...made, uniforms: { ...filter.uniforms, ...made.uniforms } }
   })
+}
+
+/** What else in the plan sets the uniform `name`: the plan, a pass (`pass 1`), or nothing (`null`). */
+function setterOf(plan: FilterPlan, name: string): string | null {
+  if (plan.uniforms && name in plan.uniforms) return 'plan'
+  const p = plan.passes.findIndex((pass) =>
+    [pass.uniforms, pass.spriteMatrices, pass.spriteRotations].some(
+      (set) => set !== undefined && name in set,
+    ),
+  )
+  return p === -1 ? null : `pass ${p}`
 }
 
 /** The paddings added up (each may spread further), in real pixels. */
