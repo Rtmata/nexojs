@@ -166,7 +166,6 @@ Scenes draw on an `OffscreenCanvas` in a worker as on the page: sprites from lin
 ## Known limits
 
 - **Events differ from Pixi's** as line lists (enter and leave as the DOM, a fresh event per dispatch, `wheel` not passive, …). In island's hit test, inverse masks and whole mask groups count.
-- `Probe`, `mapPosition` and the `island/hit-test` and `island/coordinates` pieces are provisional names.
 - **Blend modes follow the W3C spec, not Pixi.** The formulas are W3C Compositing and Blending Level 1's, as CSS `mix-blend-mode` and Canvas 2D, so a colour matches the HTML around the canvas. Pixi mixes premultiplied colours, and its `linear-light`, `vivid-light` (dividing by 0) and saturation modes differ.
 - **Other differences from Pixi:** `anchor` is Pixi's `Sprite.anchor` (0 to 1) and `originX`/`originY` its `origin`, with no Pixi `pivot`; a filter's `blendMode`, `resolution` and `antialias` default to `inherit` (Pixi: `normal`, 1 and `off`); a soft mask's `red` channel is read premultiplied, so a see-through mask is less soft than in Pixi; Pixi's `container.update()` is a function, `updateParticles(container)`, and a particle with no alpha covers nothing, not even a mask's stencil.
 - A shape mask inside an inverse shape mask throws. Soft masks nest in any combination.

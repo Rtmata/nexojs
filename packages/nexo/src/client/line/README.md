@@ -132,7 +132,7 @@ events(canvas, stage, { signal, view: mapPosition(view), hitTest })
 - A `SceneEvent` is plain data with Pixi's `FederatedPointerEvent` and `FederatedWheelEvent` fields: `target`, `currentTarget`, `eventPhase`, `path`, `global` (scene pixels), the pointer's data, `detail` (clicks in a row), the wheel's deltas, and `getLocalPosition(node)`.
 - `hitArea` is tested instead of a node's own shape; a point outside it reaches neither the node nor anything in it. Masks count: a point a mask hides hits nothing under it. Siblings are tested topmost first, by `zIndex`.
 - `cursor` shows while a mouse or pen is over the node: the canvas's `style.cursor` is set, and given back when the signal aborts.
-- The hit test is the module's, as a value (`HitTest`: `start`, `into`, `contains`, `point`): island's tests a point, a 3D module would test a ray. line walks the tree; the module says where a node is and what its shape covers. `view` maps a point of the canvas to the scene (island's `mapPosition(renderer)`).
+- The hit test is the module's, as a value (`HitTest`: `fromPointer`, `toLocal`, `contains`, `toPoint`): island's tests a point, a 3D module would test a ray. line walks the tree; the module says where a node is and what its shape covers. `view` maps a point of the canvas to the scene (island's `mapPosition(renderer)`).
 - Input is read where Pixi's EventSystem reads it: presses, entering and leaving on the canvas, moves on the whole document (a drag goes on off the canvas), releases on the whole window (one off the canvas is `pointerupoutside`). While `events` runs, the canvas takes touches itself (`touch-action: none`) instead of scrolling the page.
 - A handler that throws is reported (`reportError`), and the next one still runs.
 
@@ -162,7 +162,6 @@ The messages are `{ type: 'line:pointer', input }` and `{ type: 'line:cursor', c
 
 - **Differences from Pixi's events:** `pointerenter` goes only to the nodes newly entered, as in the DOM; every release forgets the press, wherever it lands; inverse masks and whole mask groups count in the hit test; each dispatch makes a fresh event; `wheel` isn't passive, so `preventDefault()` stops the page scrolling; nothing calls `preventDefault()` on `pointerdown` by itself; with no node's `cursor`, the canvas's own CSS cursor shows; a global move over nothing has `target: null`; a throwing handler is reported and the next one still runs.
 - **Not included:** `contextmenu`, `pointercancel` and `touchcancel`, and the events' `client`, `page` and `movement` fields.
-- **Provisional names:** the types `EventMode`, `HitArea`, `HitTest` (`start`, `into`, `contains`, `point`), `ListenerKey`, `Listeners`, `SceneEvent`, `SceneEventType`, `GlobalMoveType`, `PointerInput`, `PointerSource` (`listen`, `cursor`), `ViewMap`, `EventsOptions` and `MessageEnd`; the messages `line:pointer` and `line:cursor`; the capture keys (`pointertapcapture`); and the pieces `line/events` and `line/forward-events`.
 
 ## Why it works this way
 

@@ -38,13 +38,13 @@ function box(name: string, fields: Partial<Box> = {}): Box {
 
 /** Boxes are moved by x and y only: a point goes into a node by taking them off. */
 const boxes: HitTest<readonly [number, number]> = {
-  start: (x, y) => [x, y],
-  into: (node, [x, y]) => [x - node.x, y - node.y],
+  fromPointer: (x, y) => [x, y],
+  toLocal: (node, [x, y]) => [x - node.x, y - node.y],
   contains: (node, [x, y]) => {
     const b = (node as Box).box
     return !!b && x >= b[0] && x < b[2] && y >= b[1] && y < b[3]
   },
-  point: (probe) => probe,
+  toPoint: (probe) => probe,
 }
 
 /** A source the test feeds by hand, and the cursors it was asked to show. */

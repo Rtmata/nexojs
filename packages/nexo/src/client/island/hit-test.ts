@@ -21,18 +21,18 @@ export interface Probe {
  *   events(canvas, stage, { signal, view: mapPosition(view), hitTest })
  */
 export const hitTest: HitTest<Probe> = {
-  start: (x, y) => ({ global: [x, y], world: IDENTITY }),
-  into: (node, probe) => ({
+  fromPointer: (x, y) => ({ global: [x, y], world: IDENTITY }),
+  toLocal: (node, probe) => ({
     global: probe.global,
     world: times(probe.world, local(node)),
   }),
-  point: (probe) => apply(inverse(probe.world), ...probe.global),
+  toPoint: (probe) => apply(inverse(probe.world), ...probe.global),
   contains: (node, probe) => containsPoint(node as Node, probe),
 }
 
 /** Whether the probe is on the node's own shape: the point in its own space, its triangles at its size on screen. */
 function containsPoint(node: Node, probe: Probe): boolean {
-  const [x, y] = hitTest.point(probe)
+  const [x, y] = hitTest.toPoint(probe)
   switch (node.kind) {
     case 'sprite':
     case 'tiling':

@@ -9,13 +9,13 @@ import type { Common } from './nodes'
  */
 export interface HitTest<Probe = any> {
   /** The pointer at (x, y), in scene pixels, as a probe in the space above the root. */
-  start(x: number, y: number): Probe
+  fromPointer(x: number, y: number): Probe
   /** A probe in the space `node` sits in, carried into `node`'s own space. */
-  into(node: Common, probe: Probe): Probe
+  toLocal(node: Common, probe: Probe): Probe
   /** Whether the probe, in `node`'s own space, is on `node`'s own shape (not its children's). */
   contains(node: Common, probe: Probe): boolean
   /** The probe as a point in the space it is in: what `hitArea` and `getLocalPosition` read. */
-  point(probe: Probe): readonly [number, number]
+  toPoint(probe: Probe): readonly [number, number]
 }
 
 /** What a pointer hit: the path from the root to the target, and whether a `dynamic` node was passed. */
@@ -49,7 +49,7 @@ export function hitPath<N extends Common>(
     if (node.interactiveChildren)
       for (const child of topFirst<N>(node)) {
         const childMode = interactive(mode) ? mode : child.eventMode // a target's children are tested as it is
-        const found = walk(child, childMode, test.into(child, probe))
+        const found = walk(child, childMode, test.toLocal(child, probe))
         if (!found) continue
         if (found.length > 0 || interactive(node.eventMode)) found.push(node)
         return found
@@ -57,7 +57,11 @@ export function hitPath<N extends Common>(
     if (!interactive(mode) || !touches(node, probe, test)) return null
     return interactive(node.eventMode) ? [node] : [] // hit, but not a target: its parent may be
   }
-  const found = walk(root, root.eventMode, test.into(root, test.start(x, y)))
+  const found = walk(
+    root,
+    root.eventMode,
+    test.toLocal(root, test.fromPointer(x, y)),
+  )
   return { path: (found ?? []).reverse(), dynamic: seen.dynamic }
 }
 
@@ -97,9 +101,9 @@ export function localPoint(
     throw new Error(
       "line: getLocalPosition takes a node under the root events reads; this one isn't there",
     )
-  let probe = test.start(x, y)
-  for (const step of path) probe = test.into(step, probe)
-  return test.point(probe)
+  let probe = test.fromPointer(x, y)
+  for (const step of path) probe = test.toLocal(step, probe)
+  return test.toPoint(probe)
 }
 
 /** The nodes from `root` down to `node`, both included, or null if it isn't under it. */
@@ -120,10 +124,11 @@ function prunedByMode(node: Common): boolean {
 
 /** Pixi's `hitPruneFn`: outside its `hitArea`, or where its mask hides it. */
 function prunedByShape(node: Common, probe: unknown, test: HitTest): boolean {
-  if (node.hitArea && !node.hitArea.contains(...test.point(probe))) return true
+  if (node.hitArea && !node.hitArea.contains(...test.toPoint(probe)))
+    return true
   const mask = node.mask
   if (!mask) return false
-  const covered = covers(mask.node, test.into(mask.node, probe), test)
+  const covered = covers(mask.node, test.toLocal(mask.node, probe), test)
   return covered === !!mask.inverse
 }
 
@@ -132,13 +137,13 @@ function covers(node: Common, probe: unknown, test: HitTest): boolean {
   if (!node.visible) return false
   if (touches(node, probe, test)) return true
   return childrenOf(node).some((child) =>
-    covers(child, test.into(child, probe), test),
+    covers(child, test.toLocal(child, probe), test),
   )
 }
 
 /** On its `hitArea` when it has one (Pixi's `hitTestFn`), else on its own shape. */
 function touches(node: Common, probe: unknown, test: HitTest): boolean {
-  if (node.hitArea) return node.hitArea.contains(...test.point(probe))
+  if (node.hitArea) return node.hitArea.contains(...test.toPoint(probe))
   return test.contains(node, probe)
 }
 
