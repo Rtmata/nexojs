@@ -83,6 +83,8 @@ island imports no other module's code. Its nodes have line's shape (`import type
 
 Every node maker takes its options and line's common fields (`x`, `y`, `rotation`, `scaleX`, `alpha`, `zIndex`, `blendMode`, `mask`, `filters`…) in one object, and returns plain data with a `kind`. Change any field whenever you like; the next `draw` shows it.
 
+Beside line's fields, every island node has `skewX` and `skewY`, in radians, 0 by default: they slant it around its origin. `skewX` leans its vertical lines (the bottom goes right as it grows), `skewY` its horizontal ones (the right end goes down). A shadow on the floor is the same sprite slanted and flattened: `sprite(hero, { skewX: radians(-40), scaleY: 0.3, alpha: 0.4 })`. Drawing, hit testing, `toLocal`, `toGlobal` and filters all see the slant.
+
 | Maker                                                    | What it is                                                                                                         |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `group(fields)`                                          | A node that holds others and moves them together. Groups nest.                                                     |
@@ -174,7 +176,7 @@ Scenes draw on an `OffscreenCanvas` in a worker as on the page: sprites from lin
 
 ## Coming from Pixi and Unity
 
-- **Pixi, names:** `anchor` is `Sprite.anchor` (0 to 1) and `originX`/`originY` is `origin`; there is no `pivot`. `text`'s style has `TextStyle`'s names, a particle `Particle`'s fields, and the particle container is drawn as `ParticleContainer`, with the same `dynamicProperties`. `container.update()` is a function, `updateParticles(container)`. `roundPixels`, `mapPosition` (`mapPositionToPoint`), `toLocal` and `toGlobal` work as Pixi's; groups and particles are hit only through a `hitArea`, as Pixi's containers.
+- **Pixi, names:** `anchor` is `Sprite.anchor` (0 to 1), `originX`/`originY` is `origin` and `skewX`/`skewY` is `skew`, with the same matrix; there is no `pivot`. `text`'s style has `TextStyle`'s names, a particle `Particle`'s fields, and the particle container is drawn as `ParticleContainer`, with the same `dynamicProperties`. `container.update()` is a function, `updateParticles(container)`. `roundPixels`, `mapPosition` (`mapPositionToPoint`), `toLocal` and `toGlobal` work as Pixi's; groups and particles are hit only through a `hitArea`, as Pixi's containers.
 - **Pixi, defaults:** a filter's `blendMode`, `resolution` and `antialias` default to `inherit` (Pixi: `normal`, 1 and `off`).
 - **Pixi, blend modes:** Pixi mixes premultiplied colours, and its `linear-light`, `vivid-light` (dividing by 0) and saturation modes differ from the W3C formulas used here.
 - **Pixi, masks:** grey masks: `channel: 'luminance'` (or `'red'`, as Pixi). A soft mask's `red` channel is read premultiplied, so a see-through mask is less soft than in Pixi. A particle with no alpha covers nothing, not even a mask's stencil.

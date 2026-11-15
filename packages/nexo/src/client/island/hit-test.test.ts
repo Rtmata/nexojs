@@ -48,6 +48,11 @@ describe('island: what each node is hit by', () => {
     ]).toEqual([true, false, false])
   })
 
+  test('a slanted sprite: its slanted rectangle', () => {
+    const card = sprite(box, { x: 50, y: 50, skewX: Math.PI / 4 }) // its bottom leans right
+    expect([hits(card, 58.5, 53.5), hits(card, 51, 57)]).toEqual([true, false])
+  })
+
   test('graphics: by their triangles, so a circle’s corner and a cut hole miss', () => {
     const disc = graphics({ x: 20, y: 20 })
     circle(disc, 0, 0, 10)
@@ -120,6 +125,20 @@ describe('island: toLocal and toGlobal', () => {
         (v) => Math.round(v * 1e6) / 1e6,
       ),
     ).toEqual([5, 0])
+  })
+
+  test('a slanted node: its leaning axis taken in and out', () => {
+    const stage = group()
+    const card = sprite(box, { x: 10, skewX: Math.PI / 6 })
+    add(stage, card, life)
+    const near = (point: [number, number]) =>
+      point.map((v) => Math.round(v * 1e6) / 1e6)
+    expect(near(toGlobal(card, [0, 10], { root: stage }))).toEqual([
+      15, 8.660254,
+    ])
+    expect(near(toLocal(card, [15, 8.660254], { root: stage }))).toEqual([
+      0, 10,
+    ])
   })
 
   test('a node outside root is refused, with what to do', () => {

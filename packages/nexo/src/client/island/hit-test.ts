@@ -24,7 +24,7 @@ export const hitTest: HitTest<Probe> = {
   fromPointer: (x, y) => ({ global: [x, y], world: IDENTITY }),
   toLocal: (node, probe) => ({
     global: probe.global,
-    world: times(probe.world, local(node)),
+    world: times(probe.world, local(node as Node)),
   }),
   toPoint: (probe) => apply(inverse(probe.world), ...probe.global),
   contains: (node, probe) => containsPoint(node as Node, probe),

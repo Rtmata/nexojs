@@ -1,4 +1,4 @@
-import type { Placement } from '../line/nodes'
+import type { Common } from './nodes'
 
 /**
  * A 2D affine transform `[a, b, c, d, tx, ty]`: a point (x, y) goes to
@@ -9,14 +9,22 @@ export type Matrix = readonly [number, number, number, number, number, number]
 export const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0]
 
 /**
- * The node's own transform: scale and turn around its origin, then move.
- * The origin stays where it would be unturned: at (x + originX, y + originY).
+ * The node's own transform: scale, slant and turn around its origin, then
+ * move. The origin stays where it would be unturned: at (x + originX,
+ * y + originY). Slanting turns each axis on its own, as Pixi's skew: the
+ * x axis by `rotation + skewY`, the y axis by `rotation - skewX`.
  */
-export function local(placement: Placement): Matrix {
-  const { x, y, rotation, scaleX, scaleY } = placement
-  const { originX: ox, originY: oy } = placement
-  const [cos, sin] = [Math.cos(rotation), Math.sin(rotation)]
-  const [a, b, c, d] = [cos * scaleX, sin * scaleX, -sin * scaleY, cos * scaleY]
+export function local(node: Common): Matrix {
+  const { x, y, rotation, scaleX, scaleY, skewX, skewY } = node
+  const { originX: ox, originY: oy } = node
+  const [a, b] = [
+    Math.cos(rotation + skewY) * scaleX,
+    Math.sin(rotation + skewY) * scaleX,
+  ]
+  const [c, d] = [
+    -Math.sin(rotation - skewX) * scaleY,
+    Math.cos(rotation - skewX) * scaleY,
+  ]
   return [a, b, c, d, x + ox - (a * ox + c * oy), y + oy - (b * ox + d * oy)]
 }
 

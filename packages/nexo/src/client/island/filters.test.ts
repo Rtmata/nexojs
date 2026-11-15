@@ -160,6 +160,23 @@ test("a sprite's turn on the screen is its parents' and its own, sizes out", () 
   ;[0, 1, -1, 0].forEach((v, i) => expect(turn[i]!).toBeCloseTo(v, 12))
 })
 
+test("a slanted sprite's turn is each axis's own: the x axis as it is, the y axis leaning", () => {
+  const plans: any[] = []
+  const { view } = recording()
+  const backend = (view as any).backend
+  backend.applyFilters = (_g: unknown, given: any[]) =>
+    void plans.push(...given)
+  const map = sprite(box, { skewX: Math.PI / 6, scaleY: 2 })
+  const pass = { fragment: 'F', spriteRotations: { uRotation: map } }
+  const filtered = group({ filters: [filter({ passes: [pass] })] })
+  add(filtered, sprite(box), life)
+  draw(view, filtered)
+  const turn = plans[0].passes[0].uniforms.uRotation as number[]
+  ;[1, 0, 0.5, Math.sqrt(3) / 2].forEach((v, i) =>
+    expect(turn[i]!).toBeCloseTo(v, 12),
+  )
+})
+
 /** A recording backend that also keeps every copy, every plan run and every flush's blend. */
 function recordingAll(resolution = 1) {
   const made = recording(resolution)

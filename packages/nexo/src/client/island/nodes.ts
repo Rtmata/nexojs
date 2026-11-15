@@ -13,9 +13,17 @@ import type { PathStrip, Triangles } from './triangles'
 
 export type { BlendMode, Frame }
 
-/** What every island node has: line's shared fields, its mask made of island's nodes. */
+/** What every island node has: line's shared fields, its mask made of island's nodes, and its slant. */
 export interface Common extends LineCommon {
   mask: Mask | null
+  /**
+   * How far its y axis leans, in radians: its vertical lines slant, the
+   * bottom going right as `skewX` grows (y down). 0 by default.
+   * `skewX: -θ, skewY: θ` is the same as `rotation: θ`.
+   */
+  skewX: number
+  /** How far its x axis leans, in radians: its horizontal lines slant, the right end going down as `skewY` grows. 0 by default. */
+  skewY: number
 }
 
 /**
@@ -86,6 +94,8 @@ export const COMMON = (): Common => ({
   scaleY: 1,
   originX: 0,
   originY: 0,
+  skewX: 0,
+  skewY: 0,
   alpha: 1,
   visible: true,
   zIndex: 0,

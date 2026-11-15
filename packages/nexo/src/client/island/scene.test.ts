@@ -1,8 +1,12 @@
 import { expect, test } from 'bun:test'
-import type { TextureLike } from './backend'
+import type { QuadBackend, TextureLike } from './backend'
 import { cornersOf, piecesOf } from './shapes'
 import { IDENTITY, local, times } from './matrix'
 import { group, sprite } from './nodes'
+import { draw } from './draw'
+import { renderer } from './renderer'
+import { add } from '../line/tree'
+import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
 
 const texture = { width: 10, height: 20 } as TextureLike
 const round = (list: number[]) =>
@@ -51,4 +55,48 @@ test('origin: turned and scaled around it, the node stays put', () => {
   expect(round(cornersOf(piecesOf(ship)[0]!.rect, local(ship)))).toEqual([
     110, 70, 100, 70, 100, 50, 110, 50,
   ])
+})
+
+test('skewX slants its vertical lines: the top stays, the bottom moves right', () => {
+  const card = sprite(texture, { x: 100, skewX: Math.PI / 6 }) // its y axis turned 30° clockwise (y down)
+  expect(round(cornersOf(piecesOf(card)[0]!.rect, local(card)))).toEqual([
+    100, 0, 110, 0, 120, 17.321, 110, 17.321,
+  ])
+})
+
+test('skewY slants its horizontal lines: the right end goes down', () => {
+  const card = sprite(texture, { skewY: Math.PI / 6 })
+  expect(round(cornersOf(piecesOf(card)[0]!.rect, local(card)))).toEqual([
+    0, 0, 8.66, 5, 8.66, 25, 0, 20,
+  ])
+})
+
+test('skewX -θ with skewY θ is a turn of θ', () => {
+  const turn = 0.7
+  const skewed = local(sprite(texture, { skewX: -turn, skewY: turn }))
+  const turned = local(sprite(texture, { rotation: turn }))
+  skewed.forEach((v, i) => expect(v).toBeCloseTo(turned[i]!, 12))
+})
+
+test("a group's slant reaches what is drawn inside it, around the group's origin", () => {
+  const corners: number[][] = []
+  const backend = {
+    ...WITHOUT_GPU_FILTERS,
+    batch: () => ({}),
+    addQuad: (_b: unknown, _t: unknown, quad: { corners: number[] }) =>
+      void corners.push(quad.corners),
+    addTriangles: () => {},
+    flush: () => {},
+    texture: () => ({ width: 1, height: 1 }),
+    upload: () => {},
+    SDF_FRAGMENT: '',
+  } as unknown as QuadBackend<null>
+  const life = { signal: new AbortController().signal }
+  const view = renderer(null, { ...life, backend })
+  const leaning = group({ x: 50, originY: 20, skewX: Math.PI / 4 }) // leans around its bottom edge
+  add(leaning, sprite(texture), life)
+  draw(view, leaning)
+  expect(round(corners[0]!)).toEqual([
+    35.858, 5.858, 45.858, 5.858, 60, 20, 50, 20,
+  ]) // its bottom edge, at the origin, stays where it was
 })
