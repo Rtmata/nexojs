@@ -1,5 +1,6 @@
 import type { Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
+import { pointOf } from './point'
 
 /** A swirl around a point, as pixi-filters' `TwistFilter`: change any field whenever you like. */
 export interface TwistFilter extends Filter {
@@ -37,7 +38,7 @@ export function twist(options: TwistOptions = {}): TwistFilter {
     padding = 20,
     ...settings
   } = options
-  const middle = { offset: [offset[0], offset[1]] as [number, number] }
+  const middle = { offset: pointOf(offset, "twist's offset") }
   return { ...filterBase(settings), radius, angle, ...middle, padding, make }
 }
 
@@ -45,7 +46,7 @@ export function twist(options: TwistOptions = {}): TwistFilter {
 function make(swirl: TwistFilter): FilterPlan {
   const uniforms = {
     uTwist: [swirl.radius, swirl.angle],
-    uOffset: swirl.offset,
+    uOffset: pointOf(swirl.offset, "twist's offset"),
   }
   return { passes: [{ fragment: TWIST, uniforms }], padding: swirl.padding }
 }

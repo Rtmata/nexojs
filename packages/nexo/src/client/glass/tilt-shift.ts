@@ -1,5 +1,6 @@
 import type { Filter, FilterPass, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
+import { pointOf } from './point'
 
 /** A miniature's blur, sharp along a line, as pixi-filters' `TiltShiftFilter`: change any field whenever you like. */
 export interface TiltShiftFilter extends Filter {
@@ -39,8 +40,8 @@ export function tiltShift(options: TiltShiftOptions = {}): TiltShiftFilter {
     ...settings
   } = options
   const line = {
-    start: [start[0], start[1]] as [number, number],
-    end: [end[0], end[1]] as [number, number],
+    start: pointOf(start, "tiltShift's start"),
+    end: pointOf(end, "tiltShift's end"),
   }
   return { ...filterBase(settings), blur, gradientBlur, ...line, make }
 }
@@ -51,17 +52,16 @@ export function tiltShift(options: TiltShiftOptions = {}): TiltShiftFilter {
  * pixel's step, as Pixi's `updateDelta` works it out. No padding.
  */
 function make(model: TiltShiftFilter): FilterPlan {
-  const [dx, dy] = [
-    model.end[0] - model.start[0],
-    model.end[1] - model.start[1],
-  ]
+  const start = pointOf(model.start, "tiltShift's start")
+  const end = pointOf(model.end, "tiltShift's end")
+  const [dx, dy] = [end[0] - start[0], end[1] - start[1]]
   const d = Math.hypot(dx, dy)
   const pass = (delta: [number, number]): FilterPass => ({
     fragment: TILT_SHIFT,
     uniforms: {
       uBlur: [model.blur, model.gradientBlur],
-      uStart: model.start,
-      uEnd: model.end,
+      uStart: start,
+      uEnd: end,
       uDelta: delta,
     },
   })

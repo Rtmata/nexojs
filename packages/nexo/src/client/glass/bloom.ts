@@ -1,12 +1,12 @@
 import type { Filter, FilterPlan } from '../line/nodes'
 import { blurPasses } from './blur'
 import { filterBase, type FilterOptions } from './filter'
-import { pairOf } from './kawase-blur'
+import { pairOf } from './point'
 
 /** A soft glow from the node's own light, as pixi-filters' `BloomFilter`: change any field whenever you like. */
 export interface BloomFilter extends Filter {
-  /** How far the blur spreads, `[x, y]` in the filter's pixels: `[2, 2]` by default. */
-  strength: [number, number]
+  /** How far the blur spreads, `[x, y]` in the filter's pixels (a number is both): `[2, 2]` by default. */
+  strength: number | [number, number]
   /** The blur's passes each way: more is smoother and slower. 4 by default. */
   quality: number
   /** Texels the blur reads per pass: 5, 7, 9, 11, 13 or 15. 5 by default. */
@@ -31,18 +31,25 @@ export interface BloomOptions extends FilterOptions {
  */
 export function bloom(options: BloomOptions = {}): BloomFilter {
   const { strength = 2, quality = 4, kernelSize = 5, ...settings } = options
-  const fields = { strength: pairOf(strength), quality, kernelSize }
+  const fields = {
+    strength: pairOf(strength, "bloom's strength"),
+    quality,
+    kernelSize,
+  }
   return { ...filterBase(settings), ...fields, make }
 }
 
 /**
- * The blur's passes, then the screen: pixi-filters blends its last blur
- * pass in `screen` mode over a copy of the input, and here a last pass
- * does the same mix reading the input as `uFilterInput` (one pass more,
- * the same picture). No padding, as pixi-filters'.
+ * The blur's passes, then the screen: pixi-filters copies the input to
+ * the output first and blends its last blur pass over it in `screen`
+ * mode; here the blur comes first and a last pass does the same mix,
+ * reading the input as `uFilterInput` (as many passes, the same
+ * picture). No padding, as pixi-filters'.
  */
 function make(shine: BloomFilter): FilterPlan {
-  const blurred = blurPasses(shine.strength, shine.quality, shine.kernelSize)
+  const strength = pairOf(shine.strength, "bloom's strength")
+  const { quality, kernelSize } = shine
+  const blurred = blurPasses(strength, quality, kernelSize, 'bloom')
   return { passes: [...blurred, { fragment: SCREEN }], padding: 0 }
 }
 

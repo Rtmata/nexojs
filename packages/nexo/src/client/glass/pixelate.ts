@@ -1,10 +1,11 @@
 import type { Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
+import { pairOf } from './point'
 
 /** The node in big square pixels, as pixi-filters' `PixelateFilter`: change `size` whenever you like. */
 export interface PixelateFilter extends Filter {
-  /** Each big pixel's `[width, height]`, in the filter's pixels: 10 each by default. */
-  size: [number, number]
+  /** Each big pixel's `[width, height]`, in the filter's pixels (a number is both): 10 each by default. */
+  size: number | [number, number]
 }
 
 export interface PixelateOptions extends FilterOptions {
@@ -22,14 +23,13 @@ export interface PixelateOptions extends FilterOptions {
  */
 export function pixelate(options: PixelateOptions = {}): PixelateFilter {
   const { size = 10, ...settings } = options
-  const both: [number, number] =
-    typeof size === 'number' ? [size, size] : [size[0], size[1]]
+  const both = pairOf(size, "pixelate's size")
   return { ...filterBase(settings), size: both, make }
 }
 
 /** One pass; no padding, as Pixi's. */
 function make(blocky: PixelateFilter): FilterPlan {
-  const uniforms = { uSize: blocky.size }
+  const uniforms = { uSize: pairOf(blocky.size, "pixelate's size") }
   return { passes: [{ fragment: PIXELATE, uniforms }], padding: 0 }
 }
 

@@ -1,5 +1,6 @@
 import type { Filter, FilterPass, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
+import { shown } from './point'
 
 /** A Gaussian blur, as Pixi's `BlurFilter`: change any field whenever you like. */
 export interface BlurFilter extends Filter {
@@ -51,7 +52,7 @@ function settingsOf(options: BlurOptions): FilterOptions {
 function make(soft: BlurFilter): FilterPlan {
   const x = soft.strengthX ?? soft.strength
   const y = soft.strengthY ?? soft.strength
-  const passes = blurPasses([x, y], soft.quality, soft.kernelSize)
+  const passes = blurPasses([x, y], soft.quality, soft.kernelSize, 'blur')
   const padding = soft.repeatEdgePixels
     ? 0
     : Math.max(Math.abs(x), Math.abs(y)) * 2
@@ -60,18 +61,25 @@ function make(soft: BlurFilter): FilterPlan {
 
 /**
  * The blur's passes, across then down, for `[x, y]` strengths: `bloom`
- * and `backdropBlur` blur with them too.
+ * and `backdropBlur` blur with them too, and `owner` names the filter
+ * in what throws. A `quality` that isn't a finite number would make no
+ * passes, and no blur: it throws.
  *
- *   blurPasses([8, 8], 4, 5) // 8 passes, 4 each way
+ *   blurPasses([8, 8], 4, 5, 'blur') // 8 passes, 4 each way
  */
 export function blurPasses(
   [x, y]: readonly [number, number],
   quality: number,
   kernelSize: number,
+  owner: string,
 ): FilterPass[] {
+  if (!Number.isFinite(quality))
+    throw new Error(
+      `glass: ${owner}'s quality is ${shown(quality)}; write a number of passes, 1 or more`,
+    )
   return [
-    ...direction(x, quality, kernelSize, true),
-    ...direction(y, quality, kernelSize, false),
+    ...direction(x, quality, kernelSize, owner, true),
+    ...direction(y, quality, kernelSize, owner, false),
   ]
 }
 
@@ -84,13 +92,14 @@ function direction(
   strength: number,
   quality: number,
   kernelSize: number,
+  owner: string,
   horizontal: boolean,
 ) {
   if (strength === 0) return []
   const count = Math.max(1, Math.ceil(quality))
   const factors = Array.from({ length: count }, (_, i) => 0.5 ** i)
   const first = strength / Math.hypot(...factors)
-  const shaders = shadersOf(kernelSize, horizontal)
+  const shaders = shadersOf(kernelSize, owner, horizontal)
   return factors.map((f): FilterPass => ({
     ...shaders,
     uniforms: { uStrength: first * f },
@@ -98,9 +107,9 @@ function direction(
 }
 
 /** One direction's shaders: every pass that way shares them, only `uStrength` differs. */
-function shadersOf(kernelSize: number, horizontal: boolean) {
+function shadersOf(kernelSize: number, owner: string, horizontal: boolean) {
   const vertex = blurVertex(kernelSize, horizontal)
-  return { vertex, fragment: blurFragment(kernelSize) }
+  return { vertex, fragment: blurFragment(kernelSize, owner) }
 }
 
 /** Pixi's weights for each kernel size: the middle and one side (the other mirrors it). */
@@ -150,8 +159,8 @@ ${coords}
 }`
 
 /** Pixi's blur fragment: the neighbours weighted, each read no further than the input's edge. */
-function blurFragment(kernelSize: number): string {
-  const weights = weightsOf(kernelSize)
+function blurFragment(kernelSize: number, owner: string): string {
+  const weights = weightsOf(kernelSize, owner)
   const weight = (i: number) => weights[Math.min(i, kernelSize - i - 1)]
   const terms = Array.from(
     { length: kernelSize },
@@ -161,11 +170,11 @@ function blurFragment(kernelSize: number): string {
   return BLUR_FRAGMENT(kernelSize, terms.join('\n    + '))
 }
 
-function weightsOf(kernelSize: number): readonly number[] {
+function weightsOf(kernelSize: number, owner: string): readonly number[] {
   const weights = GAUSSIAN_VALUES[kernelSize]
   if (weights) return weights
   throw new Error(
-    `glass: blur's kernelSize is 5, 7, 9, 11, 13 or 15, not ${kernelSize}`,
+    `glass: ${owner}'s kernelSize is 5, 7, 9, 11, 13 or 15, not ${kernelSize}`,
   )
 }
 

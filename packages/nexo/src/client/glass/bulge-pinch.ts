@@ -1,10 +1,11 @@
 import type { Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
+import { pairOf } from './point'
 
 /** A circle of the picture swollen out or pinched in, as pixi-filters' `BulgePinchFilter`. */
 export interface BulgePinchFilter extends Filter {
-  /** The circle's centre, `[x, y]` from 0 to 1 over the filtered area, from its top left: the middle by default. */
-  center: [number, number]
+  /** The circle's centre, `[x, y]` from 0 to 1 over the filtered area, from its top left (a number is both): the middle by default. */
+  center: number | [number, number]
   /** The circle's radius, in the filter's pixels: 100 by default. */
   radius: number
   /** -1 (a strong pinch) to 1 (a strong bulge); 0 changes nothing. 1 by default. */
@@ -28,15 +29,14 @@ export interface BulgePinchOptions extends FilterOptions {
  */
 export function bulgePinch(options: BulgePinchOptions = {}): BulgePinchFilter {
   const { center = 0.5, radius = 100, strength = 1, ...settings } = options
-  const both: [number, number] =
-    typeof center === 'number' ? [center, center] : [center[0], center[1]]
+  const both = pairOf(center, "bulgePinch's center")
   return { ...filterBase(settings), center: both, radius, strength, make }
 }
 
 /** One pass, no padding, as Pixi's. */
 function make(lens: BulgePinchFilter): FilterPlan {
   const uniforms = {
-    uCenter: lens.center,
+    uCenter: pairOf(lens.center, "bulgePinch's center"),
     uRadius: lens.radius,
     uStrength: lens.strength,
   }

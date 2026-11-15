@@ -1,5 +1,6 @@
 import type { Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
+import { pointOf } from './point'
 
 /** A blur rushing out from a point, as pixi-filters' `ZoomBlurFilter`: change any field whenever you like. */
 export interface ZoomBlurFilter extends Filter {
@@ -40,7 +41,7 @@ export function zoomBlur(options: ZoomBlurOptions = {}): ZoomBlurFilter {
     maxKernelSize = 32,
     ...settings
   } = options
-  const at = { center: [center[0], center[1]] as [number, number] }
+  const at = { center: pointOf(center, "zoomBlur's center") }
   const reach = { innerRadius, radius, maxKernelSize }
   return { ...filterBase(settings), strength, ...at, ...reach, make }
 }
@@ -50,7 +51,7 @@ function make(rush: ZoomBlurFilter): FilterPlan {
   const everywhere = rush.radius < 0 || rush.radius === Infinity
   const uniforms = {
     uStrength: rush.strength,
-    uCenter: rush.center,
+    uCenter: pointOf(rush.center, "zoomBlur's center"),
     uRadii: [rush.innerRadius, everywhere ? -1 : rush.radius],
   }
   const fragment = ZOOM_BLUR(rush.maxKernelSize.toFixed(1))

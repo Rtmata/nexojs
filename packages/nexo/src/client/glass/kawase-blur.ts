@@ -1,5 +1,6 @@
 import type { Filter, FilterPass, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
+import { pairOf } from './point'
 
 /** A fast blur, as pixi-filters' `KawaseBlurFilter`: change any field whenever you like. */
 export interface KawaseBlurFilter extends Filter {
@@ -7,10 +8,10 @@ export interface KawaseBlurFilter extends Filter {
   strength: number
   /** Passes: more is smoother and slower. 3 by default; rounded, at least 1. */
   quality: number
-  /** Each pass's reach, in the filter's pixels, one pass each; `null` (the default) works them out from `strength` and `quality`. */
+  /** Each pass's reach, in the filter's pixels, one pass each; `null` (the default) works them out from `strength` and `quality`. `kernels` wins while it isn't null; set it back to null to use strength and quality. */
   kernels: number[] | null
-  /** How far apart, `[x, y]` in the filter's pixels, the samples are read: `[1, 1]` by default. */
-  pixelSize: [number, number]
+  /** How far apart, `[x, y]` in the filter's pixels (a number is both), the samples are read: `[1, 1]` by default. */
+  pixelSize: number | [number, number]
   /** Reads no further than the node's own edge, so nothing fades in from outside: false by default. */
   clamp: boolean
 }
@@ -37,21 +38,16 @@ export function kawaseBlur(options: KawaseBlurOptions = {}): KawaseBlurFilter {
   const { strength = 4, quality = 3, kernels = null, ...rest } = options
   const { pixelSize = 1, clamp = false, ...settings } = rest
   const fields = { strength, quality, kernels: kernels && [...kernels] }
-  const size = pairOf(pixelSize)
+  const size = pairOf(pixelSize, "kawaseBlur's pixelSize")
   return { ...filterBase(settings), ...fields, pixelSize: size, clamp, make }
-}
-
-/** A number for both, or `[x, y]`, as a new pair. */
-export function pairOf(value: number | readonly [number, number]) {
-  const [x, y] = typeof value === 'number' ? [value, value] : value
-  return [x, y] as [number, number]
 }
 
 /** One pass per kernel; the padding is every pass's reach added up, as pixi-filters'. */
 function make(soft: KawaseBlurFilter): FilterPlan {
   const kernels = soft.kernels ?? kernelsOf(soft.strength, soft.quality)
   const padding = Math.ceil(kernels.reduce((sum, k) => sum + k + 0.5, 0))
-  return { passes: kawasePasses(kernels, soft.pixelSize, soft.clamp), padding }
+  const pixelSize = pairOf(soft.pixelSize, "kawaseBlur's pixelSize")
+  return { passes: kawasePasses(kernels, pixelSize, soft.clamp), padding }
 }
 
 /**

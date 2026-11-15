@@ -1,5 +1,6 @@
 import type { Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
+import { pointOf } from './point'
 
 /** A ring rippling out from a point, as pixi-filters' `ShockwaveFilter`: change any field whenever you like. */
 export interface ShockwaveFilter extends Filter {
@@ -54,7 +55,7 @@ export function shockwave(options: ShockwaveOptions = {}): ShockwaveFilter {
     ...settings
   } = options
   const ring = { speed, amplitude, wavelength, brightness, radius, time }
-  const at = { center: [center[0], center[1]] as [number, number] }
+  const at = { center: pointOf(center, "shockwave's center") }
   return { ...filterBase(settings), ...at, ...ring, make }
 }
 
@@ -62,7 +63,7 @@ export function shockwave(options: ShockwaveOptions = {}): ShockwaveFilter {
 function make(blast: ShockwaveFilter): FilterPlan {
   const { amplitude, wavelength, brightness, radius } = blast
   const uniforms = {
-    uCenter: blast.center,
+    uCenter: pointOf(blast.center, "shockwave's center"),
     uTime: blast.time,
     uSpeed: blast.speed,
     uWave: [amplitude, wavelength, brightness, radius],

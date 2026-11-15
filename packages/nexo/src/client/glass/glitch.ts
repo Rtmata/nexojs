@@ -1,6 +1,6 @@
 import type { Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
-import { pairOf } from './kawase-blur'
+import { pointOf } from './point'
 
 /** What fills where a slice moved away from: nothing, the node as it was, the other side, the edge, or a mirror. */
 export type GlitchFillMode =
@@ -68,9 +68,9 @@ export function glitch(options: GlitchOptions = {}): GlitchFilter {
   const { red = [0, 0], green = [0, 0], blue = [0, 0], ...last } = more
   const { minSize = 8, sampleSize = 512, ...settings } = last
   const channels = {
-    red: pairOf(red),
-    green: pairOf(green),
-    blue: pairOf(blue),
+    red: pointOf(red, "glitch's red"),
+    green: pointOf(green, "glitch's green"),
+    blue: pointOf(blue, "glitch's blue"),
   }
   const fields = { slices, offset, direction, fillMode, average, seed }
   const broken: GlitchFilter = {
@@ -157,9 +157,9 @@ function make(broken: GlitchFilter): FilterPlan {
     uFillMode: FILL_MODES.indexOf(broken.fillMode),
     uOffset: broken.offset,
     uDirection: broken.direction,
-    uRed: broken.red,
-    uGreen: broken.green,
-    uBlue: broken.blue,
+    uRed: pointOf(broken.red, "glitch's red"),
+    uGreen: pointOf(broken.green, "glitch's green"),
+    uBlue: pointOf(broken.blue, "glitch's blue"),
   }
   return { passes: [{ fragment: GLITCH(slices), uniforms }], padding: 0 }
 }

@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test'
+import { backdropBlur } from './backdrop-blur'
+import { bloom } from './bloom'
 import { blur } from './blur'
 
 const strengths = (soft: ReturnType<typeof blur>) =>
@@ -58,6 +60,29 @@ test('changing a field changes the next make', () => {
   expect([strengths(soft), soft.make(soft).padding]).toEqual([[12, 12], 24])
   soft.kernelSize = 9
   expect(soft.make(soft).passes[0]!.vertex).toContain('vBlurTexCoords[9]')
+})
+
+test('a quality that is not a finite number throws (it would make no passes, and no blur); any other is rounded up, at least 1', () => {
+  const soft = blur()
+  for (const quality of [NaN, Infinity]) {
+    soft.quality = quality
+    expect(() => soft.make(soft)).toThrow(
+      `glass: blur's quality is ${quality}; write a number of passes, 1 or more`,
+    )
+  }
+  soft.quality = '4' as unknown as number
+  expect(() => soft.make(soft)).toThrow("blur's quality is '4'")
+  soft.quality = 0
+  expect(soft.make(soft).passes).toHaveLength(2)
+  soft.quality = 2.2
+  expect(soft.make(soft).passes).toHaveLength(6)
+})
+
+test('bloom and backdropBlur name themselves when their blur throws', () => {
+  const shine = bloom({ quality: NaN })
+  expect(() => shine.make(shine)).toThrow("glass: bloom's quality is NaN")
+  const frost = backdropBlur({ kernelSize: 6 })
+  expect(() => frost.make(frost)).toThrow("glass: backdropBlur's kernelSize")
 })
 
 test('a kernel size Pixi has no weights for throws', () => {

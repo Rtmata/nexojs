@@ -1,5 +1,6 @@
 import type { Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
+import { pointOf } from './point'
 
 /** Red, green and blue read from different places, as pixi-filters' `RGBSplitFilter`: change any field whenever you like. */
 export interface RgbSplitFilter extends Filter {
@@ -34,17 +35,20 @@ export function rgbSplit(options: RgbSplitOptions = {}): RgbSplitFilter {
     blue = [0, 0],
     ...settings
   } = options
-  const pair = (p: readonly [number, number]): [number, number] => [p[0], p[1]]
-  const fields = { red: pair(red), green: pair(green), blue: pair(blue) }
+  const fields = {
+    red: pointOf(red, "rgbSplit's red"),
+    green: pointOf(green, "rgbSplit's green"),
+    blue: pointOf(blue, "rgbSplit's blue"),
+  }
   return { ...filterBase(settings), ...fields, make }
 }
 
 /** One pass; no padding, as Pixi's. */
 function make(glitch: RgbSplitFilter): FilterPlan {
   const uniforms = {
-    uRed: glitch.red,
-    uGreen: glitch.green,
-    uBlue: glitch.blue,
+    uRed: pointOf(glitch.red, "rgbSplit's red"),
+    uGreen: pointOf(glitch.green, "rgbSplit's green"),
+    uBlue: pointOf(glitch.blue, "rgbSplit's blue"),
   }
   return { passes: [{ fragment: RGB_SPLIT, uniforms }], padding: 0 }
 }

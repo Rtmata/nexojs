@@ -54,7 +54,8 @@ export function backdropBlur(
 function make(frost: BackdropBlurFilter): FilterPlan {
   const x = frost.strengthX ?? frost.strength
   const y = frost.strengthY ?? frost.strength
-  const blurred = blurPasses([x, y], frost.quality, frost.kernelSize)
+  const { quality, kernelSize } = frost
+  const blurred = blurPasses([x, y], quality, kernelSize, 'backdropBlur')
   const passes = [{ fragment: BACKDROP }, ...blurred, { fragment: OVER }]
   return { passes, padding: 0 }
 }

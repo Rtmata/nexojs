@@ -1,5 +1,6 @@
 import type { Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
+import { pointOf } from './point'
 
 /** A reflection in water, as pixi-filters' `ReflectionFilter`: change any field whenever you like. */
 export interface ReflectionFilter extends Filter {
@@ -50,20 +51,26 @@ export function reflection(options: ReflectionOptions = {}): ReflectionFilter {
     time = 0,
     ...settings
   } = options
-  const pair = (p: readonly [number, number]): [number, number] => [p[0], p[1]]
-  const waves = { amplitude: pair(amplitude), waveLength: pair(waveLength) }
-  const fields = { mirror, boundary, ...waves, alpha: pair(alpha), time }
+  const waves = {
+    amplitude: pointOf(amplitude, "reflection's amplitude", FROM_TO),
+    waveLength: pointOf(waveLength, "reflection's waveLength", FROM_TO),
+  }
+  const opacity = { alpha: pointOf(alpha, "reflection's alpha", FROM_TO) }
+  const fields = { mirror, boundary, ...waves, ...opacity, time }
   return { ...filterBase(settings), ...fields, make }
 }
+
+/** How each of the pairs is written. */
+const FROM_TO = '[at the boundary, at the bottom]'
 
 /** One pass; no padding, as Pixi's. */
 function make(lake: ReflectionFilter): FilterPlan {
   const uniforms = {
     uMirror: lake.mirror ? 1 : 0,
     uBoundary: lake.boundary,
-    uAmplitude: lake.amplitude,
-    uWavelength: lake.waveLength,
-    uAlpha: lake.alpha,
+    uAmplitude: pointOf(lake.amplitude, "reflection's amplitude", FROM_TO),
+    uWavelength: pointOf(lake.waveLength, "reflection's waveLength", FROM_TO),
+    uAlpha: pointOf(lake.alpha, "reflection's alpha", FROM_TO),
     uTime: lake.time,
   }
   return { passes: [{ fragment: REFLECTION, uniforms }], padding: 0 }

@@ -1,6 +1,7 @@
 import type { Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
-import { kawasePasses, kernelsOf, pairOf } from './kawase-blur'
+import { kawasePasses, kernelsOf } from './kawase-blur'
+import { pairOf } from './point'
 
 /** A bloom from the bright parts only, as pixi-filters' `AdvancedBloomFilter`: change any field whenever you like. */
 export interface AdvancedBloomFilter extends Filter {
@@ -14,10 +15,10 @@ export interface AdvancedBloomFilter extends Filter {
   blur: number
   /** The blur's passes: 4 by default. */
   quality: number
-  /** The blur's kernels, one pass each; `null` (the default) works them out from `blur` and `quality`. */
+  /** The blur's kernels, one pass each; `null` (the default) works them out from `blur` and `quality`. `kernels` wins while it isn't null; set it back to null to use blur and quality. */
   kernels: number[] | null
-  /** The blur's `pixelSize`, `[x, y]`: `[1, 1]` by default. */
-  pixelSize: [number, number]
+  /** The blur's `pixelSize`, `[x, y]` (a number is both): `[1, 1]` by default. */
+  pixelSize: number | [number, number]
 }
 
 export interface AdvancedBloomOptions extends FilterOptions {
@@ -48,7 +49,7 @@ export function advancedBloom(
   const { pixelSize = 1, ...settings } = more
   const light = { threshold, bloomScale, brightness }
   const blurring = { blur, quality, kernels: kernels && [...kernels] }
-  const size = pairOf(pixelSize)
+  const size = pairOf(pixelSize, "advancedBloom's pixelSize")
   return {
     ...filterBase(settings),
     ...light,
@@ -68,9 +69,10 @@ function make(neon: AdvancedBloomFilter): FilterPlan {
   const kernels = neon.kernels ?? kernelsOf(neon.blur, neon.quality)
   const bright = { uThreshold: neon.threshold }
   const mix = { uBloomScale: neon.bloomScale, uBrightness: neon.brightness }
+  const pixelSize = pairOf(neon.pixelSize, "advancedBloom's pixelSize")
   const passes = [
     { fragment: EXTRACT_BRIGHTNESS, uniforms: bright },
-    ...kawasePasses(kernels, neon.pixelSize, false),
+    ...kawasePasses(kernels, pixelSize, false),
     { fragment: ADVANCED_BLOOM, uniforms: mix },
   ]
   return { passes, padding: 0 }

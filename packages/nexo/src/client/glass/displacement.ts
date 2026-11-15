@@ -1,5 +1,6 @@
 import type { Filter, FilterPlan, Placement, TextureLike } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
+import { pairOf } from './point'
 
 /** What a displacement map is: a sprite (or a tiling), placed in the filtered node's space. */
 export interface DisplacementMap extends Placement {
@@ -10,8 +11,8 @@ export interface DisplacementMap extends Placement {
 export interface DisplacementFilter extends Filter {
   /** The map: a sprite placed in the filtered node's own space (as a mask is), not drawn itself. */
   map: DisplacementMap
-  /** How far a full channel moves a pixel, `[x, y]` in the filter's pixels: 20 each by default. */
-  scale: [number, number]
+  /** How far a full channel moves a pixel, `[x, y]` in the filter's pixels (a number is both): 20 each by default. */
+  scale: number | [number, number]
 }
 
 export interface DisplacementOptions extends FilterOptions {
@@ -31,8 +32,7 @@ export interface DisplacementOptions extends FilterOptions {
  */
 export function displacement(options: DisplacementOptions): DisplacementFilter {
   const { map, scale = 20, ...rest } = options
-  const both: [number, number] =
-    typeof scale === 'number' ? [scale, scale] : [scale[0], scale[1]]
+  const both = pairOf(scale, "displacement's scale")
   return { ...filterBase(rest), map, scale: both, make }
 }
 
@@ -43,7 +43,7 @@ export function displacement(options: DisplacementOptions): DisplacementFilter {
  * has none): the pixels move within the node's own area.
  */
 function make(ripple: DisplacementFilter): FilterPlan {
-  const uniforms = { uScale: ripple.scale }
+  const uniforms = { uScale: pairOf(ripple.scale, "displacement's scale") }
   const pass = {
     vertex: DISPLACEMENT_VERTEX,
     fragment: DISPLACEMENT_FRAGMENT,

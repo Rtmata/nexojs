@@ -1,5 +1,6 @@
 import type { Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
+import { pointOf } from './point'
 
 /** Rays of light, as pixi-filters' `GodrayFilter`: change any field whenever you like. */
 export interface GodrayFilter extends Filter {
@@ -55,7 +56,7 @@ export function godray(options: GodrayOptions = {}): GodrayFilter {
   return {
     ...filterBase(settings),
     ...fields,
-    center: [center[0], center[1]],
+    center: pointOf(center, "godray's center"),
     make,
   }
 }
@@ -69,7 +70,7 @@ function make(light: GodrayFilter): FilterPlan {
   const uniforms = {
     uLight: light.parallel
       ? [Math.cos(light.angle), Math.sin(light.angle)]
-      : light.center,
+      : pointOf(light.center, "godray's center"),
     uParallel: light.parallel ? 1 : 0,
     uTime: light.time,
     uRay: [light.gain, light.lacunarity, light.alpha],

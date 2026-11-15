@@ -1,5 +1,6 @@
 import type { Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
+import { pointOf } from './point'
 
 /** A blur along a direction, as pixi-filters' `MotionBlurFilter`: change any field whenever you like. */
 export interface MotionBlurFilter extends Filter {
@@ -28,8 +29,8 @@ export interface MotionBlurOptions extends FilterOptions {
  */
 export function motionBlur(options: MotionBlurOptions = {}): MotionBlurFilter {
   const { velocity = [0, 0], kernelSize = 5, offset = 0, ...rest } = options
-  const [x, y] = velocity
-  return { ...filterBase(rest), velocity: [x, y], kernelSize, offset, make }
+  const moving = pointOf(velocity, "motionBlur's velocity")
+  return { ...filterBase(rest), velocity: moving, kernelSize, offset, make }
 }
 
 /**
@@ -37,7 +38,7 @@ export function motionBlur(options: MotionBlurOptions = {}): MotionBlurFilter {
  * leave it. The padding is the larger velocity, whole, plus one.
  */
 function make(speed: MotionBlurFilter): FilterPlan {
-  const [x, y] = speed.velocity
+  const [x, y] = pointOf(speed.velocity, "motionBlur's velocity")
   const moving = x !== 0 || y !== 0
   const uniforms = {
     uVelocity: [x, y],
