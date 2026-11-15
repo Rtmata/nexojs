@@ -43,6 +43,9 @@ for (const [name, launch, skip] of glEngines) {
       expect(said.passInput).toBe(
         'cable: pass: passes read their input bottom row first, as filters draw it; this texture stores its top row first: draw it with a sprite into a framebuffer made without topRowFirst first',
       )
+      expect(said.passFilterInput).toBe(
+        'cable: pass: passes read their filterInput bottom row first, as filters draw it; this texture stores its top row first: draw it with a sprite into a framebuffer made without topRowFirst first',
+      )
       expect(said.applyFiltersInput).toBe(
         'cable: applyFilters: filters read their input bottom row first; this one stores its top row first: draw its texture with a sprite into a framebuffer made without topRowFirst first',
       )

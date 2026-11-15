@@ -70,6 +70,10 @@ export function pass(gpu: Cable, options: PassOptions): void {
     throw new Error(
       'cable: pass: passes read their input bottom row first, as filters draw it; this texture stores its top row first: draw it with a sprite into a framebuffer made without topRowFirst first',
     )
+  if (options.filterInput?.topRowFirst)
+    throw new Error(
+      'cable: pass: passes read their filterInput bottom row first, as filters draw it; this texture stores its top row first: draw it with a sprite into a framebuffer made without topRowFirst first',
+    )
   drawPass(gpu, options)
 }
 

@@ -217,6 +217,14 @@ function filteredStrip(filters: any[]) {
       passInput: said(() =>
         pass(gpu, { fragment: INVERT, input: upright.texture, target: plain }),
       ),
+      passFilterInput: said(() =>
+        pass(gpu, {
+          fragment: INVERT,
+          input: strip(gpu),
+          filterInput: upright.texture,
+          target: plain,
+        }),
+      ),
       applyFiltersInput: said(() =>
         applyFilters(gpu, [], {
           input: upright,
