@@ -80,17 +80,6 @@ function contextOf(
   )
 }
 
-/**
- * Whether the surface is antialiased: what its context really got, which
- * is what `antialias` asked for where the GPU can multisample. island's
- * filters that `inherit` follow it.
- *
- *   surfaceAntialias(gpu) // true after cable(canvas, { signal, antialias: true })
- */
-export function surfaceAntialias(gpu: Cable): boolean {
-  return gpu.gl.getContextAttributes()?.antialias ?? false
-}
-
 /** Premultiplied alpha, as the docs above say. */
 function setUp(gl: WebGL2RenderingContext): void {
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)

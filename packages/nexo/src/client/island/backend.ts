@@ -57,8 +57,8 @@ export interface QuadBackend<
     options?: { antialias?: boolean },
   ): Target
   giveBack(pool: any, target: Target): void
-  /** Whether the surface itself is antialiased (cable's `antialias`): filters that `inherit` follow it. */
-  surfaceAntialias(gpu: Gpu): boolean
+  /** Whether `target`, or the surface, is antialiased: what filters that `inherit` follow. */
+  targetAntialias(gpu: Gpu, target?: Target): boolean
   /** Smooths what was drawn into an antialiased target into its texture. */
   resolveSamples(gpu: Gpu, target: Target): void
   /** Fills a target (or the surface) with one premultiplied colour, its masks emptied. */

@@ -46,17 +46,16 @@ export function scaleOf(filters: readonly Filter[], resolution: number) {
 /**
  * Whether a node drawn apart (its filters, an advanced blend mode, a soft
  * mask) is drawn antialiased: yes, unless a filter says `false`, or says
- * `inherit` on a `surface` that isn't. With no filters, as the surface:
- * its edges as smooth as every other node's.
+ * `inherit` where it is drawn (`where`: the surface, a framebuffer, a
+ * parent filter's) isn't antialiased. With no filters, as `where`: its
+ * edges as smooth as its neighbours'.
  *
- *   antialiasOf([glow, blur], true) // both inherit: true on an antialiased surface
- *   antialiasOf([], true) // only a blend mode or a soft mask: as the surface
+ *   antialiasOf([glow, blur], true) // both inherit: true where it is drawn antialiased
+ *   antialiasOf([], true) // only a blend mode or a soft mask: as where it is drawn
  */
-export function antialiasOf(filters: readonly Filter[], surface: boolean) {
-  if (filters.length === 0) return surface
-  return filters.every((f) =>
-    f.antialias === 'inherit' ? surface : f.antialias,
-  )
+export function antialiasOf(filters: readonly Filter[], where: boolean) {
+  if (filters.length === 0) return where
+  return filters.every((f) => (f.antialias === 'inherit' ? where : f.antialias))
 }
 
 /** The area's size at `scale`, in whole pixels. */

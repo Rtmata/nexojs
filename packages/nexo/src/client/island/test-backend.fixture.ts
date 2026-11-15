@@ -14,7 +14,7 @@ export const WITHOUT_GPU_FILTERS = {
   }),
   giveBack: () => {},
   resolveSamples: () => {},
-  surfaceAntialias: () => false,
+  targetAntialias: () => false,
   clear: () => {},
   targetSize: () => ({ width: 100, height: 100 }),
   applyFilters: () => {},

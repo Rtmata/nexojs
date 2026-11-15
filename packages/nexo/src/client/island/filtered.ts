@@ -118,8 +118,11 @@ function drawFiltered(
   soft: SoftMask | null,
 ): void {
   const [backend, pool] = [view.backend, poolOf(view)]
-  const surface = backend.surfaceAntialias(view.gpu)
-  const room = { size: job.size, antialias: antialiasOf(filters, surface) }
+  const where = backend.targetAntialias(
+    view.gpu,
+    view.target as Target | undefined,
+  ) // where this node is drawn: the surface, a target given to draw, a parent's filter room
+  const room = { size: job.size, antialias: antialiasOf(filters, where) }
   const content = drawnInto(view, room, (lent) => {
     if (view.grid) view.grid = gridIn(view.grid, job, lent)
     inside(view, placed(job, lent), 'normal')

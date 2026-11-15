@@ -259,7 +259,7 @@ test("a node's picture is antialiased as Pixi decides: unless a filter says fals
       texture: () => ({ width: 1, height: 1 }),
       upload: () => {},
       SDF_FRAGMENT: '',
-      surfaceAntialias: () => surface,
+      targetAntialias: () => surface,
       borrow: (_p, size, options) => (
         antialiased.push(options?.antialias),
         { texture: { ...size } }

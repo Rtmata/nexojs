@@ -3,6 +3,7 @@ export {
   copyToTexture,
   framebuffer,
   resolveSamples,
+  targetAntialias,
   targetSize,
 } from '../framebuffer'
 export type { CopyOptions, Framebuffer } from '../framebuffer'

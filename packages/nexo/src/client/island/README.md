@@ -131,7 +131,7 @@ These are line's shared fields; island draws them.
 - `mask: { node, inverse }` is a shape (stencil) mask: the mask node's shape hides what's outside it, or inside it with `inverse`. A sprite counts as its rectangle. The mask node isn't drawn as itself, sits in the masked node's own space, and needn't be in the tree. Masks nest.
 - `mask: { node, soft: true, channel }` is a soft mask: the mask node is drawn as a picture, and each pixel of the masked node is kept as much as its `alpha` (the default) or `red` says. `red` is read premultiplied.
 - `filters: [blur(), crt()]` draws the node into a lent framebuffer (its measured box plus the filters' padding), runs the filters, and draws the result back, mixed and masked as the node. `filterArea` sets that box by hand.
-- That framebuffer is antialiased unless one of the node's enabled filters says `antialias: false`, or says `inherit` (the default) and the surface isn't antialiased (cable's `antialias`). A node drawn apart with no filters, for an advanced blend mode or a soft mask, is as smooth as the surface.
+- That framebuffer is antialiased unless one of the node's enabled filters says `antialias: false`, or says `inherit` (the default) and where the node is drawn isn't antialiased: the surface (cable's `antialias`), the framebuffer given to `draw`, or a parent filter's framebuffer. A node drawn apart with no filters, for an advanced blend mode or a soft mask, is as smooth as where it is drawn. With `pixelPerfect`, that is the small sharp framebuffer the scene is drawn into first.
 
 ## Pixel art
 

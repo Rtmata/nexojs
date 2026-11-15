@@ -139,6 +139,20 @@ export function targetSize(gpu: Cable, target?: Framebuffer) {
   return { width, height }
 }
 
+/**
+ * Whether what draws go into is antialiased: `target` (made with
+ * `antialias`), or the surface (what its context really got, which is
+ * what `cable`'s `antialias` asked for where the GPU can multisample).
+ * island's filters that `inherit` follow it.
+ *
+ *   targetAntialias(gpu) // true after cable(canvas, { signal, antialias: true })
+ *   targetAntialias(gpu, framebuffer(gpu, size)) // false: not made with antialias
+ */
+export function targetAntialias(gpu: Cable, target?: Framebuffer): boolean {
+  if (target) return target.multisampled !== null
+  return gpu.gl.getContextAttributes()?.antialias ?? false
+}
+
 export interface CopyOptions {
   /** What is copied: a framebuffer, or the surface when left out. */
   readonly source?: Framebuffer

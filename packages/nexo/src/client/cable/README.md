@@ -53,7 +53,7 @@ cable imports no other module's code; it takes a few types from line (`FilterPla
 - What it returns is plain data: `{ gl, surface, signal }`. `gl` is the platform's own context, for whatever cable doesn't wrap.
 - **Colours are premultiplied everywhere.** Textures are uploaded so, and blending is `source + destination × (1 − source alpha)`, so transparent edges never show a dark fringe. A half-transparent red is `[0.5, 0, 0, 0.5]`.
 - Without WebGL2 it throws, saying so; the page's HTML is what stays.
-- `surfaceAntialias(gpu)` says whether the surface really got `antialias` (what its context reports): island's filters that `inherit` follow it.
+- `targetAntialias(gpu, target?)` says whether `target` was made with `antialias`, or, without one, whether the surface really got it (what its context reports), as `targetSize(gpu, target?)` gives the size: island's filters that `inherit` follow where they are drawn.
 - `fitCanvas(canvas, { signal, renderer, worker })` keeps the canvas's buffer at its CSS size × `devicePixelRatio`, rounded, after resizes, zoom and moves to another monitor. Size the canvas with CSS; read `canvas.width` for its pixels. With `renderer` (island's, or anything with a `resolution` field), its `resolution` follows `devicePixelRatio` too. Page only; for a canvas handed to a worker, see below.
 
 ## Drawing one call at a time

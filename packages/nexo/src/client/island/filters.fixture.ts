@@ -99,11 +99,17 @@ const red = (gpu: any, fields = {}) =>
     antialias = 'inherit',
     surface = false,
     apart = 'filter',
+    into,
+    parent,
   }: {
     antialias?: boolean | 'inherit'
     surface?: boolean
     /** What draws the node apart: a filter, an advanced blend mode alone, or a soft mask alone. */
     apart?: 'filter' | 'blend' | 'soft'
+    /** Drawn into a framebuffer made with this `antialias`, not onto the surface. */
+    into?: boolean
+    /** Inside a group whose own filter has this `antialias`. */
+    parent?: boolean
   }) {
     const { gpu, view } = start(20, 20, surface)
     const triangle = (fields = {}) => {
@@ -119,13 +125,26 @@ const red = (gpu: any, fields = {}) =>
       rect(slope, 0, 0, 20, 20)
       fill(slope, [1, 1, 1, 1])
     }
-    draw(view, slope)
+    const node =
+      parent === undefined
+        ? slope
+        : group({ filters: [passthrough({ antialias: parent })] })
+    if (node !== slope) add(node as ReturnType<typeof group>, slope, life)
+    const target =
+      into === undefined
+        ? undefined
+        : framebuffer(gpu, { width: 20, height: 20 }, { antialias: into })
+    if (target) clear(gpu, [0, 0, 0, 1], { target })
+    draw(view, node, { target })
+    if (target?.multisampled) cable.resolveSamples(gpu, target)
     const all = new Uint8Array(20 * 20 * 4)
+    if (target) gpu.gl.bindFramebuffer(gpu.gl.FRAMEBUFFER, target.handle)
     gpu.gl.readPixels(0, 0, 20, 20, gpu.gl.RGBA, gpu.gl.UNSIGNED_BYTE, all)
+    gpu.gl.bindFramebuffer(gpu.gl.FRAMEBUFFER, null)
     const reds = all.filter((_, i) => i % 4 === 0)
     const grey = reds.filter((red) => red > 20 && red < 235).length
     const samples = gpu.gl.getParameter(gpu.gl.MAX_SAMPLES)
-    return { grey, samples, surface: cable.surfaceAntialias(gpu) }
+    return { grey, samples, surface: cable.targetAntialias(gpu) }
   },
   /** A mask cuts the filtered node: the left half shows, inverted. */
   masked(antialias = false) {

@@ -91,6 +91,24 @@ for (const [name, launch, skip] of glEngines) {
       }
     })
 
+    test("'inherit' follows where the node is drawn: a framebuffer given to draw, a parent filter's room", async () => {
+      const cases = [
+        { into: false, surface: true }, // a sharp framebuffer on a smooth surface: sharp
+        { parent: false, surface: true }, // a parent filter that says false: sharp
+      ]
+      for (const where of cases)
+        expect([where, (await play(page, 'edge', where)).grey]).toEqual([
+          where,
+          0,
+        ])
+      const smooth = await play(page, 'edge', { into: true }) // a smooth framebuffer on a sharp surface
+      if (smooth.samples < 2)
+        console.warn(
+          `${name} gives no multisampling here (MAX_SAMPLES ${smooth.samples}): its smooth framebuffer is not checked`,
+        )
+      else expect(smooth.grey).toBeGreaterThan(5)
+    })
+
     test("an antialiased filter's node is still cut by its mask", async () => {
       expect(await play(page, 'masked', true)).toEqual([CYAN, BLACK])
     })
