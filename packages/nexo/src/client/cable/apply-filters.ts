@@ -37,6 +37,10 @@ export function applyFilters(
     throw new Error(
       'cable: applyFilters: filters draw bottom row first; give them a framebuffer made without topRowFirst, and draw its texture into yours',
     )
+  if (options.input.topRowFirst)
+    throw new Error(
+      'cable: applyFilters: filters read their input bottom row first; this one stores its top row first: draw its texture with a sprite into a framebuffer made without topRowFirst first',
+    )
   const filters = plans.map(stepsOf).filter((steps) => steps.length > 0)
   const all = filters.length > 0 ? filters : [[COPY]]
   const last = all.at(-1)!.at(-1)!

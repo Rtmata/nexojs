@@ -214,6 +214,16 @@ function filteredStrip(filters: any[]) {
           pool: pool(gpu, life()),
         }),
       ),
+      passInput: said(() =>
+        pass(gpu, { fragment: INVERT, input: upright.texture, target: plain }),
+      ),
+      applyFiltersInput: said(() =>
+        applyFilters(gpu, [], {
+          input: upright,
+          target: plain,
+          pool: pool(gpu, life()),
+        }),
+      ),
       upscale: said(() =>
         upscale(gpu, {
           input: upright.texture,
