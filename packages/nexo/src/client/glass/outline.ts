@@ -56,7 +56,7 @@ function make(edge: OutlineFilter): FilterPlan {
   const angleStep = parseFloat(((Math.PI * 2) / steps).toFixed(7))
   const uniforms = {
     uThickness: edge.thickness,
-    uColor: rgb(edge.color, 'glass'),
+    uColor: rgb(edge.color, 'glass', 'alpha'),
     uAlpha: edge.alpha,
     uKnockout: edge.knockout ? 1 : 0,
   }

@@ -17,9 +17,9 @@ export interface ParticleFields {
   anchorX: number
   anchorY: number
   /**
-   * Multiplied into the texture: any `ColorSource`, kept in the `tint`
-   * column as `0xRRGGBB` (its own alpha left out: `alpha` is the
-   * particle's). White by default.
+   * Multiplied into the texture: any opaque `ColorSource`, kept in the
+   * `tint` column as `0xRRGGBB` (its alpha goes in `alpha`: a tint with
+   * an alpha of its own throws). White by default.
    */
   tint: ColorSource
   /** 0 to 1. */
@@ -185,7 +185,11 @@ export function addParticle(
       `island: these particles are full (capacity ${target.capacity}); make them with a larger capacity, or remove some first`,
     )
   const at = target.count
-  const [r, g, b] = rgb(fields.tint ?? PARTICLE_DEFAULTS.tint, 'island')
+  const [r, g, b] = rgb(
+    fields.tint ?? PARTICLE_DEFAULTS.tint,
+    'island',
+    'alpha',
+  )
   const byte = (channel: number) => Math.round(channel * 255)
   const tint = (byte(r) << 16) | (byte(g) << 8) | byte(b) // as the column keeps it: 0xRRGGBB
   const particle = { ...PARTICLE_DEFAULTS, ...fields, tint }

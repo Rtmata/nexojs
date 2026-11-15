@@ -49,12 +49,14 @@ test("addParticle writes its fields at count, the rest Pixi's defaults", () => {
   expect([sparks.count, sparks.columns.tint[1]]).toEqual([2, 0xffffff])
 })
 
-test('a tint in any form is kept as 0xRRGGBB, its own alpha left out', () => {
+test('a tint in any opaque form is kept as 0xRRGGBB; one with an alpha of its own throws', () => {
   const sparks = particles(texture, { capacity: 2 })
-  addParticle(sparks, { tint: [1, 0.5, 0, 0.25] })
+  addParticle(sparks, { tint: [1, 0.5, 0, 1] })
   addParticle(sparks, { tint: [0, 0, 1] })
   expect([...sparks.columns.tint]).toEqual([0xff8000, 0x0000ff])
-  expect(sparks.columns.alpha[0]).toBe(1)
+  expect(() =>
+    addParticle(particles(texture, { capacity: 1 }), { tint: [1, 0, 0, 0.25] }),
+  ).toThrow('its alpha in `alpha` (alpha: 0.25)')
   expect(() =>
     addParticle(particles(texture, { capacity: 1 }), { tint: -1 }),
   ).toThrow('island: -1 is not a colour')

@@ -53,17 +53,35 @@ export function premultiplied(color: ColorSource, owner: string): Rgba {
 }
 
 /**
- * Red, green and blue, 0 to 1, without the colour's own alpha: for the
- * places that keep an alpha of their own beside a colour, as Pixi's
- * (a filter's `alpha`, a particle's).
+ * Red, green and blue, 0 to 1, for the places a colour is opaque: where
+ * an alpha of its own sits beside it (`alphaField`: a filter's `alpha`,
+ * a particle's), or where none is used at all. A colour with an alpha
+ * below 1 throws, saying where its alpha goes: nothing is dropped
+ * without a word.
  *
  *   rgb('white', 'glass') // [1, 1, 1]
+ *   rgb('rgb(0 0 0 / 50%)', 'glass', 'alpha') // throws: write it opaque, and alpha: 0.5
  */
 export function rgb(
   color: ColorSource,
   owner: string,
+  alphaField?: string,
 ): [number, number, number] {
-  const [r, g, b] = straight(color, owner)
+  const [r, g, b, a] = straight(color, owner)
+  if (a < 1) {
+    const shown =
+      typeof color === 'string'
+        ? `"${color}"`
+        : Array.isArray(color)
+          ? `[${color.join(', ')}]`
+          : String(color)
+    const where = alphaField
+      ? `write it opaque, and its alpha in \`${alphaField}\` (${alphaField}: ${+a.toFixed(3)})`
+      : 'a colour here is opaque: write it without alpha'
+    throw new Error(
+      `${owner}: ${shown} has an alpha of its own, which isn't read here; ${where}`,
+    )
+  }
   return [r, g, b]
 }
 

@@ -4,7 +4,7 @@ import { filterBase, type FilterOptions } from './filter'
 
 /** One colour laid over the picture, as pixi-filters' `ColorOverlayFilter`. */
 export interface ColorOverlayFilter extends Filter {
-  /** The colour, any `ColorSource` (its own alpha left out: `alpha` is the filter's): black by default. */
+  /** The colour, any `ColorSource` (opaque: its alpha goes in `alpha`): black by default. */
   color: ColorSource
   /** How much of it shows, 0 to 1: 1 by default. */
   alpha: number
@@ -33,7 +33,10 @@ export function colorOverlay(
 
 /** One pass, no padding, as Pixi's. */
 function make(hit: ColorOverlayFilter): FilterPlan {
-  const uniforms = { uColor: rgb(hit.color, 'glass'), uAlpha: hit.alpha }
+  const uniforms = {
+    uColor: rgb(hit.color, 'glass', 'alpha'),
+    uAlpha: hit.alpha,
+  }
   return { passes: [{ fragment: COLOR_OVERLAY, uniforms }], padding: 0 }
 }
 

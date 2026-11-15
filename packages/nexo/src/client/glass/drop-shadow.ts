@@ -7,7 +7,7 @@ import { rgb } from '../color/css'
 export interface DropShadowFilter extends Filter {
   /** Where the shadow falls from the node, `[x, y]` in the filter's pixels, y down: `[4, 4]` by default. */
   offset: [number, number]
-  /** The shadow's colour: any `ColorSource` (its own alpha left out: `alpha` is the filter's). Black (0) by default. */
+  /** The shadow's colour: any `ColorSource` (opaque: its alpha goes in `alpha`). Black (0) by default. */
   color: ColorSource
   /** How dark the shadow is, 0 to 1: 0.5 by default. */
   alpha: number
@@ -74,7 +74,7 @@ function make(shadow: DropShadowFilter): FilterPlan {
   const [x, y] = shadow.offset
   const uniforms = {
     uOffset: [x, y],
-    uColor: rgb(shadow.color, 'glass'),
+    uColor: rgb(shadow.color, 'glass', 'alpha'),
     uAlpha: shadow.alpha,
   }
   const passes = [

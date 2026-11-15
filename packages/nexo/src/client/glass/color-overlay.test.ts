@@ -14,9 +14,11 @@ test('the fields are the uniforms of the next make; no padding', () => {
   })
 })
 
-test("the colour is any ColorSource; its own alpha is left out, the alpha is the filter's", () => {
-  const hit = colorOverlay({ color: [0, 0, 1, 0.5], alpha: 0.75 })
+test("the colour is any opaque ColorSource; one with an alpha of its own throws, pointing at the filter's alpha", () => {
+  const hit = colorOverlay({ color: 0x0000ff, alpha: 0.75 })
   expect(hit.make(hit)).toMatchObject({
     passes: [{ uniforms: { uColor: [0, 0, 1], uAlpha: 0.75 } }],
   })
+  const half = colorOverlay({ color: [0, 0, 1, 0.5] })
+  expect(() => half.make(half)).toThrow('its alpha in `alpha` (alpha: 0.5)')
 })

@@ -55,9 +55,9 @@ function make(button: BevelFilter): FilterPlan {
       button.thickness * Math.cos(button.rotation),
       button.thickness * Math.sin(button.rotation),
     ],
-    uLightColor: rgb(button.lightColor, 'glass'),
+    uLightColor: rgb(button.lightColor, 'glass', 'lightAlpha'),
     uLightAlpha: button.lightAlpha,
-    uShadowColor: rgb(button.shadowColor, 'glass'),
+    uShadowColor: rgb(button.shadowColor, 'glass', 'shadowAlpha'),
     uShadowAlpha: button.shadowAlpha,
   }
   return { passes: [{ fragment: BEVEL, uniforms }], padding: 1 }

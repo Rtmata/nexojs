@@ -79,7 +79,7 @@ const DEFAULT_STOPS: readonly ColorStop[] = [
 function make(sunset: ColorGradientFilter): FilterPlan {
   const stops = sorted(sunset.stops)
   const empty = MAX_STOPS - stops.length
-  const colors = stops.flatMap((stop) => rgb(stop.color, 'glass'))
+  const colors = stops.flatMap((stop) => rgb(stop.color, 'glass', 'alpha'))
   const offsets = stops.flatMap((stop) => [stop.offset, stop.alpha, 0, 0])
   const type = TYPES.indexOf(sunset.type)
   const uniforms = {

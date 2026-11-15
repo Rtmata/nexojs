@@ -98,7 +98,7 @@ Each has a doc comment with an example. A few need a word more:
 - **`luma()`** is a plain grey, in one pass (Rec. 601 luma); `colorMatrix`'s `grayscale(film, scale)` helper is a grey you can mix or fade.
 - **`bloom`, `advancedBloom` and `backdropBlur`** have no padding: the glow and the frost stay inside the node's box. `backdropBlur` turns `backdrop` on and needs see-through parts in the node to show what is behind; it can't run at a filter `resolution` below the renderer's (a backdrop copy can't scale).
 - **Angles are in radians**, as a node's `rotation` is: `hue`'s rotation, `hslAdjustment`'s `hue`, the `angle` of `godray`, `colorGradient` and `radialBlur`, `bevel`'s `rotation`, `glitch`'s `direction`, `dot`'s and `twist`'s angles. From degrees, wrap the number in line's `radians()`, as `godray({ angle: radians(30) })`.
-- **Colours** in `tint`, `colorTone` and every filter take any `ColorSource` (line's): `0xRRGGBB`, a CSS colour or `[r, g, b, a?]` from 0 to 1. Where a filter has an `alpha` of its own beside its colour, the colour's own alpha is left out. Points are `[x, y]` tuples; sizes are in filter pixels.
+- **Colours** in `tint`, `colorTone` and every filter take any `ColorSource` (line's): `0xRRGGBB`, a CSS colour or `[r, g, b, a?]` from 0 to 1. A filter's colours are opaque: one with an alpha below 1 throws, and where the filter has an `alpha` (or `lightAlpha`, `shadowAlpha`) beside the colour, the message says to put it there. Points are `[x, y]` tuples; sizes are in filter pixels.
 
 ## In a worker
 

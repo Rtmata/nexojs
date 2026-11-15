@@ -16,9 +16,15 @@ test('premultiplied multiplies red, green and blue by alpha, any form', () => {
   expect(premultiplied(0x00ff00, 'island')).toEqual([0, 1, 0, 1])
 })
 
-test("rgb leaves the colour's own alpha out", () => {
+test('rgb takes an opaque colour; one with an alpha of its own throws, saying where it goes', () => {
   expect(rgb(0xff0000, 'glass')).toEqual([1, 0, 0])
-  expect(rgb([0, 1, 0, 0.5], 'glass')).toEqual([0, 1, 0])
+  expect(rgb([0, 1, 0, 1], 'glass')).toEqual([0, 1, 0])
+  expect(() => rgb([0, 1, 0, 0.5], 'glass', 'alpha')).toThrow(
+    "glass: [0, 1, 0, 0.5] has an alpha of its own, which isn't read here; write it opaque, and its alpha in `alpha` (alpha: 0.5)",
+  )
+  expect(() => rgb([0, 1, 0, 0.5], 'glass')).toThrow(
+    'a colour here is opaque: write it without alpha',
+  )
 })
 
 test('what is not a colour throws, naming it and the module', () => {

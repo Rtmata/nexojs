@@ -11,7 +11,7 @@ import { filterBase, type FilterOptions } from './filter'
 export interface SimpleLightmapFilter extends Filter {
   /** The light: a texture stretched over the filtered area, its colours added to the ambient light. */
   lightMap: TextureLike
-  /** The ambient light's colour, any `ColorSource` (its own alpha left out: `alpha` is the filter's): black (`0x000000`, none) by default. */
+  /** The ambient light's colour, any `ColorSource` (opaque: its alpha goes in `alpha`): black (`0x000000`, none) by default. */
   color: ColorSource
   /** How strong the ambient light is, 0 to 1: 1 by default. */
   alpha: number
@@ -43,7 +43,10 @@ export function simpleLightmap(
 
 /** One pass, the lightmap as a sampler; no padding, as Pixi's. */
 function make(night: SimpleLightmapFilter): FilterPlan {
-  const uniforms = { uColor: rgb(night.color, 'glass'), uAlpha: night.alpha }
+  const uniforms = {
+    uColor: rgb(night.color, 'glass', 'alpha'),
+    uAlpha: night.alpha,
+  }
   const samplers = { uMapTexture: night.lightMap }
   return { passes: [{ fragment: LIGHTMAP, uniforms, samplers }], padding: 0 }
 }

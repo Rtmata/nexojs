@@ -61,7 +61,7 @@ export function glow(options: GlowOptions = {}): GlowFilter {
 function make(halo: GlowFilter): FilterPlan {
   const uniforms = {
     uStrength: [halo.innerStrength, halo.outerStrength],
-    uColor: rgb(halo.color, 'glass'),
+    uColor: rgb(halo.color, 'glass', 'alpha'),
     uAlpha: halo.alpha,
     uKnockout: halo.knockout ? 1 : 0,
   }
