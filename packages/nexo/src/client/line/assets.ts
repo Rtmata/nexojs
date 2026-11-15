@@ -111,6 +111,59 @@ export function loadVideo(
   return load(`video ${url}`, options, (signal) => videoOf(url, signal))
 }
 
+/** What each of a bundle's loadings is given: the bundle's `signal` and `cache`. */
+export interface BundleLoadOptions {
+  readonly signal: AbortSignal
+  readonly cache: Assets
+}
+
+/** A bundle's loadings by name: each a function that loads one thing with the options it is given. */
+export type BundleManifest = Record<
+  string,
+  (options: BundleLoadOptions) => Promise<unknown>
+>
+
+/** What a bundle gives: each name's loaded value, typed as its loading gives it. */
+export type Bundle<M extends BundleManifest> = {
+  readonly [K in keyof M]: Awaited<ReturnType<M[K]>>
+}
+
+/**
+ * Everything a manifest names, loaded together through one cache, as an
+ * object with the same names. `onProgress` gets the fraction done (0 to 1)
+ * as each one finishes. The first that fails rejects the bundle; the
+ * others go on loading into the cache. Load in the background by not
+ * awaiting it; unload by aborting the cache's signal.
+ *
+ *   const level = assets({ signal: levelSignal })
+ *   const { tiles, hero } = await loadBundle(
+ *     {
+ *       tiles: (o) => loadImage('/l1/tiles.png', o),
+ *       hero: (o) => loadAtlas('/l1/hero.json', o),
+ *     },
+ *     { signal, cache: level, onProgress: (done) => (bar.value = done) },
+ *   )
+ */
+export async function loadBundle<M extends BundleManifest>(
+  manifest: M,
+  options: BundleLoadOptions & {
+    readonly onProgress?: (fraction: number) => void
+  },
+): Promise<Bundle<M>> {
+  const { signal, cache, onProgress } = options
+  const names = Object.keys(manifest)
+  let done = 0
+  const loaded = await Promise.all(
+    names.map(async (name) => {
+      const value = await manifest[name]!({ signal, cache })
+      done++
+      onProgress?.(done / names.length)
+      return [name, value] as const
+    }),
+  )
+  return Object.fromEntries(loaded) as Bundle<M>
+}
+
 /** Through the cache when there is one: then the loading lives by the cache's signal. */
 function load<T>(
   key: string,

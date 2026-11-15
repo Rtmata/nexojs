@@ -105,7 +105,7 @@ line imports no other module, and no module imports line's code. The graphics mo
 - `source` is another clock, as a value: anything with `request(callback)`, such as a test's or a game's fixed step. Without it the ticker uses `requestAnimationFrame`, which Chromium, Firefox and WebKit all have in a dedicated worker; where there is none, it throws asking for a `source`.
 - Nothing is drawn by itself: the frame's work is written in `tick`, drawing included.
 
-## assets: images, atlases, bitmap fonts, videos
+## assets: images, atlases, bitmap fonts, videos, bundles
 
 - `loadImage(url, { signal, cache })` gives an `ImageBitmap` with its alpha premultiplied, as cable draws. Works in a worker.
 - `loadAtlas(url, { signal, cache })` reads a TexturePacker JSON atlas (`frames` as an object or a list) and its image: `{ image, frames, animations }`, each animation a list of frames in its order. A trimmed frame (its see-through border cut off when packed) keeps where it sat and its size before trimming, as a `Frame`'s last four numbers: island draws it in its place. A rotated frame is refused, with a message saying to pack without rotation.
@@ -113,6 +113,33 @@ line imports no other module, and no module imports line's code. The graphics mo
 - `loadVideo(url, { signal, cache })` gives a muted, inline `<video>` with its first frame ready. In the page only: in a worker it throws.
 - `assets({ signal })` is a cache, as a value. With `cache`, the same URL is loaded once and the loading lives by the cache's signal; a caller's `signal` only stops that caller's waiting. Without one, the caller's `signal` stops the loading. Aborting the cache's signal forgets everything and closes every image it holds.
 - A failed fetch, a bad status or an image the browser can't decode rejects with a message that starts with `line:` and names the URL.
+- `loadBundle(manifest, { signal, cache, onProgress })` loads everything a manifest names, together, and gives an object with the same names, each value typed as its loading gives it. The manifest is a plain object of functions, each one loading with the options it is given (`(o) => loadImage(url, o)`), so any loader fits, yours too. `onProgress` gets the fraction done, 0 to 1, as each one finishes. The first that fails rejects the bundle. There is no list of bundles to register: a bundle is the cache it loads into.
+
+A level's assets, the next one loading while this one plays:
+
+```ts
+const level = (urls: { tiles: string; hero: string }, signal: AbortSignal) =>
+  loadBundle(
+    {
+      tiles: (o) => loadImage(urls.tiles, o),
+      hero: (o) => loadAtlas(urls.hero, o),
+    },
+    {
+      signal,
+      cache: assets({ signal }),
+      onProgress: (done) => (bar.value = done),
+    },
+  )
+
+const one = new AbortController()
+const { tiles, hero } = await level(LEVEL_ONE, one.signal)
+const two = new AbortController()
+const next = level(LEVEL_TWO, two.signal) // in the background: not awaited yet
+next.catch(reportError) // a failure there is still seen
+// … when level one ends:
+one.abort() // unloads it: its cache forgets everything and closes its images
+const second = await next
+```
 
 ## events: pointer events on nodes
 
