@@ -1,6 +1,6 @@
 # island
 
-2D scenes for Nexo: sprites, sheets and animations, tiling and nine-slice, vector shapes, meshes, text, particles, with blend modes, masks and filters on any node. A node is plain data; `draw(view, node)` draws it, when you call it, with the GPU library you gave the renderer. island holds no WebGL. The name is from The Witness: the island is the whole game and everything lives on it, as everything is drawn in the scene.
+2D scenes for Nexo: sprites, sheets and animations, tiling and nine-slice, vector shapes, meshes, text, particles, with blend modes, masks and filters on any node. A node is plain data; `draw(view, node)` draws it, when you call it, with the GPU library you gave the renderer. island holds no WebGL code; one type, `GeneratedTexture`, names the backend's framebuffer as it is. The name is from The Witness: the island is the whole game and everything lives on it, as everything is drawn in the scene.
 
 ## At a glance
 
@@ -81,7 +81,7 @@ island imports no other module's code. Its nodes have line's shape (`import type
 
 ### Textures made from nodes
 
-`generateTexture(view, node, { signal, resolution, frame, antialias, clearColor })` draws a node once into a texture of its own: a star drawn with graphics once and used by a thousand particles, a thumbnail of a screen. `frame` is line's `Rect` in the node's own space, by default what it covers (`localBoundsOf(node)`); the node's own place, turn and scale are left out, and the frame's corner is the texture's. `resolution` is the renderer's by default, `clearColor` see-through, and it is antialiased as the surface is unless `antialias` says. What comes back is the backend's framebuffer, typed as `GeneratedTexture` (cable's framebuffer shape, its picture in `.texture`, so `readPixels` takes it as it is), stored top row first so it is upright as a sprite, and freed when `signal` aborts.
+`generateTexture(view, node, { signal, resolution, frame, antialias, clearColor })` draws a node once into a texture of its own: a star drawn with graphics once and used by a thousand particles, a thumbnail of a screen. `frame` is line's `Rect` in the node's own space, by default what it covers (`localBoundsOf(node)`); the node's own place, turn and scale are left out, and the frame's corner is the texture's. `resolution` is the renderer's by default, `clearColor` see-through, and it is antialiased as the surface is unless `antialias` says. What comes back is the backend's framebuffer, typed as `GeneratedTexture` (cable's framebuffer as it is, WebGL's types and cable's field names, its picture in `.texture`, so `readPixels` takes it with no cast), stored top row first so it is upright as a sprite, and freed when `signal` aborts.
 
 ```ts
 const star = generateTexture(view, starShape, { signal, resolution: 2 })
@@ -252,7 +252,7 @@ Scenes draw on an `OffscreenCanvas` in a worker as on the page: sprites from lin
 
 - **A node is plain data; drawing is a call.** Fields you can read and change, no class hierarchy, no automatic rendering. What a frame does is the code in your ticker: move, then `draw`. A tree of classes that renders by itself was set aside, and so was a JSX-only scene, which would tie the scene to omino.
 - **Two levels: groups and leaves.** Groups nest to any depth, but there are only two kinds of node: what holds and what is drawn. Leaves are batched by kind, so the order you see is the order they are drawn.
-- **The GPU arrives as a value.** island holds no WebGL and no GLSL, so it is tested without a GPU, and a WebGPU backend one day changes nothing here. The connection is declared (`QuadBackend`), so any library with that shape works.
+- **The GPU arrives as a value.** island holds no WebGL code and no GLSL, so it is tested without a GPU. The connection is declared (`QuadBackend`), so any library with that shape works. One type is the backend's own: `GeneratedTexture` is cable's framebuffer as it is (WebGL's types, cable's field names), so `readPixels` takes it with no cast. A WebGPU backend one day would change that one type, and the test that checks it against `readPixels` would point at it.
 - **Lifetimes are signals.** A node leaves its group when `add`'s signal aborts; a renderer, a font, a texture end with theirs. Nothing is freed in a destructor behind your back.
 - **Particles are columns, decided by measurement.** A benchmark ships with them (10 000 and 100 000 particles against a 16 ms frame): typed arrays inside the container, each copied as it is into a GPU buffer of its own and read once per particle (instanced), with corners worked out in the vertex shader, keep 100 000 under 2 ms of CPU. The rest of the scene stays objects, since nothing measured asked otherwise.
 - **The canvas is decoration.** What matters lives in the page's HTML (layer 0), so there is no hidden HTML layer copying the canvas for accessibility and no HTML text inside the canvas.
