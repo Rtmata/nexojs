@@ -1,5 +1,6 @@
 /** generateTexture without a GPU: the target it asks for, and where it draws the node. */
 import { expect, test } from 'bun:test'
+import type { readPixels } from '../cable/framebuffer'
 import { add } from '../line/tree'
 import type { QuadBackend } from './backend'
 import { generateTexture } from './generate'
@@ -55,8 +56,8 @@ test('by default the frame is what the node covers in its own space, from its co
   const { view, made, clears, corners } = recording({ resolution: 2 })
   const target = generateTexture(view, placed(), life)
   expect(target).toBe(made[0])
-  // @ts-expect-error what comes back is the shape island declares, not any: a backend's own fields need the backend's type
-  void target.handle
+  // @ts-expect-error what comes back is the shape island declares, not any
+  void target.notAField
   expect(made[0].texture).toEqual({ width: 20, height: 40 })
   expect(made[0].given).toEqual({
     antialias: false,
@@ -102,4 +103,11 @@ test('a node that covers nothing, or is scaled to nothing, is refused with what 
   expect(() => generateTexture(view, sprite(box, { scaleX: 0 }), life)).toThrow(
     'island: generateTexture: the node is scaled to nothing',
   )
+})
+
+test("what comes back is cable's readPixels target as it is, with no cast: a change in cable's shape breaks the build", () => {
+  const { view } = recording()
+  type ReadTarget = NonNullable<Parameters<typeof readPixels>[1]>['target']
+  const target: ReadTarget = generateTexture(view, placed(), life)
+  expect(target).toBeDefined()
 })

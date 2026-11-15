@@ -1,5 +1,5 @@
 import { premultiplied } from '../color/css'
-import type { ColorSource, Rect, TextureLike } from '../line/nodes'
+import type { ColorSource, Rect } from '../line/nodes'
 import { localBoundsOf } from './bounds'
 import { drawFramed } from './draw'
 import { inverse, local, times, type Matrix } from './matrix'
@@ -7,12 +7,22 @@ import type { Node } from './nodes'
 import { checkedResolution, drawingOf, type Renderer } from './renderer'
 
 /**
- * What `generateTexture` gives, as island needs it: the backend's
- * framebuffer, its picture in `texture`. With cable it is cable's
- * `Framebuffer`.
+ * What `generateTexture` gives: the framebuffer the backend made, as cable
+ * shapes one, so cable's `readPixels` and `sprite` take it as it is. Its
+ * picture is `texture`; `topRowFirst` is always true here.
  */
 export interface GeneratedTexture {
-  readonly texture: TextureLike
+  readonly handle: WebGLFramebuffer
+  readonly texture: {
+    readonly handle: WebGLTexture
+    readonly width: number
+    readonly height: number
+    readonly mipmaps: boolean
+    readonly scaleMode: 'nearest' | 'linear' | 'sharp'
+    readonly topRowFirst: boolean
+  }
+  readonly multisampled: WebGLFramebuffer | null
+  readonly topRowFirst: boolean
 }
 
 /**
