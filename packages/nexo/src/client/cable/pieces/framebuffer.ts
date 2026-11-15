@@ -2,6 +2,7 @@
 export {
   copyToTexture,
   framebuffer,
+  readPixels,
   resolveSamples,
   targetAntialias,
   targetSize,

@@ -321,6 +321,8 @@ function draw(
   gl.useProgram(source.program.handle)
   const resolution = source.program.uniforms.get('u_resolution')!
   gl.uniform2f(resolution.location, width, height)
+  const rows = source.program.uniforms.get('u_ySign')!
+  gl.uniform1f(rows.location, options.target?.topRowFirst ? 1 : -1) // y down onto rows bottom up, or top down
   {
     // the pixel grid's corner and cell side; a side of 0 tells the shader not to snap
     const [x, y] = options.pixelGrid?.origin ?? [0, 0]
@@ -432,10 +434,11 @@ function shaders(units: number, own = DEFAULT_MAIN) {
 
 const DEFAULT_MAIN = 'void main() { color = sampleTexture(v_uv) * v_tint; }\n'
 
-/** `u_grid`: the pixel grid's corner and cell side (0: no snapping). */
+/** `u_grid`: the pixel grid's corner and cell side (0: no snapping); `u_ySign`: -1 when the target's rows run bottom up, 1 when its top row is first. */
 const VERTEX = `#version 300 es
 uniform vec2 u_resolution;
 uniform vec3 u_grid;
+uniform float u_ySign;
 in vec2 a_position;
 in vec2 a_uv;
 in vec4 a_tint;
@@ -449,7 +452,7 @@ vec2 snapped(vec2 position) {
 }
 void main() {
   vec2 clip = snapped(a_position) / u_resolution * 2.0 - 1.0;
-  gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
+  gl_Position = vec4(clip.x, clip.y * u_ySign, 0.0, 1.0);
   v_uv = a_uv;
   v_tint = a_tint;
   v_texture = int(a_texture + 0.5);

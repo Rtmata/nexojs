@@ -11,6 +11,14 @@ export interface Framebuffer {
    * smoothed into `texture` by `resolveSamples`. `null` when it is not.
    */
   readonly multisampled: WebGLFramebuffer | null
+  /**
+   * Whether its top row is stored first, as an uploaded image's is, so
+   * its texture is upright wherever it is drawn as a picture (a sprite).
+   * Otherwise its rows run bottom up, as the surface's do. Draws into it
+   * (a batch, particles, `upscale`), `copyToTexture` and `readPixels`
+   * follow it.
+   */
+  readonly topRowFirst: boolean
 }
 
 /**
@@ -19,6 +27,8 @@ export interface Framebuffer {
  * `antialias` smooths the edges drawn into it, as the surface's own
  * option does: draws go to a multisampled twin (4 samples, or fewer if
  * the GPU has fewer), and `resolveSamples` turns them into the texture.
+ * `topRowFirst` stores the top row first, as an image: what is drawn into
+ * it is upright when its texture is drawn as a picture.
  *
  *   const pass = framebuffer(gpu, { width: 320, height: 240 })
  *   render(gpu, { …, target: pass })
@@ -29,6 +39,7 @@ export function framebuffer(
   options: {
     readonly scaleMode?: ScaleMode
     readonly antialias?: boolean
+    readonly topRowFirst?: boolean
     readonly signal?: AbortSignal
   } = {},
 ): Framebuffer {
@@ -73,7 +84,8 @@ export function framebuffer(
     for (const each of [handle, multisampled]) gl.deleteFramebuffer(each)
     for (const each of renderbuffers) gl.deleteRenderbuffer(each)
   })
-  return { handle, texture: color, multisampled }
+  const topRowFirst = options.topRowFirst ?? false
+  return { handle, texture: color, multisampled, topRowFirst }
 }
 
 type Size = { readonly width: number; readonly height: number }
@@ -179,9 +191,60 @@ export interface CopyOptions {
 export function copyToTexture(gpu: Cable, options: CopyOptions): void {
   const { gl } = gpu
   const { x, y, width, height } = options.rect
-  const fromBottom = targetSize(gpu, options.source).height - y - height // the source's rows run bottom up
-  if (options.source?.multisampled) resolveSamples(gpu, options.source)
-  gl.bindFramebuffer(gl.FRAMEBUFFER, options.source?.handle ?? null)
+  const { source } = options
+  if (source?.multisampled) resolveSamples(gpu, source)
+  gl.bindFramebuffer(gl.FRAMEBUFFER, source?.handle ?? null)
   gl.bindTexture(gl.TEXTURE_2D, options.destination.handle)
+  if (source?.topRowFirst) {
+    // its rows run top down: copied one at a time, turned over, so the destination holds them bottom up as always
+    for (let row = 0; row < height; row++) {
+      const from = y + height - 1 - row
+      gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, row, x, from, width, 1)
+    }
+    return
+  }
+  const fromBottom = targetSize(gpu, source).height - y - height // the source's rows run bottom up
   gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, x, fromBottom, width, height)
+}
+
+/**
+ * The pixels of `rect` (y down, in its pixels; all of it by default) of
+ * `target`, or of the surface, as RGBA bytes, premultiplied as they are
+ * drawn, the top row first, whichever way the target stores its rows. An
+ * antialiased framebuffer is resolved first. A `rect` past the target's
+ * edge throws.
+ *
+ *   const pixels = readPixels(gpu, { rect: { x: 0, y: 0, width: 1, height: 1 } }) // the top-left pixel
+ */
+export function readPixels(
+  gpu: Cable,
+  options: { readonly target?: Framebuffer; readonly rect?: Rect } = {},
+): Uint8Array {
+  const { gl } = gpu
+  const { target } = options
+  const size = targetSize(gpu, target)
+  const { x, y, width, height } = options.rect ?? { x: 0, y: 0, ...size }
+  if (x < 0 || y < 0 || x + width > size.width || y + height > size.height)
+    throw new RangeError(
+      `cable: readPixels: rect ${x}, ${y}, ${width} × ${height} goes past the ${size.width} × ${size.height} target; read inside it`,
+    )
+  if (target?.multisampled) resolveSamples(gpu, target)
+  const topRowFirst = target?.topRowFirst ?? false
+  const out = new Uint8Array(width * height * 4)
+  gl.bindFramebuffer(gl.FRAMEBUFFER, target?.handle ?? null)
+  const row = topRowFirst ? y : size.height - y - height
+  gl.readPixels(x, row, width, height, gl.RGBA, gl.UNSIGNED_BYTE, out)
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  if (topRowFirst) return out
+  {
+    // WebGL gives the bottom row first here: turned over
+    const stride = width * 4
+    const turned = new Uint8Array(out.length)
+    for (let r = 0; r < height; r++)
+      turned.set(
+        out.subarray((height - 1 - r) * stride, (height - r) * stride),
+        r * stride,
+      )
+    return turned
+  }
 }

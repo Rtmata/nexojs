@@ -79,6 +79,33 @@ island imports no other module's code. Its nodes have line's shape (`import type
 - `draw(view, node, { target })` draws `node` and everything in it: siblings by `zIndex`, transform and `alpha` passed down the tree, leaves batched by kind, as few draw calls as the textures allow. `target` is a framebuffer to draw into instead of the surface. Clearing is yours (cable's `clear`).
 - Nothing draws by itself: call `draw` in line's `ticker`, after what moves.
 
+### Textures made from nodes
+
+`generateTexture(view, node, { signal, resolution, frame, antialias, clearColor })` draws a node once into a texture of its own: a star drawn with graphics once and used by a thousand particles, a thumbnail of a screen. `frame` is line's `Rect` in the node's own space, by default what it covers (`localBoundsOf(node)`); the node's own place, turn and scale are left out, and the frame's corner is the texture's. `resolution` is the renderer's by default, `clearColor` see-through, and it is antialiased as the surface is unless `antialias` says. What comes back is the backend's framebuffer, its picture in `.texture`, stored top row first so it is upright as a sprite, and freed when `signal` aborts.
+
+```ts
+const star = generateTexture(view, starShape, { signal, resolution: 2 })
+const field = particles(star.texture, { capacity: 1000 })
+const pixels = cable.readPixels(gpu, { target: star }) // RGBA, premultiplied, top row first
+```
+
+island holds no DOM: a PNG is the platform's work. With an `OffscreenCanvas` (on the page or in a worker), the pixels made straight again first:
+
+```ts
+const { width, height } = star.texture
+const straight = new Uint8ClampedArray(pixels.length)
+for (let i = 0; i < pixels.length; i += 4) {
+  const a = pixels[i + 3]! / 255
+  for (let c = 0; c < 3; c++) straight[i + c] = a ? pixels[i + c]! / a : 0
+  straight[i + 3] = pixels[i + 3]!
+}
+const canvas = new OffscreenCanvas(width, height)
+canvas
+  .getContext('2d')!
+  .putImageData(new ImageData(straight, width, height), 0, 0)
+const png = await canvas.convertToBlob({ type: 'image/png' })
+```
+
 ## Nodes
 
 Every node maker takes its options and line's common fields (`x`, `y`, `rotation`, `scaleX`, `alpha`, `zIndex`, `blendMode`, `mask`, `filters`…) in one object, and returns plain data with a `kind`. Change any field whenever you like; the next `draw` shows it.
@@ -213,7 +240,7 @@ Scenes draw on an `OffscreenCanvas` in a worker as on the page: sprites from lin
 
 ## Coming from Pixi and Unity
 
-- **Pixi, names:** `anchor` is `Sprite.anchor` (0 to 1), `originX`/`originY` is `origin` and `skewX`/`skewY` is `skew`, with the same matrix; there is no `pivot`. `text`'s style has `TextStyle`'s names, a particle `Particle`'s fields, and the particle container is drawn as `ParticleContainer`, with the same `dynamicProperties`. `container.update()` is a function, `updateParticles(container)`. `roundPixels`, `mapPosition` (`mapPositionToPoint`), `toLocal` (with `from`) and `toGlobal` work as Pixi's; `boundsOf` and `localBoundsOf` are `getBounds` and `getLocalBounds`, as functions. `cullable`, `cullableChildren` and `cullArea` are Pixi's, applied by `draw` itself: there is no `Culler` and no `culled`. There is no `boundsArea` (`filterArea` already sets the box filters use, and `cullArea` the one culling tests), no `measurable` (a hidden node inside already doesn't count) and no `getGlobalPosition` (`toGlobal(node, [0, 0], { root })`); groups and particles are hit only through a `hitArea`, as Pixi's containers.
+- **Pixi, names:** `anchor` is `Sprite.anchor` (0 to 1), `originX`/`originY` is `origin` and `skewX`/`skewY` is `skew`, with the same matrix; there is no `pivot`. `text`'s style has `TextStyle`'s names, a particle `Particle`'s fields, and the particle container is drawn as `ParticleContainer`, with the same `dynamicProperties`. `container.update()` is a function, `updateParticles(container)`. `generateTexture` is `renderer.generateTexture`, its picture top row first as Pixi's render textures; `extract.pixels` is cable's `readPixels`, and `image`, `base64`, `canvas` and `download` are the platform's (the example above). `roundPixels`, `mapPosition` (`mapPositionToPoint`), `toLocal` (with `from`) and `toGlobal` work as Pixi's; `boundsOf` and `localBoundsOf` are `getBounds` and `getLocalBounds`, as functions. `cullable`, `cullableChildren` and `cullArea` are Pixi's, applied by `draw` itself: there is no `Culler` and no `culled`. There is no `boundsArea` (`filterArea` already sets the box filters use, and `cullArea` the one culling tests), no `measurable` (a hidden node inside already doesn't count) and no `getGlobalPosition` (`toGlobal(node, [0, 0], { root })`); groups and particles are hit only through a `hitArea`, as Pixi's containers.
 - **Pixi, defaults:** a filter's `blendMode`, `resolution` and `antialias` default to `inherit` (Pixi: `normal`, 1 and `off`).
 - **Pixi, blend modes:** Pixi mixes premultiplied colours, and its `linear-light`, `vivid-light` (dividing by 0) and saturation modes differ from the W3C formulas used here.
 - **Pixi, masks:** grey masks: `channel: 'luminance'` (or `'red'`, as Pixi). A soft mask's `red` channel is read premultiplied, so a see-through mask is less soft than in Pixi. A particle with no alpha covers nothing, not even a mask's stencil.

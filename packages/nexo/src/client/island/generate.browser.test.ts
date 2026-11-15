@@ -1,0 +1,79 @@
+/** generateTexture and cable's readPixels in real engines. */
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import type { Browser, Page } from 'playwright'
+import { glEngines, LAUNCH } from '../cable/gl.fixture'
+
+const entry = new URL('./generate.fixture.ts', import.meta.url).pathname
+const built = await Bun.build({ entrypoints: [entry], format: 'iife' })
+if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
+const code = await built.outputs[0]!.text()
+
+const play = (page: Page, name: string, arg?: unknown) =>
+  page.evaluate(
+    ([name, arg]) => (window as any).generateTest[name as string](arg),
+    [name, arg] as const,
+  )
+
+const RED = [255, 0, 0, 255]
+const BLUE = [0, 0, 255, 255]
+
+for (const [name, launch, skip] of glEngines) {
+  describe.skipIf(skip)(`generateTexture and readPixels in ${name}`, () => {
+    let browser: Browser
+    let page: Page
+
+    beforeAll(async () => {
+      browser = await launch()
+      page = await browser.newPage()
+      await page.setContent('<!doctype html><title>generate</title>')
+      await page.addScriptTag({ content: code })
+    }, LAUNCH)
+    afterAll(async () => {
+      await browser?.close()
+    })
+
+    test('readPixels gives the top row first from the canvas, a framebuffer and one storing its top row first', async () => {
+      const { canvas, plain, upright, rect } = await play(
+        page,
+        'readEverywhere',
+      )
+      expect([canvas, plain, upright]).toEqual([
+        [RED, BLUE],
+        [RED, BLUE],
+        [RED, BLUE],
+      ])
+      expect(rect).toEqual(BLUE) // y counted from the top
+    })
+
+    for (const antialias of [false, true])
+      test(`a generated texture${antialias ? ', antialiased,' : ''} is its frame’s size, read top row first and upright as a sprite`, async () => {
+        const { size, read, shown } = await play(
+          page,
+          'generatedUpright',
+          antialias,
+        )
+        expect(size).toEqual([20, 20]) // its own place left out: what it covers, from its corner
+        expect(read).toEqual([RED, BLUE])
+        expect(shown).toEqual([RED, BLUE])
+      })
+
+    test('an advanced blend mode inside a generated texture mixes with what is below it, right way up', async () => {
+      expect(await play(page, 'blendInside')).toEqual([
+        [0, 255, 255, 255],
+        [255, 255, 0, 255],
+      ])
+    })
+
+    test('particles drawn into a generated texture land where they are', async () => {
+      expect(await play(page, 'particlesInside')).toEqual([RED, [0, 0, 0, 0]])
+    })
+
+    test('a pixel-perfect scene upscaled into a framebuffer storing its top row first stays upright', async () => {
+      expect(await play(page, 'upscaledInto')).toEqual([RED, BLUE])
+    })
+
+    test('its signal frees it', async () => {
+      expect(await play(page, 'freed')).toEqual([true, false])
+    })
+  })
+}

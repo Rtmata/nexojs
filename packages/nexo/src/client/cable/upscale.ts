@@ -36,18 +36,21 @@ export interface UpscaleOptions {
  */
 export function upscale(gpu: Cable, options: UpscaleOptions): void {
   const { x, y, width, height } = options.rect
-  const fromBottom = targetSize(gpu, options.target).height - y - height // the target's rows run bottom up
+  const fromBottom = targetSize(gpu, options.target).height - y - height
+  const rect = options.target?.topRowFirst
+    ? [x, y + height, width, -height] // its rows run top down: the picture's bottom row goes on the rect's last one
+    : [x, fromBottom, width, height] // its rows run bottom up, as the picture's do
   pass(gpu, {
     vertex: VERTEX,
     fragment: FRAGMENTS[options.filterMode],
     input: options.input,
     target: options.target,
     area: options.area,
-    uniforms: { uRect: [x, fromBottom, width, height] },
+    uniforms: { uRect: rect },
   })
 }
 
-/** The pass's square stretched over `uRect` (x, y from the bottom, width, height), reading the area. */
+/** The pass's square stretched over `uRect` (x, y from the bottom, width, height; a negative height turns it over), reading the area. */
 const VERTEX = `in vec2 aPosition;
 uniform vec4 uInputSize;
 uniform vec4 uOutputFrame;

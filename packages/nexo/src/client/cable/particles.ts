@@ -187,6 +187,7 @@ export function drawParticles(
     const grid = options.pixelGrid
     setUniformValues(gl, program, {
       u_resolution: [width, height],
+      u_ySign: options.target?.topRowFirst ? 1 : -1, // y down onto rows bottom up, or top down
       u_matrix: [a!, b!, 0, c!, d!, 0, tx!, ty!, 1],
       u_grid: [...(grid?.origin ?? [0, 0]), grid?.size ?? 0], // a side of 0: no snapping
       u_tint: options.tint ?? [1, 1, 1, 1],
@@ -220,6 +221,7 @@ export function drawParticles(
  */
 const VERTEX = `#version 300 es
 uniform vec2 u_resolution;
+uniform float u_ySign;
 uniform mat3 u_matrix;
 uniform vec3 u_grid;
 uniform vec4 u_tint;
@@ -250,7 +252,7 @@ void main() {
   float s = sin(a_rotation);
   vec2 placed = vec2(a_x + local.x * c - local.y * s, a_y + local.x * s + local.y * c);
   vec2 clip = snapped((u_matrix * vec3(placed, 1.0)).xy) / u_resolution * 2.0 - 1.0;
-  gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
+  gl_Position = vec4(clip.x, clip.y * u_ySign, 0.0, 1.0);
   v_uv = (frame.xy + corner * frame.zw) / u_textureSize;
   vec3 rgb = vec3(uvec3(a_tint >> 16, a_tint >> 8, a_tint) & 255u) / 255.0;
   v_tint = vec4(rgb * a_alpha, a_alpha) * u_tint;

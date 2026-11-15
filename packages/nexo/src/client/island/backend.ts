@@ -57,6 +57,20 @@ export interface QuadBackend<
     options?: { antialias?: boolean },
   ): Target
   giveBack(pool: any, target: Target): void
+  /**
+   * A target of its own, exactly `size`, freed with `signal`: what
+   * `generateTexture` draws into. `topRowFirst` stores its top row first,
+   * as an image, so its texture is upright as a sprite.
+   */
+  framebuffer(
+    gpu: Gpu,
+    size: { width: number; height: number },
+    options: {
+      antialias?: boolean
+      topRowFirst?: boolean
+      signal?: AbortSignal
+    },
+  ): Target
   /** Whether `target`, or the surface, is antialiased: what filters that `inherit` follow. */
   targetAntialias(gpu: Gpu, target?: Target): boolean
   /** Smooths what was drawn into an antialiased target into its texture. */

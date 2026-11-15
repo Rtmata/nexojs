@@ -72,13 +72,16 @@ export function draw(
 /**
  * The scene drawn into `target` under `root`, the matrix that puts it
  * there: its scale is the draw's real pixels per scene pixel, and with
- * `roundPixels` or pixel snapping, every vertex snaps to a grid.
+ * `roundPixels` or pixel snapping, every vertex snaps to a grid. `node`
+ * is placed in its parent at `parent`: `root` itself, unless the node's
+ * own place must be undone (a texture made of its own space).
  */
-function drawFramed(
+export function drawFramed(
   view: Drawing,
   node: Node,
   root: Matrix,
   target: unknown,
+  parent: Matrix = root,
 ): void {
   {
     // where it goes, how big a scene pixel is there, and the grid vertices snap to
@@ -89,7 +92,7 @@ function drawFramed(
     const grid = snapping ? reference : view.roundPixels ? whole : undefined
     Object.assign(view, { target, resolution: scale, grid })
   }
-  visit(view, node, root, 1, 'normal')
+  visit(view, node, parent, 1, 'normal')
   drawActive(view)
   Object.assign(view, {
     ...{ active: null, level: 0, inverted: 0, uncullable: 0 },
