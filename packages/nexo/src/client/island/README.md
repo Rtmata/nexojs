@@ -172,7 +172,7 @@ Scenes draw on an `OffscreenCanvas` in a worker as on the page: sprites from lin
 - An advanced blend mode, or a filter with `backdrop`, under a filter `resolution` below the renderer's throws: a copy can't scale.
 - A see-through stroke shows its inner overlap darker where a line turns. Polygons are triangulated by ear clipping, fine for shapes, slow for huge polygons.
 - `bitmapText` has no kerning pairs and no right-to-left; `text` has both, from the browser.
-- `particles`, `addParticle`, `removeParticle`, `updateParticles`, `Particles`, `ParticleFields`, `ParticleColumns`, `ParticleProperties`, `dynamicProperties`, `staticVersion` and the `island/particles` piece are provisional names.
+- `Particles`, `ParticleFields`, `ParticleProperties` and the `island/particles` piece are provisional names.
 
 ## Why it works this way
 

@@ -131,7 +131,7 @@ WebKit on Linux (and Safari before 17) gives a worker's `OffscreenCanvas` no Web
 ## Known limits
 
 - WebGL2 only. There is no Canvas 2D fallback and no WebGPU backend yet; WebGPU is planned when Linux and WebKitGTK ship it by default.
-- Provisional names, not yet approved: `Framebuffer.multisampled` and the `antialias` option of `framebuffer` and `borrow`; `MASK_FRAGMENT` and the `cable/mask` piece; `particleBuffers`, `drawParticles`, `ParticleBuffers`, `DrawParticlesOptions`, `ParticleColumn(s)` and the `cable/particles` piece; `surfaceAntialias`, and the `cable:size` message of `fitCanvas` and `followSize`.
+- Provisional names, not yet approved: the `antialias` option of `framebuffer` and `borrow`, and `ParticleColumn`.
 - `uFilterInput` is read at `vTextureCoord`, so it is meant to be the size of the pass's input: island always lends them so; calling `applyFilters` yourself with an `input` of another size than the pool lends makes later passes read it misplaced.
 
 ## Why it works this way
