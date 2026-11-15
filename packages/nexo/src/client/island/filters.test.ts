@@ -307,3 +307,39 @@ test("a node's picture is antialiased as Pixi decides: unless a filter says fals
   expect(asked(false, true, 'inherit')).toBe(false) // Pixi: an inherit on a sharp surface turns it off too
   expect(asked(true, true, 'inherit')).toBe(true)
 })
+
+test("a filter's screened passes run from what it receives, and are laid over the drawn node in screen mode, whatever its place", () => {
+  const { view, plans, blends } = recordingAll()
+  const halo = { ...shader, uniforms: { uHalo: 1 } }
+  const glowing = {
+    ...filter({ ...shader, uniforms: { uSeen: 1 } }),
+    make: () => ({ passes: [], screened: [halo], padding: 0 }),
+  }
+  const before = filter({ fragment: 'BEFORE' })
+  const after = filter({ fragment: 'AFTER' })
+  draw(view, sprite(box, { filters: [before, glowing, after] }))
+  const fragments = (run: any[]) =>
+    run.flatMap((plan) => plan.passes.map((p: any) => p.fragment))
+  expect(plans.map(fragments)).toEqual([
+    ['BEFORE'], // what the glowing filter receives
+    [shader.fragment], // its screened pass, from there
+    ['AFTER'], // the node goes on, the glowing filter's own passes none
+  ])
+  expect(plans[1]![0].uniforms).toEqual({ uSeen: 1 }) // the plan's uniforms reach the screened passes
+  expect(blends.slice(-2)).toEqual(['normal', 'screen']) // the node, then its light over it
+})
+
+test("a uniform set both in a filter's uniforms and by a screened pass throws", () => {
+  const { view } = recording()
+  const glowing = {
+    ...filter({ ...shader, uniforms: { uHalo: 0 } }),
+    make: () => ({
+      passes: [],
+      screened: [{ ...shader, uniforms: { uHalo: 1 } }],
+      padding: 0,
+    }),
+  }
+  expect(() => draw(view, sprite(box, { filters: [glowing] }))).toThrow(
+    "uHalo is set both in a filter's uniforms and by its screened pass 0",
+  )
+})

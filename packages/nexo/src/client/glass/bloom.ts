@@ -20,9 +20,10 @@ export interface BloomOptions extends FilterOptions {
 }
 
 /**
- * The node blurred, then laid over itself in `screen` mode, as
- * pixi-filters' `BloomFilter` (its defaults, `blur`'s passes): what is
- * bright spreads a glow around it, what is dark stays. No padding, as
+ * A glow around what is bright, as pixi-filters' `BloomFilter` (its
+ * defaults, `blur`'s passes): the node is drawn as it is, and its blur
+ * is laid over it and over whatever is below it in `screen` mode, so the
+ * halo only lightens, the background included. No padding, as
  * pixi-filters': the glow stays inside the node's box.
  *
  *   const shine = bloom({ strength: 6 })
@@ -40,29 +41,15 @@ export function bloom(options: BloomOptions = {}): BloomFilter {
 }
 
 /**
- * The blur's passes, then the screen: pixi-filters copies the input to
- * the output first and blends its last blur pass over it in `screen`
- * mode; here the blur comes first and a last pass does the same mix,
- * reading the input as `uFilterInput` (as many passes, the same
- * picture). No padding, as pixi-filters'.
+ * The node untouched, and the blur's passes as `screened`: the renderer
+ * lays the blur over the drawn node and what is below it with the GPU's
+ * `screen` blend. pixi-filters screens it over the node alone, inside
+ * the filter, and draws that normally, so over a background its halo
+ * darkened what it covered. No padding, as pixi-filters'.
  */
 function make(shine: BloomFilter): FilterPlan {
   const strength = pairOf(shine.strength, "bloom's strength")
   const { quality, kernelSize } = shine
   const blurred = blurPasses(strength, quality, kernelSize, 'bloom')
-  return { passes: [...blurred, { fragment: SCREEN }], padding: 0 }
+  return { passes: [], screened: blurred, padding: 0 }
 }
-
-/** Pixi's `screen` blend (one plus one minus the source, colour by colour), the blur over the node. */
-const SCREEN = `in vec2 vTextureCoord;
-out vec4 finalColor;
-uniform sampler2D uTexture;
-uniform sampler2D uFilterInput;
-void main(void) {
-  vec4 blurred = texture(uTexture, vTextureCoord);
-  vec4 node = texture(uFilterInput, vTextureCoord);
-  finalColor = vec4(
-    blurred.rgb + node.rgb * (1.0 - blurred.rgb),
-    blurred.a + node.a * (1.0 - blurred.a)
-  );
-}`

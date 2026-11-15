@@ -42,15 +42,17 @@ export function plansOf(filters: readonly Filter[]): FilterPlan[] {
   })
 }
 
-/** What else in the plan sets the uniform `name`: the plan, a pass (`pass 1`), or nothing (`null`). */
+/** What else in the plan sets the uniform `name`: the plan, a pass (`pass 1`, `screened pass 0`), or nothing (`null`). */
 function setterOf(plan: FilterPlan, name: string): string | null {
   if (plan.uniforms && name in plan.uniforms) return 'plan'
-  const p = plan.passes.findIndex((pass) =>
+  const sets = (pass: FilterPass) =>
     [pass.uniforms, pass.spriteMatrices, pass.spriteRotations].some(
       (set) => set !== undefined && name in set,
-    ),
-  )
-  return p === -1 ? null : `pass ${p}`
+    )
+  const p = plan.passes.findIndex(sets)
+  if (p !== -1) return `pass ${p}`
+  const s = (plan.screened ?? []).findIndex(sets)
+  return s === -1 ? null : `screened pass ${s}`
 }
 
 /** The paddings added up (each may spread further), in real pixels. */

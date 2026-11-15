@@ -97,7 +97,7 @@ test('a point option given as { x, y } throws when the filter is made', () => {
 test('fields whose option takes one number take one number too, on the next make', () => {
   const shine = bloom()
   shine.strength = 6
-  expect(shine.make(shine).passes).toHaveLength(4 + 4 + 1)
+  expect(shine.make(shine).screened).toHaveLength(4 + 4)
   const blocky = pixelate()
   blocky.size = 4
   expect(blocky.make(blocky).passes[0]!.uniforms!.uSize).toEqual([4, 4])

@@ -42,6 +42,15 @@ for (const [name, launch, skip] of glEngines) {
       expect(nearBloom - near).toBeGreaterThan(farBloom - far)
     })
 
+    test("bloom's halo lightens what is below it: red over blue keeps the blue", async () => {
+      const row: number[][] = await play(page, 'haloOverBlue')
+      const halo = row.filter((_, i) => i < 5 || i >= 15) // outside the red square
+      const lit = halo.filter(([r]) => r! > 10)
+      expect(lit.some(([r]) => r! > 60)).toBe(true) // the halo reaches past the square
+      expect(lit.map(([, , b]) => b! >= 250)).toEqual(lit.map(() => true)) // none of it darkens the blue
+      expect(row[10]!.slice(0, 3)).toEqual([255, 0, 0]) // inside: the opaque red, drawn as it is
+    })
+
     test('advancedBloom brightens beside a bright shape; it leaves a dark sprite under its threshold as it is', async () => {
       const [[near, far], [nearBloom, farBloom]] = await play(
         page,

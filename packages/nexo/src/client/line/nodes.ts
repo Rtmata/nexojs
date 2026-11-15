@@ -167,6 +167,15 @@ export interface FilterPlan<T extends TextureLike = TextureLike> {
   /** In scene pixels. */
   readonly padding: number
   readonly uniforms?: Readonly<Record<string, FilterUniform>>
+  /**
+   * Passes whose picture is laid over the drawn node and whatever is
+   * below it with the GPU's `screen` blend, so it only lightens: bloom's
+   * halo. They read what this filter receives, wherever it is in the
+   * node's list, and the filters after it don't change them. The plan's
+   * `uniforms` reach them too; a renderer fills no `spriteMatrices` in
+   * them.
+   */
+  readonly screened?: readonly FilterPass<T>[]
 }
 
 /**

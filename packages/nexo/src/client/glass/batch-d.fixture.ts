@@ -90,6 +90,23 @@ function edge(gpu: any) {
     draw(view, drawn(spot(gpu, 30), [shine]))
     return [plain, nearAndFar(gpu.gl)]
   },
+  /**
+   * A red 10 × 10 square in a see-through 20 × 20 sprite at 5, 5, through
+   * bloom, over a blue background: the middle row, x 5 to 24.
+   */
+  haloOverBlue() {
+    const { gpu, view } = start()
+    const stage = group()
+    const blue = sprite(solid(gpu, [0, 0, 255]), { width: 30, height: 30 })
+    const square = image(gpu, 20, 20, (x, y) => {
+      const inside = x >= 5 && x < 15 && y >= 5 && y < 15
+      return inside ? [255, 0, 0, 255] : [0, 0, 0, 0]
+    })
+    add(stage, blue, life)
+    add(stage, drawn(square, [bloom({ strength: 4 })]), life)
+    draw(view, stage)
+    return Array.from({ length: 20 }, (_, i) => pixel(gpu.gl, 5 + i, 15))
+  },
   /** A dark sprite (under the default threshold) through advancedBloom: its middle pixel. */
   darkAdvancedBloom() {
     const { gpu, view } = start()

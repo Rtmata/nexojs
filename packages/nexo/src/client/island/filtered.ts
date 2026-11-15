@@ -163,11 +163,16 @@ function drawFiltered(
     const fragment = backend.BLEND_FRAGMENTS[blend]
     plans.push({ passes: [{ fragment, samplers: backdrop }], padding: 0 })
   }
-  const result = throughFilters(view, job, content, plans)
+  const { result, screened } = throughFilters(view, job, content, plans)
   if (back) backend.giveBack(pool, back)
   if (mask) backend.giveBack(pool, mask)
   composite(view, result, job, isAdvanced(blend) ? 'none' : blend) // already mixed with what it covers: it replaces it
   backend.giveBack(pool, result)
+  for (const light of screened) {
+    // a filter's screened picture (bloom's halo), over the node and whatever is below it: it only lightens
+    composite(view, light, job, 'screen')
+    backend.giveBack(pool, light)
+  }
 }
 
 const BACKDROP_SCALE =
@@ -208,20 +213,41 @@ function drawnInto(
   return content
 }
 
-/** `content` through every plan into a borrowed target; `content` goes back. */
+/**
+ * `content` through every plan into a borrowed target, `result`; and each
+ * plan's `screened` passes, from what that filter receives, into a
+ * borrowed target of their own, in order. `content` goes back.
+ */
 function throughFilters(
   view: Drawing,
   job: Job,
   content: Target,
   plans: readonly FilterPlan[],
-): Target {
+): { result: Target; screened: Target[] } {
   const [backend, pool] = [view.backend, poolOf(view)]
-  const result = backend.borrow(pool, job.size)
   const resolution = view.resolution * job.scale // real pixels per scene pixel where the filters work: their distances stay scene pixels
-  const options = { input: content, target: result, pool, area: job.size }
-  backend.applyFilters(view.gpu, plans, { ...options, resolution })
-  backend.giveBack(pool, content)
-  return result
+  const options = { pool, area: job.size, resolution }
+  const through = (part: readonly FilterPlan[], input: Target) => {
+    const target = backend.borrow(pool, job.size)
+    backend.applyFilters(view.gpu, part, { ...options, input, target })
+    return target
+  }
+  const screened: Target[] = []
+  let [source, from] = [content, 0] // the node so far, and the first plan it hasn't been through
+  for (const [i, plan] of plans.entries()) {
+    if (!plan.screened) continue
+    if (i > from) {
+      // the node through the filters before this one: what this one receives
+      const before = through(plans.slice(from, i), source)
+      backend.giveBack(pool, source)
+      ;[source, from] = [before, i]
+    }
+    const { screened: passes, uniforms } = plan
+    screened.push(through([{ passes, uniforms, padding: 0 }], source))
+  }
+  const result = through(plans.slice(from), source)
+  backend.giveBack(pool, source)
+  return { result, screened }
 }
 
 /** The filtered picture as one quad over the area, drawn now: its target goes back after. */
