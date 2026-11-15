@@ -76,15 +76,16 @@ export function layoutBitmap(node: BitmapText): Layout {
   return { glyphs, width, height: lines.length * lineHeight }
 }
 
-/** The lines, each one's width and the block's, the line height and the scale. */
-function linesOf(node: BitmapText) {
+/** The lines, each one's width and the block's, the line height, the scale, and how wide a run is, in the node's pixels. */
+export function linesOf(node: BitmapText) {
   const scale = node.fontSize / node.font.fontSize
   const measure = (s: string) => widthOf(node.font, s) * scale
   const wrapAt = node.wordWrap ? node.wordWrapWidth : undefined
   const lines = wrapLines(node.content, measure, wrapAt)
   const widths = lines.map(measure)
   const lineHeight = node.lineHeight || node.font.lineHeight * scale
-  return { lines, widths, width: Math.max(0, ...widths), lineHeight, scale }
+  const width = Math.max(0, ...widths)
+  return { lines, widths, width, lineHeight, scale, measure }
 }
 
 type Pen = [number, number]

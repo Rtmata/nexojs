@@ -137,7 +137,7 @@ hud.cacheAsTexture = null // drawn as it is from now on
 
 ## Nodes
 
-Every node maker takes its options and line's common fields (`x`, `y`, `rotation`, `scaleX`, `alpha`, `zIndex`, `blendMode`, `mask`, `filters`…) in one object, and returns plain data with a `kind`. Change any field whenever you like; the next `draw` shows it.
+Every node maker takes its options and line's common fields (`x`, `y`, `rotation`, `scaleX`, `alpha`, `zIndex`, `blendMode`, `mask`, `filters`…) in one object, and returns plain data with a `kind`. Change any field whenever you like; the next `draw` shows it (inside a cached node, the draw after `updateCacheTexture`).
 
 Beside line's fields, every island node has `skewX` and `skewY`, in radians, 0 by default: they slant it around its origin. `skewX` leans its vertical lines (the bottom goes right as it grows), `skewY` its horizontal ones (the right end goes down). A shadow on the floor is the same sprite slanted and flattened: `sprite(hero, { skewX: radians(-40), scaleY: 0.3, alpha: 0.4 })`. Drawing, hit testing, `toLocal`, `toGlobal` and filters all see the slant.
 
@@ -173,6 +173,24 @@ Beside line's fields, every island node has `skewX` and `skewY`, in radians, 0 b
 - `text` takes a `TextStyle`: `fontFamily`, `fontSize`, `fontWeight`, `fill`, `align`, `wordWrap`, `wordWrapWidth`, `lineHeight`, `stroke { color, width }`, `dropShadow { color, blur, distance, angle }`. Colours are any `ColorSource`; a CSS colour reaches the browser as written. Change `content` or `style` and it is drawn again on the next `draw`, and only then.
 - `bitmapFont({ fontFamily, characters, signal })` draws a font's characters once into a signed-distance atlas, in the browser; its `signal` frees it. `bitmapText` lays text out from it. A character the font doesn't have is reported once and skipped.
 - There is no HTML text in the canvas: real HTML goes over it.
+- `splitText(node, { charAnchor, wordAnchor, lineAnchor })` and `splitBitmapText(node, …)` cut a text into a node per character, each where it was drawn, and give `{ group, chars, words, lines }`: `group` stands where the text stood (every common field of it but its listeners) and holds a group per line, a group per word in each, and a `text` (or `bitmapText`) per character in each word. Each anchor is `[x, y]` from 0 to 1, as a leaf's `anchor`: the point at the part's `x, y`, which it turns and scales around (the top left by default). Spaces have no node. The text you split is left as it is: add `group` to the scene instead, and split again when the text changes.
+
+```ts
+const title = splitBitmapText(bitmapText(font, 'GAME OVER', { fontSize: 64 }), {
+  charAnchor: [0.5, 1],
+})
+add(stage, title.group, { signal })
+ticker(
+  ({ now }) => {
+    title.chars.forEach((c, i) => (c.rotation = Math.sin(now / 200 + i) * 0.2))
+    draw(view, stage)
+  },
+  { signal },
+)
+```
+
+- The parts are put in their groups as plain data, not with line's `add`: to move one to another group, `remove` it from its own first.
+- Split, a `text` loses what joins its characters: ligatures, kerning past each character's start, scripts whose letters connect (Arabic). Each of its characters is a texture of its own; a `bitmapText`'s share the font's atlas.
 
 ### Particles
 
@@ -317,7 +335,7 @@ Scenes draw on an `OffscreenCanvas` in a worker as on the page: sprites from lin
 
 ## Coming from Pixi and Unity
 
-- **Pixi, names:** `anchor` is `Sprite.anchor` (0 to 1), `originX`/`originY` is `origin` and `skewX`/`skewY` is `skew`, with the same matrix; there is no `pivot`. `text`'s style has `TextStyle`'s names, a particle `Particle`'s fields, and the particle container is drawn as `ParticleContainer`, with the same `dynamicProperties`. `container.update()` is a function, `updateParticles(container)`. `generateTexture` is `renderer.generateTexture`, its picture top row first as Pixi's render textures; `extract.pixels` is cable's `readPixels`, and `image`, `base64`, `canvas` and `download` are the platform's (the example above). `roundPixels`, `mapPosition` (`mapPositionToPoint`), `toLocal` (with `from`) and `toGlobal` work as Pixi's; `boundsOf` and `localBoundsOf` are `getBounds` and `getLocalBounds`, as functions. `cullable`, `cullableChildren` and `cullArea` are Pixi's, applied by `draw` itself: there is no `Culler` and no `culled`. `cacheAsTexture` is Pixi's method as a field and `updateCacheTexture(node)` its method as a function; there is no `isCachedAsTexture` (`node.cacheAsTexture !== null` says it). `prepare` is `renderer.prepare.upload`, in one call that runs to the end: no queue and no uploads per frame. `DOMContainer` is `domPlacementOf`, a query: the element is placed by you, with what it gives. A `RenderLayer` is the `layer` field and `draw`'s `layer` option: the layer is drawn where that call is, not at a place in the tree; there is no `attach`, and `zIndex` orders it, with no `sortableChildren` or `sortFunction`. There is no `boundsArea` (`filterArea` already sets the box filters use, and `cullArea` the one culling tests), no `measurable` (a hidden node inside already doesn't count) and no `getGlobalPosition` (`toGlobal(node, [0, 0], { root })`); groups and particles are hit only through a `hitArea`, as Pixi's containers.
+- **Pixi, names:** `anchor` is `Sprite.anchor` (0 to 1), `originX`/`originY` is `origin` and `skewX`/`skewY` is `skew`, with the same matrix; there is no `pivot`. `text`'s style has `TextStyle`'s names, a particle `Particle`'s fields, and the particle container is drawn as `ParticleContainer`, with the same `dynamicProperties`. `container.update()` is a function, `updateParticles(container)`. `generateTexture` is `renderer.generateTexture`, its picture top row first as Pixi's render textures; `extract.pixels` is cable's `readPixels`, and `image`, `base64`, `canvas` and `download` are the platform's (the example above). `roundPixels`, `mapPosition` (`mapPositionToPoint`), `toLocal` (with `from`) and `toGlobal` work as Pixi's; `boundsOf` and `localBoundsOf` are `getBounds` and `getLocalBounds`, as functions. `cullable`, `cullableChildren` and `cullArea` are Pixi's, applied by `draw` itself: there is no `Culler` and no `culled`. `cacheAsTexture` is Pixi's method as a field and `updateCacheTexture(node)` its method as a function; there is no `isCachedAsTexture` (`node.cacheAsTexture !== null` says it). `splitText` and `splitBitmapText` are `SplitText.from` and `SplitBitmapText`, as functions that give the parts, with no `autoSplit`: split again when the text changes. `prepare` is `renderer.prepare.upload`, in one call that runs to the end: no queue and no uploads per frame. `DOMContainer` is `domPlacementOf`, a query: the element is placed by you, with what it gives. A `RenderLayer` is the `layer` field and `draw`'s `layer` option: the layer is drawn where that call is, not at a place in the tree; there is no `attach`, and `zIndex` orders it, with no `sortableChildren` or `sortFunction`. There is no `boundsArea` (`filterArea` already sets the box filters use, and `cullArea` the one culling tests), no `measurable` (a hidden node inside already doesn't count) and no `getGlobalPosition` (`toGlobal(node, [0, 0], { root })`); groups and particles are hit only through a `hitArea`, as Pixi's containers.
 - **Pixi, defaults:** a filter's `blendMode`, `resolution` and `antialias` default to `inherit` (Pixi: `normal`, 1 and `off`).
 - **Pixi, blend modes:** Pixi mixes premultiplied colours, and its `linear-light`, `vivid-light` (dividing by 0) and saturation modes differ from the W3C formulas used here.
 - **Pixi, masks:** grey masks: `channel: 'luminance'` (or `'red'`, as Pixi). A soft mask's `red` channel is read premultiplied, so a see-through mask is less soft than in Pixi. A particle with no alpha covers nothing, not even a mask's stencil.

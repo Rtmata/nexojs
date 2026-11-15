@@ -136,8 +136,8 @@ const cssSize = (width: number, height: number, resolution: number) => ({
   height: height / resolution,
 })
 
-/** Lines, the block they make, and the room stroke and shadow need around it. */
-function laidOut(node: Text, ctx: Context2d) {
+/** Lines, the block they make, and the room stroke and shadow need around it, measured on `ctx` (its font set). */
+export function laidOut(node: Text, ctx: Context2d) {
   const { style } = node
   const measure = (s: string) => ctx.measureText(s).width
   const wrapAt = style.wordWrap ? style.wordWrapWidth : undefined
