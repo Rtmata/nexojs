@@ -1,0 +1,140 @@
+import type { Rect } from '../line/nodes'
+import { pathTo } from './coordinates'
+import { layoutBitmap } from './font/bitmap-text'
+import { IDENTITY, local, moved, scaleOf, times, type Matrix } from './matrix'
+import type { Node } from './nodes'
+import { particleCorners } from './particles-draw'
+import { cornersOf } from './shapes'
+import { flat } from './strip'
+import { textSize } from './text'
+import { boxOf } from './text-draw'
+import { meshesOf } from './vector/mesh'
+
+/**
+ * The rectangle `node` and everything in it cover in the scene (the space
+ * `root` sits in: scene pixels), its sides along the scene's axes.
+ * `node` is found under `root`, as `toGlobal` finds it. A hidden node
+ * covers nothing; a mask cuts what it covers to the mask's own; filters
+ * don't grow it. Nothing covered is `{ x: 0, y: 0, width: 0, height: 0 }`.
+ * No renderer needed: it reads the nodes, so it works in tests and game
+ * logic as well as before a draw.
+ *
+ *   const box = boundsOf(enemies, { root: stage })
+ *   camera.x = -(box.x + box.width / 2)
+ */
+export function boundsOf(node: Node, options: { readonly root: Node }): Rect {
+  const path = pathTo(options.root, node)
+  if (!path)
+    throw new Error(
+      "island: boundsOf takes a node under root; this one isn't there (add it, or pass the root it is under)",
+    )
+  const parent = path
+    .slice(0, -1)
+    .reduce((world, step) => times(world, local(step)), IDENTITY)
+  return rectOf(covered(node, parent))
+}
+
+/**
+ * The rectangle `node` and everything in it cover in its own space,
+ * before its own place, turn and scale: what `boundsOf` measures,
+ * without the node's transform.
+ *
+ *   const { width, height } = localBoundsOf(panel)
+ */
+export function localBoundsOf(node: Node): Rect {
+  return rectOf(node.visible ? within(node, IDENTITY) : EMPTY())
+}
+
+/** `[left, top, right, bottom]`; while nothing is in it, left is past right. */
+type Box = [number, number, number, number]
+
+const EMPTY = (): Box => [Infinity, Infinity, -Infinity, -Infinity]
+
+/** What `node` covers, placed in its parent at `parent`: nothing when hidden. */
+function covered(node: Node, parent: Matrix): Box {
+  return node.visible ? within(node, times(parent, local(node))) : EMPTY()
+}
+
+/**
+ * What `node` covers through `world`, its own transform included: its
+ * own shape or its children, cut by its mask. An inverse mask hides only
+ * inside its shape, so it cuts nothing off the outside.
+ */
+function within(node: Node, world: Matrix): Box {
+  const box = ownOrChildren(node, world)
+  const mask = node.mask
+  if (!mask || mask.inverse) return box
+  const shape = covered(mask.node, world) // the mask sits in the node's own space
+  return [
+    Math.max(box[0], shape[0]),
+    Math.max(box[1], shape[1]),
+    Math.min(box[2], shape[2]),
+    Math.min(box[3], shape[3]),
+  ]
+}
+
+/** A leaf by what it draws (as the hit test and the GPU see it), a group by its children. */
+function ownOrChildren(node: Node, world: Matrix): Box {
+  const box = EMPTY()
+  switch (node.kind) {
+    case 'group':
+      for (const child of node.children) {
+        const inner = covered(child, world)
+        if (inner[0] <= inner[2] && inner[1] <= inner[3]) grow(box, inner) // its two corners, as points
+      }
+      return box
+    case 'sprite':
+    case 'tiling':
+    case 'nineSlice':
+      return grow(box, aroundAnchor(node.anchor, node, world))
+    case 'text': {
+      // not drawn yet, its size is still 0: measured now, as a draw would paint it
+      const drawn = node.width > 0 || node.height > 0
+      return grow(
+        box,
+        aroundAnchor(node.anchor, drawn ? node : textSize(node), world),
+      )
+    }
+    case 'bitmapText':
+      return grow(box, aroundAnchor(node.anchor, layoutBitmap(node), world))
+    case 'graphics': // curves flattened at their size on screen, as drawn
+      for (const mesh of meshesOf(node, scaleOf(world)))
+        grow(box, moved(mesh.positions, world))
+      return box
+    case 'triangles':
+    case 'pathStrip':
+      return grow(box, moved(flat(node).positions, world))
+    case 'particles':
+      for (let i = 0; i < node.count; i++)
+        if (node.columns.alpha[i]! > 0)
+          grow(box, particleCorners(node, i, world))
+      return box
+  }
+}
+
+/** Grows `box` over every point of `points` (`[x0, y0, x1, y1, …]`), and gives it back. */
+function grow(box: Box, points: readonly number[]): Box {
+  for (let i = 0; i < points.length; i += 2) {
+    box[0] = Math.min(box[0], points[i]!)
+    box[1] = Math.min(box[1], points[i + 1]!)
+    box[2] = Math.max(box[2], points[i]!)
+    box[3] = Math.max(box[3], points[i + 1]!)
+  }
+  return box
+}
+
+/** A `width × height` block's corners around its anchor, through `world`. */
+function aroundAnchor(
+  anchor: [number, number],
+  size: { readonly width: number; readonly height: number },
+  world: Matrix,
+): number[] {
+  return cornersOf(boxOf(anchor, size.width, size.height), world)
+}
+
+/** The box as a rectangle; nothing in it is an empty one at 0, 0. */
+function rectOf([left, top, right, bottom]: Box): Rect {
+  if (!(right >= left && bottom >= top))
+    return { x: 0, y: 0, width: 0, height: 0 }
+  return { x: left, y: top, width: right - left, height: bottom - top }
+}

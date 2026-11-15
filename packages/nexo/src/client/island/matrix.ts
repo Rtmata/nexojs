@@ -57,3 +57,16 @@ export function inverse([a, b, c, d, tx, ty]: Matrix): Matrix {
   const [ia, ib, ic, id] = [d / det, -b / det, -c / det, a / det]
   return [ia, ib, ic, id, -(ia * tx + ic * ty), -(ib * tx + id * ty)]
 }
+
+/** How much the transform grows a length on screen: the square root of its area factor. */
+export function scaleOf([a, b, c, d]: Matrix): number {
+  return Math.sqrt(Math.abs(a * d - b * c))
+}
+
+/** Every point of `positions` (`[x0, y0, x1, y1, …]`) where `world` puts it. */
+export function moved(positions: readonly number[], world: Matrix): number[] {
+  const out = new Array<number>(positions.length)
+  for (let i = 0; i < positions.length; i += 2)
+    [out[i], out[i + 1]] = apply(world, positions[i]!, positions[i + 1]!)
+  return out
+}

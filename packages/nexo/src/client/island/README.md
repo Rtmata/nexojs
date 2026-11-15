@@ -68,7 +68,7 @@ controller.abort()
 
 ## Setup
 
-Every piece has its own import path: `@nexoamigos/nexo/island/scene`, `island/draw`, `island/frames`, `island/graphics`, `island/mesh`, `island/text`, `island/particles`, `island/hit-test`, `island/coordinates`. The index `@nexoamigos/nexo/island` lists them all. Nothing runs at import.
+Every piece has its own import path: `@nexoamigos/nexo/island/scene`, `island/draw`, `island/frames`, `island/graphics`, `island/mesh`, `island/text`, `island/particles`, `island/hit-test`, `island/coordinates`, `island/bounds`. The index `@nexoamigos/nexo/island` lists them all. Nothing runs at import.
 
 island imports no other module's code. Its nodes have line's shape (`import type`), so line's `add`, `remove`, `ticker` and loaders work on them; the GPU library arrives as a value, `renderer(gpu, { backend: cable })`; glass's filters arrive as values in a node's `filters`. Each can be replaced by anything with the same shape.
 
@@ -142,6 +142,23 @@ These are line's shared fields; island draws them.
 - `pixelPerfect: { referenceResolution: [320, 180], cropFrame, gridSnapping, filterMode }` is a pixel-perfect camera: the scene is written in reference pixels and drawn at the largest whole zoom that fits. `cropFrame` is `none`, `pillarbox`, `letterbox`, `windowbox` or `stretchFill`; `gridSnapping` is `none`, `pixelSnapping` or `upscaleRenderTexture`; `filterMode` is `retroAA` or `point`. With pixelPerfect, `resolution` isn't used: the zoom decides; with `resolution` beside it, `renderer` throws. At zoom 1 with no crop, `upscaleRenderTexture` draws straight into the target, as Unity does: there is nothing to scale up.
 - A texture with cable's `scaleMode: 'sharp'` keeps even blocks at a zoom that isn't whole.
 
+## Bounds
+
+`boundsOf(node, { root })` is the rectangle a node and everything in it cover in the scene, its sides along the scene's axes, as line's `Rect` (`{ x, y, width, height }`). `localBoundsOf(node)` is the same in the node's own space, before its own place, turn and scale. Both read the nodes alone, with no renderer: they work in tests, in game logic and before the first draw.
+
+```ts
+import { boundsOf, localBoundsOf } from '@nexoamigos/nexo/island'
+
+const box = boundsOf(enemies, { root: stage })
+camera.x = -(box.x + box.width / 2) // the camera on the middle of the enemies
+const { width } = localBoundsOf(panel)
+```
+
+- Sprites, tilings, nine-slices, `text` and `bitmapText` count by their rectangle around the anchor; graphics by their triangles (a stroke by its line); meshes by their points; particles by each particle's quad (one with no alpha covers nothing); groups by their children together.
+- A hidden node covers nothing. A mask cuts what is covered to the mask's own shape (an inverse mask cuts nothing). Filters don't grow it, however far they spread.
+- A `text` not drawn yet has no size: it is measured then, with the browser's 2D canvas (in a worker too), as a draw would paint it. The node is left as it was.
+- Nothing covered is `{ x: 0, y: 0, width: 0, height: 0 }`.
+
 ## Events
 
 line's `events` runs pointer events; island gives it what only island knows, as values: where a canvas point is in the scene, and what each node's shape covers.
@@ -159,7 +176,7 @@ events(canvas, stage, { signal, view: mapPosition(view), hitTest })
 
 - `hitTest` tests a point: sprites, tilings, nine-slices, `text` and `bitmapText` by their rectangle around the anchor; graphics and meshes by their triangles (holes stay holes; a stroke is hit on its line); groups and particles by nothing of their own: give them a `hitArea` to make them a target.
 - `mapPosition(renderer)` maps a canvas point to the scene: CSS pixels to the canvas's own, then through the renderer's `resolution`, or its `pixelPerfect` zoom, centring and stretch. It reads the renderer on each event, so a resize is followed.
-- `toLocal(node, point, { root })` and `toGlobal(node, point, { root })` move a point between the scene and a node's own space. Nodes are plain data and don't know their parent, so the root they are under is given.
+- `toLocal(node, point, { root })` and `toGlobal(node, point, { root })` move a point between the scene and a node's own space. Nodes are plain data and don't know their parent, so the root they are under is given. With `from`, `toLocal(hand, point, { root, from: card })` takes a point in `card`'s own space to `hand`'s.
 - In a worker, the same `events` call takes `pointerMessages(self)` instead of the canvas, with `forwardEvents` on the page (see line).
 
 ## In a worker
@@ -176,7 +193,7 @@ Scenes draw on an `OffscreenCanvas` in a worker as on the page: sprites from lin
 
 ## Coming from Pixi and Unity
 
-- **Pixi, names:** `anchor` is `Sprite.anchor` (0 to 1), `originX`/`originY` is `origin` and `skewX`/`skewY` is `skew`, with the same matrix; there is no `pivot`. `text`'s style has `TextStyle`'s names, a particle `Particle`'s fields, and the particle container is drawn as `ParticleContainer`, with the same `dynamicProperties`. `container.update()` is a function, `updateParticles(container)`. `roundPixels`, `mapPosition` (`mapPositionToPoint`), `toLocal` and `toGlobal` work as Pixi's; groups and particles are hit only through a `hitArea`, as Pixi's containers.
+- **Pixi, names:** `anchor` is `Sprite.anchor` (0 to 1), `originX`/`originY` is `origin` and `skewX`/`skewY` is `skew`, with the same matrix; there is no `pivot`. `text`'s style has `TextStyle`'s names, a particle `Particle`'s fields, and the particle container is drawn as `ParticleContainer`, with the same `dynamicProperties`. `container.update()` is a function, `updateParticles(container)`. `roundPixels`, `mapPosition` (`mapPositionToPoint`), `toLocal` (with `from`) and `toGlobal` work as Pixi's; `boundsOf` and `localBoundsOf` are `getBounds` and `getLocalBounds`, as functions. There is no `boundsArea` (`filterArea` already sets the box filters use), no `measurable` (a hidden node already doesn't count) and no `getGlobalPosition` (`toGlobal(node, [0, 0], { root })`); groups and particles are hit only through a `hitArea`, as Pixi's containers.
 - **Pixi, defaults:** a filter's `blendMode`, `resolution` and `antialias` default to `inherit` (Pixi: `normal`, 1 and `off`).
 - **Pixi, blend modes:** Pixi mixes premultiplied colours, and its `linear-light`, `vivid-light` (dividing by 0) and saturation modes differ from the W3C formulas used here.
 - **Pixi, masks:** grey masks: `channel: 'luminance'` (or `'red'`, as Pixi). A soft mask's `red` channel is read premultiplied, so a see-through mask is less soft than in Pixi. A particle with no alpha covers nothing, not even a mask's stencil.

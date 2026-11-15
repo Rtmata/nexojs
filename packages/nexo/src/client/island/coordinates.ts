@@ -4,16 +4,21 @@ import type { Node } from './nodes'
 /**
  * Where a scene point (in the space `root` sits in: scene pixels) is in
  * `node`'s own space, as Pixi's `toLocal`. `node` is found under `root`:
- * nodes are plain data and don't know their parent.
+ * nodes are plain data and don't know their parent. With `from`, the
+ * point is in that node's own space instead (also under `root`): a point
+ * carried from one node to another.
  *
  *   const [x, y] = toLocal(card, [event.global[0], event.global[1]], { root: stage })
+ *   const [hx, hy] = toLocal(hand, [0, 0], { root: stage, from: card }) // the card's origin, seen from the hand
  */
 export function toLocal(
   node: Node,
   [x, y]: readonly [number, number],
-  options: { readonly root: Node },
+  options: { readonly root: Node; readonly from?: Node },
 ): [number, number] {
-  return apply(inverse(worldOf(node, options.root)), x, y)
+  const { root, from } = options
+  const [sx, sy] = from ? apply(worldOf(from, root), x, y) : [x, y]
+  return apply(inverse(worldOf(node, root)), sx, sy)
 }
 
 /**
@@ -41,7 +46,7 @@ function worldOf(node: Node, root: Node): Matrix {
 }
 
 /** The nodes from `root` down to `node`, both included, or null if it isn't under it. */
-function pathTo(root: Node, node: Node): Node[] | null {
+export function pathTo(root: Node, node: Node): Node[] | null {
   if (root === node) return [root]
   if (root.kind !== 'group') return null
   for (const child of root.children) {

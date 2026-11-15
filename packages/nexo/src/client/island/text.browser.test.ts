@@ -34,6 +34,19 @@ for (const [name, launch, skip] of glEngines) {
       expect(outside).toEqual([0, 0, 0, 255])
     })
 
+    test('a text not drawn yet is measured as a draw will paint it, and left as it was', async () => {
+      const { unchanged, before, after } = await play(
+        page,
+        'measuredBeforeDrawn',
+      )
+      expect(unchanged).toEqual([0, 0])
+      expect(before[0]).toBe(10)
+      expect(before[1]).toBeGreaterThan(60)
+      for (const i of [1, 2])
+        // the drawn canvas is whole pixels: up to one more
+        expect(after[i]! - before[i]!).toBeWithin(0, 1)
+    })
+
     test('text and bitmap text colours as CSS, 0xRRGGBB or arrays draw the same pixels', async () => {
       const { differing, red } = await play(page, 'colorForms')
       expect(red).toBeGreaterThan(0)

@@ -12,7 +12,7 @@ import { framingOf } from './pixel-perfect'
 import type { StencilStep } from './backend'
 import { drawBitmapText, drawText } from './text-draw'
 import { drawParticles } from './particles-draw'
-import { apply, local, times, type Matrix } from './matrix'
+import { local, moved, scaleOf, times, type Matrix } from './matrix'
 import type { Graphics } from './graphics'
 import type { BlendMode, Mask, Node } from './nodes'
 import { meshesOf } from './vector/mesh'
@@ -232,18 +232,6 @@ function drawGraphics(
       tint,
     })
   }
-}
-
-/** How much the transform grows a length on screen: the square root of its area factor. */
-function scaleOf([a, b, c, d]: Matrix): number {
-  return Math.sqrt(Math.abs(a * d - b * c))
-}
-
-function moved(positions: readonly number[], world: Matrix): number[] {
-  const out = new Array<number>(positions.length)
-  for (let i = 0; i < positions.length; i += 2)
-    [out[i], out[i + 1]] = apply(world, positions[i]!, positions[i + 1]!)
-  return out
 }
 
 /** Textured triangles (a mesh, a bendable, a path strip), moved to the surface. */

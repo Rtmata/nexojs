@@ -115,8 +115,8 @@ function madeAtlas(view: Drawing, node: BitmapText): unknown {
   return made
 }
 
-/** A block's rectangle around its anchor. */
-function boxOf(
+/** A block's rectangle around its anchor: `[left, top, right, bottom]`. */
+export function boxOf(
   anchor: [number, number],
   width: number,
   height: number,

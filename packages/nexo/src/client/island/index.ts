@@ -3,6 +3,7 @@
  * its own path (`@nexoamigos/nexo/island/scene`); this index only lists
  * them. Nothing acts on import.
  */
+export * from './pieces/bounds'
 export * from './pieces/coordinates'
 export * from './pieces/draw'
 export * from './pieces/frames'

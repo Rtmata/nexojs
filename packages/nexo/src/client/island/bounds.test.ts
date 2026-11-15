@@ -1,0 +1,168 @@
+/** island's bounds without a GPU: what each node covers, read from the nodes alone. */
+import { describe, expect, test } from 'bun:test'
+import { filter } from '../glass/filter'
+import { add } from '../line/tree'
+import { boundsOf, localBoundsOf } from './bounds'
+import { toLocal } from './coordinates'
+import type { BitmapFont } from './font/bitmap-font'
+import { bitmapText } from './font/bitmap-text'
+import { circle, fill, graphics, rect } from './graphics'
+import { group, sprite, type Node } from './nodes'
+import { addParticle, particles } from './particles'
+import { text } from './text'
+import { alongPath, triangles } from './triangles'
+
+const life = { signal: new AbortController().signal }
+const box = { width: 10, height: 20 }
+
+/** The rectangle rounded to a thousandth, for turned shapes. */
+const near = ({ x, y, width, height }: ReturnType<typeof boundsOf>) =>
+  [x, y, width, height].map((v) => Math.round(v * 1000) / 1000 + 0)
+
+/** `node` alone under a fresh stage, measured there. */
+const alone = (node: Node, stage = group()) => {
+  add(stage, node, life)
+  return near(boundsOf(node, { root: stage }))
+}
+
+describe('island: what each node covers', () => {
+  test('a sprite: its rectangle around the anchor, then placed', () => {
+    const ship = sprite(box, { x: 100, y: 50, anchor: [0.5, 0.5] })
+    expect(alone(ship)).toEqual([95, 40, 10, 20])
+  })
+
+  test('a turned sprite: the box around its turned corners, along the scene’s axes', () => {
+    const ship = sprite(box, { rotation: Math.PI / 2 }) // 20 wide now, to the left of x
+    expect(alone(ship)).toEqual([-20, 0, 20, 10])
+  })
+
+  test('a slanted sprite: its leaning bottom included', () => {
+    const card = sprite(box, { skewX: Math.PI / 4 })
+    expect(alone(card)).toEqual([0, 0, 24.142, 14.142])
+  })
+
+  test('graphics: by their triangles', () => {
+    const disc = graphics({ x: 20, y: 20 })
+    circle(disc, 0, 0, 10)
+    fill(disc, [1, 1, 1, 1])
+    const measured = alone(disc) // the flattened circle, within a quarter pixel of the curve
+    ;[10, 10, 20, 20].forEach((v, i) =>
+      expect(Math.abs(measured[i]! - v)).toBeLessThanOrEqual(0.25),
+    )
+  })
+
+  test('a mesh and a path strip: by their points', () => {
+    const shard = triangles(box, {
+      positions: [0, 0, 30, 5, 5, 40],
+      uvs: [0, 0, 1, 0, 0, 1],
+    })
+    expect(alone(shard)).toEqual([0, 0, 30, 40])
+    const rope = alongPath(box, [0, 0, 50, 0], { width: 8 })
+    expect(alone(rope)).toEqual([0, -4, 50, 8])
+  })
+
+  test('particles: by each particle’s quad; one with no alpha covers nothing', () => {
+    const sparks = particles(box, { capacity: 4, x: 100 })
+    addParticle(sparks, { x: 5, y: 5 })
+    addParticle(sparks, { x: 30, y: 60, anchorX: 0.5, anchorY: 0.5 })
+    addParticle(sparks, { x: 500, y: 500, alpha: 0 })
+    expect(alone(sparks)).toEqual([105, 5, 30, 65])
+  })
+
+  test('a text drawn already: its measured size around the anchor', () => {
+    const title = text('Arcade', { anchor: [1, 0], width: 60, height: 20 }) // as a draw measured it
+    expect(alone(title)).toEqual([-60, 0, 60, 20])
+  })
+
+  test('a bitmap text: its laid-out block, drawn or not', () => {
+    const font = {
+      fontFamily: 'Test',
+      signal: life.signal,
+      atlas: { width: 100, height: 20 },
+      glyphs: { a: { rect: [0, 0, 10, 20], offset: [0, 0], advance: 10 } },
+      fontSize: 20,
+      lineHeight: 24,
+      distanceRange: 3,
+    } as unknown as BitmapFont
+    expect(alone(bitmapText(font, 'aaa', { x: 5 }))).toEqual([5, 0, 30, 24])
+  })
+
+  test('a group: its children together; a hidden child, or a hidden mask’s node, covers nothing', () => {
+    const fleet = group({ x: 100 })
+    add(fleet, sprite(box, { x: 10 }), life)
+    add(fleet, sprite(box, { y: 40 }), life)
+    add(fleet, sprite(box, { x: 900, visible: false }), life)
+    add(fleet, group(), life) // empty: adds nothing, not a point at 0, 0
+    expect(alone(fleet)).toEqual([100, 0, 20, 60])
+  })
+
+  test('nothing covered is an empty rectangle at 0, 0', () => {
+    expect(alone(group({ x: 50 }))).toEqual([0, 0, 0, 0])
+    expect(alone(sprite(box, { x: 50, visible: false }))).toEqual([0, 0, 0, 0])
+  })
+
+  test('a mask cuts what is covered to its own shape; an inverse mask cuts nothing', () => {
+    const lens = graphics()
+    rect(lens, 5, 5, 100, 10)
+    fill(lens, [1, 1, 1, 1])
+    const card = sprite(box, { x: 100, mask: { node: lens } }) // the mask moves with the card
+    expect(alone(card)).toEqual([105, 5, 5, 10])
+    const holed = sprite(box, { mask: { node: lens, inverse: true } })
+    expect(alone(holed)).toEqual([0, 0, 10, 20])
+    const soft = sprite(box, { mask: { node: lens, soft: true } })
+    expect(alone(soft)).toEqual([5, 5, 5, 10])
+  })
+
+  test('filters don’t grow it, however far they spread', () => {
+    const glow = sprite(box, {
+      filters: [filter({ fragment: 'F', padding: 30 })],
+    })
+    expect(alone(glow)).toEqual([0, 0, 10, 20])
+  })
+})
+
+describe('island: boundsOf and localBoundsOf', () => {
+  test('boundsOf goes through every parent from root; localBoundsOf leaves out the node’s own place', () => {
+    const stage = group({ x: 1000 })
+    const world = group({ x: 100, scaleX: 2 })
+    const fleet = group({ x: 10, y: 10 })
+    add(stage, world, life)
+    add(world, fleet, life)
+    add(fleet, sprite(box, { x: 5 }), life)
+    expect(near(boundsOf(fleet, { root: stage }))).toEqual([1130, 10, 20, 20])
+    expect(near(localBoundsOf(fleet))).toEqual([5, 0, 10, 20])
+  })
+
+  test('localBoundsOf of a hidden node is empty', () => {
+    expect(near(localBoundsOf(sprite(box, { visible: false })))).toEqual([
+      0, 0, 0, 0,
+    ])
+  })
+
+  test('a node outside root is refused, with what to do', () => {
+    expect(() => boundsOf(sprite(box), { root: group() })).toThrow(
+      "island: boundsOf takes a node under root; this one isn't there (add it, or pass the root it is under)",
+    )
+  })
+})
+
+describe('island: toLocal from another node', () => {
+  test('a point in one node’s space, seen from another’s', () => {
+    const stage = group()
+    const hand = group({ x: 100, rotation: Math.PI / 2 })
+    const card = sprite(box, { x: 10, y: 20, scaleX: 2 })
+    add(stage, hand, life)
+    add(stage, card, life)
+    const [x, y] = toLocal(hand, [5, 0], { root: stage, from: card }) // (20, 20) in the scene
+    expect([x, y].map((v) => Math.round(v * 1e6) / 1e6 + 0)).toEqual([20, 80])
+  })
+
+  test('from must be under root too', () => {
+    const stage = group()
+    const hand = group()
+    add(stage, hand, life)
+    expect(() =>
+      toLocal(hand, [0, 0], { root: stage, from: sprite(box) }),
+    ).toThrow('island: toLocal and toGlobal take a node under root')
+  })
+})

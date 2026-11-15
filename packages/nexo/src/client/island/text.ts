@@ -118,6 +118,19 @@ export function paintText(node: Text, resolution: number): Painted {
   return { canvas: ctx.canvas, ...cssSize(width, height, resolution) }
 }
 
+/**
+ * The size `paintText` would give the text, in CSS pixels, measured
+ * without painting: the lines laid out with the browser's metrics, and
+ * the room stroke and shadow need around them.
+ */
+export function textSize(node: Text): { width: number; height: number } {
+  const ctx = context2d(1, 1)
+  ctx.font = fontOf(node.style)
+  const layout = laidOut(node, ctx)
+  const room = layout.pad * 2
+  return { width: layout.width + room, height: layout.height + room }
+}
+
 const cssSize = (width: number, height: number, resolution: number) => ({
   width: width / resolution,
   height: height / resolution,

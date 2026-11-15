@@ -4,6 +4,7 @@ import { clear, texture } from '../cable/index'
 import {
   bitmapFont,
   bitmapText,
+  boundsOf,
   draw,
   group,
   renderer,
@@ -274,6 +275,26 @@ const block = () =>
       )
     draw(view, stage)
     return true
+  },
+  /** A stroked text measured before its first draw, then after it: the same size, near enough. */
+  measuredBeforeDrawn() {
+    const { view } = start(200, 80)
+    const stage = group()
+    const title = text('Arcade', {
+      fontSize: 30,
+      stroke: { color: 'white', width: 4 },
+      x: 10,
+    })
+    add(stage, title, life)
+    const before = boundsOf(title, { root: stage })
+    const unchanged = [title.width, title.height] // a query: the node is left as it was
+    draw(view, stage)
+    const after = boundsOf(title, { root: stage })
+    return {
+      unchanged,
+      before: [before.x, before.width, before.height],
+      after: [after.x, after.width, after.height],
+    }
   },
 }
 
