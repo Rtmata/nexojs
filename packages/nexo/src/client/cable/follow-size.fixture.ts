@@ -19,7 +19,7 @@ if (typeof document === 'undefined') {
         const { signal } = new AbortController()
         gpu = cable.cable(data.canvas, { signal })
         view = renderer(gpu, { signal, backend: cable })
-        cable.followSize(gpu, { signal, renderer: view })
+        cable.followSize(gpu, self, { signal, renderer: view })
         self.postMessage({ ready: true })
       } else if (data === 'read') {
         const { width, height } = gpu.surface

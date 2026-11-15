@@ -99,7 +99,7 @@ cable imports no other module's code; it takes a few types from line (`FilterPla
 
 ## In a worker
 
-cable runs on an `OffscreenCanvas` the page hands over, and so do line's `loadImage` and `ticker`, island's scenes and glass's filters. `fitCanvas` needs the page: `fitCanvas(canvas, { signal, worker })` measures the canvas there and posts `{ type: 'cable:size', width, height, resolution }` to the worker, where `followSize(gpu, { signal, renderer })` sets the `OffscreenCanvas`'s `width` and `height` and the renderer's `resolution`. Your own `onmessage` sees those messages too: skip the `cable:` ones.
+cable runs on an `OffscreenCanvas` the page hands over, and so do line's `loadImage` and `ticker`, island's scenes and glass's filters. `fitCanvas` needs the page: `fitCanvas(canvas, { signal, worker })` measures the canvas there and posts `{ type: 'cable:size', width, height, resolution }` to the worker, where `followSize(gpu, self, { signal, renderer })` sets the `OffscreenCanvas`'s `width` and `height` and the renderer's `resolution`. Your own `onmessage` sees those messages too: skip the `cable:` ones.
 
 ```ts
 // page.ts
@@ -120,7 +120,7 @@ self.onmessage = ({ data }) => {
   const { signal } = new AbortController()
   const gpu = cable.cable(data.canvas, { signal })
   const view = renderer(gpu, { signal, backend: cable })
-  cable.followSize(gpu, { signal, renderer: view })
+  cable.followSize(gpu, self, { signal, renderer: view })
   const stage = group()
   ticker(() => draw(view, stage), { signal })
 }

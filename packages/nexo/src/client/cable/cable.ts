@@ -48,7 +48,7 @@ export interface Cable {
  *     const { signal } = new AbortController()
  *     const gpu = cable.cable(data.canvas, { signal })
  *     const view = renderer(gpu, { signal, backend: cable })
- *     cable.followSize(gpu, { signal, renderer: view })
+ *     cable.followSize(gpu, self, { signal, renderer: view })
  *     const stage = group()
  *     ticker(() => draw(view, stage), { signal })
  *   }

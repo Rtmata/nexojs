@@ -119,7 +119,7 @@ for (const [name, launch, skip] of glEngines) {
 
     test("cable's fitCanvas in a worker says it needs the page, and what to do", () => {
       expect(got!.fitCanvas).toBe(
-        'cable: fitCanvas needs the page (ResizeObserver, matchMedia), not a worker; on the page, fitCanvas(canvas, { signal, worker }) measures the canvas and posts its size, and in the worker followSize(gpu, { signal }) sets it',
+        'cable: fitCanvas needs the page (ResizeObserver, matchMedia), not a worker; on the page, fitCanvas(canvas, { signal, worker }) measures the canvas and posts its size, and in the worker followSize(gpu, self, { signal }) sets it',
       )
     })
 

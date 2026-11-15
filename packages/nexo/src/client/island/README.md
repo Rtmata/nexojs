@@ -161,7 +161,7 @@ events(canvas, stage, { signal, view: mapPosition(view), hitTest })
 
 ## In a worker
 
-Scenes draw on an `OffscreenCanvas` in a worker as on the page: sprites from line's `loadImage`, graphics, `text`, `bitmapText`, glass's filters and masks (see cable for the setup). `loadVideo` needs the page; `fitCanvas(canvas, { signal, worker })` measures on the page and the worker's `followSize(gpu, { signal, renderer: view })` applies the size and the resolution. WebKit on Linux gives workers no WebGL2; there the same scene runs on the page's thread.
+Scenes draw on an `OffscreenCanvas` in a worker as on the page: sprites from line's `loadImage`, graphics, `text`, `bitmapText`, glass's filters and masks (see cable for the setup). `loadVideo` needs the page; `fitCanvas(canvas, { signal, worker })` measures on the page and the worker's `followSize(gpu, self, { signal, renderer: view })` applies the size and the resolution. WebKit on Linux gives workers no WebGL2; there the same scene runs on the page's thread.
 
 ## Known limits
 

@@ -42,7 +42,7 @@ export function fitCanvas(
 ): void {
   if (typeof ResizeObserver === 'undefined')
     throw new Error(
-      'cable: fitCanvas needs the page (ResizeObserver, matchMedia), not a worker; on the page, fitCanvas(canvas, { signal, worker }) measures the canvas and posts its size, and in the worker followSize(gpu, { signal }) sets it',
+      'cable: fitCanvas needs the page (ResizeObserver, matchMedia), not a worker; on the page, fitCanvas(canvas, { signal, worker }) measures the canvas and posts its size, and in the worker followSize(gpu, self, { signal }) sets it',
     )
   const { signal, renderer, worker } = options
   if (signal.aborted) return
@@ -92,14 +92,22 @@ function onDensityChange(changed: () => void, signal: AbortSignal): void {
  * The worker's half of `fitCanvas(canvas, { signal, worker })`: each
  * size the page posts is set on the surface (the `OffscreenCanvas`), and
  * the density on `renderer`'s `resolution`, until `signal` aborts. It
- * listens to the worker's own messages, on `self`.
+ * listens to `scope`'s messages: the worker's own `self`, or a
+ * `MessagePort` the page posts to.
  *
  *   const gpu = cable(data.canvas, { signal })
  *   const view = renderer(gpu, { signal, backend: cable })
- *   followSize(gpu, { signal, renderer: view })
+ *   followSize(gpu, self, { signal, renderer: view })
  */
 export function followSize(
   gpu: Cable,
+  scope: {
+    addEventListener(
+      type: 'message',
+      listener: (event: MessageEvent) => void,
+      options: { readonly signal: AbortSignal },
+    ): void
+  },
   options: {
     readonly signal: AbortSignal
     readonly renderer?: { resolution: number }
@@ -113,5 +121,5 @@ export function followSize(
     if (surface.height !== data.height) surface.height = data.height
     if (renderer) renderer.resolution = data.resolution
   }
-  self.addEventListener('message', apply as EventListener, { signal })
+  scope.addEventListener('message', apply, { signal })
 }
