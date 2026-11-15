@@ -101,7 +101,7 @@ Each has a doc comment with an example. A few need a word more:
 - **Colours** in `tint`, `colorTone` and every filter take any `ColorSource` (line's): `0xRRGGBB`, a CSS colour or `[r, g, b, a?]` from 0 to 1. A filter's colours are opaque: one with an alpha below 1 throws, and where the filter has an `alpha` (or `lightAlpha`, `shadowAlpha`) beside the colour, the message says to put it there. `colorTone` and `night` take 0 as a value (black, no tone, no change); only what is left out takes the default.
 - **Points** are `[x, y]` tuples; sizes are in filter pixels. Anything else (`{ x, y }`, a NaN) throws when the filter is made or on the next draw, saying how to write it. Where a number is taken for both (`bloom`'s `strength`, `pixelate`'s `size`, `displacement`'s `scale`, `bulgePinch`'s `center`, the `pixelSize` of `kawaseBlur`, `advancedBloom` and `dropShadow`), the field takes one too.
 - **`kernels`** in `kawaseBlur`, `advancedBloom` and `dropShadow` wins while it isn't null; set it back to null to use blur (or `strength`) and quality.
-- **`glitch`** gets new random slices on the next draw when `slices` changes; `refreshGlitch` gives new ones at the same count.
+- **`glitch`**: after changing `slices`, call `refreshGlitch(filter)` for sizes and offsets of the new count (a draw before that throws, naming it); it also gives new ones at the same count. Drawing never changes the filter.
 
 ## In a worker
 
@@ -110,7 +110,6 @@ Filters are plain data and shader text: they run wherever island and cable run, 
 ## Known limits
 
 - **Effects that need depth** (SSAO, depth of field, motion blur from velocities) come with the 3D phase.
-- **Provisional names:** `uFilterInput`, `luma` (beside `colorMatrix`'s `grayscale`), `refreshGlitch`, `shuffleGlitch`, `GlitchFillMode`, `ColorStop`.
 - `colorGradient` takes its stops as values, with no CSS-gradient string; `simpleLightmap` and `colorMap` need their texture.
 - Blend modes are line's and island's: their formulas follow the W3C spec.
 

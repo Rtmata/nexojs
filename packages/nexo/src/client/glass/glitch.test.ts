@@ -48,16 +48,17 @@ test('the fields are the uniforms of the next make; no padding', () => {
   expect(plan.padding).toBe(0)
 })
 
-test('a new slice count gets new slices on the next make, as refreshGlitch makes them', () => {
+test('make changes nothing: a new slice count throws until refreshGlitch gives it its slices', () => {
   const broken = glitch()
   broken.slices = 9
-  const uniforms = broken.make(broken).passes[0]!.uniforms!
-  expect([broken.sizes.length, broken.offsets.length]).toEqual([9, 9])
-  expect(broken.sizes.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 10)
-  expect(uniforms.uSlices).toBe(9)
+  expect(() => broken.make(broken)).toThrow(
+    'glass: glitch has 9 slices but 5 sizes and 5 offsets; call refreshGlitch(filter) after changing slices',
+  )
+  refreshGlitch(broken)
   const kept = [...broken.sizes]
-  broken.make(broken)
-  expect(broken.sizes).toEqual(kept) // the same count keeps its slices
+  const uniforms = broken.make(broken).passes[0]!.uniforms!
+  expect(uniforms.uSlices).toBe(9)
+  expect(broken.sizes).toEqual(kept) // make read them, never wrote them
 })
 
 test('the arrays are sized to the next power of two, the rest zeros: few shaders for many counts', () => {
@@ -65,6 +66,7 @@ test('the arrays are sized to the next power of two, the rest zeros: few shaders
   const shaders = new Set<string>()
   for (let slices = 1; slices <= 64; slices++) {
     broken.slices = slices
+    refreshGlitch(broken)
     const pass = broken.make(broken).passes[0]!
     shaders.add(pass.fragment)
     const sizes = pass.uniforms!.uSizes as number[]
@@ -73,6 +75,7 @@ test('the arrays are sized to the next power of two, the rest zeros: few shaders
   }
   expect(shaders.size).toBe(7) // 1, 2, 4, 8, 16, 32, 64
   broken.slices = 9
+  refreshGlitch(broken)
   expect(broken.make(broken).passes[0]!.fragment).toContain('ROOM = 16;')
 })
 

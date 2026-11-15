@@ -8,7 +8,7 @@ export type GlitchFillMode =
 
 /** Slices of the node pushed sideways, as pixi-filters' `GlitchFilter`: change any field whenever you like. */
 export interface GlitchFilter extends Filter {
-  /** How many slices, a whole number from 1: 5 by default. A new count gets new random sizes and offsets on the next draw, as `refreshGlitch` makes them. */
+  /** How many slices, a whole number from 1: 5 by default. After changing it, call `refreshGlitch` for sizes and offsets of the new count; a draw before that throws. */
   slices: number
   /** How far a slice can move, in the filter's pixels: 100 by default. */
   offset: number
@@ -157,7 +157,9 @@ function make(broken: GlitchFilter): FilterPlan {
       `glass: glitch's slices is ${slices}; write a whole number, 1 or more`,
     )
   if (broken.sizes.length !== slices || broken.offsets.length !== slices)
-    refreshGlitch(broken)
+    throw new Error(
+      `glass: glitch has ${slices} slices but ${broken.sizes.length} sizes and ${broken.offsets.length} offsets; call refreshGlitch(filter) after changing slices`,
+    )
   const room = 2 ** Math.ceil(Math.log2(slices))
   const zeros = Array<number>(room - slices).fill(0)
   const uniforms = {
