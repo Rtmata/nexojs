@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { boat } from '../../shared/boat'
 import { keep } from '../keep'
-import { ClientScript } from '../keep/scripts/client-script'
+import { ClientScript } from '../scripts/client-script'
 import { bridge, CLIENT_PATH } from './bridge'
 
 const server = keep({

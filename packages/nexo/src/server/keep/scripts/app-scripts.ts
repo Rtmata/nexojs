@@ -4,7 +4,7 @@ import type { Context } from '../../../shared/http/types'
 import type { KeepRouter } from '../keep'
 import { isFile } from '../static/safe-file'
 import type { StaticFolders } from '../static/static-folders'
-import { ClientScript } from './client-script'
+import { ClientScript } from '../../scripts/client-script'
 
 /** One browser script of the app: the file it starts from, and the exact URL path it is served at. */
 export interface ScriptEntry {

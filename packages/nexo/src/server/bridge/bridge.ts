@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { CLIENT_PATH } from '../../shared/bridge/vocabulary'
 import type { Context } from '../../shared/http/types'
-import { ClientScript } from '../keep/scripts/client-script'
+import { ClientScript } from '../scripts/client-script'
 
 export { CLIENT_PATH }
 
