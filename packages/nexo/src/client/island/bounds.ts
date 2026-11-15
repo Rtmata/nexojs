@@ -90,14 +90,8 @@ function ownOrChildren(node: Node, world: Matrix): Box {
     case 'tiling':
     case 'nineSlice':
       return grow(box, aroundAnchor(node.anchor, node, world))
-    case 'text': {
-      // not drawn yet, its size is still 0: measured now, as a draw would paint it
-      const drawn = node.width > 0 || node.height > 0
-      return grow(
-        box,
-        aroundAnchor(node.anchor, drawn ? node : textSize(node), world),
-      )
-    }
+    case 'text': // measured now, as a draw would paint it: its width and height are the last draw's, stale once content or style change
+      return grow(box, aroundAnchor(node.anchor, textSize(node), world))
     case 'bitmapText':
       return grow(box, aroundAnchor(node.anchor, layoutBitmap(node), world))
     case 'graphics': // curves flattened at their size on screen, as drawn

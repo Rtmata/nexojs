@@ -47,6 +47,12 @@ for (const [name, launch, skip] of glEngines) {
         expect(after[i]! - before[i]!).toBeWithin(0, 1)
     })
 
+    test('a text changed since its last draw is measured at its new size', async () => {
+      const { stale, changed, drawn } = await play(page, 'measuredAfterChange')
+      expect(changed).toBeGreaterThan(stale * 2)
+      expect(drawn - changed).toBeWithin(0, 1) // the drawn canvas is whole pixels: up to one more
+    })
+
     test('text and bitmap text colours as CSS, 0xRRGGBB or arrays draw the same pixels', async () => {
       const { differing, red } = await play(page, 'colorForms')
       expect(red).toBeGreaterThan(0)

@@ -156,7 +156,7 @@ const { width } = localBoundsOf(panel)
 
 - Sprites, tilings, nine-slices, `text` and `bitmapText` count by their rectangle around the anchor; graphics by their triangles (a stroke by its line); meshes by their points; particles by each particle's quad (one with no alpha covers nothing); groups by their children together.
 - A hidden node covers nothing. A mask cuts what is covered to the mask's own shape (an inverse mask cuts nothing). Filters don't grow it, however far they spread.
-- A `text` not drawn yet has no size: it is measured then, with the browser's 2D canvas (in a worker too), as a draw would paint it. The node is left as it was.
+- A `text` is measured with the browser's 2D canvas (in a worker too), as a draw would paint it: before its first draw, and after its `content` or `style` change, its `width` and `height` are not yet what it shows. The node is left as it was.
 - Nothing covered is `{ x: 0, y: 0, width: 0, height: 0 }`.
 
 ## Culling

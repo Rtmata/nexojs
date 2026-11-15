@@ -9,7 +9,6 @@ import { bitmapText } from './font/bitmap-text'
 import { circle, fill, graphics, rect } from './graphics'
 import { group, sprite, type Node } from './nodes'
 import { addParticle, particles } from './particles'
-import { text } from './text'
 import { alongPath, triangles } from './triangles'
 
 const life = { signal: new AbortController().signal }
@@ -67,11 +66,6 @@ describe('island: what each node covers', () => {
     addParticle(sparks, { x: 30, y: 60, anchorX: 0.5, anchorY: 0.5 })
     addParticle(sparks, { x: 500, y: 500, alpha: 0 })
     expect(alone(sparks)).toEqual([105, 5, 30, 65])
-  })
-
-  test('a text drawn already: its measured size around the anchor', () => {
-    const title = text('Arcade', { anchor: [1, 0], width: 60, height: 20 }) // as a draw measured it
-    expect(alone(title)).toEqual([-60, 0, 60, 20])
   })
 
   test('a bitmap text: its laid-out block, drawn or not', () => {

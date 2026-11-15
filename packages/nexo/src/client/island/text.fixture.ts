@@ -296,6 +296,19 @@ const block = () =>
       after: [after.x, after.width, after.height],
     }
   },
+  /** A drawn text made longer: measured at its new size before the next draw. */
+  measuredAfterChange() {
+    const { view } = start(200, 80)
+    const stage = group()
+    const title = text('Arc', { fontSize: 30 })
+    add(stage, title, life)
+    draw(view, stage)
+    title.content = 'Arcade arcade'
+    const changed = boundsOf(title, { root: stage }).width
+    const stale = title.width // what the last draw measured
+    draw(view, stage)
+    return { stale, changed, drawn: title.width }
+  },
 }
 
 /** The whole drawing buffer at once: one read, not one per pixel. */
