@@ -176,3 +176,9 @@ test('a resolution that is not a number above 0 is refused with what to give', (
     "island: resolution is 0; it's a number above 0",
   )
 })
+
+test('updateCacheTexture on a node with nothing cached is refused with what to do', () => {
+  expect(() => updateCacheTexture(group())).toThrow(
+    'island: updateCacheTexture: this node has no cacheAsTexture, so nothing is cached; set node.cacheAsTexture = {} first',
+  )
+})

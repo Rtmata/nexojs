@@ -149,12 +149,17 @@ export const COMMON = (): Common => ({
 
 /**
  * The node's cached texture is made again on the next draw, with what
- * changed inside it since, as Pixi's `updateCacheTexture`.
+ * changed inside it since, as Pixi's `updateCacheTexture`. A node with
+ * no `cacheAsTexture` has nothing to update: that throws.
  *
  *   score.content = '1200'
  *   updateCacheTexture(hud)
  */
 export function updateCacheTexture(node: Node): void {
+  if (!node.cacheAsTexture)
+    throw new Error(
+      'island: updateCacheTexture: this node has no cacheAsTexture, so nothing is cached; set node.cacheAsTexture = {} first',
+    )
   node.cacheVersion++
 }
 

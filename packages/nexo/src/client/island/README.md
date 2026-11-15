@@ -133,6 +133,7 @@ hud.cacheAsTexture = null // drawn as it is from now on
 - The tree doesn't change: events reach the nodes inside as before, and `boundsOf` measures them.
 - As a mask's shape, a cached node counts by what is in it, not by its texture's rectangle.
 - With `roundPixels` or pixel snapping, what is drawn into the texture snaps to its whole pixels, and the quad to the draw's grid.
+- `updateCacheTexture` on a node with no `cacheAsTexture` throws: nothing is cached there to update.
 - A node dropped with its cache on keeps its texture until the renderer ends: set `cacheAsTexture` to `null` first, and the next draw frees it.
 
 ## Nodes
