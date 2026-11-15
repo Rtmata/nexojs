@@ -1,8 +1,15 @@
 /** line's assets on a test page served at http://assets.test, drawn with island and cable. */
 import * as cable from '../cable/index'
-import { clear, texture, upload } from '../cable/index'
-import { draw, group, renderer, sprite } from '../island/index'
-import { add, assets, loadAtlas, loadImage, loadVideo } from './index'
+import { clear, readPixels, texture, upload } from '../cable/index'
+import { bitmapText, draw, group, renderer, sprite } from '../island/index'
+import {
+  add,
+  assets,
+  loadAtlas,
+  loadBitmapFont,
+  loadImage,
+  loadVideo,
+} from './index'
 
 const life = { signal: new AbortController().signal }
 
@@ -77,6 +84,23 @@ const message = (p: Promise<unknown>) =>
     const hash = await loadAtlas('/sheets/hash.json', life)
     const list = await loadAtlas('/sheets/list.json', life)
     return { hash: hash.frames, list: list.frames, image: hash.image.width }
+  },
+  /** A 2×1 pixel font (r red, b blue) loaded twice through one cache, and 'rb' drawn at twice its size on the 4×4 canvas. */
+  async pixelFont() {
+    const cache = assets(life)
+    const font = await loadBitmapFont('/fonts/strip.fnt', { ...life, cache })
+    const again = await loadBitmapFont('/fonts/strip.fnt', { ...life, cache })
+    const { gpu, view } = start()
+    const stage = group()
+    add(stage, bitmapText(font, 'rb', { fontSize: 2, fill: 0xffffff }), life)
+    draw(view, stage)
+    const top = readPixels(gpu, { rect: { x: 0, y: 0, width: 4, height: 1 } })
+    return {
+      glyphs: Object.keys(font.glyphs),
+      distanceRange: font.distanceRange,
+      cached: font === again && font.signal === cache.signal,
+      row: [0, 1, 2, 3].map((i) => [...top.slice(i * 4, i * 4 + 4)]),
+    }
   },
   rotated: () => message(loadAtlas('/sheets/rotated.json', life)),
   missing: () => message(loadImage('/missing.png', life)),

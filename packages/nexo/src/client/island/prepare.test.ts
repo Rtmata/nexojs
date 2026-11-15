@@ -68,6 +68,7 @@ test('nodes in a layer are prepared too: a bitmap text’s atlas and its batch',
     fontSize: 16,
     lineHeight: 16,
     distanceRange: 4,
+    kernings: {},
     fontFamily: 'test',
     signal: life.signal,
   } as unknown as BitmapFont

@@ -1,6 +1,6 @@
 # line
 
-What every Nexo graphics module shares: the shape of a node, putting nodes in a parent, the frame loop, loading pictures with a cache, and pointer events. 2D, 3D, AR and VR use the same words, so a node from one module goes where another expects one. The name is from The Witness: in every area of the island you do the same thing, draw a line from the start circle to the exit, and only each area's rules change.
+What every Nexo graphics module shares: the shape of a node, putting nodes in a parent, the frame loop, loading pictures and fonts with a cache, and pointer events. 2D, 3D, AR and VR use the same words, so a node from one module goes where another expects one. The name is from The Witness: in every area of the island you do the same thing, draw a line from the start circle to the exit, and only each area's rules change.
 
 ## At a glance
 
@@ -105,10 +105,11 @@ line imports no other module, and no module imports line's code. The graphics mo
 - `source` is another clock, as a value: anything with `request(callback)`, such as a test's or a game's fixed step. Without it the ticker uses `requestAnimationFrame`, which Chromium, Firefox and WebKit all have in a dedicated worker; where there is none, it throws asking for a `source`.
 - Nothing is drawn by itself: the frame's work is written in `tick`, drawing included.
 
-## assets: images, atlases, videos
+## assets: images, atlases, bitmap fonts, videos
 
 - `loadImage(url, { signal, cache })` gives an `ImageBitmap` with its alpha premultiplied, as cable draws. Works in a worker.
 - `loadAtlas(url, { signal, cache })` reads a TexturePacker JSON atlas (`frames` as an object or a list) and its image: `{ image, frames }`. A rotated frame is refused, with a message saying to pack without rotation.
+- `loadBitmapFont(url, { signal, cache })` reads an AngelCode BMFont `.fnt` file, in text or XML, and its picture: a `BitmapFont`, plain data island's `bitmapText` draws. A pixel font (no distance field) is drawn as its pixels; a single-channel `sdf` one stays sharp at any size; kerning pairs are kept. A multi-channel (`msdf`) font is refused, and so is one over several pages, each with a message saying what to export. Its `signal` is the one the loading lived by: the cache's, or yours without a cache. Works in a worker.
 - `loadVideo(url, { signal, cache })` gives a muted, inline `<video>` with its first frame ready. In the page only: in a worker it throws.
 - `assets({ signal })` is a cache, as a value. With `cache`, the same URL is loaded once and the loading lives by the cache's signal; a caller's `signal` only stops that caller's waiting. Without one, the caller's `signal` stops the loading. Aborting the cache's signal forgets everything and closes every image it holds.
 - A failed fetch, a bad status or an image the browser can't decode rejects with a message that starts with `line:` and names the URL.

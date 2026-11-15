@@ -46,6 +46,16 @@ const FILES: Record<string, { contentType: string; body: string | Buffer }> = {
     frames: [{ filename: 'blue', ...frame(1) }],
     meta: { image: '../strip.png' },
   }),
+  '/fonts/strip.fnt': {
+    contentType: 'text/plain',
+    body: [
+      'info face="Strip" size=1',
+      'common lineHeight=1 base=1 scaleW=2 scaleH=1 pages=1',
+      'page id=0 file="../strip.png"',
+      'char id=114 x=0 y=0 width=1 height=1 xoffset=0 yoffset=0 xadvance=1',
+      'char id=98 x=1 y=0 width=1 height=1 xoffset=0 yoffset=0 xadvance=1',
+    ].join('\n'),
+  },
   '/sheets/rotated.json': json({
     frames: { red: { ...frame(0), rotated: true } },
     meta: { image: '../strip.png' },
@@ -117,6 +127,22 @@ for (const [name, launch, skip] of glEngines) {
       expect(await play(page, 'rotated')).toBe(
         `line: http://assets.test/sheets/rotated.json's frame "red" is rotated; pack the atlas without rotation`,
       )
+    })
+
+    test("a pixel font's .fnt and its picture load, and bitmapText draws its pixels as they are, crisp", async () => {
+      expect(await play(page, 'pixelFont')).toEqual({
+        glyphs: ['r', 'b'],
+        distanceRange: null,
+        cached: true,
+        // 'rb' twice its size: red then blue, with no blend where they meet
+        row: [
+          [255, 0, 0, 255],
+          [255, 0, 0, 255],
+          [0, 0, 255, 255],
+          [0, 0, 255, 255],
+        ],
+      })
+      expect(fetches['/fonts/strip.fnt']).toBe(1)
     })
 
     test('a missing file says what answered', async () => {

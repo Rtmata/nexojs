@@ -104,7 +104,7 @@ interface Laid<C> {
     readonly x: number
     readonly width: number
   }[]
-  /** How wide a run of a line is, as the line lays it out: a character starts where the run before it ends. */
+  /** How wide a run of a line is, as the line lays it out, the kerning between its characters included. */
   readonly measure: (run: string) => number
   readonly char: (
     character: string,
@@ -145,7 +145,9 @@ function assembled<C extends Text | BitmapText>(
     let start = 0 // where each word starts in the line, in its characters
     for (const word of line.content.split(' ')) {
       if (word) {
-        const wordLeft = measure(line.content.slice(0, start))
+        // a part starts where the run through it ends less its own width: the kerning before it counted
+        const wordLeft =
+          measure(line.content.slice(0, start + word.length)) - measure(word)
         const width = measure(word)
         const wordGroup = group({
           x: wordLeft - lx * line.width + wx * width,
@@ -154,7 +156,9 @@ function assembled<C extends Text | BitmapText>(
         let at = start
         for (const character of word) {
           // the character's own block starts its pad before the glyph, as the text's does
-          const charLeft = measure(line.content.slice(0, at)) - wordLeft - pad
+          const through = line.content.slice(0, at + character.length)
+          const charLeft =
+            measure(through) - measure(character) - wordLeft - pad
           const { node: made, size } = laid.char(character, [cx, cy])
           made.x = charLeft - wx * width + cx * size.width
           made.y = -pad - wy * height + cy * size.height

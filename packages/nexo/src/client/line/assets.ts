@@ -1,4 +1,5 @@
 import { readAtlas } from './atlas'
+import { readBitmapFont, type BitmapFont } from './bitmap-font'
 import type { Frame } from './nodes'
 
 /**
@@ -26,7 +27,7 @@ export interface Atlas {
 }
 
 /**
- * A cache of loaded images, atlases and videos, until `signal` aborts.
+ * A cache of loaded images, atlases, bitmap fonts and videos, until `signal` aborts.
  *
  *   const cache = assets({ signal })
  *   const hero = await loadImage('/img/hero.png', { signal, cache })
@@ -71,6 +72,24 @@ export function loadImage(
 export function loadAtlas(url: string, options: LoadOptions): Promise<Atlas> {
   return load(`atlas ${url}`, options, (signal) =>
     atlasOf(url, signal, options.cache),
+  )
+}
+
+/**
+ * An AngelCode BMFont `.fnt` file (text or XML) and its picture, as a
+ * font island's `bitmapText` draws: a pixel font, or a single-channel
+ * signed-distance one. Its `signal` is the one the loading lived by: the
+ * cache's, or yours without a cache. Works in a worker.
+ *
+ *   const arcade = await loadBitmapFont('/fonts/arcade.fnt', { signal, cache })
+ *   const score = bitmapText(arcade, 'HI 12000', { x: 8, y: 8 })
+ */
+export function loadBitmapFont(
+  url: string,
+  options: LoadOptions,
+): Promise<BitmapFont> {
+  return load(`bitmap font ${url}`, options, (signal) =>
+    bitmapFontOf(url, signal, options.cache),
   )
 }
 
@@ -148,6 +167,17 @@ async function atlasOf(
   const sheet = readAtlas(await response.json(), response.url) // absolute: the image resolves against it
   const image = await bitmapOf(sheet.image, signal, cache)
   return { image, frames: sheet.frames }
+}
+
+async function bitmapFontOf(
+  url: string,
+  signal: AbortSignal,
+  cache?: Assets,
+): Promise<BitmapFont> {
+  const response = await fetched(url, signal)
+  const { image, ...font } = readBitmapFont(await response.text(), response.url) // absolute: the picture resolves against it
+  const atlas = await bitmapOf(image, signal, cache)
+  return { ...font, atlas, signal }
 }
 
 function videoOf(url: string, signal: AbortSignal): Promise<HTMLVideoElement> {

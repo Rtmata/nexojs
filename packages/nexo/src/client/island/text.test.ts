@@ -70,6 +70,7 @@ const font: BitmapFont = {
   fontSize: 20,
   lineHeight: 24,
   distanceRange: 3,
+  kernings: {},
 }
 
 test('bitmap text: glyphs placed by advance and offset, scaled to its size; an unknown character reported once and skipped', () => {
@@ -94,4 +95,11 @@ test('bitmap text: wrapped at its width, each line aligned in the block', () => 
   expect(layout.height).toBe(48)
   expect(layout.glyphs[2]!.rect[0]).toBe(10 + 1) // 'b' on line 2, pushed right by 10, its offset 1
   expect(layout.glyphs[2]!.rect[1]).toBe(24 + 2)
+})
+
+test('bitmap text: a kerning pair moves the second character, scaled, and the width with it', () => {
+  const kerned = { ...font, kernings: { ab: -4, ba: 2 } }
+  const layout = layoutBitmap(bitmapText(kerned, 'aba', { fontSize: 40 }))
+  expect(layout.glyphs.map((g) => g.rect[0])).toEqual([0, 12 + 2, 32 + 4])
+  expect(layout.width).toBe(60 - 8 + 4)
 })

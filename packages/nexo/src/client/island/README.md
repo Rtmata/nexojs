@@ -153,7 +153,7 @@ Beside line's fields, every island node has `skewX` and `skewY`, in radians, 0 b
 | `bendable(texture, { width, height, columns, rows, … })` | A grid whose points you move: a flag, water. `pinCorners(node, corners)` puts it on four corners with perspective. |
 | `alongPath(texture, points, { width, … })`               | A texture stretched along a path: a trail, a rope.                                                                 |
 | `text(content, { fontFamily, fontSize, fill, … })`       | Text the browser draws, every script it knows, right-to-left included.                                             |
-| `bitmapText(font, content, { fontSize, fill, … })`       | Text from a `bitmapFont`: signed distances, sharp at any size, cheap to change every frame.                        |
+| `bitmapText(font, content, { fontSize, fill, … })`       | Text from a bitmap font: cheap to change every frame; a signed-distance one is sharp at any size.                  |
 | `particles(texture, { capacity, frames, … })`            | Many quads of one texture as typed-array columns: tens of thousands moving every frame.                            |
 
 ### Sheets and animations
@@ -173,7 +173,7 @@ Beside line's fields, every island node has `skewX` and `skewY`, in radians, 0 b
 
 - `text` takes a `TextStyle`: `fontFamily`, `fontSize`, `fontWeight`, `fill`, `align`, `wordWrap`, `wordWrapWidth`, `lineHeight`, `stroke { color, width }`, `dropShadow { color, blur, distance, angle }`. Colours are any `ColorSource`; a CSS colour reaches the browser as written. Change `content` or `style` and it is drawn again on the next `draw`, and only then.
 - Wait for a web font before the first `draw` of its text (glyph's `loadFont`, on the page or in a worker): a text drawn before the font arrives keeps the fallback until its `content` or `style` changes.
-- `bitmapFont({ fontFamily, characters, signal })` draws a font's characters once into a signed-distance atlas, in the browser; its `signal` frees it. `bitmapText` lays text out from it. A character the font doesn't have is reported once and skipped.
+- `bitmapFont({ fontFamily, characters, signal })` draws a font's characters once into a signed-distance atlas, in the browser; its `signal` frees it. `bitmapText` lays text out from it, or from a font line's `loadBitmapFont` read from a `.fnt` file: a pixel font is drawn as its pixels, crisp at whole sizes (`nearest`), a single-channel distance one as `bitmapFont`'s, and kerning pairs move the characters. A character the font doesn't have is reported once and skipped.
 - There is no HTML text in the canvas: real HTML goes over it.
 - `splitText(node, { add, signal, charAnchor, wordAnchor, lineAnchor })` and `splitBitmapText(node, …)` cut a text into a node per character, each where it was drawn, and give `{ group, chars, words, lines }`: `group` stands where the text stood (every common field of it but its listeners) and holds a group per line, a group per word in each, and a `text` (or `bitmapText`) per character in each word. Each anchor is `[x, y]` from 0 to 1, as a leaf's `anchor`: the point at the part's `x, y`, which it turns and scales around (the top left by default). Spaces have no node. The parts go in their groups with line's `add`, given as a value (island imports no other module's code), so line knows each one's group, until `signal` aborts. The text you split is left as it is: add `group` to the scene instead, and split again when the text changes.
 
@@ -193,7 +193,7 @@ ticker(
 )
 ```
 
-- Split, a `text` loses what joins its characters: ligatures, kerning past each character's start, scripts whose letters connect (Arabic). Each of its characters is a texture of its own; a `bitmapText`'s share the font's atlas.
+- Split, a `text` loses what joins its characters: ligatures, scripts whose letters connect (Arabic). Each character starts where the whole drew it, the kerning before it counted. Each of its characters is a texture of its own; a `bitmapText`'s share the font's atlas.
 
 ### Particles
 
@@ -333,7 +333,7 @@ Scenes draw on an `OffscreenCanvas` in a worker as on the page: sprites from lin
 - A shape mask inside an inverse shape mask throws. Soft masks nest in any combination.
 - An advanced blend mode, or a filter with `backdrop`, under a filter `resolution` below the renderer's throws: a copy can't scale.
 - A see-through stroke shows its inner overlap darker where a line turns. Polygons are triangulated by ear clipping, fine for shapes, slow for huge polygons.
-- `bitmapText` has no kerning pairs and no right-to-left; `text` has both, from the browser.
+- `bitmapText` has no right-to-left, and only a `.fnt` font brings kerning pairs (`bitmapFont` has none); `text` has both, from the browser. A `.fnt` font is one page, plain pixels or a single-channel distance field: multi-channel (msdf) isn't drawn.
 - `Particles`, `ParticleFields`, `ParticleProperties` and the `island/particles` piece are provisional names.
 
 ## Coming from Pixi and Unity

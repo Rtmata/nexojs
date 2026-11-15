@@ -22,6 +22,7 @@ const font = {
   fontSize: 16,
   lineHeight: 20,
   distanceRange: 4,
+  kernings: {},
   fontFamily: 'test',
   signal: life.signal,
 } as unknown as BitmapFont
@@ -66,6 +67,19 @@ test('every character drawn by itself lands where the whole text drew it, whatev
     const split = splitBitmapText(whole(), { add, ...life, ...anchors })
     expect(quadsOf(split.group)).toEqual(expected)
   }
+})
+
+test('kerned, every character still lands where the whole text drew it', () => {
+  const kerned = { ...font, kernings: { ab: -3, ba: 2, ' b': 1 } }
+  const make = () =>
+    bitmapText(kerned, 'ab  ba\nab', {
+      fontSize: 32,
+      fill: 0xffffff,
+      align: 'right',
+    })
+  const expected = quadsOf(make())
+  const split = splitBitmapText(make(), { add, ...life, charAnchor: [1, 1] })
+  expect(quadsOf(split.group)).toEqual(expected)
 })
 
 test('chars, words and lines are the parts, in reading order; spaces have no node', () => {

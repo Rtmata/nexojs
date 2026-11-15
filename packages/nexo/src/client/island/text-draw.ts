@@ -73,7 +73,7 @@ function fresh(
   return texture
 }
 
-/** Draws a `bitmapText`: its glyphs as quads in the signed-distance batch. */
+/** Draws a `bitmapText`: its glyphs as quads, in the signed-distance batch or, for a font of plain pixels, the plain one. */
 export function drawBitmapText(
   view: Drawing,
   node: BitmapText,
@@ -84,7 +84,8 @@ export function drawBitmapText(
   Object.assign(node, { width: layout.width, height: layout.height })
   if (alpha <= 0) return
   const quad = glyphQuad(node, world, alpha)
-  const [batch, atlas] = [batchFor(view, 'sdf'), atlasOf(view, node)]
+  const kind = node.font.distanceRange === null ? 'plain' : 'sdf'
+  const [batch, atlas] = [batchFor(view, kind), atlasOf(view, node)]
   for (const glyph of layout.glyphs)
     view.backend.addQuad(batch, atlas, quad(glyph))
 }
@@ -109,7 +110,9 @@ function atlasOf(view: Drawing, node: BitmapText): unknown {
 
 function madeAtlas(view: Drawing, node: BitmapText): unknown {
   const life = AbortSignal.any([view.signal, node.font.signal])
-  const options = { scaleMode: 'linear' as const, signal: life }
+  // plain pixels (a pixel font) stay crisp; distances are read between texels
+  const scaleMode = node.font.distanceRange === null ? 'nearest' : 'linear'
+  const options = { scaleMode, signal: life } as const
   const made = view.backend.texture(view.gpu, node.font.atlas, options)
   view.made.set(node.font, made)
   return made

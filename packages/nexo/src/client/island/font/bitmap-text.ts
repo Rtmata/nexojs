@@ -3,7 +3,7 @@ import { alignedX, wrapLines } from '../lines'
 import { COMMON, type Common } from '../nodes'
 import type { BitmapFont, Glyph } from './bitmap-font'
 
-/** Text laid out from a bitmap font's glyphs: cheap to change every frame, sharp at any size. */
+/** Text laid out from a bitmap font's glyphs: cheap to change every frame; a distance font's sharp at any size. */
 export interface BitmapText extends Common {
   readonly kind: 'bitmapText'
   font: BitmapFont
@@ -24,7 +24,8 @@ export interface BitmapText extends Common {
 }
 
 /**
- * Text from a `bitmapFont`, its fields and common ones in one object.
+ * Text from a bitmap font (island's `bitmapFont`, or line's
+ * `loadBitmapFont`), its fields and common ones in one object.
  * A character the font doesn't have is reported, once, and skipped.
  *
  *   const score = bitmapText(digits, '1200', { fontSize: 64, fill: 'white', x: 20 })
@@ -97,9 +98,14 @@ export interface Layout {
   readonly height: number
 }
 
-/** A run's width in the font's own pixels. */
+/** A run's width in the font's own pixels: each character's advance, and each pair's kerning. */
 function widthOf(font: BitmapFont, run: string): number {
-  return [...run].reduce((w, c) => w + (font.glyphs[c]?.advance ?? 0), 0)
+  let [width, previous] = [0, '']
+  for (const c of run) {
+    width += (font.kernings[previous + c] ?? 0) + (font.glyphs[c]?.advance ?? 0)
+    previous = c
+  }
+  return width
 }
 
 function placeLine(
@@ -109,8 +115,10 @@ function placeLine(
   scale: number,
 ): Placed[] {
   const placed: Placed[] = []
-  let x = start[0]
+  let [x, previous] = [start[0], '']
   for (const character of line) {
+    x += (node.font.kernings[previous + character] ?? 0) * scale
+    previous = character
     const glyph = node.font.glyphs[character]
     if (!glyph) reportMissing(node.font, character)
     if (glyph && glyph.rect[2] > 0)

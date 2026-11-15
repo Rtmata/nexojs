@@ -1,31 +1,8 @@
+import type { BitmapFont, Glyph } from '../../line/bitmap-font'
 import { context2d, fontOf, type Context2d } from '../text'
 import { coverageDistances } from './distance'
 
-/** One character in the atlas: where, how far it sits from the pen, and how far it moves it. */
-export interface Glyph {
-  /** `[x, y, width, height]` in the atlas's pixels; width 0 for a blank (a space). */
-  readonly rect: readonly [number, number, number, number]
-  /** From the pen on the line's top to the rect's top left, in the font's pixels. */
-  readonly offset: readonly [number, number]
-  /** How far the pen moves on, in the font's pixels. */
-  readonly advance: number
-}
-
-/** A signed-distance atlas made in the browser, and what each character needs to be laid out. */
-export interface BitmapFont {
-  /** Distances in the red channel: 0.5 at the glyph's edge. Island makes it a texture when first drawn. */
-  readonly atlas: OffscreenCanvas | HTMLCanvasElement
-  readonly glyphs: Readonly<Record<string, Glyph>>
-  /** The size the glyphs were drawn at, in pixels. */
-  readonly fontSize: number
-  readonly lineHeight: number
-  /** How many pixels of distance the atlas holds on each side of an edge. */
-  readonly distanceRange: number
-  /** The font it was drawn from, to name it in messages. */
-  readonly fontFamily: string
-  /** Ends the font: its atlas and the textures made from it are freed. */
-  readonly signal: AbortSignal
-}
+export type { BitmapFont, Glyph }
 
 export interface BitmapFontOptions {
   readonly fontFamily: string
@@ -57,7 +34,8 @@ export function bitmapFont(options: BitmapFontOptions): BitmapFont {
   const { fontFamily, signal } = options
   const atlas = freedWith(packed(cells), signal)
   const sizes = { fontSize, lineHeight, distanceRange: padding }
-  return { atlas, glyphs: glyphsOf(cells), ...sizes, fontFamily, signal }
+  const glyphs = glyphsOf(cells)
+  return { atlas, glyphs, kernings: {}, ...sizes, fontFamily, signal }
 }
 
 /** Every character measured and turned into distances, and the font's line height. */

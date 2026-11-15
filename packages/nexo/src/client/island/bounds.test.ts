@@ -77,6 +77,7 @@ describe('island: what each node covers', () => {
       fontSize: 20,
       lineHeight: 24,
       distanceRange: 3,
+      kernings: {},
     } as unknown as BitmapFont
     expect(alone(bitmapText(font, 'aaa', { x: 5 }))).toEqual([5, 0, 30, 24])
   })
