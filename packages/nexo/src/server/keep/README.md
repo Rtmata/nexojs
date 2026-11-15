@@ -47,6 +47,7 @@ The router may also be a plain `(request) => Response` function. Every option be
 | ----------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `router`          | required        | A `boat()` router, anything meeting `KeepRouter`, or a plain `(request) => Response` function.                                                                                                         |
 | `static`          | none            | Folders served when no route matches: `'./public'`, `{ dir, at, cache, watch }`, or a list of both. Routes always win.                                                                                 |
+| `scripts`         | none            | The app's browser scripts: `{ entry, at }`, or a list. Each entry is bundled when keep is created and served at exactly `at`, before the router.                                                       |
 | `idleTimeout`     | `2 * 60 * 1000` | Milliseconds a silent connection stays open (0: forever; at most 255 s, Bun's limit). A stream sending heartbeats more often stays open.                                                               |
 | `csrf`            | on              | Requests that change something must come from this site. `false` turns it off; `{ trusted, except, strict }` tunes it.                                                                                 |
 | `securityHeaders` | on              | The headers every response carries. `false` turns them off; an object tunes each one or adds a Content Security Policy.                                                                                |
@@ -62,7 +63,7 @@ The router may also be a plain `(request) => Response` function. Every option be
 | `url`                             | Where it listens, once it does; `null` before and after.                                                                                             |
 | `stop({ grace })`                 | No new requests; the ones running get `grace` ms (5000) to finish, then their connections are closed.                                                |
 
-A middleware wraps the whole flow; the first one added is the outermost. The order keep itself uses: `securityHeaders` (every answer gets its headers, even a refusal), `csrf`, `idempotency`, then yours, then the request flow.
+A middleware wraps the whole flow; the first one added is the outermost. The order keep itself uses: `securityHeaders` (every answer gets its headers, even a refusal), `csrf`, `idempotency`, the `scripts`, then yours, then the request flow.
 
 ```ts
 server.use({
@@ -103,6 +104,38 @@ Every file comes with a weak `ETag` and `Last-Modified`, answers `304` to `If-No
 While listening, the files of each folder are known from memory and the folder is watched for changes, at one inotify watch per folder (Bun 1.4; Bun 1.3 took one per file): a miss answers 404 from memory, and the startup report says which files a route shadows. A folder whose files never change while the server runs sets `watch: false`: no index and no watcher at all, every request asks the disk (as Express's serve-static and Caddy's file_server always do), the server starts as fast with 70 files as with 70,000, and the shadow report leaves that folder out.
 
 The same files on a route of your own: `router.get('/covers/*', files('./data/covers', { cache: 'immutable' }))`.
+
+## Scripts
+
+```ts
+keep({ router, scripts: { entry: './src/client.ts', at: '/app.js' } })
+```
+
+The page writes its own `<script type="module" src="/app.js"></script>`; nothing is injected. The entry and everything it imports become one browser-ready file when keep is created, and `listen()` waits for it: a script that can't be bundled stops the server from starting. It is served at exactly `at` (GET and HEAD) with an `ETag` and `Cache-Control: no-cache`, so the browser asks each time and a 304 answers while the script is the same. Several scripts: a list, `[{ entry, at }, { entry, at }]`.
+
+Scripts answer before the router. A path written twice stops `listen()` with an error naming both: two scripts at one path, a path under `/_nexo/` (Nexo's own), a route for exactly that path, or a static file there. A route that only matches it (`/:slug`, `/*`) does not count: the script answers first.
+
+The same pieces, for a script on a route of your own:
+
+| Piece                     | What it does                                                                                 |
+| ------------------------- | -------------------------------------------------------------------------------------------- |
+| `new ClientScript(entry)` | Starts bundling the entry at once.                                                           |
+| `ready()`                 | Resolves once it is bundled; rejects with the bundler's error.                               |
+| `handle(request)`         | The script with its `ETag`, or a 304 when `If-None-Match` names it.                          |
+| `bundleForBrowser(entry)` | The browser-ready JS text: types stripped, imports bundled, not minified. Nothing is cached. |
+
+```ts
+import { ClientScript, keep } from '@nexoamigos/nexo/keep'
+
+const admin = new ClientScript('./src/admin.ts')
+keep({ router }).use({
+  onStart: () => admin.ready(),
+  onRequest: (ctx) =>
+    ctx.url.pathname === '/admin/app.js'
+      ? admin.handle(ctx.request)
+      : undefined,
+})
+```
 
 ## csrf — requests that change something must come from here
 

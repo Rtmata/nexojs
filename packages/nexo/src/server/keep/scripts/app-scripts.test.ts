@@ -1,0 +1,157 @@
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { boat } from '../../../shared/boat'
+import { keep, type KeepOptions } from '../keep'
+
+let folder: string
+let entry: string
+let other: string
+
+beforeAll(async () => {
+  folder = await mkdtemp(join(tmpdir(), 'keep-scripts-'))
+  entry = join(folder, 'client.ts')
+  other = join(folder, 'admin.ts')
+  await writeFile(
+    join(folder, 'greet.ts'),
+    'export const greet = (name: string) => `hi ${name}`\n',
+  )
+  await writeFile(
+    entry,
+    "import { greet } from './greet'\nconsole.log(greet('museum'))\n",
+  )
+  await writeFile(other, "console.log('admin')\n")
+  await writeFile(join(folder, 'app.js'), 'on disk')
+})
+
+afterAll(() => rm(folder, { recursive: true }))
+
+const get = (
+  server: { fetch(r: Request): Promise<Response> },
+  path: string,
+  init?: RequestInit,
+) => server.fetch(new Request(`http://museo.test${path}`, init))
+
+/** Starts and stops a server, so its start checks run; the "listening" line stays quiet. */
+async function started(options: KeepOptions): Promise<void> {
+  const log = spyOn(console, 'log').mockImplementation(() => {})
+  try {
+    const server = await keep(options).listen(0)
+    await server.stop()
+  } finally {
+    log.mockRestore()
+  }
+}
+
+describe('keep({ scripts })', () => {
+  test('serves the bundled entry at exactly its path, with an ETag', async () => {
+    const server = keep({ router: boat(), scripts: { entry, at: '/app.js' } })
+    const response = await get(server, '/app.js')
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toBe(
+      'text/javascript; charset=utf-8',
+    )
+    expect(response.headers.get('cache-control')).toBe('no-cache')
+    expect(response.headers.get('etag')).toMatch(/^"[0-9a-f]{32}"$/)
+    const text = await response.text()
+    expect(text).toContain('museum') // its own code
+    expect(text).toContain('hi ') // and what it imports
+    expect(text).not.toContain(': string') // types are gone
+    expect((await get(server, '/app.js/more')).status).toBe(404)
+  })
+
+  test('answers 304 to the ETag it gave', async () => {
+    const server = keep({ router: boat(), scripts: { entry, at: '/app.js' } })
+    const etag = (await get(server, '/app.js')).headers.get('etag')!
+    const again = await get(server, '/app.js', {
+      headers: { 'if-none-match': etag },
+    })
+    expect(again.status).toBe(304)
+    expect(again.headers.get('etag')).toBe(etag)
+  })
+
+  test('answers HEAD without a body; other methods go on to the router', async () => {
+    const router = boat().post('/app.js', () => new Response('posted'))
+    const server = keep({ router, scripts: { entry, at: '/app.js' } })
+    const head = await get(server, '/app.js', { method: 'HEAD' })
+    expect(head.status).toBe(200)
+    expect(head.headers.get('etag')).toMatch(/^"[0-9a-f]{32}"$/)
+    expect(await head.text()).toBe('')
+    const post = await get(server, '/app.js', { method: 'POST' })
+    expect(await post.text()).toBe('posted')
+  })
+
+  test('takes a list, each script at its own path', async () => {
+    const server = keep({
+      router: boat(),
+      scripts: [
+        { entry, at: '/app.js' },
+        { entry: other, at: '/admin.js' },
+      ],
+    })
+    expect(await (await get(server, '/app.js')).text()).toContain('museum')
+    expect(await (await get(server, '/admin.js')).text()).toContain('admin')
+  })
+
+  test('a script that cannot be bundled stops the server from starting', async () => {
+    const server = keep({
+      router: boat(),
+      scripts: { entry: join(folder, 'nowhere.ts'), at: '/app.js' },
+    })
+    await expect(server.listen(0)).rejects.toThrow()
+    expect(server.url).toBeNull()
+  })
+
+  test('two scripts at one path stop the start', async () => {
+    const scripts = [
+      { entry, at: '/app.js' },
+      { entry: other, at: '/app.js' },
+    ]
+    await expect(started({ router: boat(), scripts })).rejects.toThrow(
+      `keep: scripts at "/app.js" (${other}) and scripts at "/app.js" (${entry}) share a path; give one another path`,
+    )
+  })
+
+  test("a script under /_nexo/ stops the start: it is Nexo's own", async () => {
+    const scripts = { entry, at: '/_nexo/app.js' }
+    await expect(started({ router: boat(), scripts })).rejects.toThrow(
+      `keep: scripts at "/_nexo/app.js" (${entry}) is under "/_nexo/", which is Nexo's own; give it another path`,
+    )
+  })
+
+  test('a route written for the same path stops the start', async () => {
+    const router = boat().get('/app.js', () => new Response('route'))
+    const scripts = { entry, at: '/app.js' }
+    await expect(started({ router, scripts })).rejects.toThrow(
+      `keep: scripts at "/app.js" (${entry}) and the route GET /app.js share a path; give one another path`,
+    )
+  })
+
+  test('a route that only matches the path does not: the script answers first', async () => {
+    const router = boat()
+      .get('/:slug', () => new Response('slug'))
+      .get('/*', () => new Response('rest'))
+    const scripts = { entry, at: '/app.js' }
+    await started({ router, scripts })
+    const server = keep({ router, scripts })
+    expect(await (await get(server, '/app.js')).text()).toContain('museum')
+    expect(await (await get(server, '/other')).text()).toBe('slug')
+  })
+
+  test('a static file at the same path stops the start', async () => {
+    const scripts = { entry, at: '/app.js' }
+    await expect(
+      started({ router: boat(), static: folder, scripts }),
+    ).rejects.toThrow(
+      `keep: scripts at "/app.js" (${entry}) and the static file ${join(folder, 'app.js')} share a path; give one another path`,
+    )
+  })
+
+  test('an entry without a path says what it takes', () => {
+    const scripts = { entry } as never
+    expect(() => keep({ router: boat(), scripts })).toThrow(
+      "keep: scripts takes { entry, at } ({ entry: './src/client.ts', at: '/app.js' })",
+    )
+  })
+})

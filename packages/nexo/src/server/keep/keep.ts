@@ -15,12 +15,14 @@ import { FunctionRouter } from './function-router'
 import { csrf, type CsrfOptions } from './csrf'
 import { compose, hooks, type Hooks, type Middleware } from './middleware'
 import { RequestFlow } from './request-flow'
+import { AppScripts, type ScriptOption } from './scripts/app-scripts'
 import { ShadowReport } from './static/shadow-report'
 import { StaticFolders, type StaticOption } from './static/static-folders'
 
 type Startup = NonNullable<Hooks['onStart']>
 
 export type { StaticMount, StaticOption } from './static/static-folders'
+export type { ScriptEntry, ScriptOption } from './scripts/app-scripts'
 
 /**
  * What keep needs from a router. A `boat()` router fits as it is; any other
@@ -71,6 +73,21 @@ export interface KeepOptions {
    *   static: ['./public', { dir: './data/covers', at: '/covers' }]
    */
   static?: StaticOption
+  /**
+   * The app's browser scripts: each entry file is bundled when keep is
+   * created (types stripped, imports bundled, not minified) and served at
+   * exactly `at`, with an ETag; give a list for several. A script that can't
+   * be bundled stops `listen()`. The page writes its own
+   * `<script type="module" src="/app.js">` — nothing is injected.
+   *
+   *   scripts: { entry: './src/client.ts', at: '/app.js' }
+   *
+   * Scripts answer before the router. A path also written elsewhere stops
+   * `listen()`: another script, under `/_nexo/`, a route for exactly that
+   * path, or a static file there. A route that only matches it (`/:slug`,
+   * `/*`) is not one: the script answers first.
+   */
+  scripts?: ScriptOption
   /**
    * Milliseconds a connection may stay silent before it's closed: two
    * minutes (`2 * 60 * 1000`) by default, up to 255 seconds (Bun's limit,
@@ -145,7 +162,8 @@ export function keep(options: KeepOptions): Server {
 /**
  * The server (pattern: facade): middlewares around the request flow
  * (security headers outermost so every answer gets them, then csrf, unless
- * turned off; then idempotency, unless turned off), the static folders, and listening.
+ * turned off; then idempotency, unless turned off; then the app's scripts),
+ * the static folders, and listening.
  */
 class KeepServer implements Server {
   private readonly router: KeepRouter
@@ -173,6 +191,11 @@ class KeepServer implements Server {
     this.flow = new RequestFlow(this.router, this.folders, this.contexts)
     this.idleTimeout = bunSeconds(options.idleTimeout ?? 2 * 60 * 1000)
     this.middlewares.push(...safeguards(options))
+    const scripts = new AppScripts(options.scripts)
+    this.useHooks({
+      onStart: () => scripts.start(this.router, this.folders),
+      onRequest: (ctx) => scripts.handle(ctx),
+    })
   }
 
   get url(): URL | null {
