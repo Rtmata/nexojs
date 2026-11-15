@@ -1,0 +1,33 @@
+/** prepare in real engines. */
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import type { Browser, Page } from 'playwright'
+import { glEngines, LAUNCH } from '../cable/gl.fixture'
+
+const entry = new URL('./prepare.fixture.ts', import.meta.url).pathname
+const built = await Bun.build({ entrypoints: [entry], format: 'iife' })
+if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
+const code = await built.outputs[0]!.text()
+
+for (const [name, launch, skip] of glEngines) {
+  describe.skipIf(skip)(`prepare in ${name}`, () => {
+    let browser: Browser
+    let page: Page
+
+    beforeAll(async () => {
+      browser = await launch()
+      page = await browser.newPage()
+      await page.setContent('<!doctype html><title>prepare</title>')
+      await page.addScriptTag({ content: code })
+    }, LAUNCH)
+    afterAll(async () => {
+      await browser?.close()
+    })
+
+    test('prepare makes the texts’ textures, the one off the canvas too, and draws nothing; the draw after makes none', async () => {
+      const result = await page.evaluate(() =>
+        (window as any).prepareTest.textAhead(),
+      )
+      expect(result).toEqual({ afterPrepare: 2, afterDraw: 2, untouched: true })
+    })
+  })
+}

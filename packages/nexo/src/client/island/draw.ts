@@ -129,7 +129,7 @@ function visit(
   if (!node.visible) return
   const world = times(parent, local(node))
   if (node.cullable && view.uncullable === 0 && !view.measuring) {
-    // skipped, with all it holds, when what it covers is wholly off the target; a filter measuring itself sees it all
+    // skipped, with all it holds, when what it covers is wholly off the target; a filter measuring itself, or prepare, sees it all
     const [left, top, right, bottom] = node.cullArea
       ? boxOfRect(node.cullArea, world)
       : boundsThrough(node, world)

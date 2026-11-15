@@ -54,7 +54,11 @@ export interface Drawing {
   uncullable: number
   /** While a mask's shape is written into the stencil: how. */
   masking: StencilStep | undefined
-  /** While a filtered node is measured, not drawn: the box `[left, top, right, bottom]` it grows. */
+  /**
+   * While nodes are walked but not drawn (a filtered node measured, or
+   * `prepare`): the box `[left, top, right, bottom]` they grow. Nothing
+   * is culled then, and a cached node is walked into.
+   */
   measuring: Box | null
   /** Where filters borrow their targets, made when first needed. */
   pool: unknown
