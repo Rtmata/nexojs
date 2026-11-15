@@ -183,7 +183,7 @@ describe.skipIf(!chrome)('scroll in Chrome', () => {
       for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
       return [document.getAnimations().length, w.progress]
     })
-    expect(result).toEqual([0, undefined])
+    expect(result).toStrictEqual([0, undefined])
   })
 
   test('inView: each visit has a signal that aborts when it leaves', async () => {
