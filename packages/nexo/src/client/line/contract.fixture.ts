@@ -31,6 +31,8 @@ export const SHARED_DEFAULTS: Common = {
   cursor: null,
   hitArea: null,
   interactiveChildren: true,
+  cullable: false,
+  cullableChildren: true,
   listeners: {},
 }
 

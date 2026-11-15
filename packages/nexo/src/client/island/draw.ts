@@ -8,6 +8,8 @@ import {
   type Renderer,
 } from './renderer'
 import { filtered, poolOf, type BasicBlend, type SoftMask } from './filtered'
+import { boxOfRect } from './filter-area'
+import { boundsThrough } from './bounds'
 import { framingOf } from './pixel-perfect'
 import type { StencilStep } from './backend'
 import { drawBitmapText, drawText } from './text-draw'
@@ -89,7 +91,10 @@ function drawFramed(
   }
   visit(view, node, root, 1, 'normal')
   drawActive(view)
-  Object.assign(view, { active: null, level: 0, inverted: 0, grid: undefined })
+  Object.assign(view, {
+    ...{ active: null, level: 0, inverted: 0, uncullable: 0 },
+    grid: undefined,
+  })
 }
 
 function visit(
@@ -101,6 +106,14 @@ function visit(
 ): void {
   if (!node.visible) return
   const world = times(parent, local(node))
+  if (node.cullable && view.uncullable === 0 && !view.measuring) {
+    // skipped, with all it holds, when what it covers is wholly off the target; a filter measuring itself sees it all
+    const [left, top, right, bottom] = node.cullArea
+      ? boxOfRect(node.cullArea, world)
+      : boundsThrough(node, world)
+    const { width, height } = view.backend.targetSize(view.gpu, view.target)
+    if (left >= width || top >= height || right <= 0 || bottom <= 0) return
+  }
   const blend = node.blendMode === 'inherit' ? parentBlend : node.blendMode
   const alpha = parentAlpha * node.alpha
   const mask = node.mask
@@ -133,8 +146,10 @@ function drawNode(
   blend: BasicBlend,
 ): void {
   if (node.kind === 'group') {
+    if (!node.cullableChildren) view.uncullable++
     for (const child of byZ(node.children))
       visit(view, child, world, alpha, blend)
+    if (!node.cullableChildren) view.uncullable--
     return
   }
   view.wanted = { blend, stencil: stencilNow(view) }

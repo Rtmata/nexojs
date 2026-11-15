@@ -257,6 +257,15 @@ export interface Common extends Placement {
   /** Whether what's in it can be hit: `true` by default. */
   interactiveChildren: boolean
   /**
+   * Whether a draw may skip it, and everything in it, when what it covers
+   * is wholly outside what is drawn into: `false` by default, so nothing
+   * is measured that needn't be. Worth it for many nodes of which few are
+   * in sight (a level's tiles).
+   */
+  cullable: boolean
+  /** Whether what's in it may be skipped, each by its own `cullable`: `true` by default; `false` draws it all without testing. */
+  cullableChildren: boolean
+  /**
    * Its event handlers, in sight, by type: `{ pointertap: [ƒ] }`, and
    * `pointertapcapture` for the capture phase. `on` adds one until a
    * signal aborts; you may also write them yourself.

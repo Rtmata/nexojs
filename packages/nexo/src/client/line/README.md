@@ -82,6 +82,8 @@ line imports no other module, and no module imports line's code. The graphics mo
 | `cursor`              | `null`    | The CSS cursor while a mouse or pen is over it; `null`, the canvas's own.                            |
 | `hitArea`             | `null`    | Anything with `contains(x, y)`, hit instead of its own shape; `null`, its own shape.                 |
 | `interactiveChildren` | `true`    | Whether what's in it can be hit.                                                                     |
+| `cullable`            | `false`   | Whether a draw may skip it, and all it holds, when what it covers is wholly off what is drawn into.  |
+| `cullableChildren`    | `true`    | Whether what's in it may be skipped, each by its own `cullable`; `false` draws it all untested.      |
 | `listeners`           | `{}`      | Its event handlers by type, in sight: `{ pointertap: [ƒ] }`.                                         |
 
 - **Blend modes** are `normal`, `add`, `multiply`, `screen`, `erase`, and 22 `AdvancedBlendMode`s that need what is already drawn below (`overlay`, `soft-light`, `color-dodge`, … and CSS's `hue`). Their formulas are W3C Compositing and Blending Level 1's, as CSS `mix-blend-mode` and Canvas 2D: see island.
@@ -161,7 +163,7 @@ The messages are `{ type: 'line:pointer', input }` and `{ type: 'line:cursor', c
 
 ## Coming from Pixi
 
-- **Same names:** blend modes, `ColorSource`, `originX`/`originY` (Pixi's `origin`), the event types and their rules, `eventMode` (`dynamic` moves every 10 sixtieths of a second, as Pixi's ticker), and a `SceneEvent`'s fields (`FederatedPointerEvent`'s and `FederatedWheelEvent`'s). Input is read where Pixi's `EventSystem` reads it.
+- **Same names:** blend modes, `ColorSource`, `originX`/`originY` (Pixi's `origin`), `cullable` and `cullableChildren` (with no `culled`: the draw skips in its own walk), the event types and their rules, `eventMode` (`dynamic` moves every 10 sixtieths of a second, as Pixi's ticker), and a `SceneEvent`'s fields (`FederatedPointerEvent`'s and `FederatedWheelEvent`'s). Input is read where Pixi's `EventSystem` reads it.
 - **Colours:** Pixi's `Uint8Array`, `{ r, g, b }`, `{ h, s, l }` and `{ h, s, v }` forms and hex texts without `#` are left out. Blend mode formulas are W3C's, not Pixi's (see island).
 - **Events that differ:** `pointerenter` goes only to the nodes newly entered, as in the DOM; every release forgets the press, wherever it lands; inverse masks and whole mask groups count in the hit test; each dispatch makes a fresh event; `wheel` isn't passive; with no node's `cursor`, the canvas's own CSS cursor shows; a throwing handler is reported and the next one still runs; `pointercancel` and `touchcancel` are sent (Pixi leaves them out, its issue #9538); `screen` is the DOM's, the point on the monitor (Pixi's is a copy of `global`); `altitudeAngle` and `azimuthAngle` hold the pen's angles (Pixi declares them and never fills them).
 - **Not included:** Pixi's `offset` (its docs: not supported; `getLocalPosition(event.target)` gives the point in the target's space) and `layer` (never filled in Pixi, not a standard).

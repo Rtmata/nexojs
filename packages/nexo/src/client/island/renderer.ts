@@ -43,6 +43,8 @@ export interface Drawing {
   /** The stencil level shown now (0: no mask), and how many inverse masks are open. */
   level: number
   inverted: number
+  /** How many groups the draw is inside of that say `cullableChildren: false`: inside any, nothing is skipped. */
+  uncullable: number
   /** While a mask's shape is written into the stencil: how. */
   masking: StencilStep | undefined
   /** While a filtered node is measured, not drawn: the box `[left, top, right, bottom]` it grows. */
@@ -119,7 +121,7 @@ function nothingYet() {
     batches: new Map(),
     made: new WeakMap<object, unknown>(),
     ...{ active, target: undefined, wanted: plain(), held: plain() },
-    ...{ level: 0, inverted: 0, masking: undefined },
+    ...{ level: 0, inverted: 0, uncullable: 0, masking: undefined },
     ...{ measuring: null as Box | null, pool: undefined as unknown },
     grid: undefined as PixelGrid | undefined,
     resolution: 1, // each draw sets it

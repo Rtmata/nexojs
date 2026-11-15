@@ -42,7 +42,7 @@ export function boundsOf(node: Node, options: { readonly root: Node }): Rect {
  *   const { width, height } = localBoundsOf(panel)
  */
 export function localBoundsOf(node: Node): Rect {
-  return rectOf(node.visible ? within(node, IDENTITY) : EMPTY())
+  return rectOf(node.visible ? boundsThrough(node, IDENTITY) : EMPTY())
 }
 
 /** `[left, top, right, bottom]`; while nothing is in it, left is past right. */
@@ -52,15 +52,18 @@ const EMPTY = (): Box => [Infinity, Infinity, -Infinity, -Infinity]
 
 /** What `node` covers, placed in its parent at `parent`: nothing when hidden. */
 function covered(node: Node, parent: Matrix): Box {
-  return node.visible ? within(node, times(parent, local(node))) : EMPTY()
+  return node.visible
+    ? boundsThrough(node, times(parent, local(node)))
+    : EMPTY()
 }
 
 /**
  * What `node` covers through `world`, its own transform included: its
  * own shape or its children, cut by its mask. An inverse mask hides only
- * inside its shape, so it cuts nothing off the outside.
+ * inside its shape, so it cuts nothing off the outside. A draw tests it
+ * to skip what is off the target.
  */
-function within(node: Node, world: Matrix): Box {
+export function boundsThrough(node: Node, world: Matrix): Box {
   const box = ownOrChildren(node, world)
   const mask = node.mask
   if (!mask || mask.inverse) return box

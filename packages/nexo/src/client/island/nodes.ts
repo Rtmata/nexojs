@@ -24,6 +24,12 @@ export interface Common extends LineCommon {
   skewX: number
   /** How far its x axis leans, in radians: its horizontal lines slant, the right end going down as `skewY` grows. 0 by default. */
   skewY: number
+  /**
+   * With `cullable`, the rectangle tested instead of what it covers,
+   * `[x, y, width, height]` in its own space: nothing inside it is
+   * measured. `null` (the default) measures it, as `boundsOf` does.
+   */
+  cullArea: readonly [number, number, number, number] | null
 }
 
 /**
@@ -107,6 +113,9 @@ export const COMMON = (): Common => ({
   cursor: null,
   hitArea: null,
   interactiveChildren: true,
+  cullable: false,
+  cullableChildren: true,
+  cullArea: null,
   listeners: {},
 })
 

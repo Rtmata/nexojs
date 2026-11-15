@@ -159,6 +159,26 @@ const { width } = localBoundsOf(panel)
 - A `text` not drawn yet has no size: it is measured then, with the browser's 2D canvas (in a worker too), as a draw would paint it. The node is left as it was.
 - Nothing covered is `{ x: 0, y: 0, width: 0, height: 0 }`.
 
+## Culling
+
+A node with `cullable: true` (line's field, `false` by default) is skipped by `draw`, with everything it holds, when what it covers is wholly off the target: the surface, or the framebuffer drawn into. What it covers is what `boundsOf` measures; `cullArea: [x, y, width, height]`, in the node's own space, is tested instead, so nothing inside it is measured. `cullableChildren: false` draws everything in it without testing.
+
+```ts
+const level = group()
+for (const t of tiles)
+  add(
+    level,
+    sprite(sheet, { frame: t.frame, x: t.x, y: t.y, cullable: true }),
+    { signal },
+  )
+const city = group({ cullable: true, cullArea: [0, 0, 4000, 600] }) // tested as one rectangle
+draw(view, stage) // the tiles off the screen aren't drawn
+```
+
+- The draw skips in its own walk and writes nothing on the nodes: to ask whether something is in sight, compare `boundsOf` with the screen.
+- Filters don't grow what is tested: a glow whose node is just off the edge is skipped with it. Give it a `cullArea` that holds the glow.
+- A cullable group is measured, children and all, before it is drawn: for a group of many, a `cullArea` costs less.
+
 ## Events
 
 line's `events` runs pointer events; island gives it what only island knows, as values: where a canvas point is in the scene, and what each node's shape covers.
@@ -193,7 +213,7 @@ Scenes draw on an `OffscreenCanvas` in a worker as on the page: sprites from lin
 
 ## Coming from Pixi and Unity
 
-- **Pixi, names:** `anchor` is `Sprite.anchor` (0 to 1), `originX`/`originY` is `origin` and `skewX`/`skewY` is `skew`, with the same matrix; there is no `pivot`. `text`'s style has `TextStyle`'s names, a particle `Particle`'s fields, and the particle container is drawn as `ParticleContainer`, with the same `dynamicProperties`. `container.update()` is a function, `updateParticles(container)`. `roundPixels`, `mapPosition` (`mapPositionToPoint`), `toLocal` (with `from`) and `toGlobal` work as Pixi's; `boundsOf` and `localBoundsOf` are `getBounds` and `getLocalBounds`, as functions. There is no `boundsArea` (`filterArea` already sets the box filters use), no `measurable` (a hidden node already doesn't count) and no `getGlobalPosition` (`toGlobal(node, [0, 0], { root })`); groups and particles are hit only through a `hitArea`, as Pixi's containers.
+- **Pixi, names:** `anchor` is `Sprite.anchor` (0 to 1), `originX`/`originY` is `origin` and `skewX`/`skewY` is `skew`, with the same matrix; there is no `pivot`. `text`'s style has `TextStyle`'s names, a particle `Particle`'s fields, and the particle container is drawn as `ParticleContainer`, with the same `dynamicProperties`. `container.update()` is a function, `updateParticles(container)`. `roundPixels`, `mapPosition` (`mapPositionToPoint`), `toLocal` (with `from`) and `toGlobal` work as Pixi's; `boundsOf` and `localBoundsOf` are `getBounds` and `getLocalBounds`, as functions. `cullable`, `cullableChildren` and `cullArea` are Pixi's, applied by `draw` itself: there is no `Culler` and no `culled`. There is no `boundsArea` (`filterArea` already sets the box filters use, and `cullArea` the one culling tests), no `measurable` (a hidden node already doesn't count) and no `getGlobalPosition` (`toGlobal(node, [0, 0], { root })`); groups and particles are hit only through a `hitArea`, as Pixi's containers.
 - **Pixi, defaults:** a filter's `blendMode`, `resolution` and `antialias` default to `inherit` (Pixi: `normal`, 1 and `off`).
 - **Pixi, blend modes:** Pixi mixes premultiplied colours, and its `linear-light`, `vivid-light` (dividing by 0) and saturation modes differ from the W3C formulas used here.
 - **Pixi, masks:** grey masks: `channel: 'luminance'` (or `'red'`, as Pixi). A soft mask's `red` channel is read premultiplied, so a see-through mask is less soft than in Pixi. A particle with no alpha covers nothing, not even a mask's stencil.

@@ -68,7 +68,7 @@ function covers(box: Box, points: readonly number[]): void {
 }
 
 /** A rectangle in the node's space, as the box its corners cover on the target. */
-function boxOfRect(rect: readonly number[], world: Matrix): Box {
+export function boxOfRect(rect: readonly number[], world: Matrix): Box {
   const [x, y, w, h] = rect as [number, number, number, number]
   const at = (cx: number, cy: number) => apply(world, cx, cy)
   const box: Box = [Infinity, Infinity, -Infinity, -Infinity]
