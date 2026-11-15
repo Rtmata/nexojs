@@ -81,7 +81,7 @@ test('hue 0 is the identity; π (180°) is the same as Pixi computes it', () => 
   expect(made.matrix[1]).toBeCloseTo(2 / 3, 12)
 })
 
-test('tint and colorTone read 0xRRGGBB; colorTone takes its defaults for 0', () => {
+test("tint and colorTone read 0xRRGGBB; colorTone takes Pixi's defaults for what is left out", () => {
   const made = film.colorMatrix()
   film.tint(made, 0xff8000)
   expect([made.matrix[0], made.matrix[6], made.matrix[12]]).toEqual([
@@ -92,6 +92,18 @@ test('tint and colorTone read 0xRRGGBB; colorTone takes its defaults for 0', () 
   film.colorTone(made)
   expect(made.matrix.slice(5, 9)).toEqual([1, 229 / 255, 128 / 255, 0.2])
   expect(made.matrix.slice(10, 14)).toEqual([51 / 255, 128 / 255, 0, 0.15])
+})
+
+test('0 is a value, not left out: black in colorTone, no desaturation or tone, no night', () => {
+  const made = film.colorMatrix()
+  film.colorTone(made, 0, 0, 0xffffff, 0)
+  expect(made.matrix.slice(5, 20)).toEqual([
+    1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0,
+  ])
+  film.night(made, 0)
+  expect(made.matrix.slice(0, 15).every((v) => v === 0)).toBe(true)
+  film.contrast(made, 0)
+  expect(made.matrix.map((v) => v + 0)).toEqual(IDENTITY) // -0.5 * 0 is -0
 })
 
 test('predator scales its first three rows only', () => {

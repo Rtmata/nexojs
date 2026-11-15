@@ -134,7 +134,7 @@ export function hue(
   rotation: number,
   multiply = false,
 ): void {
-  const angle = rotation || 0
+  const angle = rotation ?? 0
   const [cos, sin, w] = [Math.cos(angle), Math.sin(angle), 1 / 3]
   const [same, plus, minus] = [
     cos + (1 - cos) * w,
@@ -155,7 +155,7 @@ export function contrast(
   amount: number,
   multiply = false,
 ): void {
-  const v = (amount || 0) + 1
+  const v = (amount ?? 0) + 1
   const o = -0.5 * (v - 1)
   load(
     film,
@@ -274,7 +274,7 @@ export function vintage(film: ColorMatrixFilter, multiply = false): void {
 
 /**
  * Lights toned to `lightColor`, shadows to `darkColor` (any `ColorSource`);
- * each left out (or 0) takes Pixi's default.
+ * each left out takes Pixi's default. 0 is a value: black, or no tone.
  *
  *   colorTone(film, 0.2, 0.15, 0xffe580, 0x338000)
  */
@@ -286,18 +286,18 @@ export function colorTone(
   darkColor?: ColorSource,
   multiply = false,
 ): void {
-  const [lR, lG, lB] = rgb(lightColor || 0xffe580, 'glass')
-  const [dR, dG, dB] = rgb(darkColor || 0x338000, 'glass')
+  const [lR, lG, lB] = rgb(lightColor ?? 0xffe580, 'glass')
+  const [dR, dG, dB] = rgb(darkColor ?? 0x338000, 'glass')
   const [light, dark] = [
-    [lR, lG, lB, desaturation || 0.2, 0],
-    [dR, dG, dB, toned || 0.15, 0],
+    [lR, lG, lB, desaturation ?? 0.2, 0],
+    [dR, dG, dB, toned ?? 0.15, 0],
   ]
   const last = [lR - dR, lG - dG, lB - dB, 0, 0]
   load(film, [0.3, 0.59, 0.11, 0, 0, ...light, ...dark, ...last], multiply)
 }
 
 /**
- * A night look, stronger with `intensity` (0.1 when left out or 0).
+ * A night look, stronger with `intensity` (0.1 when left out; 0 is no change).
  *
  *   night(film, 0.2)
  */
@@ -306,7 +306,7 @@ export function night(
   intensity?: number,
   multiply = false,
 ): void {
-  const i = intensity || 0.1
+  const i = intensity ?? 0.1
   load(
     film,
     [i * -2, -i, 0, 0, 0, -i, 0, i, 0, 0, 0, i, i * 2, 0, 0, 0, 0, 0, 1, 0],
