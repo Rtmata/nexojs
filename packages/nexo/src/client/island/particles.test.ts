@@ -235,3 +235,20 @@ test('a frame past the list is an error that names the particle', () => {
     'island: particle 0 shows frame 3, but there are 1 frames',
   )
 })
+
+test("a trimmed frame is refused, by the draw and by a particle's quad, rather than drawn out of place", () => {
+  const sparks = particles(texture, {
+    capacity: 1,
+    frames: [
+      [0, 0, 10, 20],
+      [0, 0, 4, 4, 3, 3, 10, 10],
+    ],
+  })
+  addParticle(sparks, { frame: 1 })
+  const stage = group()
+  add(stage, sparks, life)
+  const message =
+    "island: particles' frame 1 is trimmed; particles draw whole frames: pack their atlas without trimming"
+  expect(recorded(stage).draw).toThrow(message)
+  expect(() => particleCorners(sparks, 0, [1, 0, 0, 1, 0, 0])).toThrow(message)
+})

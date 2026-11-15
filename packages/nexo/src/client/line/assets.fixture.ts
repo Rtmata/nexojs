@@ -83,7 +83,12 @@ const message = (p: Promise<unknown>) =>
   async atlases() {
     const hash = await loadAtlas('/sheets/hash.json', life)
     const list = await loadAtlas('/sheets/list.json', life)
-    return { hash: hash.frames, list: list.frames, image: hash.image.width }
+    return {
+      hash: hash.frames,
+      list: list.frames,
+      animations: hash.animations,
+      image: hash.image.width,
+    }
   },
   /** A 2×1 pixel font (r red, b blue) loaded twice through one cache, and 'rb' drawn at twice its size on the 4×4 canvas. */
   async pixelFont() {

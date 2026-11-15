@@ -185,7 +185,7 @@ export function group(fields: Partial<Common> = {}): Group {
 
 /**
  * A texture, or a frame of it, in the scene, as plain data; the frame's
- * size by default.
+ * size by default (a trimmed frame's size before trimming).
  *
  *   const coin = sprite(sheet, { frame: [32, 0, 16, 16], anchor: [0.5, 0.5] })
  */
@@ -194,7 +194,8 @@ export function sprite(
   fields: Fields<Sprite> = {},
 ): Sprite {
   const frame = fields.frame ?? ([0, 0, texture.width, texture.height] as const)
-  const base = { ...leafBase(), width: frame[2], height: frame[3] }
+  const [, , w, h, , , sourceWidth = w, sourceHeight = h] = frame
+  const base = { ...leafBase(), width: sourceWidth, height: sourceHeight }
   return { ...base, ...fields, frame, kind: 'sprite', texture }
 }
 

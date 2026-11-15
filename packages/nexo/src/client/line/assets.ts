@@ -20,10 +20,11 @@ export interface LoadOptions {
   readonly cache?: Assets
 }
 
-/** An atlas: its image, and its frames by name. */
+/** An atlas: its image, its frames by name, and its animations' frames by name. */
 export interface Atlas {
   readonly image: ImageBitmap
   readonly frames: Record<string, Frame>
+  readonly animations: Record<string, Frame[]>
 }
 
 /**
@@ -64,7 +65,7 @@ export function loadImage(
 }
 
 /**
- * A TexturePacker JSON atlas and its image: `{ image, frames }`.
+ * A TexturePacker JSON atlas and its image: `{ image, frames, animations }`.
  *
  *   const atlas = await loadAtlas('/img/hero.json', { signal })
  *   sprite(texture(gpu, atlas.image), { frame: atlas.frames.walk_0 })
@@ -166,7 +167,7 @@ async function atlasOf(
   const response = await fetched(url, signal)
   const sheet = readAtlas(await response.json(), response.url) // absolute: the image resolves against it
   const image = await bitmapOf(sheet.image, signal, cache)
-  return { image, frames: sheet.frames }
+  return { image, frames: sheet.frames, animations: sheet.animations }
 }
 
 async function bitmapFontOf(

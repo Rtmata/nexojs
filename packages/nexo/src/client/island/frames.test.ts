@@ -12,6 +12,32 @@ test('a sprite draws its frame: the frame size, its part of the texture', () => 
   expect(piecesOf(coin)[0]!.uv).toEqual([0.5, 0, 0.75, 0.5])
 })
 
+test("a trimmed frame: the sprite is its picture's size before trimming, its rectangle drawn where it sat", () => {
+  const coin = sprite(sheet, {
+    frame: [32, 0, 10, 12, 3, 4, 16, 16],
+    anchor: [0.5, 0.5],
+  })
+  expect([coin.width, coin.height]).toEqual([16, 16])
+  expect(piecesOf(coin)[0]).toStrictEqual({
+    rect: [-5, -4, 5, 8],
+    uv: [0.5, 0, 42 / 64, 12 / 32],
+  })
+  Object.assign(coin, { width: 32, height: 32 }) // twice the size: the trim scales with it
+  expect(piecesOf(coin)[0]!.rect).toStrictEqual([-10, -8, 10, 16])
+})
+
+test('an animation of trimmed frames keeps its picture still: each frame lands where it sat', () => {
+  const frames = [
+    [0, 0, 8, 8, 4, 4, 16, 16],
+    [8, 0, 12, 8, 2, 6, 16, 16],
+  ] as const
+  const hero = sprite(sheet, { frame: frames[0] })
+  const walking = animation(hero, frames, { fps: 10 })
+  expect(piecesOf(hero)[0]!.rect).toStrictEqual([4, 4, 12, 12])
+  advance(walking, 100)
+  expect(piecesOf(hero)[0]!.rect).toStrictEqual([2, 6, 14, 14])
+})
+
 test('grid cuts left to right, then down; a partial cell is left out', () => {
   const frames = grid({ width: 50, height: 32 }, { width: 16, height: 16 })
   expect(frames).toHaveLength(6)

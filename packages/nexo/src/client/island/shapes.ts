@@ -27,11 +27,16 @@ function box(node: Leaf): [number, number, number, number] {
   return [left, top, left + node.width, top + node.height]
 }
 
+/** A trimmed frame is drawn where its rectangle sat in its picture, the node's box being the whole picture. */
 function spritePiece(node: Sprite): Piece {
-  const [x, y, w, h] = node.frame
+  const [x, y, w, h, trimX = 0, trimY = 0, sourceWidth = w, sourceHeight = h] =
+    node.frame
   const { width, height } = node.texture
+  const [left, top] = box(node)
+  const [sx, sy] = [node.width / sourceWidth, node.height / sourceHeight]
+  const [l, t] = [left + trimX * sx, top + trimY * sy]
   return {
-    rect: box(node),
+    rect: [l, t, l + w * sx, t + h * sy],
     uv: [x / width, y / height, (x + w) / width, (y + h) / height],
   }
 }

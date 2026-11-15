@@ -160,7 +160,7 @@ Beside line's fields, every island node has `skewX` and `skewY`, in radians, 0 b
 
 - `grid(texture, { width, height })` cuts a sheet into equal frames, left to right, then top to bottom.
 - `animation(sprite, frames, { fps, loop })` is plain data; `advance(animation, dt)` moves it on, in your ticker. Nothing runs by itself.
-- Atlases come from line's `loadAtlas`: `sprite(cable.texture(gpu, atlas.image), { frame: atlas.frames.walk_0 })`.
+- Atlases come from line's `loadAtlas`: `sprite(cable.texture(gpu, atlas.image), { frame: atlas.frames.walk_0 })`, and `animation(hero, atlas.animations.walk, { fps: 10 })`. A sprite of a trimmed frame is the size of its picture before trimming, and the frame is drawn where it sat in it, so a trimmed animation stands still and its anchor means the whole picture. Particles draw whole frames: a trimmed one throws.
 
 ### Graphics
 

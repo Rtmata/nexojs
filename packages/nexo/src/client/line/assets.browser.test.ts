@@ -40,6 +40,7 @@ const FILES: Record<string, { contentType: string; body: string | Buffer }> = {
   '/strip.png': png(STRIP),
   '/sheets/hash.json': json({
     frames: { red: frame(0), blue: frame(1) },
+    animations: { flash: ['blue', 'red'] },
     meta: { image: '../strip.png' },
   }),
   '/sheets/list.json': json({
@@ -115,10 +116,16 @@ for (const [name, launch, skip] of glEngines) {
       expect(await play(page, 'cacheAbort')).toEqual([2, 0])
     })
 
-    test('an atlas in either form, its image found next to it', async () => {
+    test('an atlas in either form, its image found next to it, its animations as frames', async () => {
       expect(await play(page, 'atlases')).toEqual({
         hash: { red: [0, 0, 1, 1], blue: [1, 0, 1, 1] },
         list: { blue: [1, 0, 1, 1] },
+        animations: {
+          flash: [
+            [1, 0, 1, 1],
+            [0, 0, 1, 1],
+          ],
+        },
         image: 2,
       })
     })

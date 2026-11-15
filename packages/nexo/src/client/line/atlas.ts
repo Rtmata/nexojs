@@ -1,10 +1,12 @@
 import type { Frame } from './nodes'
 
-/** What an atlas file says: where its image is, and each frame by name. */
+/** What an atlas file says: where its image is, each frame by name, and its animations. */
 export interface AtlasSheet {
   /** The image's URL, resolved against the atlas file's own. */
   readonly image: string
   readonly frames: Record<string, Frame>
+  /** Each animation's frames in order, by its name. */
+  readonly animations: Record<string, Frame[]>
 }
 
 /** One frame as TexturePacker writes it. */
@@ -12,22 +14,40 @@ interface PackedFrame {
   readonly filename?: string
   readonly frame: { x: number; y: number; w: number; h: number }
   readonly rotated?: boolean
+  readonly trimmed?: boolean
+  /** Where the trimmed rectangle sat in the picture before trimming. */
+  readonly spriteSourceSize?: { x: number; y: number }
+  /** The picture's size before trimming. */
+  readonly sourceSize?: { w: number; h: number }
 }
 
 /**
  * A TexturePacker JSON atlas (`frames` as an object by name, or as a list
- * with `filename`), read into frames. A rotated frame is refused: frames are
- * drawn upright. A trimmed frame is drawn as its `frame` says,
- * without the transparent border trimming took off.
+ * with `filename`), read into frames, and its `animations` (lists of frame
+ * names) into lists of frames. A rotated frame is refused: frames are
+ * drawn upright. A trimmed frame keeps where its rectangle sat and the
+ * size it was before trimming, so a sprite draws it in its place.
  */
 export function readAtlas(json: unknown, url: string): AtlasSheet {
-  const { frames, meta } = (json ?? {}) as Packed
+  const { frames, meta, animations } = (json ?? {}) as Packed
   if (typeof meta?.image !== 'string')
     throw new Error(`line: ${url} names no meta.image`)
-  const named = entriesOf(frames, url).map(read(url))
+  const named = Object.fromEntries(entriesOf(frames, url).map(read(url)))
   return {
     image: new URL(meta.image, url).href,
-    frames: Object.fromEntries(named),
+    frames: named,
+    animations: Object.fromEntries(
+      Object.entries(animations ?? {}).map(([name, list]) => [
+        name,
+        list.map((frame) => {
+          const found = named[frame]
+          if (found) return found
+          throw new Error(
+            `line: ${url}'s animation "${name}" names the frame "${frame}", which it doesn't have`,
+          )
+        }),
+      ]),
+    ),
   }
 }
 
@@ -35,6 +55,7 @@ export function readAtlas(json: unknown, url: string): AtlasSheet {
 interface Packed {
   readonly frames?: unknown
   readonly meta?: { readonly image?: unknown }
+  readonly animations?: Record<string, string[]>
 }
 
 /** The frames as `[name, packed]`, from either form. */
@@ -53,6 +74,12 @@ function read(url: string) {
         `line: ${url}'s frame "${name}" is rotated; pack the atlas without rotation`,
       )
     const { x, y, w, h } = packed.frame
-    return [name, [x, y, w, h]]
+    if (!packed.trimmed) return [name, [x, y, w, h]]
+    const { spriteSourceSize: at, sourceSize: size } = packed
+    if (!at || !size)
+      throw new Error(
+        `line: ${url}'s frame "${name}" is trimmed but has no spriteSourceSize or sourceSize; export the atlas again`,
+      )
+    return [name, [x, y, w, h, at.x, at.y, size.w, size.h]]
   }
 }

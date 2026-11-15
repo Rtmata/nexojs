@@ -38,8 +38,25 @@ export type ColorSource =
   | readonly [number, number, number]
   | readonly [number, number, number, number]
 
-/** A rectangle of a texture: `[x, y, width, height]` in the texture's pixels. */
-export type Frame = readonly [number, number, number, number]
+/**
+ * A rectangle of a texture: `[x, y, width, height]` in the texture's
+ * pixels. A trimmed atlas frame (its see-through border cut off when
+ * packed) adds where the rectangle sat in the picture before trimming
+ * and that picture's size, so it is drawn in its place: an animation of
+ * trimmed frames doesn't jitter.
+ */
+export type Frame =
+  | readonly [x: number, y: number, width: number, height: number]
+  | readonly [
+      x: number,
+      y: number,
+      width: number,
+      height: number,
+      trimX: number,
+      trimY: number,
+      sourceWidth: number,
+      sourceHeight: number,
+    ]
 
 /**
  * Where a node is, as flat fields. `rotation` turns about Z: on a screen

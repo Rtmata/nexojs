@@ -21,6 +21,9 @@ export function drawParticles(
   alpha: number,
 ): void {
   if (alpha <= 0 || node.count === 0) return
+  // the GPU places each quad by its frame's size alone: drawn, a trimmed one would land out of place
+  const trimmed = node.frames.findIndex((frame) => frame.length > 4)
+  if (trimmed >= 0) throw trimmedFrame(trimmed)
   if (view.measuring) {
     // what a filter must cover: each visible particle's quad, as the GPU will place it
     const batch = batchFor(view, 'plain')
@@ -80,6 +83,11 @@ const pastFrames = (node: Particles, i: number) =>
     `island: particle ${i} shows frame ${node.columns.frame[i]}, but there are ${node.frames.length} frames`,
   )
 
+const trimmedFrame = (index: number) =>
+  new Error(
+    `island: particles' frame ${index} is trimmed; particles draw whole frames: pack their atlas without trimming`,
+  )
+
 /**
  * Particle `i`'s quad, as the backend's shader places it: its frame's
  * size scaled, around its anchor, turned, at its x, y, then through
@@ -94,6 +102,7 @@ export function particleCorners(
   const { x, y, rotation, scaleX, scaleY, anchorX, anchorY } = node.columns
   const cut = node.frames[node.columns.frame[i]!]
   if (!cut) throw pastFrames(node, i)
+  if (cut.length > 4) throw trimmedFrame(node.columns.frame[i]!)
   const [w, h] = [cut[2] * scaleX[i]!, cut[3] * scaleY[i]!]
   const [left, top] = [-anchorX[i]! * w, -anchorY[i]! * h]
   const [cos, sin] = [Math.cos(rotation[i]!), Math.sin(rotation[i]!)]
