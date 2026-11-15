@@ -13,9 +13,10 @@ import { meshesOf } from './vector/mesh'
 /**
  * The rectangle `node` and everything in it cover in the scene (the space
  * `root` sits in: scene pixels), its sides along the scene's axes.
- * `node` is found under `root`, as `toGlobal` finds it. A hidden node
- * covers nothing; a mask cuts what it covers to the mask's own; filters
- * don't grow it. Nothing covered is `{ x: 0, y: 0, width: 0, height: 0 }`.
+ * `node` is found under `root`, as `toGlobal` finds it. It is measured
+ * even when hidden itself, but hidden nodes inside it cover nothing; a
+ * mask cuts what it covers to the mask's own; filters don't grow it.
+ * Nothing covered is `{ x: 0, y: 0, width: 0, height: 0 }`.
  * No renderer needed: it reads the nodes, so it works in tests and game
  * logic as well as before a draw.
  *
@@ -31,18 +32,19 @@ export function boundsOf(node: Node, options: { readonly root: Node }): Rect {
   const parent = path
     .slice(0, -1)
     .reduce((world, step) => times(world, local(step)), IDENTITY)
-  return rectOf(covered(node, parent))
+  // the node asked for counts even hidden: only hidden nodes inside it are skipped
+  return rectOf(boundsThrough(node, times(parent, local(node))))
 }
 
 /**
  * The rectangle `node` and everything in it cover in its own space,
  * before its own place, turn and scale: what `boundsOf` measures,
- * without the node's transform.
+ * without the node's transform. Measured even when hidden itself.
  *
  *   const { width, height } = localBoundsOf(panel)
  */
 export function localBoundsOf(node: Node): Rect {
-  return rectOf(node.visible ? boundsThrough(node, IDENTITY) : EMPTY())
+  return rectOf(boundsThrough(node, IDENTITY))
 }
 
 /** `[left, top, right, bottom]`; while nothing is in it, left is past right. */

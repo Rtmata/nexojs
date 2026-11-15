@@ -92,7 +92,6 @@ describe('island: what each node covers', () => {
 
   test('nothing covered is an empty rectangle at 0, 0', () => {
     expect(alone(group({ x: 50 }))).toEqual([0, 0, 0, 0])
-    expect(alone(sprite(box, { x: 50, visible: false }))).toEqual([0, 0, 0, 0])
   })
 
   test('a mask cuts what is covered to its own shape; an inverse mask cuts nothing', () => {
@@ -127,9 +126,14 @@ describe('island: boundsOf and localBoundsOf', () => {
     expect(near(localBoundsOf(fleet))).toEqual([5, 0, 10, 20])
   })
 
-  test('localBoundsOf of a hidden node is empty', () => {
+  test('the node asked for is measured even when hidden; hidden nodes inside it still cover nothing', () => {
+    const fleet = group({ x: 50, visible: false })
+    add(fleet, sprite(box), life)
+    add(fleet, sprite(box, { x: 900, visible: false }), life)
+    expect(alone(fleet)).toEqual([50, 0, 10, 20])
+    expect(near(localBoundsOf(fleet))).toEqual([0, 0, 10, 20])
     expect(near(localBoundsOf(sprite(box, { visible: false })))).toEqual([
-      0, 0, 0, 0,
+      0, 0, 10, 20,
     ])
   })
 
