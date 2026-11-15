@@ -72,7 +72,10 @@ export class Mount {
   }
 }
 
-/** Every static folder, longest path first, so `/covers` answers before `/`. */
+/**
+ * Every static folder, longest path first, so `/covers` answers before `/`.
+ * Folders sharing a path answer in the order they were given.
+ */
 export class StaticFolders {
   readonly mounts: readonly Mount[]
 
@@ -91,17 +94,6 @@ export class StaticFolders {
       if (file) return file
     }
     return null
-  }
-
-  /** Throws for two folders given the same path: written twice, it is a mistake, not an order to guess. */
-  ensureOwnPaths(): void {
-    for (const [index, mount] of this.mounts.entries()) {
-      const twin = this.mounts.slice(0, index).find((m) => m.at === mount.at)
-      if (!twin) continue
-      throw new Error(
-        `keep: static folders "${twin.dir}" and "${mount.dir}" are both at ${mount.at}; give one another path`,
-      )
-    }
   }
 
   /** Throws for a folder that doesn't exist: a typo must not start a server of 404s. */

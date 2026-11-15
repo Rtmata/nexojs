@@ -68,8 +68,7 @@ export interface KeepOptions {
    * Files served when no route matches (GET and HEAD). A folder is served
    * from the site root (`'./public'`: `public/logo.png` → `/logo.png`); give
    * `{ dir, at }` to serve one under a path, or a list of both. Routes always
-   * win; files hidden by a route are reported when the server starts. Two
-   * folders at the same path stop `listen()`.
+   * win; files hidden by a route are reported when the server starts.
    *
    *   static: ['./public', { dir: './data/covers', at: '/covers' }]
    */
@@ -290,7 +289,6 @@ class KeepServer implements Server {
 
   /** Check and index the static folders, and report what they can't serve. */
   private async prepareFolders(): Promise<void> {
-    this.folders.ensureOwnPaths()
     await this.folders.ensureExist()
     await this.folders.start()
     await new ShadowReport(this.router, this.folders.mounts).print()

@@ -103,7 +103,7 @@ Every file comes with a weak `ETag` and `Last-Modified`, answers `304` to `If-No
 
 While listening, the files of each folder are known from memory and the folder is watched for changes, at one inotify watch per folder (Bun 1.4; Bun 1.3 took one per file): a miss answers 404 from memory, and the startup report says which files a route shadows. A folder whose files never change while the server runs sets `watch: false`: no index and no watcher at all, every request asks the disk (as Express's serve-static and Caddy's file_server always do), the server starts as fast with 70 files as with 70,000, and the shadow report leaves that folder out.
 
-What you wrote twice stops `listen()`: two folders at the same path is an error that names both. A file that only came inside a folder is reported instead: one a route or another folder answers first, or one that would be served under `/_nexo/` (Nexo's own paths).
+Folders at the same path answer in the order given. A file is reported when the server starts if a route, a folder given before it, or Nexo's own paths (`/_nexo/`) answer its URL first.
 
 The same files on a route of your own: `router.get('/covers/*', files('./data/covers', { cache: 'immutable' }))`.
 
@@ -202,5 +202,5 @@ keep sends bytes as they are: no gzip, no brotli. Put a reverse proxy in front (
 - **Safe by default, each part a knob.** `csrf`, `securityHeaders` and `idempotency` are on unless you turn them off, as Rails and Django protect forms by default: left to each app, each app has to remember it. Each one does one job: csrf judges requests, securityHeaders dresses responses, idempotency answers retries. They were not merged into one, because judging a request and dressing a response are different jobs.
 - **One question for "is this request from here?".** The browser's own `Sec-Fetch-Site` and `Origin` answer it first, and a token only when they can't. One verdict and one 403, instead of a token on every form plus a separate origin check. A request nobody can vouch for (curl, tests) passes unless you ask for `strict`, the way Go 1.25 decides it.
 - **No Content Security Policy by default.** A strict default policy breaks inline styles and bridge's prefetch rules on the first page. It is one explicit option, with a nonce minted per request.
-- **Routes win over files, and you're told.** A file hidden by a route is reported when the server starts, instead of being served sometimes; two folders written at one path stop the start. Static files are the same `files()` handler you can mount yourself.
+- **Routes win over files, and you're told.** A file hidden by a route is reported when the server starts, instead of being served sometimes. Static files are the same `files()` handler you can mount yourself.
 - **Compression and TLS belong to the proxy in front.** Caddy or nginx already do them well; keep sends bytes as they are.

@@ -7,8 +7,7 @@ import type { Mount } from './static-folders'
 
 /**
  * The startup report on static folders: files that can never be served because a route — or another folder that
- * answers first, or Nexo itself — owns their URL. It only warns: it never stops the server. What the author wrote
- * twice (two folders at one path) stops the start instead; a file only came along inside a folder.
+ * answers first, or Nexo itself — owns their URL. It only warns: it never stops the server.
  */
 export class ShadowReport {
   private readonly filesOf = new Map<Mount, Set<string>>()
