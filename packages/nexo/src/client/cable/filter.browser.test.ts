@@ -31,6 +31,20 @@ for (const [name, launch, skip] of glEngines) {
       await browser?.close()
     })
 
+    test('pass, applyFilters and upscale refuse a top-row-first framebuffer, saying what to do', async () => {
+      const said = await play(page, 'refusedTopRowFirst')
+      expect(said.marks).toEqual([true, false, false])
+      expect(said.pass).toBe(
+        'cable: pass: passes draw bottom row first, as filters read them; give it a framebuffer made without topRowFirst',
+      )
+      expect(said.applyFilters).toBe(
+        'cable: applyFilters: filters draw bottom row first; give them a framebuffer made without topRowFirst, and draw its texture into yours',
+      )
+      expect(said.upscale).toBe(
+        'cable: upscale reads its input bottom row first, as a framebuffer draws it; this texture stores its top row first: draw it with a sprite instead',
+      )
+    })
+
     test('a pass draws its input through its fragment', async () => {
       expect(await play(page, 'inverted')).toEqual([
         [0, 255, 255, 255],

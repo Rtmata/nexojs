@@ -33,6 +33,12 @@ export interface Texture {
   readonly mipmaps: boolean
   /** How it is sampled: a batch reads `sharp` ones its own way. */
   readonly scaleMode: ScaleMode
+  /**
+   * Whether it is a `topRowFirst` framebuffer's texture: upright as a
+   * picture, but upside down to what reads a framebuffer's rows bottom
+   * up (`upscale`). False for images and other framebuffers' textures.
+   */
+  readonly topRowFirst: boolean
 }
 
 /**
@@ -54,7 +60,7 @@ export function texture(
   const { mipmaps = false, scaleMode = 'linear' } = options
   if (mipmaps && isSource(source)) gl.generateMipmap(gl.TEXTURE_2D)
   freeWith(gpu, options.signal, () => gl.deleteTexture(handle))
-  return { handle, mipmaps, scaleMode, ...sizeOf(source) }
+  return { handle, mipmaps, scaleMode, topRowFirst: false, ...sizeOf(source) }
 }
 
 /** The pixels, or room for `width × height` of them when there are none yet. */

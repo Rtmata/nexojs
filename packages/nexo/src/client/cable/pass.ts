@@ -62,6 +62,19 @@ export interface PassOptions {
  *   pass(gpu, { fragment: INVERT, input: scene.texture, target: out })
  */
 export function pass(gpu: Cable, options: PassOptions): void {
+  if (options.target?.topRowFirst)
+    throw new Error(
+      'cable: pass: passes draw bottom row first, as filters read them; give it a framebuffer made without topRowFirst',
+    )
+  drawPass(gpu, options)
+}
+
+/**
+ * The pass itself, into any target: `upscale` uses it with its own
+ * vertex, which turns the picture over for a target storing its top row
+ * first.
+ */
+export function drawPass(gpu: Cable, options: PassOptions): void {
   const shader = programFor(gpu, options.vertex ?? VERTEX, options.fragment)
   render(gpu, {
     program: shader,

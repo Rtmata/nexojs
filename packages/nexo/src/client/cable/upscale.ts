@@ -1,7 +1,7 @@
 import type { Rect } from '../line/nodes'
 import type { Cable } from './cable'
 import { targetSize, type Framebuffer } from './framebuffer'
-import { pass, type Size } from './pass'
+import { drawPass, type Size } from './pass'
 import { SHARP_UV } from './sharp'
 import type { Texture } from './texture'
 
@@ -35,12 +35,16 @@ export interface UpscaleOptions {
  *   upscale(gpu, { input: low.texture, area: { width: 320, height: 180 }, rect: { x: 0, y: 0, width: 1280, height: 720 }, filterMode: 'retroAA' })
  */
 export function upscale(gpu: Cable, options: UpscaleOptions): void {
+  if (options.input.topRowFirst)
+    throw new Error(
+      'cable: upscale reads its input bottom row first, as a framebuffer draws it; this texture stores its top row first: draw it with a sprite instead',
+    )
   const { x, y, width, height } = options.rect
   const fromBottom = targetSize(gpu, options.target).height - y - height
   const rect = options.target?.topRowFirst
     ? [x, y + height, width, -height] // its rows run top down: the picture's bottom row goes on the rect's last one
     : [x, fromBottom, width, height] // its rows run bottom up, as the picture's do
-  pass(gpu, {
+  drawPass(gpu, {
     vertex: VERTEX,
     fragment: FRAGMENTS[options.filterMode],
     input: options.input,

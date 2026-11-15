@@ -45,7 +45,8 @@ export function framebuffer(
 ): Framebuffer {
   const { gl } = gpu
   const { FRAMEBUFFER: F, COLOR_ATTACHMENT0, STENCIL_ATTACHMENT: STENCIL } = gl
-  const color = texture(gpu, size, options)
+  const topRowFirst = options.topRowFirst ?? false
+  const color = { ...texture(gpu, size, options), topRowFirst }
   const handle = gl.createFramebuffer()!
   const samples = options.antialias
     ? Math.min(4, gl.getParameter(gl.MAX_SAMPLES))
@@ -84,7 +85,6 @@ export function framebuffer(
     for (const each of [handle, multisampled]) gl.deleteFramebuffer(each)
     for (const each of renderbuffers) gl.deleteRenderbuffer(each)
   })
-  const topRowFirst = options.topRowFirst ?? false
   return { handle, texture: color, multisampled, topRowFirst }
 }
 

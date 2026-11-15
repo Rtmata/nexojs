@@ -8,6 +8,7 @@ import {
   pass,
   pool,
   texture,
+  upscale,
 } from './index'
 
 const HEAD = `in vec2 vTextureCoord;
@@ -179,6 +180,49 @@ function filteredStrip(filters: any[]) {
     giveBack(spare, first)
     ;(gpu.surface as HTMLCanvasElement).width = 8
     return borrow(spare, { width: 2, height: 2 }) === first
+  },
+  /** What each reader that can't read a top-row-first framebuffer says, and the textures that say which they are. */
+  refusedTopRowFirst() {
+    const gpu = start()
+    const upright = framebuffer(
+      gpu,
+      { width: 2, height: 1 },
+      { ...life(), topRowFirst: true },
+    )
+    const plain = framebuffer(gpu, { width: 2, height: 1 }, life())
+    const said = (run: () => void) => {
+      try {
+        run()
+        return null
+      } catch (error) {
+        return (error as Error).message
+      }
+    }
+    return {
+      marks: [
+        upright.texture.topRowFirst,
+        plain.texture.topRowFirst,
+        strip(gpu).topRowFirst,
+      ],
+      pass: said(() =>
+        pass(gpu, { fragment: INVERT, input: strip(gpu), target: upright }),
+      ),
+      applyFilters: said(() =>
+        applyFilters(gpu, [], {
+          input: plain,
+          target: upright,
+          pool: pool(gpu, life()),
+        }),
+      ),
+      upscale: said(() =>
+        upscale(gpu, {
+          input: upright.texture,
+          area: { width: 2, height: 1 },
+          rect: { x: 0, y: 0, width: 4, height: 2 },
+          filterMode: 'point',
+        }),
+      ),
+    }
   },
   pooled() {
     const gpu = start()
