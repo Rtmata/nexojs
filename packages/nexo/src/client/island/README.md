@@ -76,7 +76,7 @@ island imports no other module's code. Its nodes have line's shape (`import type
 
 - `renderer(gpu, { signal, backend, resolution, capacity, roundPixels, pixelPerfect })` is what draws scenes on one GPU. `backend` is the GPU library's functions, `import * as cable from '@nexoamigos/nexo/cable'`; island declares the shape it needs (`QuadBackend`) and nothing more.
 - `view.resolution` is real pixels per scene pixel: the scene is written in CSS pixels and drawn in real ones. 1 by default. It is a plain field read on every draw: cable's `fitCanvas(canvas, { signal, renderer: view })` keeps it at `devicePixelRatio` (in a worker, `followSize`), or set it yourself. With `pixelPerfect` it is not read: the zoom follows the target's size.
-- `draw(view, node, { target })` draws `node` and everything in it: siblings by `zIndex`, transform and `alpha` passed down the tree, leaves batched by kind, as few draw calls as the textures allow. `target` is a framebuffer to draw into instead of the surface. Clearing is yours (cable's `clear`).
+- `draw(view, node, { target, layer })` draws `node` and everything in it: siblings by `zIndex`, transform and `alpha` passed down the tree, leaves batched by kind, as few draw calls as the textures allow. `target` is a framebuffer to draw into instead of the surface; `layer` draws only the nodes in that layer (see Layers). Clearing is yours (cable's `clear`).
 - Nothing draws by itself: call `draw` in line's `ticker`, after what moves.
 
 ### Textures made from nodes
@@ -224,6 +224,28 @@ draw(view, stage) // the tiles off the screen aren't drawn
 - Filters don't grow what is tested: a glow whose node is just off the edge is skipped with it. Give it a `cullArea` that holds the glow.
 - A cullable group is measured, children and all, before it is drawn: for a group of many, a `cullArea` costs less.
 
+## Layers
+
+A node with `layer: 'bars'` is left out of a draw, with everything in it, and drawn by `draw(view, stage, { layer: 'bars' })`: where its parents put it, as faded and mixed as they make it, over whatever was drawn before that call. A health bar lives in its hero and moves with it, and still shows over every hero.
+
+```ts
+const bar = graphics({ y: -40, layer: 'bars' })
+add(hero, bar, { signal })
+ticker(
+  () => {
+    draw(view, stage) // everything but the bars
+    draw(view, stage, { layer: 'bars' }) // only the bars, over it all
+  },
+  { signal },
+)
+```
+
+- In a layer, `zIndex` orders its nodes wherever they are in the tree; equal ones keep the tree's order.
+- Their parents' masks and filters don't apply to them: those are the parents' own picture. Their own do. A hidden parent hides them.
+- The node given to `draw` is drawn even with a layer of its own. A node of the layer inside another is drawn in its own turn, not with it; nodes of other layers inside are left out.
+- Each layer's draw walks the tree from the node given. A node of the layer with `cullable` is tested on its own, whatever its parents' `cullableChildren` say.
+- A cached node's texture leaves out the nodes in a layer inside it. Hit testing sees the tree: a node in a layer is hit in its place among its siblings, not over everything.
+
 ## Events
 
 line's `events` runs pointer events; island gives it what only island knows, as values: where a canvas point is in the scene, and what each node's shape covers.
@@ -258,7 +280,7 @@ Scenes draw on an `OffscreenCanvas` in a worker as on the page: sprites from lin
 
 ## Coming from Pixi and Unity
 
-- **Pixi, names:** `anchor` is `Sprite.anchor` (0 to 1), `originX`/`originY` is `origin` and `skewX`/`skewY` is `skew`, with the same matrix; there is no `pivot`. `text`'s style has `TextStyle`'s names, a particle `Particle`'s fields, and the particle container is drawn as `ParticleContainer`, with the same `dynamicProperties`. `container.update()` is a function, `updateParticles(container)`. `generateTexture` is `renderer.generateTexture`, its picture top row first as Pixi's render textures; `extract.pixels` is cable's `readPixels`, and `image`, `base64`, `canvas` and `download` are the platform's (the example above). `roundPixels`, `mapPosition` (`mapPositionToPoint`), `toLocal` (with `from`) and `toGlobal` work as Pixi's; `boundsOf` and `localBoundsOf` are `getBounds` and `getLocalBounds`, as functions. `cullable`, `cullableChildren` and `cullArea` are Pixi's, applied by `draw` itself: there is no `Culler` and no `culled`. `cacheAsTexture` is Pixi's method as a field and `updateCacheTexture(node)` its method as a function; there is no `isCachedAsTexture` (`node.cacheAsTexture !== null` says it). There is no `boundsArea` (`filterArea` already sets the box filters use, and `cullArea` the one culling tests), no `measurable` (a hidden node inside already doesn't count) and no `getGlobalPosition` (`toGlobal(node, [0, 0], { root })`); groups and particles are hit only through a `hitArea`, as Pixi's containers.
+- **Pixi, names:** `anchor` is `Sprite.anchor` (0 to 1), `originX`/`originY` is `origin` and `skewX`/`skewY` is `skew`, with the same matrix; there is no `pivot`. `text`'s style has `TextStyle`'s names, a particle `Particle`'s fields, and the particle container is drawn as `ParticleContainer`, with the same `dynamicProperties`. `container.update()` is a function, `updateParticles(container)`. `generateTexture` is `renderer.generateTexture`, its picture top row first as Pixi's render textures; `extract.pixels` is cable's `readPixels`, and `image`, `base64`, `canvas` and `download` are the platform's (the example above). `roundPixels`, `mapPosition` (`mapPositionToPoint`), `toLocal` (with `from`) and `toGlobal` work as Pixi's; `boundsOf` and `localBoundsOf` are `getBounds` and `getLocalBounds`, as functions. `cullable`, `cullableChildren` and `cullArea` are Pixi's, applied by `draw` itself: there is no `Culler` and no `culled`. `cacheAsTexture` is Pixi's method as a field and `updateCacheTexture(node)` its method as a function; there is no `isCachedAsTexture` (`node.cacheAsTexture !== null` says it). A `RenderLayer` is the `layer` field and `draw`'s `layer` option: the layer is drawn where that call is, not at a place in the tree; there is no `attach`, and `zIndex` orders it, with no `sortableChildren` or `sortFunction`. There is no `boundsArea` (`filterArea` already sets the box filters use, and `cullArea` the one culling tests), no `measurable` (a hidden node inside already doesn't count) and no `getGlobalPosition` (`toGlobal(node, [0, 0], { root })`); groups and particles are hit only through a `hitArea`, as Pixi's containers.
 - **Pixi, defaults:** a filter's `blendMode`, `resolution` and `antialias` default to `inherit` (Pixi: `normal`, 1 and `off`).
 - **Pixi, blend modes:** Pixi mixes premultiplied colours, and its `linear-light`, `vivid-light` (dividing by 0) and saturation modes differ from the W3C formulas used here.
 - **Pixi, masks:** grey masks: `channel: 'luminance'` (or `'red'`, as Pixi). A soft mask's `red` channel is read premultiplied, so a see-through mask is less soft than in Pixi. A particle with no alpha covers nothing, not even a mask's stencil.

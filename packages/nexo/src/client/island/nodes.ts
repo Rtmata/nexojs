@@ -46,6 +46,13 @@ export interface Common extends LineCommon {
     readonly antialias?: boolean
     readonly scaleMode?: 'nearest' | 'linear' | 'sharp'
   } | null
+  /**
+   * The layer it is drawn in, by name: a draw skips it, with everything
+   * in it, and `draw(view, stage, { layer })` draws it, placed and faded
+   * by its parents as always but over everything drawn before, with no
+   * mask or filter of theirs. `null` (the default): drawn in its place.
+   */
+  layer: string | null
   /** Moved on by `updateCacheTexture`, so the next draw makes the cached texture again: read, don't set. */
   cacheVersion: number
 }
@@ -136,6 +143,7 @@ export const COMMON = (): Common => ({
   cullArea: null,
   cacheAsTexture: null,
   cacheVersion: 0,
+  layer: null,
   listeners: {},
 })
 

@@ -85,7 +85,8 @@ export function generateTexture(
   {
     // the frame's corner at the target's, the node's own place undone so its space is what is drawn
     const root: Matrix = [r, 0, 0, r, -frame.x * r, -frame.y * r]
-    drawFramed(view, node, root, target, times(root, inverse(local(node))))
+    const parent = times(root, inverse(local(node)))
+    drawFramed(view, node, root, { target, parent })
   }
   if (antialias) backend.resolveSamples(gpu, target)
   return target

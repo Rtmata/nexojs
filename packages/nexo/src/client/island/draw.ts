@@ -28,21 +28,23 @@ import type { PathStrip, Triangles } from './triangles'
  * transform and alpha passed down the tree. Clearing is yours (cable's
  * `clear`). As few draw calls as the textures allow. With `pixelPerfect`,
  * the scene is placed (and cut, or drawn apart and upscaled) as Unity's
- * Pixel Perfect Camera does.
+ * Pixel Perfect Camera does. Nodes inside with a `layer` are left out;
+ * with `layer`, only that layer's nodes are drawn (see `drawLayer`).
  *
  *   draw(view, stage)
+ *   draw(view, stage, { layer: 'bars' })
  */
 export function draw(
   renderer: Renderer,
   node: Node,
-  options: { readonly target?: unknown } = {},
+  options: { readonly target?: unknown; readonly layer?: string } = {},
 ): void {
   const view = drawingOf(renderer)
-  const target = options.target
+  const { target, layer } = options
   const settings = view.pixelPerfect
   if (!settings) {
     const r = checkedResolution(renderer.resolution) // read now: it may have changed since the last draw
-    return drawFramed(view, node, [r, 0, 0, r, 0, 0], target) // the scene in CSS pixels, drawn in real ones
+    return drawFramed(view, node, [r, 0, 0, r, 0, 0], { target, layer }) // the scene in CSS pixels, drawn in real ones
   }
   const size = view.backend.targetSize(view.gpu, target)
   const {
@@ -50,14 +52,18 @@ export function draw(
     origin: [x, y],
     apart,
   } = framingOf(settings, size)
-  if (!apart) return drawFramed(view, node, [k, 0, 0, k, x, y], target)
+  if (!apart)
+    return drawFramed(view, node, [k, 0, 0, k, x, y], { target, layer })
   {
     // drawn apart into a lent target, at its bottom-left corner as filters' are, then upscaled onto the real one
     const [backend, pool, area] = [view.backend, poolOf(view), apart.size]
     const lent = backend.borrow(pool, area)
     backend.clear(view.gpu, [0, 0, 0, 0], { target: lent })
     const fromTop = lent.texture.height - area.height // in draw pixels, y down, that corner is this far from the top
-    drawFramed(view, node, [k, 0, 0, k, x, y + fromTop], lent)
+    drawFramed(view, node, [k, 0, 0, k, x, y + fromTop], {
+      target: lent,
+      layer,
+    })
     const { rect, filterMode } = apart
     backend.upscale(view.gpu, {
       input: lent.texture,
@@ -75,15 +81,20 @@ export function draw(
  * there: its scale is the draw's real pixels per scene pixel, and with
  * `roundPixels` or pixel snapping, every vertex snaps to a grid. `node`
  * is placed in its parent at `parent`: `root` itself, unless the node's
- * own place must be undone (a texture made of its own space).
+ * own place must be undone (a texture made of its own space). With
+ * `layer`, only that layer's nodes are drawn.
  */
 export function drawFramed(
   view: Drawing,
   node: Node,
   root: Matrix,
-  target: unknown,
-  parent: Matrix = root,
+  options: {
+    readonly target: unknown
+    readonly parent?: Matrix
+    readonly layer?: string
+  },
 ): void {
+  const { target, parent = root, layer } = options
   for (const [cachedNode, cached] of view.caches)
     if (!cachedNode.cacheAsTexture) {
       // a node that turned its cache off: its texture is freed now
@@ -99,7 +110,8 @@ export function drawFramed(
     const grid = snapping ? reference : view.roundPixels ? whole : undefined
     Object.assign(view, { target, resolution: scale, grid })
   }
-  visit(view, node, parent, 1, 'normal')
+  if (layer === undefined) visit(view, node, parent, 1, 'normal')
+  else drawLayer(view, node, parent, layer)
   drawActive(view)
   Object.assign(view, {
     ...{ active: null, level: 0, inverted: 0, uncullable: 0 },
@@ -146,6 +158,46 @@ function visit(
   else inside()
 }
 
+/**
+ * The nodes of `layer` under `node` (itself included), each drawn as a
+ * draw draws it, placed, faded and mixed by its parents, but through
+ * none of their masks and filters: those are pictures of the parents'
+ * own place in the tree. Ordered by `zIndex` among them, wherever they
+ * are; equal ones keep the tree's order. Hidden parents hide them.
+ */
+function drawLayer(
+  view: Drawing,
+  node: Node,
+  parent: Matrix,
+  layer: string,
+): void {
+  type Member = {
+    node: Node
+    parent: Matrix
+    alpha: number
+    blend: Exclude<BlendMode, 'inherit'>
+  }
+  const members: Member[] = []
+  const walk = (at: Member) => {
+    const { node, parent, alpha, blend } = at
+    if (!node.visible) return
+    if (node.layer === layer) members.push(at)
+    if (node.kind !== 'group') return
+    const world = times(parent, local(node))
+    const own = node.blendMode === 'inherit' ? blend : node.blendMode
+    for (const child of byZ(node.children))
+      walk({
+        node: child,
+        parent: world,
+        alpha: alpha * node.alpha,
+        blend: own,
+      })
+  }
+  walk({ node, parent, alpha: 1, blend: 'normal' })
+  members.sort((a, b) => a.node.zIndex - b.node.zIndex) // stable: equal ones stay in the tree's order
+  for (const m of members) visit(view, m.node, m.parent, m.alpha, m.blend)
+}
+
 /** A leaf with its blend and the mask state now; a group's children in zIndex order. */
 function drawNode(
   view: Drawing,
@@ -157,7 +209,7 @@ function drawNode(
   if (node.kind === 'group') {
     if (!node.cullableChildren) view.uncullable++
     for (const child of byZ(node.children))
-      visit(view, child, world, alpha, blend)
+      if (child.layer === null) visit(view, child, world, alpha, blend) // one in a layer is drawn with its layer
     if (!node.cullableChildren) view.uncullable--
     return
   }
