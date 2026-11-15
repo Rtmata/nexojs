@@ -197,13 +197,28 @@ const testCard = (gpu: any) =>
     draw(view, drawn(solid(gpu, rgb), [crt({ ...quiet, curvature: 0 })]))
     return pixel(gpu.gl, 15, 15)
   },
-  /** A ramp's middle row, plain and through a CRT's grain of `noise` alone. */
-  crtGrained(noise: number) {
+  /** A ramp's middle row, plain and through a CRT's grain of `noise` alone, at `seed`. */
+  crtGrained({ noise, seed = 0.7 }: { noise: number; seed?: number }) {
     const { gpu, view } = start()
     draw(view, drawn(ramp(gpu, 'x'), []))
     const plain = line(gpu.gl, 'x')
-    draw(view, drawn(ramp(gpu, 'x'), [crt({ ...quiet, noise, seed: 0.7 })]))
+    draw(view, drawn(ramp(gpu, 'x'), [crt({ ...quiet, noise, seed })]))
     return [plain, line(gpu.gl, 'x')]
+  },
+  /** A white sprite at alpha 0.5 on a see-through target, through a CRT's grain and vignette: the alpha of its centre and of its corner. */
+  crtSeeThrough() {
+    const { gpu, view } = start()
+    clear(gpu, [0, 0, 0, 0])
+    const half = sprite(solid(gpu, [255, 255, 255]), {
+      x: 5,
+      y: 5,
+      width: 20,
+      height: 20,
+      alpha: 0.5,
+      filters: [crt({ ...quiet, noise: 0.3, vignetting: 0.3 })],
+    })
+    draw(view, half)
+    return [pixel(gpu.gl, 15, 15)[3], pixel(gpu.gl, 6, 6)[3]]
   },
   /**
    * For a person to look at: a 160 × 120 test card plain and through a

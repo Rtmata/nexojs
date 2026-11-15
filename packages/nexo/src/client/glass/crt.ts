@@ -21,7 +21,7 @@ export interface CrtFilter extends Filter {
   vignettingAlpha: number
   /** How soft the vignette's edge is: 0.3 by default. */
   vignettingBlur: number
-  /** Which grain: the same seed gives the same pattern. 0 by default. */
+  /** Which grain: the same seed gives the same pattern, a new one moves it (change it each frame to animate it). 0 by default, which has grain too. */
   seed: number
   /** Where the lines are in their roll: advance it to move them. 0 by default. */
   time: number
@@ -44,8 +44,10 @@ export interface CrtOptions extends FilterOptions {
 /**
  * The node seen on an old CRT screen, as pixi-filters' `CRTFilter` (its
  * defaults, its shader): scanlines bent by `curvature`, grain and a dark
- * vignette. Nothing moves by itself: `time` rolls the lines and `seed`
- * changes the grain, so advance them in your ticker.
+ * vignette. The grain and the vignette change only the colour: a
+ * see-through node stays as see-through. Nothing moves by itself: `time`
+ * rolls the lines and `seed` moves the grain, so advance them in your
+ * ticker.
  *
  *   const screen = crt({ noise: 0.2, lineContrast: 0.3 })
  *   cabinet.filters = [screen]
@@ -103,7 +105,12 @@ function uniformsOf(screen: CrtFilter) {
  * every pass already gets as `uOutputFrame.zw`, so the shader reads it
  * there. The lines are worked out y down, as Pixi's: the filter's
  * texture rows run bottom up (Pixi's run top down), hence the -1 on
- * `dir.y`, so the lines start at the top and roll the same way.
+ * `dir.y`, so the lines start at the top and roll the same way. Three
+ * changes from Pixi's: the grain is added to the colour only, times its
+ * alpha as the picture is premultiplied (Pixi's adds the alpha to the
+ * alpha too, doubling it); the vignette darkens the colour only (Pixi's
+ * multiplies the alpha by itself); and the seed is added to where the
+ * grain is read (Pixi's multiplies, so seed 0 gave no grain).
  */
 const CRT = `in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -130,7 +137,7 @@ float noise(vec2 coord) {
   vec2 pixelCoord = coord * uInputSize.xy;
   pixelCoord.x = floor(pixelCoord.x / uNoise[1]);
   pixelCoord.y = floor(pixelCoord.y / uNoise[1]);
-  return (rand(pixelCoord * uNoise[1] * uSeed) - 0.5) * uNoise[0];
+  return (rand(pixelCoord * uNoise[1] + uSeed) - 0.5) * uNoise[0];
 }
 vec3 interlaceLines(vec3 co, vec2 coord) {
   vec3 color = co;
@@ -155,11 +162,11 @@ void main() {
   vec2 coord = vTextureCoord * uInputSize.xy / uOutputFrame.zw;
   if (uNoise[0] > 0.0 && uNoise[1] > 0.0) {
     float n = noise(vTextureCoord);
-    finalColor += vec4(n, n, n, finalColor.a);
+    finalColor.rgb += n * finalColor.a;
   }
   if (uVignette[0] > 0.) {
     float v = vignette(finalColor.rgb, coord);
-    finalColor *= vec4(v, v, v, finalColor.a);
+    finalColor.rgb *= v;
   }
   if (uLine[1] > 0.0) {
     finalColor = vec4(interlaceLines(finalColor.rgb, vTextureCoord), finalColor.a);

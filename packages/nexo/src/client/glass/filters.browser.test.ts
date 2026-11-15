@@ -109,11 +109,26 @@ for (const [name, launch, skip] of glEngines) {
       ])
     })
 
-    test("crt's noise 0 leaves the colours; more changes them", async () => {
-      const [plain, none] = await play(page, 'crtGrained', 0)
+    test("crt's noise 0 leaves the colours; more changes them, at seed 0 too", async () => {
+      const [plain, none] = await play(page, 'crtGrained', { noise: 0 })
       expect(none).toEqual(plain)
-      const [, grained] = await play(page, 'crtGrained', 0.5)
+      const [, grained] = await play(page, 'crtGrained', { noise: 0.5 })
       expect(grained).not.toEqual(plain)
+      const [, atZero] = await play(page, 'crtGrained', { noise: 0.5, seed: 0 })
+      const change = atZero
+        .map((red: number, i: number) => red - plain[i])
+        .filter((_: number, i: number) => plain[i] > 70) // none pushed past black
+      expect(new Set(change).size).toBeGreaterThan(1) // grain: not one shift for every pixel
+      const [, moved] = await play(page, 'crtGrained', { noise: 0.5, seed: 1 })
+      expect(moved).not.toEqual(atZero) // a new seed moves the grain
+    })
+
+    test("crt's grain and vignette leave a see-through node's alpha as it is", async () => {
+      const [centre, corner] = await play(page, 'crtSeeThrough')
+      expect([
+        Math.abs(centre - 128) <= 1,
+        Math.abs(corner - 128) <= 1,
+      ]).toEqual([true, true])
     })
 
     test('the crt picture draws', async () => {

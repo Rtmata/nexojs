@@ -94,7 +94,7 @@ Each has a doc comment with an example. A few need a word more:
 
 - **`colorMatrix`** holds a 5 × 4 `matrix` and an `alpha`. Its 21 helpers set the matrix, verb and object: `sepia(film)`, `brightness(film, 1.5)`, `hue(film, radians(90))`, `tint(film, 'tomato')`, … Most take `multiply` to combine with the matrix already there; `reset(film)` goes back to no change.
 - **`displacement({ map, scale })`**: `map` is a sprite placed in the filtered node's own space, as a mask is, and never drawn itself. Move it and the ripples drift; turn the node and the push turns with it.
-- **`crt` and `noise`** move nothing by themselves: advance `time` and `seed` in your ticker. A CRT whose `seed` stays at its default 0 shows flat grain.
+- **`crt` and `noise`** move nothing by themselves: advance `time` and `seed` in your ticker. A CRT's `seed` moves where its grain falls (0 has grain too). Its grain and vignette change the colour only: a see-through node stays as see-through.
 - **`luma()`** is a plain grey, in one pass (Rec. 601 luma); `colorMatrix`'s `grayscale(film, scale)` helper is a grey you can mix or fade.
 - **`bloom`** draws the node as it is and lays its blur over the node and whatever is below it in `screen` mode, wherever it is in the node's `filters`: the halo only lightens, the background included, and the filters after it don't change it.
 - **`bloom`, `advancedBloom` and `backdropBlur`** have no padding: the glow and the frost stay inside the node's box. `backdropBlur` turns `backdrop` on and needs see-through parts in the node to show what is behind; it can't run at a filter `resolution` below the renderer's (a backdrop copy can't scale).
@@ -124,6 +124,7 @@ Filters are plain data and shader text: they run wherever island and cable run, 
 - **Units:** scene pixels are Pixi's points, so a number ported from Pixi measures the same. `fxaa` is the one shader that reads the very next real texel (`uInputPixel`), where Pixi's reads the next point, two texels away at a resolution of 2.
 - **One pass more** in `backdropBlur` only: pixi-filters blurs its back texture directly; here a first pass copies it in from `uBackTexture`, since a pass reads its picture from `uTexture`. `advancedBloom` and `dropShadow` draw as many passes as pixi-filters', with the mix over the node as a last pass reading `uFilterInput`. The picture is the same.
 - **`bloom`'s halo** is screened over what is below the node too: pixi-filters screens it over the node alone and draws that normally, so over a background its halo darkens it (red over blue gives (0.5, 0, 0.5) where here the blue stays, (0.5, 0, 1)).
+- **`crt`** differs from pixi-filters' in three places: its grain and vignette leave the alpha alone (Pixi's grain doubled it and its vignette squared it), and its `seed` is added to where the grain is read, so seed 0 has grain (Pixi's multiplies it: 0 gave none).
 - **0 in `colorTone` and `night`** is a value here; Pixi's take 0 as left out and use the default.
 - **Blend mode formulas** follow the W3C spec, not Pixi's (see island).
 
