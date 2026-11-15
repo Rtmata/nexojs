@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { boat } from '../../shared/boat'
 import { keep } from '../keep'
-import { bridge, CLIENT_PATH, ClientScript } from './bridge'
+import { ClientScript } from '../keep/scripts/client-script'
+import { bridge, CLIENT_PATH } from './bridge'
 
 const server = keep({
   router: boat().get('/', () => new Response('home')),
