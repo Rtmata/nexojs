@@ -17,7 +17,8 @@ export interface LoadableFont {
 /**
  * A font a person imports, in the page while `signal` lives: each
  * file loaded as a `FontFace` and added to `document.fonts`, taken away on
- * abort. It gives the `@font-face` text for a document the page's fonts
+ * abort. In a worker, which has no document, the faces go in the worker's
+ * own `self.fonts`, where its `OffscreenCanvas` text finds them. It gives the `@font-face` text for a document the page's fonts
  * don't reach, an iframe: bytes are written as a `blob:` URL, freed
  * on abort too, which a same-origin iframe can read. A file the browser
  * can't read rejects, saying which formats it reads; so does an abort.
@@ -42,8 +43,14 @@ class FontLoading {
   readonly faces: FontFace[]
   private readonly urls: string[]
   private readonly display: string
+  private readonly set: FontFaceSet
 
   constructor(private readonly font: LoadableFont) {
+    // DOM's types describe only the page's global; a worker's holds its fonts.
+    this.set =
+      typeof document === 'undefined'
+        ? (self as unknown as { readonly fonts: FontFaceSet }).fonts
+        : document.fonts
     this.display = font.display ?? 'swap'
     this.urls = font.files.map(({ src }) => urlOf(src))
     this.faces = font.files.map((file, i) =>
@@ -51,15 +58,15 @@ class FontLoading {
     )
   }
 
-  /** In `document.fonts` until `signal` aborts. */
+  /** In the page's (or the worker's) fonts until `signal` aborts. */
   keep(signal: AbortSignal): void {
-    for (const face of this.faces) document.fonts.add(face)
+    for (const face of this.faces) this.set.add(face)
     signal.addEventListener('abort', () => this.release(), { once: true })
   }
 
-  /** Out of the page; the `blob:` URLs made for bytes freed. */
+  /** Out of the page (or the worker); the `blob:` URLs made for bytes freed. */
   release(): void {
-    for (const face of this.faces) document.fonts.delete(face)
+    for (const face of this.faces) this.set.delete(face)
     for (const [i, { src }] of this.font.files.entries())
       if (typeof src !== 'string') URL.revokeObjectURL(this.urls[i]!)
   }

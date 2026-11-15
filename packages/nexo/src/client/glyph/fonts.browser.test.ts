@@ -1,7 +1,8 @@
 /**
  * Fonts in real engines: Chromium, WebKit and Firefox through
  * Playwright, with DejaVu Sans Mono (fixtures/, Bitstream Vera license)
- * served at http://glyph.test/fonts/test.ttf.
+ * served at http://glyph.test/fonts/test.ttf, and `loadFont` in a module
+ * worker served at http://glyph.test/worker.js.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import {
@@ -24,6 +25,15 @@ const entry = new URL('./fonts.fixture.ts', import.meta.url).pathname
 const built = await Bun.build({ entrypoints: [entry], format: 'iife' })
 if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
 const code = await built.outputs[0]!.text()
+const workerEntry = new URL('./fonts-worker.fixture.ts', import.meta.url)
+  .pathname
+const workerBuilt = await Bun.build({
+  entrypoints: [workerEntry],
+  format: 'esm',
+})
+if (!workerBuilt.success)
+  throw new AggregateError(workerBuilt.logs, 'bundle failed')
+const workerCode = await workerBuilt.outputs[0]!.text()
 const font = await Bun.file(
   new URL('./fixtures/DejaVuSansMono.ttf', import.meta.url),
 ).bytes()
@@ -47,10 +57,15 @@ for (const [name, engine] of engines) {
       await page.route('http://glyph.test/**', (route) =>
         route.request().url().endsWith('/fonts/test.ttf')
           ? route.fulfill({ body: Buffer.from(font), contentType: 'font/ttf' })
-          : route.fulfill({
-              contentType: 'text/html',
-              body: `<!doctype html><style>${fonts.css}</style><p id="p" style='font-family: ${fonts.mono.stack}'>iiii</p>`,
-            }),
+          : route.request().url().endsWith('/worker.js')
+            ? route.fulfill({
+                body: workerCode,
+                contentType: 'text/javascript',
+              })
+            : route.fulfill({
+                contentType: 'text/html',
+                body: `<!doctype html><style>${fonts.css}</style><p id="p" style='font-family: ${fonts.mono.stack}'>iiii</p>`,
+              }),
       )
       await page.goto('http://glyph.test/')
       await page.addScriptTag({ content: code })
@@ -146,6 +161,19 @@ for (const [name, engine] of engines) {
       expect(message).toBe(
         'glyph: loadFont "Bad": a file isn\'t a font the browser can read; it reads WOFF2, WOFF, TTF and OTF',
       )
+    })
+
+    test("loadFont in a worker: the font goes in the worker's fonts, its canvas text uses it, the abort takes it out", async () => {
+      const result = await page.evaluate(
+        () =>
+          new Promise((resolve) => {
+            const worker = new Worker('/worker.js', { type: 'module' })
+            worker.onmessage = ({ data }) => (worker.terminate(), resolve(data))
+            worker.onerror = (event) => resolve({ error: event.message })
+            worker.postMessage('load')
+          }),
+      )
+      expect(result).toEqual({ loaded: true, wider: true, after: false })
     })
   })
 }

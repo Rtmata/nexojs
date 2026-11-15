@@ -57,7 +57,7 @@ class Buy extends Component {
 
 ## Setup
 
-Every piece has its own import path, so you load only what you use: `@nexoamigos/nexo/glyph/recipe`, `@nexoamigos/nexo/glyph/define-tokens`, … The index `@nexoamigos/nexo/glyph` lists them all. What needs a document (`adoptTheme`, `loadFont`, `measureFont`, `checkRecipes`) lives in `@nexoamigos/nexo/glyph/client`.
+Every piece has its own import path, so you load only what you use: `@nexoamigos/nexo/glyph/recipe`, `@nexoamigos/nexo/glyph/define-tokens`, … The index `@nexoamigos/nexo/glyph` lists them all. What needs the browser (`adoptTheme`, `loadFont`, `measureFont`, `checkRecipes`) lives in `@nexoamigos/nexo/glyph/client`.
 
 A sheet reaches the page through an omino component's `styles` list. omino puts each sheet in the page once, however many components list it. Without omino, a sheet is a plain `{ name, css }`: write its `css` into a `<style>` yourself.
 
@@ -132,7 +132,7 @@ const tokens = defineTokens({ font: { body: fonts.body.stack } }) // '"Inter", "
 - `fonts` is the sheet of `@font-face` rules. With `metrics`, it adds a fallback face from a font on the device, sized to match, so the page doesn't move when the font arrives.
 - `preloadFont(fonts.body)` gives the `<link rel="preload">` HTML for the head (in omino: `raw(…)`).
 - `measureFont(fonts.body)` (development, in the browser) prints the `metrics` line to copy.
-- `loadFont({ family, files: [{ src }] }, { signal })` loads a font a person brings (a URL or its bytes) and gives its `@font-face` text for an iframe.
+- `loadFont({ family, files: [{ src }] }, { signal })` loads a font a person brings (a URL or its bytes) and gives its `@font-face` text for an iframe. In a worker it adds the font to the worker's own fonts (`self.fonts`), where text drawn on an `OffscreenCanvas` finds it.
 
 ## Reset, base and the cascade
 
