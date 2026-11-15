@@ -45,6 +45,8 @@ const TYPES: SceneEventType[] = [
   'pointerdown',
   'pointerup',
   'pointerupoutside',
+  'pointercancel',
+  'contextmenu',
   'pointerover',
   'pointerout',
   'pointerenter',
@@ -58,6 +60,15 @@ const TYPES: SceneEventType[] = [
 let previous = new AbortController()
 let drawn: { gpu: Cable; view: Renderer; stage: Group } | null = null
 const log: string[] = []
+/** The DOM's points of each pointerdown, as the scene event has them. */
+const points: { client: readonly number[]; page: readonly number[] }[] = []
+/** Whether the page saw the context menu prevented, after the scene's handler ran. */
+let menuPrevented: boolean | null = null
+let lastPointerId = -1
+document.addEventListener('contextmenu', (event) => {
+  menuPrevented = event.defaultPrevented
+  event.preventDefault() // a test run never shows the real menu
+})
 
 function square(name: string, [x, y, size]: Setup['red'], color: number[]) {
   const shape = graphics({ x, y, eventMode: 'static' })
@@ -67,6 +78,12 @@ function square(name: string, [x, y, size]: Setup['red'], color: number[]) {
     on(shape, type, (event) => void log.push(note(event, name)), {
       signal: previous.signal,
     })
+  on(
+    shape,
+    'pointerdown',
+    ({ client, page }) => void points.push({ client, page }),
+    { signal: previous.signal },
+  )
   return shape
 }
 
@@ -75,15 +92,33 @@ function note(event: SceneEvent, name: string): string {
     event.preventDefault() // the page must not scroll
     return `wheel:${name}:${event.deltaY}`
   }
+  if (event.type === 'contextmenu') event.preventDefault() // the browser's menu stays shut
   return `${event.type}:${name}:${event.pointerType}`
 }
 
 ;(window as any).eventsTest = {
   log,
+  points,
+  menuPrevented: () => menuPrevented,
+  /** What the browser sends when it takes a pointer (a scroll, a system gesture): to the window, as a real one bubbles there. */
+  cancel(pointerId: number) {
+    document.querySelector('canvas')!.dispatchEvent(
+      new PointerEvent('pointercancel', {
+        pointerId,
+        pointerType: 'mouse',
+        button: -1,
+        bubbles: true,
+      }),
+    )
+  },
+  /** The id the last pointerdown on the canvas had (each engine numbers its mouse its own way). */
+  lastPointerId: () => lastPointerId,
   start(setup: Setup) {
     previous.abort()
     previous = new AbortController()
     log.length = 0
+    points.length = 0
+    menuPrevented = null
     document.querySelector('canvas')?.remove()
     const canvas = document.createElement('canvas')
     Object.assign(canvas, { width: setup.real[0], height: setup.real[1] })
@@ -93,6 +128,7 @@ function note(event: SceneEvent, name: string): string {
       height: `${setup.css[1]}px`,
     })
     document.body.prepend(canvas)
+    canvas.addEventListener('pointerdown', (e) => (lastPointerId = e.pointerId))
     const signal = previous.signal
     const gpu = cable.cable(canvas, { signal })
     const view = renderer(gpu, { signal, backend: cable, ...setup.renderer })

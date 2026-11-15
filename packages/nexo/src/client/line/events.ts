@@ -9,11 +9,12 @@ import {
 import type { Common } from './nodes'
 import { ticker, type FrameSource } from './ticker'
 
-/** Every type `events` sends, Pixi's names. */
+/** Every type `events` sends, Pixi's names (and the cancels Pixi leaves out). */
 export type SceneEventType =
   | 'pointerdown'
   | 'pointerup'
   | 'pointerupoutside'
+  | 'pointercancel'
   | 'pointermove'
   | 'pointerover'
   | 'pointerout'
@@ -36,8 +37,10 @@ export type SceneEventType =
   | 'touchstart'
   | 'touchend'
   | 'touchendoutside'
+  | 'touchcancel'
   | 'touchmove'
   | 'tap'
+  | 'contextmenu'
   | 'wheel'
   | GlobalMoveType
 
@@ -65,7 +68,7 @@ export const BUBBLING = 3
  */
 export interface SceneEvent<N extends Common = Common> {
   readonly type: SceneEventType
-  /** The node it happened to: the topmost target under the pointer (for upoutside, the one pressed). `null` only for a global move over nothing. */
+  /** The node it happened to: the topmost target under the pointer (for upoutside and the cancels, the one pressed). `null` only for a global move over nothing. */
   readonly target: N | null
   /** The node whose handler runs now. */
   readonly currentTarget: N
@@ -75,6 +78,12 @@ export interface SceneEvent<N extends Common = Common> {
   readonly path: readonly N[]
   /** Where the pointer is, in scene pixels (the space the root sits in). */
   readonly global: readonly [number, number]
+  /** In CSS pixels: from the window's corner (the DOM's `clientX/Y`), the page's (`pageX/Y`), the monitor's (`screenX/Y`, not Pixi's `screen`, which is `global`). */
+  readonly client: readonly [number, number]
+  readonly page: readonly [number, number]
+  readonly screen: readonly [number, number]
+  /** How far the mouse moved since its last event, in CSS pixels (the DOM's `movementX/Y`; it keeps counting under pointer lock). */
+  readonly movement: readonly [number, number]
   readonly pointerId: number
   /** `mouse`, `pen` or `touch`. */
   readonly pointerType: string
@@ -88,6 +97,9 @@ export interface SceneEvent<N extends Common = Common> {
   readonly tiltX: number
   readonly tiltY: number
   readonly twist: number
+  /** A pen's angles, in radians: from the surface (π/2 upright, the default) and around it from the X axis (0 the default). */
+  readonly altitudeAngle: number
+  readonly azimuthAngle: number
   /** The contact's size, in CSS pixels. */
   readonly width: number
   readonly height: number
@@ -128,12 +140,19 @@ export interface PointerInput {
     | 'pointermove'
     | 'pointerup'
     | 'pointerupoutside'
+    | 'pointercancel'
     | 'pointerover'
     | 'pointerleave'
+    | 'contextmenu'
     | 'wheel'
   /** Where, in CSS pixels from the canvas's top-left corner. */
   readonly x: number
   readonly y: number
+  /** The DOM's own points, in CSS pixels: client, page, screen; and the movement. */
+  readonly client: readonly [number, number]
+  readonly page: readonly [number, number]
+  readonly screen: readonly [number, number]
+  readonly movement: readonly [number, number]
   /** The canvas's size on the page, in CSS pixels. */
   readonly canvasWidth: number
   readonly canvasHeight: number
@@ -147,6 +166,8 @@ export interface PointerInput {
   readonly tiltX: number
   readonly tiltY: number
   readonly twist: number
+  readonly altitudeAngle: number
+  readonly azimuthAngle: number
   readonly width: number
   readonly height: number
   readonly altKey: boolean
@@ -270,7 +291,8 @@ class Boundary<N extends Common> {
   ) {}
 
   take(input: PointerInput): void {
-    if (input.type !== 'wheel') this.last = input
+    if (input.type !== 'wheel' && input.type !== 'pointercancel')
+      this.last = input // a cancel's point isn't one to move from
     if (input.type === 'pointermove') this.moved = true
     this.map(input)
     this.showCursor()
@@ -300,7 +322,8 @@ class Boundary<N extends Common> {
     else if (input.type === 'pointerupoutside') this.upOutside(input, global)
     else if (input.type === 'pointerover') this.over(input, global)
     else if (input.type === 'pointerleave') this.out(input, global)
-    else this.send(input, global, 'wheel', this.hit(global))
+    else if (input.type === 'pointercancel') this.cancel(input, global)
+    else this.send(input, global, input.type, this.hit(global)) // contextmenu, wheel
   }
 
   private down(input: PointerInput, global: Point): void {
@@ -408,6 +431,24 @@ class Boundary<N extends Common> {
     tracking.pressed.delete(input.button)
     for (let at = pressed.length - 1; at >= 0; at--)
       this.outside(input, global, pressed, pressed[at]!)
+  }
+
+  /**
+   * The browser took the pointer (a scroll, a system gesture, the app
+   * hidden): its press is over. As the PR that fixes Pixi's (#12210),
+   * the cancel goes to what was pressed, not to a hit test (a cancel's
+   * point and button can't be trusted), and the press is forgotten, so
+   * no later release clicks it. With nothing pressed, nothing is sent.
+   */
+  private cancel(input: PointerInput, global: Point): void {
+    const tracking = this.tracking(input.pointerId)
+    for (const path of tracking.pressed.values()) {
+      const pressed = mounted(path)
+      this.send(input, global, 'pointercancel', pressed)
+      if (input.pointerType === 'touch')
+        this.send(input, global, 'touchcancel', pressed)
+    }
+    tracking.pressed.clear()
   }
 
   private click(

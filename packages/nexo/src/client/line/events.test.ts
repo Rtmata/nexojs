@@ -67,9 +67,11 @@ function fakeSource() {
   ) =>
     take({
       ...{ type, x, y, canvasWidth: 100, canvasHeight: 100 },
+      ...{ client: [x, y], page: [x, y], screen: [x, y], movement: [0, 0] },
       ...{ pointerId: 1, pointerType: 'mouse', isPrimary: true },
       ...{ button: 0, buttons: 0, pressure: 0, tangentialPressure: 0 },
       ...{ tiltX: 0, tiltY: 0, twist: 0, width: 1, height: 1 },
+      ...{ altitudeAngle: Math.PI / 2, azimuthAngle: 0 },
       ...{ altKey: false, ctrlKey: false, metaKey: false, shiftKey: false },
       ...{ deltaX: 0, deltaY: 0, deltaZ: 0, deltaMode: 0 },
       timeStamp: (time += 1000), // far apart: no double clicks unless asked
@@ -536,6 +538,89 @@ describe('presses, clicks and taps', () => {
     send('pointerup', 5, 5)
     send('pointerup', 5, 5) // no press before it
     expect(seen).toEqual(['pointertap:a'])
+  })
+
+  test('a cancel goes to what was pressed, wherever it says it is, and bubbles', () => {
+    const { root, group, a } = scene()
+    const seen = record([root, group, a], ['pointercancel', 'touchcancel'])
+    const { send } = start(root)
+    send('pointerdown', 5, 5)
+    send('pointercancel', 500, 500, { button: -1 }) // a cancel's point and button, per the spec
+    expect(seen).toEqual([
+      'pointercancel:a',
+      'pointercancel:group',
+      'pointercancel:root',
+    ])
+  })
+
+  test('a touch cancel is touchcancel too; the press is forgotten, so no tap after it', () => {
+    const { root, a } = scene()
+    const seen = record([a], ['pointercancel', 'touchcancel', 'pointertap'])
+    const { send } = start(root)
+    send('pointerdown', 5, 5, { pointerType: 'touch' })
+    send('pointercancel', 5, 5, { pointerType: 'touch', button: -1 })
+    send('pointerup', 5, 5, { pointerType: 'touch' })
+    expect(seen).toEqual(['pointercancel:a', 'touchcancel:a'])
+  })
+
+  test('a cancel with nothing pressed sends nothing (a pointer pressed elsewhere on the page)', () => {
+    const { root, a } = scene()
+    const seen = record([root, a], ['pointercancel'])
+    start(root).send('pointercancel', 5, 5, { button: -1 })
+    expect(seen).toEqual([])
+  })
+})
+
+describe('contextmenu', () => {
+  test('goes to what is under the pointer, and bubbles', () => {
+    const { root, group, b } = scene()
+    const seen = record([root, group, b], ['contextmenu'])
+    start(root).send('contextmenu', 15, 5, { button: 2 })
+    expect(seen).toEqual([
+      'contextmenu:b',
+      'contextmenu:group',
+      'contextmenu:root',
+    ])
+  })
+
+  test('preventDefault reaches the input’s own: the browser’s menu stays shut', () => {
+    const { root, a } = scene()
+    on(a, 'contextmenu', (event) => event.preventDefault(), {
+      signal: stop.signal,
+    })
+    let prevented = 0
+    start(root).send('contextmenu', 5, 5, {
+      button: 2,
+      preventDefault: () => prevented++,
+    })
+    expect(prevented).toBe(1)
+  })
+})
+
+describe('the DOM’s points and a pen’s angles', () => {
+  test('client, page, screen, movement and the angles come as the input has them', () => {
+    const { root, a } = scene()
+    const got: SceneEvent[] = []
+    on(a, 'pointerdown', (event) => void got.push(event), {
+      signal: stop.signal,
+    })
+    start(root).send('pointerdown', 5, 5, {
+      client: [105, 205],
+      page: [105, 1205],
+      screen: [1105, 1405],
+      movement: [3, -2],
+      altitudeAngle: 0.5,
+      azimuthAngle: 1.25,
+    })
+    const { global, client, page, screen, movement } = got[0]!
+    expect({ global, client, page, screen, movement }).toEqual({
+      global: [5, 5],
+      client: [105, 205],
+      page: [105, 1205],
+      screen: [1105, 1405],
+      movement: [3, -2],
+    })
+    expect([got[0]!.altitudeAngle, got[0]!.azimuthAngle]).toEqual([0.5, 1.25])
   })
 })
 

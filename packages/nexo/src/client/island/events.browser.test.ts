@@ -126,6 +126,53 @@ for (const [name, launch, skip] of glEngines) {
       expect(seen.at(-1)).toBe('pointerupoutside:red:mouse')
     })
 
+    test('a right click: contextmenu on the square, its preventDefault keeps the menu shut', async () => {
+      await call(page, 'start', {
+        css: [200, 100],
+        real: [200, 100],
+        ...SQUARES,
+      })
+      await page.mouse.click(40, 40, { button: 'right' })
+      expect(await log(page)).toContain('contextmenu:red:mouse')
+      expect(await call(page, 'menuPrevented')).toBe(true)
+    })
+
+    test('a cancel from the browser reaches what was pressed, and the release clicks nothing', async () => {
+      await call(page, 'start', {
+        css: [200, 100],
+        real: [200, 100],
+        ...SQUARES,
+      })
+      await page.mouse.move(40, 40)
+      await page.mouse.down()
+      await call(page, 'cancel', await call(page, 'lastPointerId'))
+      await page.mouse.up()
+      const seen = await log(page)
+      expect(seen).toContain('pointercancel:red:mouse')
+      expect(seen.some((e) => e.startsWith('pointertap'))).toBe(false)
+    })
+
+    test('client and page are the DOM’s: the page scrolled, page moves and client doesn’t', async () => {
+      await call(page, 'start', {
+        css: [200, 100],
+        real: [200, 100],
+        ...SQUARES,
+      })
+      await page.evaluate(() => {
+        document.querySelector('canvas')!.style.marginTop = '300px'
+        scrollTo(0, 250)
+      })
+      await page.mouse.click(40, 90) // the canvas's (40, 40)
+      const points = await page.evaluate(() =>
+        (window as any).eventsTest.points.splice(0),
+      )
+      await page.evaluate(() => {
+        document.querySelector('canvas')!.style.marginTop = ''
+        scrollTo(0, 0)
+      })
+      expect(points).toEqual([{ client: [40, 90], page: [40, 340] }])
+    })
+
     test('a wheel handler’s preventDefault keeps the page from scrolling', async () => {
       await call(page, 'start', {
         css: [200, 100],

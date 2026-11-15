@@ -4,8 +4,8 @@ import type { PointerInput } from './events'
  * Reads a canvas's pointer and wheel input as plain data until `signal`
  * aborts, where Pixi's EventSystem listens: presses, entering and leaving
  * on the canvas; moves on the whole document, so a drag goes on off the
- * canvas; releases on the whole window, one off the canvas being
- * `pointerupoutside`. While it reads, the canvas takes touches itself
+ * canvas; releases and cancels on the whole window, one off the canvas
+ * being `pointerupoutside`; the context menu on the canvas. While it reads, the canvas takes touches itself
  * (`touch-action: none`) instead of scrolling the page; its own
  * `touch-action` and cursor come back when it stops.
  */
@@ -17,12 +17,14 @@ export function canvasInputs(
   if (signal.aborted) return
   const page = canvas.ownerDocument
   const options = { capture: true, signal }
-  const read = (event: PointerEvent) =>
+  const read = (event: MouseEvent) =>
     take(inputOf(canvas, event, event.type as PointerInput['type']))
   page.addEventListener('pointermove', read, options)
   canvas.addEventListener('pointerdown', read, options)
   canvas.addEventListener('pointerover', read, options)
   canvas.addEventListener('pointerleave', read, options)
+  canvas.addEventListener('contextmenu', read, options) // a PointerEvent in Chrome, a MouseEvent elsewhere
+  page.defaultView!.addEventListener('pointercancel', read, options) // where Pixi's is commented out (its issue #9538)
   page.defaultView!.addEventListener(
     'pointerup',
     (event) => {
@@ -53,7 +55,10 @@ function inputOf(
   type: PointerInput['type'],
 ): PointerInput {
   const box = canvas.getBoundingClientRect()
-  const pointer = event as Partial<PointerEvent>
+  const pointer = event as Partial<PointerEvent> & {
+    readonly altitudeAngle?: number
+    readonly azimuthAngle?: number
+  }
   const wheel = event as Partial<WheelEvent>
   return {
     type,
@@ -61,6 +66,10 @@ function inputOf(
     y: event.clientY - box.top,
     canvasWidth: box.width,
     canvasHeight: box.height,
+    client: [event.clientX, event.clientY],
+    page: [event.pageX, event.pageY],
+    screen: [event.screenX, event.screenY],
+    movement: [event.movementX ?? 0, event.movementY ?? 0],
     pointerId: pointer.pointerId ?? 1,
     pointerType: pointer.pointerType ?? 'mouse',
     isPrimary: pointer.isPrimary ?? true,
@@ -71,6 +80,8 @@ function inputOf(
     tiltX: pointer.tiltX ?? 0,
     tiltY: pointer.tiltY ?? 0,
     twist: pointer.twist ?? 0,
+    altitudeAngle: pointer.altitudeAngle ?? Math.PI / 2, // the spec's defaults: upright, at 0
+    azimuthAngle: pointer.azimuthAngle ?? 0,
     width: pointer.width ?? 1,
     height: pointer.height ?? 1,
     altKey: event.altKey,

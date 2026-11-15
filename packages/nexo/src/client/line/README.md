@@ -125,15 +125,15 @@ on(stage, 'pointerdown', (event) => console.log(event.target), { signal })
 events(canvas, stage, { signal, view: mapPosition(view), hitTest })
 ```
 
-- Pixi's names and rules: `pointerdown`, `pointerup`, `pointerupoutside`, `pointermove`, `pointerover`, `pointerout`, `pointerenter`, `pointerleave`, `pointertap`, their `mouse*`, `right*` and `touch*` twins, `click`, `tap`, `wheel`, and the global moves (`globalpointermove`, `globalmousemove`, `globaltouchmove`) that every target gets wherever the pointer is.
+- Pixi's names and rules: `pointerdown`, `pointerup`, `pointerupoutside`, `pointermove`, `pointerover`, `pointerout`, `pointerenter`, `pointerleave`, `pointertap`, their `mouse*`, `right*` and `touch*` twins, `click`, `tap`, `contextmenu`, `wheel`, the cancels (`pointercancel`, `touchcancel`), and the global moves (`globalpointermove`, `globalmousemove`, `globaltouchmove`) that every target gets wherever the pointer is.
 - `eventMode` is Pixi's: `none` ignores events for the node and everything in it; `passive` (the default) gets none itself, and its children still can; `auto` is hit-tested only under a `static` or `dynamic` parent; `static` gets them; `dynamic` gets them too, and also gets moves while the pointer stands still and the scene moves under it (every 10 sixtieths of a second, as Pixi's ticker).
 - `on(node, type, handler, { signal, capture })` puts `handler` in the node's `listeners` until `signal` aborts. There is no `off`: the signal takes it out, and `listeners` shows what is there. You may also write `listeners` yourself.
 - An event travels as in the DOM: capture from the root down to the target (`capture: true`, kept under `pointertapcapture`), then the target, then bubbling back up. `stopPropagation()` ends it after this node; `stopImmediatePropagation()` skips this node's other handlers too. `enter` and `leave` don't travel: each node entered or left gets its own.
-- A `SceneEvent` is plain data with Pixi's `FederatedPointerEvent` and `FederatedWheelEvent` fields: `target`, `currentTarget`, `eventPhase`, `path`, `global` (scene pixels), the pointer's data, `detail` (clicks in a row), the wheel's deltas, and `getLocalPosition(node)`.
+- A `SceneEvent` is plain data with Pixi's `FederatedPointerEvent` and `FederatedWheelEvent` fields: `target`, `currentTarget`, `eventPhase`, `path`, `global` (scene pixels), the DOM's `client`, `page`, `screen` and `movement` (CSS pixels), the pointer's data (a pen's `altitudeAngle` and `azimuthAngle` too), `detail` (clicks in a row), the wheel's deltas, and `getLocalPosition(node)`.
 - `hitArea` is tested instead of a node's own shape; a point outside it reaches neither the node nor anything in it. Masks count: a point a mask hides hits nothing under it. Siblings are tested topmost first, by `zIndex`.
 - `cursor` shows while a mouse or pen is over the node: the canvas's `style.cursor` is set, and given back when the signal aborts.
 - The hit test is the module's, as a value (`HitTest`: `fromPointer`, `toLocal`, `contains`, `toPoint`): island's tests a point, a 3D module would test a ray. line walks the tree; the module says where a node is and what its shape covers. `view` maps a point of the canvas to the scene (island's `mapPosition(renderer)`).
-- Input is read where Pixi's EventSystem reads it: presses, entering and leaving on the canvas, moves on the whole document (a drag goes on off the canvas), releases on the whole window (one off the canvas is `pointerupoutside`). While `events` runs, the canvas takes touches itself (`touch-action: none`) instead of scrolling the page.
+- Input is read where Pixi's EventSystem reads it: presses, entering and leaving on the canvas, moves on the whole document (a drag goes on off the canvas), releases and cancels on the whole window (one off the canvas is `pointerupoutside`), the context menu on the canvas. While `events` runs, the canvas takes touches itself (`touch-action: none`) instead of scrolling the page.
 - A handler that throws is reported (`reportError`), and the next one still runs.
 
 ## In a worker
@@ -160,8 +160,8 @@ The messages are `{ type: 'line:pointer', input }` and `{ type: 'line:cursor', c
 
 ## Known limits
 
-- **Differences from Pixi's events:** `pointerenter` goes only to the nodes newly entered, as in the DOM; every release forgets the press, wherever it lands; inverse masks and whole mask groups count in the hit test; each dispatch makes a fresh event; `wheel` isn't passive, so `preventDefault()` stops the page scrolling; with no node's `cursor`, the canvas's own CSS cursor shows; a throwing handler is reported and the next one still runs.
-- **Not included:** `contextmenu`, `pointercancel` and `touchcancel`, and the events' `client`, `page` and `movement` fields.
+- **Differences from Pixi's events:** `pointerenter` goes only to the nodes newly entered, as in the DOM; every release forgets the press, wherever it lands; inverse masks and whole mask groups count in the hit test; each dispatch makes a fresh event; `wheel` isn't passive, so `preventDefault()` stops the page scrolling; with no node's `cursor`, the canvas's own CSS cursor shows; a throwing handler is reported and the next one still runs; `pointercancel` and `touchcancel` are sent (Pixi leaves them out, its issue #9538), to what was pressed, and the press is forgotten; `screen` is the DOM's, the point on the monitor (Pixi's is a copy of `global`); `altitudeAngle` and `azimuthAngle` hold the pen's angles (Pixi declares them and never fills them).
+- **Not included:** Pixi's `offset` (its docs: not supported; `getLocalPosition(event.target)` gives the point in the target's space) and `layer` (never filled in Pixi, not a standard).
 
 ## Why it works this way
 
