@@ -4,7 +4,7 @@ import { pointOf } from './point'
 
 /** A blur along a direction, as pixi-filters' `MotionBlurFilter`: change any field whenever you like. */
 export interface MotionBlurFilter extends Filter {
-  /** How far and which way the node moves, `[x, y]` in the filter's pixels, y down: `[0, 0]` (no blur) by default. */
+  /** How far and which way the node moves, `[x, y]` in scene pixels, y down: `[0, 0]` (no blur) by default. */
   velocity: [number, number]
   /** Samples along the way: more is smoother and slower. 5 by default; an odd number is best. */
   kernelSize: number

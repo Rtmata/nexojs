@@ -4,11 +4,11 @@ import { pointOf } from './point'
 
 /** A miniature's blur, sharp along a line, as pixi-filters' `TiltShiftFilter`: change any field whenever you like. */
 export interface TiltShiftFilter extends Filter {
-  /** How strong the blur is, in the filter's pixels: 100 by default. */
+  /** How strong the blur is, in scene pixels: 100 by default. */
   blur: number
-  /** How far from the line the blur reaches full strength, in the filter's pixels: 600 by default. */
+  /** How far from the line the blur reaches full strength, in scene pixels: 600 by default. */
   gradientBlur: number
-  /** Where the sharp line starts, `[x, y]` in the filter's pixels from the top-left: `[0, 300]` by default. */
+  /** Where the sharp line starts, `[x, y]` in scene pixels from the top-left: `[0, 300]` by default. */
   start: [number, number]
   /** Where the sharp line ends: `[800, 300]` by default. */
   end: [number, number]

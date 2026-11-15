@@ -4,7 +4,7 @@ import { pointOf } from './point'
 
 /** Red, green and blue read from different places, as pixi-filters' `RGBSplitFilter`: change any field whenever you like. */
 export interface RgbSplitFilter extends Filter {
-  /** Where red is read from, `[x, y]` in the filter's pixels, y down: `[-10, 0]` by default. */
+  /** Where red is read from, `[x, y]` in scene pixels, y down: `[-10, 0]` by default. */
   red: [number, number]
   /** Where green is read from: `[0, 10]` by default. */
   green: [number, number]

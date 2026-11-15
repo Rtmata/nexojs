@@ -4,17 +4,17 @@ import { pointOf } from './point'
 
 /** A ring rippling out from a point, as pixi-filters' `ShockwaveFilter`: change any field whenever you like. */
 export interface ShockwaveFilter extends Filter {
-  /** Where the ring starts, `[x, y]` in the filter's pixels from the top-left: `[0, 0]` by default. */
+  /** Where the ring starts, `[x, y]` in scene pixels from the top-left: `[0, 0]` by default. */
   center: [number, number]
-  /** How fast the ring grows, in the filter's pixels per unit of `time`: 500 by default. */
+  /** How fast the ring grows, in scene pixels per unit of `time`: 500 by default. */
   speed: number
   /** How far the ring pushes the pixels: 30 by default. */
   amplitude: number
-  /** How wide the ring is, in the filter's pixels: 160 by default. */
+  /** How wide the ring is, in scene pixels: 160 by default. */
   wavelength: number
   /** How bright the ring is: 1 (as the picture) by default. */
   brightness: number
-  /** How far the ring goes before it is gone, in the filter's pixels; below 0 (`-1`, the default) is forever. */
+  /** How far the ring goes before it is gone, in scene pixels; below 0 (`-1`, the default) is forever. */
   radius: number
   /** How long the ring has grown, in seconds at `speed` pixels per second: advance it to move the ring. 0 by default. */
   time: number

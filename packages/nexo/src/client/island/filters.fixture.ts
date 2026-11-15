@@ -1,7 +1,14 @@
 /** island's filters drawn with cable, pixels read back (y from the top). */
 import * as cable from '../cable/index'
 import { clear, framebuffer, texture } from '../cable/index'
-import { alpha, filter, passthrough } from '../glass/index'
+import {
+  alpha,
+  blur,
+  dropShadow,
+  filter,
+  outline,
+  passthrough,
+} from '../glass/index'
 import { add } from '../line/index'
 import {
   draw,
@@ -199,6 +206,54 @@ const red = (gpu: any, fields = {}) =>
     const inside = pixel(gpu.gl, 10, 9) // a target's rows run bottom up: row 9 from the top is 10 from the bottom
     gpu.gl.bindFramebuffer(gpu.gl.FRAMEBUFFER, null)
     return inside
+  },
+  /**
+   * A white 10 × 10 square at (15, 5) of a 40 × 20 scene, through
+   * `kind` (an outline 4 thick, a shadow alone 6 to the right, a blur
+   * of 4 across), drawn at `resolution` real pixels per scene pixel with the
+   * filter at `filterResolution`: the alpha of every real pixel of the
+   * row through the square's middle, to measure in scene pixels.
+   */
+  spread({
+    kind,
+    resolution,
+    filterResolution = 'inherit',
+  }: {
+    kind: 'outline' | 'shadow' | 'blur'
+    resolution: number
+    filterResolution?: number | 'inherit'
+  }) {
+    const [width, height] = [40 * resolution, 20 * resolution]
+    const canvas = document.createElement('canvas')
+    Object.assign(canvas, { width, height })
+    const gpu = cable.cable(canvas, { signal: life.signal, antialias: false })
+    clear(gpu, [0, 0, 0, 0])
+    const view = renderer(gpu, { ...life, backend: cable, resolution })
+    const settings = { resolution: filterResolution }
+    const filters = {
+      outline: () => outline({ thickness: 4, color: 0xffffff, ...settings }),
+      shadow: () =>
+        dropShadow({
+          offset: [6, 0],
+          alpha: 1,
+          blur: 0,
+          shadowOnly: true,
+          ...settings,
+        }),
+      blur: () => blur({ strength: 4, strengthY: 0, ...settings }),
+    }
+    const square = sprite(solid(gpu, [255, 255, 255, 255]), {
+      x: 15,
+      y: 5,
+      width: 10,
+      height: 10,
+      filters: [filters[kind]()],
+    })
+    draw(view, square)
+    const row = new Uint8Array(width * 4)
+    const y = height - 1 - Math.floor(10 * resolution) // the middle row, counted from the bottom as WebGL reads
+    gpu.gl.readPixels(0, y, width, 1, gpu.gl.RGBA, gpu.gl.UNSIGNED_BYTE, row)
+    return [...row.filter((_, i) => i % 4 === 3)]
   },
   /** For a person to look at: plain, inverted, shifted into padding, flattened by alpha. */
   picture() {

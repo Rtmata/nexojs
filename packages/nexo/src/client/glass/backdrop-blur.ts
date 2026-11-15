@@ -4,7 +4,7 @@ import { filterBase, type FilterOptions } from './filter'
 
 /** Frosted glass, as pixi-filters' `BackdropBlurFilter`: change any field whenever you like. */
 export interface BackdropBlurFilter extends Filter {
-  /** How far what is behind spreads, in the filter's pixels, both ways: 8 by default. */
+  /** How far what is behind spreads, in scene pixels, both ways: 8 by default. */
   strength: number
   /** The horizontal strength; `null` takes `strength`. */
   strengthX: number | null

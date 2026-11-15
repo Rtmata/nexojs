@@ -6,7 +6,7 @@ import { rgb } from '../color/css'
 
 /** A soft shadow, as pixi-filters' `DropShadowFilter`: change any field whenever you like. */
 export interface DropShadowFilter extends Filter {
-  /** Where the shadow falls from the node, `[x, y]` in the filter's pixels, y down: `[4, 4]` by default. */
+  /** Where the shadow falls from the node, `[x, y]` in scene pixels, y down: `[4, 4]` by default. */
   offset: [number, number]
   /** The shadow's colour: any `ColorSource` (opaque: its alpha goes in `alpha`). Black (0) by default. */
   color: ColorSource

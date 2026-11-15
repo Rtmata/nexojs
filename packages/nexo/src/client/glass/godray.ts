@@ -12,7 +12,7 @@ export interface GodrayFilter extends Filter {
   lacunarity: number
   /** Parallel rays along `angle` (true, the default), or rays from `center`. */
   parallel: boolean
-  /** Where the rays come from when not parallel, `[x, y]` in the filter's pixels from its top left: `[0, 0]` by default. */
+  /** Where the rays come from when not parallel, `[x, y]` in scene pixels from its top left: `[0, 0]` by default. */
   center: [number, number]
   /** Where the rays are in their drift: advance it to move them. 0 by default. */
   time: number

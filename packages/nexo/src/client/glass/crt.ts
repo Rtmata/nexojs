@@ -13,7 +13,7 @@ export interface CrtFilter extends Filter {
   verticalLine: boolean
   /** How strong the grain is, 0 to 1: 0 (none) by default. */
   noise: number
-  /** How big each grain is, in the filter's pixels: 1 by default. */
+  /** How big each grain is, in scene pixels: 1 by default. */
   noiseSize: number
   /** The vignette's size: smaller is a smaller dark edge. 0.3 by default; 0 draws none. */
   vignetting: number

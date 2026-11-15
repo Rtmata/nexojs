@@ -4,7 +4,7 @@ import { shown } from './point'
 
 /** A Gaussian blur, as Pixi's `BlurFilter`: change any field whenever you like. */
 export interface BlurFilter extends Filter {
-  /** How far it spreads, in the filter's pixels, both ways: 8 by default. */
+  /** How far it spreads, in scene pixels, both ways: 8 by default. */
   strength: number
   /** The horizontal strength; `null` takes `strength`. */
   strengthX: number | null

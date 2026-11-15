@@ -5,7 +5,7 @@ import { pairOf } from './point'
 
 /** A soft glow from the node's own light, as pixi-filters' `BloomFilter`: change any field whenever you like. */
 export interface BloomFilter extends Filter {
-  /** How far the blur spreads, `[x, y]` in the filter's pixels (a number is both): `[2, 2]` by default. */
+  /** How far the blur spreads, `[x, y]` in scene pixels (a number is both): `[2, 2]` by default. */
   strength: number | [number, number]
   /** The blur's passes each way: more is smoother and slower. 4 by default. */
   quality: number

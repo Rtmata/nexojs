@@ -4,7 +4,7 @@ import { filterBase, type FilterOptions } from './filter'
 
 /** The picture drawn as text characters, as pixi-filters' `AsciiFilter`: change any field whenever you like. */
 export interface AsciiFilter extends Filter {
-  /** Each character's cell, in the filter's pixels: 8 by default. */
+  /** Each character's cell, in scene pixels: 8 by default. */
   size: number
   /** The characters' colour with `replaceColor`, any `ColorSource`: white by default. */
   color: ColorSource

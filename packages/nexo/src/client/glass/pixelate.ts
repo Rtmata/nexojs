@@ -4,7 +4,7 @@ import { pairOf } from './point'
 
 /** The node in big square pixels, as pixi-filters' `PixelateFilter`: change `size` whenever you like. */
 export interface PixelateFilter extends Filter {
-  /** Each big pixel's `[width, height]`, in the filter's pixels (a number is both): 10 each by default. */
+  /** Each big pixel's `[width, height]`, in scene pixels (a number is both): 10 each by default. */
   size: number | [number, number]
 }
 

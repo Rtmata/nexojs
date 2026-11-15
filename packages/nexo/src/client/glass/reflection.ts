@@ -8,9 +8,9 @@ export interface ReflectionFilter extends Filter {
   mirror: boolean
   /** Where the water starts, 0 (top) to 1 (bottom) of the filtered area: 0.5 by default. */
   boundary: number
-  /** How far the waves sway, `[at the boundary, at the bottom]`, in the filter's pixels: `[0, 20]` by default. */
+  /** How far the waves sway, `[at the boundary, at the bottom]`, in scene pixels: `[0, 20]` by default. */
   amplitude: [number, number]
-  /** How long the waves are, `[at the boundary, at the bottom]`, in the filter's pixels: `[30, 100]` by default. */
+  /** How long the waves are, `[at the boundary, at the bottom]`, in scene pixels: `[30, 100]` by default. */
   waveLength: [number, number]
   /** How opaque the water is, `[at the boundary, at the bottom]`: `[1, 1]` by default. */
   alpha: [number, number]

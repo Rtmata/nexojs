@@ -14,6 +14,8 @@ export interface ApplyFiltersOptions {
   readonly pool: Pool
   /** The part of `input` used, from its corner: all of it by default. */
   readonly area?: Size
+  /** Real pixels per unit of the sizes the passes get (see `pass`): 1 by default. */
+  readonly resolution?: number
 }
 
 /**
@@ -42,7 +44,8 @@ export function applyFilters(
       const target = step === last ? options.target : borrow(options.pool, area)
       clear(gpu, [0, 0, 0, 0], { target })
       const textures = { input: source.texture, filterInput: received.texture }
-      pass(gpu, { ...step, ...textures, target, area })
+      const { resolution } = options
+      pass(gpu, { ...step, ...textures, target, area, resolution })
       if (source !== options.input && source !== received)
         giveBack(options.pool, source)
       source = target

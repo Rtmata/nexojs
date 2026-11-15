@@ -217,8 +217,9 @@ function throughFilters(
 ): Target {
   const [backend, pool] = [view.backend, poolOf(view)]
   const result = backend.borrow(pool, job.size)
+  const resolution = view.resolution * job.scale // real pixels per scene pixel where the filters work: their distances stay scene pixels
   const options = { input: content, target: result, pool, area: job.size }
-  backend.applyFilters(view.gpu, plans, options)
+  backend.applyFilters(view.gpu, plans, { ...options, resolution })
   backend.giveBack(pool, content)
   return result
 }

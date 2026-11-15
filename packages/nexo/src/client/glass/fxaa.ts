@@ -29,10 +29,14 @@ function make(): FilterPlan {
  * (`uInputSize`, `uOutputFrame`, `uOutputTexture` for v7's `inputSize`,
  * `outputFrame` and projection): the neighbours' coordinates worked out
  * once per corner, not per pixel. The diagonals are read either way up
- * alike, so the bottom-up rows need no flip.
+ * alike, so the bottom-up rows need no flip. Its neighbours are the
+ * texture's own pixels, so it counts in real pixels (`uInputPixel`), not
+ * in scene pixels as Pixi's: at a resolution of 2 it still reads the
+ * texel next door.
  */
 const FXAA_VERTEX = `in vec2 aPosition;
 uniform vec4 uInputSize;
+uniform vec4 uInputPixel;
 uniform vec4 uOutputFrame;
 uniform vec4 uOutputTexture;
 out vec2 v_rgbNW;
@@ -46,8 +50,8 @@ void main(void) {
   position.x = position.x * (2.0 / uOutputTexture.x) - 1.0;
   position.y = position.y * (2.0 * uOutputTexture.z / uOutputTexture.y) - uOutputTexture.z;
   gl_Position = vec4(position, 0.0, 1.0);
-  vFragCoord = aPosition * uOutputFrame.zw;
-  vec2 inverseVP = uInputSize.zw;
+  vFragCoord = aPosition * (uOutputFrame.zw * uInputSize.zw) * uInputPixel.xy;
+  vec2 inverseVP = uInputPixel.zw;
   v_rgbNW = (vFragCoord + vec2(-1.0, -1.0)) * inverseVP;
   v_rgbNE = (vFragCoord + vec2(1.0, -1.0)) * inverseVP;
   v_rgbSW = (vFragCoord + vec2(-1.0, 1.0)) * inverseVP;
@@ -63,7 +67,7 @@ in vec2 v_rgbSE;
 in vec2 v_rgbM;
 in vec2 vFragCoord;
 uniform sampler2D uTexture;
-uniform highp vec4 uInputSize;
+uniform highp vec4 uInputPixel;
 out vec4 finalColor;
 #define FXAA_REDUCE_MIN (1.0 / 128.0)
 #define FXAA_REDUCE_MUL (1.0 / 8.0)
@@ -104,5 +108,5 @@ vec4 fxaa(sampler2D tex, vec2 fragCoord, vec2 inverseVP) {
   return color;
 }
 void main() {
-  finalColor = fxaa(uTexture, vFragCoord, uInputSize.zw);
+  finalColor = fxaa(uTexture, vFragCoord, uInputPixel.zw);
 }`

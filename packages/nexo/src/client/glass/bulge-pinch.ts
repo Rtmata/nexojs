@@ -6,7 +6,7 @@ import { pairOf } from './point'
 export interface BulgePinchFilter extends Filter {
   /** The circle's centre, `[x, y]` from 0 to 1 over the filtered area, from its top left (a number is both): the middle by default. */
   center: number | [number, number]
-  /** The circle's radius, in the filter's pixels: 100 by default. */
+  /** The circle's radius, in scene pixels: 100 by default. */
   radius: number
   /** -1 (a strong pinch) to 1 (a strong bulge); 0 changes nothing. 1 by default. */
   strength: number

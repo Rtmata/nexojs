@@ -36,6 +36,12 @@ export interface PassOptions {
    * default.
    */
   readonly area?: Size
+  /**
+   * Real pixels of `input` and `target` per unit of the sizes the shader
+   * gets: 1 by default. A filter drawn at 2 real pixels per scene pixel
+   * passes 2, and its shader measures every distance in scene pixels.
+   */
+  readonly resolution?: number
   readonly uniforms?: Readonly<Record<string, UniformValue>>
   readonly samplers?: Readonly<Record<string, Texture>>
 }
@@ -43,10 +49,13 @@ export interface PassOptions {
 /**
  * One post-processing pass: `area` of `input` drawn through `fragment`
  * into the same corner of `target`. The shader gets Pixi's uniforms:
- * `uInputSize` and `uInputPixel` (`[width, height, 1 / width,
- * 1 / height]` of the whole input), `uInputClamp` (the last texture
- * coordinates inside `area`, to read no further), `uOutputFrame` and
- * `uOutputTexture`. It reads `input` as `uTexture` and `filterInput` as
+ * `uInputSize` (`[width, height, 1 / width, 1 / height]` of the whole
+ * input, in units of `resolution` real pixels), `uOutputFrame` (`area`)
+ * and `uOutputTexture` (`target`'s size) in the same units, so a
+ * distance in the shader is in those units at any resolution, as Pixi's
+ * points; `uInputPixel` (the input's size in real pixels, for maths on
+ * single texels) and `uInputClamp` (the last texture coordinates inside
+ * `area`, half a real pixel in, to read no further). It reads `input` as `uTexture` and `filterInput` as
  * `uFilterInput`, each only when the shader declares it. Each fragment
  * is compiled once per context.
  *
@@ -75,15 +84,17 @@ function standard(
   return Object.fromEntries(had)
 }
 
+/** Sizes in units of `resolution` real pixels, but `uInputPixel` and `uInputClamp`, in real ones. */
 function pixiUniforms(options: PassOptions, out: Size) {
   const { width: w, height: h } = options.input
   const { width: aw, height: ah } = options.area ?? options.input
+  const k = options.resolution ?? 1
   return {
-    uInputSize: [w, h, 1 / w, 1 / h],
+    uInputSize: [w / k, h / k, k / w, k / h],
     uInputPixel: [w, h, 1 / w, 1 / h],
     uInputClamp: [0.5 / w, 0.5 / h, (aw - 0.5) / w, (ah - 0.5) / h],
-    uOutputFrame: [0, 0, aw, ah],
-    uOutputTexture: [out.width, out.height, 1, 0],
+    uOutputFrame: [0, 0, aw / k, ah / k],
+    uOutputTexture: [out.width / k, out.height / k, 1, 0],
   }
 }
 

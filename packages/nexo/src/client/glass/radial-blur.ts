@@ -6,11 +6,11 @@ import { pointOf } from './point'
 export interface RadialBlurFilter extends Filter {
   /** How far around each pixel is smeared, in radians: 0 (no blur) by default. pixi-filters takes degrees: wrap a ported number in `radians()`. */
   angle: number
-  /** The point it turns around, `[x, y]` in the filter's pixels from the top-left: `[0, 0]` by default. */
+  /** The point it turns around, `[x, y]` in scene pixels from the top-left: `[0, 0]` by default. */
   center: [number, number]
   /** How many reads along the turn: an odd number, 3 or more. 5 by default. */
   kernelSize: number
-  /** How far from `center` the blur reaches, in the filter's pixels; below 0 (`-1`, the default) is everywhere. */
+  /** How far from `center` the blur reaches, in scene pixels; below 0 (`-1`, the default) is everywhere. */
   radius: number
 }
 

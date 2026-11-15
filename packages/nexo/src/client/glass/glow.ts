@@ -4,7 +4,7 @@ import { rgb } from '../color/css'
 
 /** A glow around the node's edges, as pixi-filters' `GlowFilter`: change any field whenever you like. */
 export interface GlowFilter extends Filter {
-  /** How far the glow reaches, in the filter's pixels (whole ones): 10 by default. */
+  /** How far the glow reaches, in scene pixels (whole ones): 10 by default. */
   distance: number
   /** How strong the glow is outside the node: 4 by default. */
   outerStrength: number

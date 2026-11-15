@@ -4,11 +4,11 @@ import { pointOf } from './point'
 
 /** A swirl around a point, as pixi-filters' `TwistFilter`: change any field whenever you like. */
 export interface TwistFilter extends Filter {
-  /** How far the swirl reaches from `offset`, in the filter's pixels: 200 by default. */
+  /** How far the swirl reaches from `offset`, in scene pixels: 200 by default. */
   radius: number
   /** How much the middle turns, in radians: 4 by default; 0 turns nothing. */
   angle: number
-  /** The swirl's middle, `[x, y]` in the filter's pixels from the top-left: `[0, 0]` by default. */
+  /** The swirl's middle, `[x, y]` in scene pixels from the top-left: `[0, 0]` by default. */
   offset: [number, number]
   /** Room around the node for the swirl, in scene pixels: 20 by default, as Pixi's. */
   padding: number

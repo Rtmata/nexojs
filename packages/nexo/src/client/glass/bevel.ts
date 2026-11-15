@@ -6,7 +6,7 @@ import { filterBase, type FilterOptions } from './filter'
 export interface BevelFilter extends Filter {
   /** Where the light comes from, in radians: π / 4 (45°) by default, from the top left. pixi-filters takes degrees: wrap a ported number in `radians()`. */
   rotation: number
-  /** How wide the edge is, in the filter's pixels: 2 by default. */
+  /** How wide the edge is, in scene pixels: 2 by default. */
   thickness: number
   /** The lit edge's colour, any `ColorSource`: white by default. */
   lightColor: ColorSource

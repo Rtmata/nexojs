@@ -10,7 +10,7 @@ export type GlitchFillMode =
 export interface GlitchFilter extends Filter {
   /** How many slices, a whole number from 1: 5 by default. After changing it, call `refreshGlitch` for sizes and offsets of the new count; a draw before that throws. */
   slices: number
-  /** How far a slice can move, in the filter's pixels: 100 by default. */
+  /** How far a slice can move, in scene pixels: 100 by default. */
   offset: number
   /** Which way the slices move, in radians: 0 (sideways) by default; `radians(90)` moves them up and down. pixi-filters takes degrees: wrap a ported number in `radians()`. */
   direction: number
@@ -20,7 +20,7 @@ export interface GlitchFilter extends Filter {
   average: boolean
   /** Changes the colour channels' shift a little: 0 by default. */
   seed: number
-  /** The red channel moved, `[x, y]` in the filter's pixels: `[0, 0]` by default. */
+  /** The red channel moved, `[x, y]` in scene pixels: `[0, 0]` by default. */
   red: [number, number]
   /** The green channel moved: `[0, 0]` by default. */
   green: [number, number]

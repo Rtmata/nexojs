@@ -69,7 +69,11 @@ export interface QuadBackend<
   ): void
   /** The size of `target`, or of the surface, in real pixels. */
   targetSize(gpu: Gpu, target?: Target): { width: number; height: number }
-  /** Every pass of every filter's plan from `input` into `target`. */
+  /**
+   * Every pass of every filter's plan from `input` into `target`;
+   * `resolution`: real pixels of `input` per scene pixel, so the passes
+   * measure their distances in scene pixels.
+   */
   applyFilters(
     gpu: Gpu,
     plans: readonly FilterPlan<Picture>[],
@@ -78,6 +82,7 @@ export interface QuadBackend<
       target: Target
       pool: any
       area: { width: number; height: number }
+      resolution: number
     },
   ): void
   /**

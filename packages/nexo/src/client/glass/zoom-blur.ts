@@ -6,11 +6,11 @@ import { pointOf } from './point'
 export interface ZoomBlurFilter extends Filter {
   /** How far each pixel is smeared towards `center`, as a part of the way there: 0.1 by default. */
   strength: number
-  /** The point the blur rushes from, `[x, y]` in the filter's pixels from the top-left: `[0, 0]` by default. */
+  /** The point the blur rushes from, `[x, y]` in scene pixels from the top-left: `[0, 0]` by default. */
   center: [number, number]
-  /** Around `center`, a circle this wide (in the filter's pixels) stays sharp: 0 by default. */
+  /** Around `center`, a circle this wide (in scene pixels) stays sharp: 0 by default. */
   innerRadius: number
-  /** How far from `center` the blur reaches, in the filter's pixels; below 0 (`-1`, the default) is everywhere. */
+  /** How far from `center` the blur reaches, in scene pixels; below 0 (`-1`, the default) is everywhere. */
   radius: number
   /** Reads per pixel at most: 32 by default. A constant of the shader: a new value is a new shader. */
   maxKernelSize: number

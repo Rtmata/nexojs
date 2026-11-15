@@ -16,6 +16,8 @@ const play = (page: Page, name: string, arg?: unknown) =>
 
 const near = (value: number, expected: number) =>
   Math.abs(value - expected) <= 3
+const near1 = (value: number, expected: number) =>
+  Math.abs(value - expected) <= 1 // a scene pixel either way: a filter at half resolution draws in steps of two
 const [CYAN, BLACK, RED] = [
   [0, 255, 255, 255],
   [0, 0, 0, 255],
@@ -124,6 +126,46 @@ for (const [name, launch, skip] of glEngines) {
 
     test('filters work while drawing into a framebuffer', async () => {
       expect(await play(page, 'inTarget')).toEqual(CYAN)
+    })
+
+    test("a filter measures its distances in scene pixels at any resolution, its own or the renderer's", async () => {
+      const cases = [
+        { resolution: 1 },
+        { resolution: 2 },
+        { resolution: 1, filterResolution: 0.5 },
+        { resolution: 2, filterResolution: 0.5 },
+      ]
+      let blurAt1: { total: number; start: number; end: number } | undefined
+      for (const at of cases) {
+        const k = at.resolution
+        const row = (kind: string) => play(page, 'spread', { kind, ...at })
+        // the outline 4 thick: from 11 to 29, the square's 15 to 25 grown by 4
+        const outlined: number[] = await row('outline')
+        const lined = outlined.flatMap((a, i) => (a > 127 ? [i] : []))
+        const [left, right] = [lined[0]! / k, (lined.at(-1)! + 1) / k]
+        expect([at, near1(left, 11), near1(right, 29)]).toEqual([
+          at,
+          true,
+          true,
+        ])
+        // the shadow alone, 6 to the right: from 21 to 31
+        const shadowed: number[] = await row('shadow')
+        const dark = shadowed.flatMap((a, i) => (a > 127 ? [i] : []))
+        const [from, to] = [dark[0]! / k, (dark.at(-1)! + 1) / k]
+        expect([at, near1(from, 21), near1(to, 31)]).toEqual([at, true, true])
+        // a blur of 4 across spreads as far, and as much, as at resolution 1
+        const blurred: number[] = await row('blur')
+        const total = blurred.reduce((sum, a) => sum + a / 255, 0) / k
+        const reach = blurred.flatMap((a, i) => (a > 12 ? [i] : []))
+        const [start, end] = [reach[0]! / k, (reach.at(-1)! + 1) / k]
+        blurAt1 ??= { total, start, end }
+        const same = [
+          Math.abs(total - blurAt1.total) < 0.5,
+          near1(start, blurAt1.start),
+          near1(end, blurAt1.end),
+        ]
+        expect([at, ...same]).toEqual([at, true, true, true])
+      }
     })
 
     test('the filters picture draws', async () => {

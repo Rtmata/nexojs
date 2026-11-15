@@ -4,7 +4,7 @@ import { filterBase, type FilterOptions } from './filter'
 
 /** A line around the node's shape, as pixi-filters' `OutlineFilter`: change any field whenever you like. */
 export interface OutlineFilter extends Filter {
-  /** How thick the line is, in the filter's pixels: 1 by default. It is the padding too, as Pixi's. */
+  /** How thick the line is, in scene pixels: 1 by default. It is the padding too, as Pixi's. */
   thickness: number
   /** The line's colour, any `ColorSource`: black (`0x000000`) by default. */
   color: ColorSource
@@ -67,7 +67,7 @@ function make(edge: OutlineFilter): FilterPlan {
 /**
  * pixi-filters' outline fragment. Pixi divides the thickness by the
  * input's size on every draw; here the shader does it with `uInputSize`,
- * so the thickness is in the filter's pixels. A circle reads the same
+ * so the thickness is in scene pixels. A circle reads the same
  * either way up: no flip.
  */
 const OUTLINE = (angleStep: string) => `in vec2 vTextureCoord;

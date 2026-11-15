@@ -7,13 +7,13 @@ export interface OldFilmFilter extends Filter {
   sepia: number
   /** How strong the grain is, 0 to 1: 0.3 by default. */
   noise: number
-  /** How big each grain is, in the filter's pixels: 1 by default. */
+  /** How big each grain is, in scene pixels: 1 by default. */
   noiseSize: number
   /** How often scratches show, and how light (above 0) or dark (below): 0.5 by default; 0 draws none. */
   scratch: number
   /** How many scratches: 0.3 by default. They show only while `seed` is below it. */
   scratchDensity: number
-  /** How wide the scratches are, in the filter's pixels: 1 by default. */
+  /** How wide the scratches are, in scene pixels: 1 by default. */
   scratchWidth: number
   /** The vignette's size: smaller is a smaller dark edge. 0.3 by default; 0 draws none. */
   vignetting: number

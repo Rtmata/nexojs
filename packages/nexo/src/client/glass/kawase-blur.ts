@@ -4,13 +4,13 @@ import { pairOf } from './point'
 
 /** A fast blur, as pixi-filters' `KawaseBlurFilter`: change any field whenever you like. */
 export interface KawaseBlurFilter extends Filter {
-  /** How far it spreads, in the filter's pixels: 4 by default. */
+  /** How far it spreads, in scene pixels: 4 by default. */
   strength: number
   /** Passes: more is smoother and slower. 3 by default; rounded, at least 1. */
   quality: number
-  /** Each pass's reach, in the filter's pixels, one pass each; `null` (the default) works them out from `strength` and `quality`. `kernels` wins while it isn't null; set it back to null to use strength and quality. */
+  /** Each pass's reach, in scene pixels, one pass each; `null` (the default) works them out from `strength` and `quality`. `kernels` wins while it isn't null; set it back to null to use strength and quality. */
   kernels: number[] | null
-  /** How far apart, `[x, y]` in the filter's pixels (a number is both), the samples are read: `[1, 1]` by default. */
+  /** How far apart, `[x, y]` in scene pixels (a number is both), the samples are read: `[1, 1]` by default. */
   pixelSize: number | [number, number]
   /** Reads no further than the node's own edge, so nothing fades in from outside: false by default. */
   clamp: boolean

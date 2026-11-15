@@ -11,7 +11,7 @@ export interface DisplacementMap extends Placement {
 export interface DisplacementFilter extends Filter {
   /** The map: a sprite placed in the filtered node's own space (as a mask is), not drawn itself. */
   map: DisplacementMap
-  /** How far a full channel moves a pixel, `[x, y]` in the filter's pixels (a number is both): 20 each by default. */
+  /** How far a full channel moves a pixel, `[x, y]` in scene pixels (a number is both): 20 each by default. */
   scale: number | [number, number]
 }
 
