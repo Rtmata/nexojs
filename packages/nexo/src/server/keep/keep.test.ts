@@ -130,7 +130,7 @@ describe('keep', () => {
     await server.stop()
     await rm(join(folder, '_nexo'), { recursive: true })
     expect(warn.mock.calls.flat().join('\n')).toContain(
-      "/_nexo/bridge.js  (/_nexo/ is Nexo's own)",
+      "/_nexo/bridge.js  (/_nexo/ is Nexo's own: bridge, witness or terminal answer there first when used)",
     )
     warn.mockRestore()
     log.mockRestore()

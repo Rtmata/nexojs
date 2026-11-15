@@ -7,7 +7,7 @@ import type { Mount } from './static-folders'
 
 /**
  * The startup report on static folders: files that can never be served because a route — or another folder that
- * answers first, or Nexo itself — owns their URL. It only warns: it never stops the server.
+ * answers first — owns their URL, and files under Nexo's own paths, which bridge, witness or terminal answer when used. It only warns: it never stops the server.
  */
 export class ShadowReport {
   private readonly filesOf = new Map<Mount, Set<string>>()
@@ -50,7 +50,8 @@ export class ShadowReport {
     pathname: string,
     mount: Mount,
   ): Promise<string | undefined> {
-    if (isNexoPath(pathname)) return `${NEXO_PREFIX} is Nexo's own`
+    if (isNexoPath(pathname))
+      return `${NEXO_PREFIX} is Nexo's own: bridge, witness or terminal answer there first when used`
     const route = this.router.match('GET', encoded(pathname))
     if (route) return `route: GET ${route.route.pattern?.path ?? '?'}`
     for (const m of this.mounts.slice(0, this.mounts.indexOf(mount)))
@@ -86,5 +87,5 @@ async function filesIn(mount: Mount): Promise<readonly string[]> {
 function warning(lines: string[]): string {
   const count =
     lines.length === 1 ? '1 static file is' : `${lines.length} static files are`
-  return `⚠ keep: ${count} shadowed by a route, another static folder or Nexo's own paths and will never be served:\n${lines.join('\n')}`
+  return `⚠ keep: ${count} shadowed: what answers their URL first is in parentheses:\n${lines.join('\n')}`
 }
