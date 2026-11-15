@@ -66,7 +66,8 @@ export interface Framing {
  * `PixelPerfectCameraInternal` works it out. The zoom is the largest
  * whole number of target pixels per reference pixel that fits, at least
  * 1: a 10 × 10 reference on a 35 × 25 target is zoomed 2, its area at
- * (7, 2).
+ * (7, 2). With no crop, at zoom 1 `upscaleRenderTexture` is drawn
+ * straight too, as Unity's: there is nothing to scale up.
  *
  *   framingOf({ referenceResolution: [10, 10] }, { width: 35, height: 25 }) // { scale: 2, origin: [7, 2], apart: null }
  */
@@ -78,12 +79,12 @@ export function framingOf(settings: PixelPerfect, target: Size): Framing {
   )
   const crop = settings.cropFrame ?? 'none'
   const upscaled = settings.gridSnapping === 'upscaleRenderTexture'
-  if (crop === 'none' && !upscaled)
+  if (crop === 'none' && (!upscaled || zoom === 1))
     return {
       scale: zoom,
       origin: centred([w * zoom, h * zoom], target),
       apart: null,
-    } // Unity's plain camera: straight in, at the zoom
+    } // Unity's plain camera: straight in, at the zoom; upscaled at zoom 1 too, nothing to scale up
   // Drawn apart: at reference pixels (upscaleRenderTexture), or at the zoom only to be cut (a crop)
   const scale = upscaled ? 1 : zoom
   const cropX =

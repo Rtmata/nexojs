@@ -103,6 +103,16 @@ const tenOn35 = { referenceResolution: [10, 10] } as const
     draw(view, sprite(checker(gpu, 10), { width: 10, height: 10 }))
     return reds(gpu)
   },
+  /** A white sprite past every edge of a 21 × 11 target, through upscaleRenderTexture at zoom 1 (20 × 10 reference): every pixel's red. */
+  oddAtZoom1() {
+    const pixelPerfect = {
+      referenceResolution: [20, 10],
+      gridSnapping: 'upscaleRenderTexture',
+    } as const
+    const { gpu, view } = start(21, 11, { pixelPerfect })
+    draw(view, sprite(white(gpu), { x: -5, y: -5, width: 40, height: 30 }))
+    return reds(gpu)
+  },
   /** The same scene drawn straight and through upscaleRenderTexture (`point`): both canvases. */
   upscaled() {
     const scene = (gpu: Cable) => {

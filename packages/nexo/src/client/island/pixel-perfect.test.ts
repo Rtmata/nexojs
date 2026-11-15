@@ -73,6 +73,18 @@ test('upscaleRenderTexture draws at reference pixels, the target’s aspect kept
   expect(cut.apart!.rect).toEqual({ x: 7, y: 2, width: 20, height: 20 })
 })
 
+test('upscaleRenderTexture at zoom 1 with no crop draws straight, as Unity: the whole of an odd-sized target', () => {
+  const odd = { width: 21, height: 11 }
+  const upscaled = { gridSnapping: 'upscaleRenderTexture' } as const
+  const at1 = framingOf({ referenceResolution: [20, 10], ...upscaled }, odd)
+  expect(at1).toEqual({ scale: 1, origin: [0, 0], apart: null })
+  const cut = framingOf(
+    { referenceResolution: [20, 10], ...upscaled, cropFrame: 'windowbox' },
+    odd,
+  )
+  expect(cut.apart).not.toBeNull() // a crop still draws apart
+})
+
 /** A backend that keeps what it was asked: flushes, quads, targets lent and upscales. */
 function recording() {
   const asked = {

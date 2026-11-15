@@ -87,6 +87,11 @@ for (const [name, launch, skip] of glEngines) {
       expect(upscaled).toEqual(straight)
     })
 
+    test('upscaleRenderTexture at zoom 1 covers an odd-sized target to its last row and column', async () => {
+      const rows: number[][] = await play(page, 'oddAtZoom1')
+      expect(rows.flat().every((red) => red === 255)).toBe(true)
+    })
+
     test('the pixel-art scaling picture draws', async () => {
       expect(await play(page, 'picture')).toBe(true)
       const picture = process.env.PIXEL_PERFECT_PICTURE // a path, to look at the picture
