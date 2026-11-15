@@ -153,21 +153,19 @@ describe('static files: the index stays honest', () => {
     }
   })
 
-  test("two folders on one path: the second one's hidden files are reported", async () => {
+  test('two folders on one path stop listen(): the path was written twice', async () => {
     const first = join(root, 'first')
     const second = join(root, 'second')
     await mkdir(first)
     await mkdir(second)
-    await writeFile(join(first, 'logo.png'), '1')
-    await writeFile(join(second, 'logo.png'), '2')
-    const warn = spyOn(console, 'warn').mockImplementation(() => {})
-    const log = spyOn(console, 'log').mockImplementation(() => {})
-    const server = keep({ router: boat(), static: [first, second] })
-    await server.listen(0)
-    await server.stop()
-    expect(warn.mock.calls.flat().join('\n')).toContain(`static: ${first} at /`)
-    warn.mockRestore()
-    log.mockRestore()
+    const server = keep({
+      router: boat(),
+      static: [first, { dir: second, at: '/' }],
+    })
+    await expect(server.listen(0)).rejects.toThrow(
+      `keep: static folders "${first}" and "${second}" are both at /; give one another path`,
+    )
+    expect(server.url).toBeNull()
   })
 
   test('a missing folder stops listen() with a clear error', async () => {

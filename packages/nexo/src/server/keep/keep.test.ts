@@ -120,6 +120,22 @@ describe('keep', () => {
     log.mockRestore()
   })
 
+  test('listen() reports files that would be served under /_nexo/', async () => {
+    await mkdir(join(folder, '_nexo'), { recursive: true })
+    await writeFile(join(folder, '_nexo', 'bridge.js'), 'mine')
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    const log = spyOn(console, 'log').mockImplementation(() => {})
+    const server = keep({ router: boat(), static: folder })
+    await server.listen(0)
+    await server.stop()
+    await rm(join(folder, '_nexo'), { recursive: true })
+    expect(warn.mock.calls.flat().join('\n')).toContain(
+      "/_nexo/bridge.js  (/_nexo/ is Nexo's own)",
+    )
+    warn.mockRestore()
+    log.mockRestore()
+  })
+
   test('onStart hooks run in order before listening; one that throws stops the start', async () => {
     const ran: string[] = []
     const server = keep({ router: boat() })
