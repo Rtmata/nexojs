@@ -53,6 +53,17 @@ for (const [name, launch, skip] of glEngines) {
       expect(near(await play(page, 'ramp', 'red'), bytes(RAMP))).toBe(true)
     })
 
+    test("channel 'luminance' keeps as much as the mask is light: a grey by its brightness, a blue by its luminance where 'red' reads 0", async () => {
+      const kept = (rgb: number[], channel: string) =>
+        play(page, 'colourMask', rgb, channel)
+      expect(near([await kept([64, 64, 64], 'luminance')], [64])).toBe(true)
+      expect(near([await kept([191, 191, 191], 'luminance')], [191])).toBe(true)
+      expect(near([await kept([0, 0, 255], 'luminance')], [0.0722 * 255])).toBe(
+        true,
+      )
+      expect(await kept([0, 0, 255], 'red')).toBe(0)
+    })
+
     test('inverse keeps 1 minus the ramp', async () => {
       const flipped = bytes(RAMP.map((a) => 1 - a))
       expect(near(await play(page, 'ramp', 'alpha', true), flipped)).toBe(true)

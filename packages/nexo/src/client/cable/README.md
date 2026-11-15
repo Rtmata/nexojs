@@ -95,7 +95,7 @@ cable imports no other module's code; it takes a few types from line (`FilterPla
 - `copyToTexture(gpu, { source, rect, destination })` copies what is already drawn (for a blend mode that mixes with it). Same size only: a copy doesn't scale.
 - `upscale(gpu, { input, area, target, rect, filterMode })` draws a small picture bigger, `retroAA` or `point`: the last step of a pixel-perfect scene.
 - `targetSize(gpu, target)` is the size draws go into, in real pixels.
-- `BLEND_FRAGMENTS` holds each advanced blend mode as a pass's fragment, and `MASK_FRAGMENT` a soft mask's. island reaches them through the backend value.
+- `BLEND_FRAGMENTS` holds each advanced blend mode as a pass's fragment, and `MASK_FRAGMENT` a soft mask's (`uChannel` 1 reads the mask's alpha, 2 its luminance, 0 its red). island reaches them through the backend value.
 
 ## In a worker
 

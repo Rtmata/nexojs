@@ -267,6 +267,17 @@ test("a soft mask's channel and inverse reach its pass; it comes after the filte
   expect(mode.passes[0].fragment).toBe(BLEND_FRAGMENTS.overlay)
 })
 
+test("a soft mask's channel 'luminance' reaches its pass as 2; one it doesn't know throws", () => {
+  const { view, plans } = recordingAll()
+  const masked = (channel: any) =>
+    sprite(box, { mask: { node: sprite(box), soft: true, channel } })
+  draw(view, masked('luminance'))
+  expect(plans[0]![0].passes[0].uniforms).toEqual({ uChannel: 2, uInverse: 0 })
+  expect(() => draw(view, masked('green'))).toThrow(
+    "island: a soft mask's channel is green; it's 'alpha', 'luminance' or 'red'",
+  )
+})
+
 test('the area is the masked node’s: a bigger soft mask doesn’t grow it', () => {
   const { view, lent } = recordingAll()
   const big = sprite({ width: 80, height: 80 })

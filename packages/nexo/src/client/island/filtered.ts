@@ -33,7 +33,7 @@ export type Inside = (view: Drawing, world: Matrix, blend: BasicBlend) => void
 
 /** A soft mask as `filtered` takes it: what it reads, and `draw`, its node drawn in the masked node's space. */
 export interface SoftMask {
-  readonly channel: 'alpha' | 'red'
+  readonly channel: 'alpha' | 'luminance' | 'red'
   readonly inverse: boolean
   readonly draw: Inside
 }
@@ -152,10 +152,12 @@ function drawFiltered(
     // the mask's pass, after the node's own filters: the picture kept as much as the mask's says
     const fragment = backend.MASK_FRAGMENT
     const samplers = { uMaskTexture: mask.texture }
-    const uniforms = {
-      uChannel: soft.channel === 'alpha' ? 1 : 0,
-      uInverse: soft.inverse ? 1 : 0,
-    }
+    const uChannel = CHANNELS[soft.channel]
+    if (uChannel === undefined)
+      throw new Error(
+        `island: a soft mask's channel is ${soft.channel}; it's 'alpha', 'luminance' or 'red'`,
+      )
+    const uniforms = { uChannel, uInverse: soft.inverse ? 1 : 0 }
     plans.push({ passes: [{ fragment, samplers, uniforms }], padding: 0 })
   }
   if (isAdvanced(blend)) {
@@ -173,6 +175,13 @@ function drawFiltered(
     composite(view, light, job, 'screen')
     backend.giveBack(pool, light)
   }
+}
+
+/** A soft mask's channel as the mask pass's `uChannel` reads it. */
+const CHANNELS: Readonly<Record<string, number>> = {
+  red: 0,
+  alpha: 1,
+  luminance: 2,
 }
 
 const BACKDROP_SCALE =

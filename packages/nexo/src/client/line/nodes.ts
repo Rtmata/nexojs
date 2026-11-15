@@ -115,7 +115,7 @@ export type AdvancedBlendMode =
  * `soft`, `node` is drawn as a picture and each pixel of the masked node
  * is kept as much as that picture's `channel` says there (0 hides, 1
  * keeps), or with `inverse` as much as 1 minus it: a sprite fades a node
- * out by its own transparency.
+ * out by its own transparency, a grey picture by how light it is.
  *
  *   card.mask = { node: vignette, soft: true }
  */
@@ -124,11 +124,13 @@ export interface Mask<N = Common> {
   readonly inverse?: boolean
   readonly soft?: boolean
   /**
-   * What a soft mask reads of its picture: `alpha` (the default) or
-   * `red` (Pixi's default: a grey picture masks by how light it is).
+   * What a soft mask reads of its picture: `alpha` (the default);
+   * `luminance`, how light it is, as CSS's `mask-mode: luminance`
+   * (0.2126 red + 0.7152 green + 0.0722 blue, of the picture
+   * premultiplied, so a see-through part keeps less); or `red` alone.
    * Only soft masks read it.
    */
-  readonly channel?: 'alpha' | 'red'
+  readonly channel?: 'alpha' | 'luminance' | 'red'
 }
 
 /** A uniform's value in a filter: a number or a vector, by its GLSL name. */

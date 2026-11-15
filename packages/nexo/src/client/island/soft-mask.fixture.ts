@@ -64,6 +64,13 @@ function leftHalf() {
     draw(view, red(gpu, { mask: { node, soft: true, channel, inverse } }))
     return reds(gpu.gl)
   },
+  /** Red through one opaque colour `rgb` (0 to 255) as a soft mask reading `channel`: the red kept in the middle. */
+  colourMask(rgb: number[], channel: 'luminance' | 'red') {
+    const { gpu, view } = start()
+    const node = ramp(gpu, () => [...rgb, 255])
+    draw(view, red(gpu, { mask: { node, soft: true, channel } }))
+    return pixel(gpu.gl, 15, 5)[0]
+  },
   /** Two soft-masked reds side by side in one draw, the second inverse: the red of each. */
   twoInOneDraw() {
     const { gpu, view } = start(2 * W)

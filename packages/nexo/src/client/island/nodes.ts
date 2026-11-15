@@ -22,7 +22,8 @@ export interface Common extends LineCommon {
  * A shape mask: `node`'s shape (every leaf in it; a sprite counts as its
  * rectangle) hides what's outside it, or with `inverse` what's inside.
  * With `soft`, `node` is drawn as a picture and the masked node is kept
- * as much as its `channel` says (alpha by default), pixel by pixel.
+ * as much as its `channel` says (alpha by default; luminance or red),
+ * pixel by pixel.
  * The mask node isn't drawn as itself and needn't be in the tree; it is
  * placed in the masked node's own space, so it moves with it.
  */
