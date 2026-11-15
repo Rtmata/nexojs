@@ -10,6 +10,7 @@ import {
 import { filtered, poolOf, type BasicBlend, type SoftMask } from './filtered'
 import { boxOfRect } from './filter-area'
 import { boundsThrough } from './bounds'
+import { drawCached } from './cache'
 import { framingOf } from './pixel-perfect'
 import type { StencilStep } from './backend'
 import { drawBitmapText, drawText } from './text-draw'
@@ -83,6 +84,12 @@ export function drawFramed(
   target: unknown,
   parent: Matrix = root,
 ): void {
+  for (const [cachedNode, cached] of view.caches)
+    if (!cachedNode.cacheAsTexture) {
+      // a node that turned its cache off: its texture is freed now
+      cached.life.abort()
+      view.caches.delete(cachedNode)
+    }
   {
     // where it goes, how big a scene pixel is there, and the grid vertices snap to
     const [scale, , , , x, y] = root
@@ -127,15 +134,14 @@ function visit(
         draw: (v, w) => visit(v, mask.node, w, 1, 'normal'),
       }
     : null
-  const inside = () =>
-    filtered(
-      view,
-      node,
-      world,
-      blend,
-      (v, w, b) => drawNode(v, node, w, alpha, b),
-      soft,
-    )
+  // a cache is drawn as its quad; a mask's shape, or a measure, needs what is really in it
+  const own = (v: Drawing, w: Matrix, b: BasicBlend) =>
+    node.cacheAsTexture && !v.masking && !v.measuring
+      ? drawCached(v, node, w, alpha, b, (into, at) =>
+          drawNode(into, node, at, 1, 'normal'),
+        )
+      : drawNode(v, node, w, alpha, b)
+  const inside = () => filtered(view, node, world, blend, own, soft)
   if (mask && !mask.soft && !view.masking) masked(view, mask, world, inside)
   else inside()
 }

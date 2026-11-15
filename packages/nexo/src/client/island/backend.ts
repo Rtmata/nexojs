@@ -59,14 +59,16 @@ export interface QuadBackend<
   giveBack(pool: any, target: Target): void
   /**
    * A target of its own, exactly `size`, freed with `signal`: what
-   * `generateTexture` draws into. `topRowFirst` stores its top row first,
-   * as an image, so its texture is upright as a sprite.
+   * `generateTexture` and `cacheAsTexture` draw into. `topRowFirst`
+   * stores its top row first, as an image, so its texture is upright as
+   * a sprite; `scaleMode` is how its texture is read.
    */
   framebuffer(
     gpu: Gpu,
     size: { width: number; height: number },
     options: {
       antialias?: boolean
+      scaleMode?: 'nearest' | 'linear' | 'sharp'
       topRowFirst?: boolean
       signal?: AbortSignal
     },

@@ -1,0 +1,110 @@
+import type { Rect } from '../line/nodes'
+import type { BasicBlend, Target } from './filtered'
+import { localBoundsOf } from './bounds'
+import type { Matrix } from './matrix'
+import type { Node } from './nodes'
+import {
+  batchFor,
+  checkedResolution,
+  drawActive,
+  stencilNow,
+  type Drawing,
+} from './renderer'
+import { cornersOf } from './shapes'
+
+/** A node's cached texture in one renderer: where it was drawn, what for, and its life. */
+export interface Cached {
+  readonly target: Target
+  /** What the texture was drawn for: the node's `cacheVersion`, the resolution, antialias and scale mode. */
+  key: string
+  /** What its framebuffer was made for: size, antialias and scale mode; another needs another framebuffer. */
+  readonly shape: string
+  /** The part of the node's own space it holds, and at how many texture pixels per scene pixel. */
+  frame: Rect
+  resolution: number
+  readonly life: AbortController
+}
+
+/**
+ * Draws a node with `cacheAsTexture` as one quad of its cached texture,
+ * placed by `world`, in `alpha`, mixed by `blend`. The texture is drawn
+ * first when there is none yet or it is stale: `content` draws what the
+ * node holds (its own alpha, mask and filters left for the quad) into
+ * it, in the node's own space.
+ */
+export function drawCached(
+  view: Drawing,
+  node: Node,
+  world: Matrix,
+  alpha: number,
+  blend: BasicBlend,
+  content: (view: Drawing, world: Matrix) => void,
+): void {
+  const settings = node.cacheAsTexture!
+  const { backend, gpu } = view
+  const r = checkedResolution(settings.resolution ?? view.resolution)
+  const antialias = settings.antialias ?? backend.targetAntialias(gpu)
+  const scaleMode = settings.scaleMode ?? 'linear'
+  const key = `${node.cacheVersion} ${r} ${antialias} ${scaleMode}`
+  let cached = view.caches.get(node)
+  if (cached?.key !== key) {
+    const frame = localBoundsOf(node)
+    const width = Math.ceil(frame.width * r)
+    const height = Math.ceil(frame.height * r)
+    if (width <= 0 || height <= 0) {
+      // nothing covered: no texture, and none kept from before
+      cached?.life.abort()
+      view.caches.delete(node)
+      return
+    }
+    const shape = `${width} ${height} ${antialias} ${scaleMode}`
+    if (cached?.shape !== shape) {
+      // a framebuffer of this size and kind, the old one freed; one of the same kind is drawn over again
+      cached?.life.abort()
+      const life = new AbortController()
+      const signal = AbortSignal.any([view.signal, life.signal])
+      const size = { width, height }
+      const options = { antialias, scaleMode, topRowFirst: true, signal }
+      const target = backend.framebuffer(gpu, size, options)
+      cached = { target, key, shape, frame, resolution: r, life }
+      view.caches.set(node, cached)
+    }
+    Object.assign(cached, { key, frame, resolution: r })
+    {
+      // what the node holds, drawn alone into it: the frame's corner at the texture's, its own masks starting over
+      drawActive(view) // what is batched before goes where it was going, first
+      const { target: outer, resolution, grid: outerGrid } = view
+      const { level, inverted } = view
+      const target = cached.target
+      backend.clear(gpu, [0, 0, 0, 0], { target })
+      const whole = { size: 1, origin: [0, 0] as const } // whole texture pixels, when the draw snaps at all
+      const grid = view.grid ? whole : undefined
+      Object.assign(view, { target, resolution: r, grid })
+      Object.assign(view, { level: 0, inverted: 0, active: null })
+      content(view, [r, 0, 0, r, -frame.x * r, -frame.y * r])
+      drawActive(view)
+      if (antialias) backend.resolveSamples(gpu, target)
+      Object.assign(view, { target: outer, resolution, grid: outerGrid })
+      Object.assign(view, { level, inverted, active: null })
+    }
+  }
+  if (alpha <= 0) return
+  {
+    // one quad over the frame, the texture's whole pixels: rounding up made it a little larger
+    const { frame, resolution, target } = cached
+    const { x, y } = frame
+    const { width, height } = target.texture
+    const rect = [
+      x,
+      y,
+      x + width / resolution,
+      y + height / resolution,
+    ] as const
+    const tint = [alpha, alpha, alpha, alpha] as const
+    view.wanted = { blend, stencil: stencilNow(view) }
+    view.backend.addQuad(batchFor(view, 'plain'), target.texture, {
+      corners: cornersOf(rect, world),
+      tint,
+    })
+  }
+}

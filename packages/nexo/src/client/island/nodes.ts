@@ -30,6 +30,24 @@ export interface Common extends LineCommon {
    * measured. `null` (the default) measures it, as `boundsOf` does.
    */
   cullArea: readonly [number, number, number, number] | null
+  /**
+   * Drawn once into a texture of its own, then shown as one quad with its
+   * own place, alpha, mask and filters: a still HUD of a hundred shapes
+   * costs one quad a frame. `resolution` is real pixels per scene pixel
+   * (the draw's by default), `antialias` as the surface by default,
+   * `scaleMode` how the texture is read (`linear` by default). The
+   * texture is made again only when these change, when the draw's
+   * resolution does, or after `updateCacheTexture(node)`: a change
+   * inside it shows only then. `null` (the default) draws it as it is,
+   * and the texture is freed on the next draw.
+   */
+  cacheAsTexture: {
+    readonly resolution?: number
+    readonly antialias?: boolean
+    readonly scaleMode?: 'nearest' | 'linear' | 'sharp'
+  } | null
+  /** Moved on by `updateCacheTexture`, so the next draw makes the cached texture again: read, don't set. */
+  cacheVersion: number
 }
 
 /**
@@ -116,8 +134,21 @@ export const COMMON = (): Common => ({
   cullable: false,
   cullableChildren: true,
   cullArea: null,
+  cacheAsTexture: null,
+  cacheVersion: 0,
   listeners: {},
 })
+
+/**
+ * The node's cached texture is made again on the next draw, with what
+ * changed inside it since, as Pixi's `updateCacheTexture`.
+ *
+ *   score.content = '1200'
+ *   updateCacheTexture(hud)
+ */
+export function updateCacheTexture(node: Node): void {
+  node.cacheVersion++
+}
 
 /** What a leaf starts with: in place, its anchor at the top left. */
 const leafBase = () => ({ ...COMMON(), anchor: [0, 0] as [number, number] })

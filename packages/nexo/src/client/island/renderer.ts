@@ -1,4 +1,6 @@
 import type { Flush, PixelGrid, QuadBackend, StencilStep } from './backend'
+import type { Cached } from './cache'
+import type { Node } from './nodes'
 import type { PixelPerfect } from './pixel-perfect'
 
 /** The batches a scene draws with: plain textures, and signed-distance text. */
@@ -32,6 +34,11 @@ export interface Drawing {
   readonly batches: Map<BatchKind, unknown>
   /** What the renderer made itself, by the node or source it is for: textures (text, font atlases), particles' buffers. */
   readonly made: WeakMap<object, unknown>
+  /**
+   * The textures of nodes with `cacheAsTexture`, by node: a map, not
+   * weak, so each draw can free those whose node turned theirs off.
+   */
+  readonly caches: Map<Node, Cached>
   /** The batch drawn into now; another kind draws it first, so the order holds. */
   active: BatchKind | null
   /** Where the draw under way goes. */
@@ -120,6 +127,7 @@ function nothingYet() {
   return {
     batches: new Map(),
     made: new WeakMap<object, unknown>(),
+    caches: new Map<Node, Cached>(),
     ...{ active, target: undefined, wanted: plain(), held: plain() },
     ...{ level: 0, inverted: 0, uncullable: 0, masking: undefined },
     ...{ measuring: null as Box | null, pool: undefined as unknown },

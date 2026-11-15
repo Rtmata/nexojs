@@ -106,6 +106,24 @@ canvas
 const png = await canvas.convertToBlob({ type: 'image/png' })
 ```
 
+### Cached nodes
+
+`cacheAsTexture: { resolution, antialias, scaleMode }` on any node draws it, with everything in it, once into a texture of its own, then shows that texture as one quad with the node's own place, alpha, mask and filters: a HUD of a hundred shapes that rarely changes costs one quad a frame. The texture is drawn again only when these settings change, when the draw's resolution does, or after `updateCacheTexture(node)`: a change inside shows then, and not before. `null`, the default, draws the node as it is, and its texture is freed on the next draw.
+
+```ts
+const hud = group({ cacheAsTexture: { resolution: 2 } })
+// … shapes and texts inside
+score.content = '1200'
+updateCacheTexture(hud) // drawn again on the next draw
+hud.cacheAsTexture = null // drawn as it is from now on
+```
+
+- The texture holds what the node covers in its own space (`localBoundsOf`), at `resolution` real pixels per scene pixel (the draw's by default), antialiased as the surface unless `antialias` says, read `linear` unless `scaleMode` says. It is stored top row first, freed when the renderer's signal aborts or the cache is turned off; while its size holds, it is drawn over again in place.
+- The tree doesn't change: events reach the nodes inside as before, and `boundsOf` measures them.
+- As a mask's shape, a cached node counts by what is in it, not by its texture's rectangle.
+- With `roundPixels` or pixel snapping, what is drawn into the texture snaps to its whole pixels, and the quad to the draw's grid.
+- A node dropped with its cache on keeps its texture until the renderer ends: set `cacheAsTexture` to `null` first, and the next draw frees it.
+
 ## Nodes
 
 Every node maker takes its options and line's common fields (`x`, `y`, `rotation`, `scaleX`, `alpha`, `zIndex`, `blendMode`, `mask`, `filters`…) in one object, and returns plain data with a `kind`. Change any field whenever you like; the next `draw` shows it.
@@ -240,7 +258,7 @@ Scenes draw on an `OffscreenCanvas` in a worker as on the page: sprites from lin
 
 ## Coming from Pixi and Unity
 
-- **Pixi, names:** `anchor` is `Sprite.anchor` (0 to 1), `originX`/`originY` is `origin` and `skewX`/`skewY` is `skew`, with the same matrix; there is no `pivot`. `text`'s style has `TextStyle`'s names, a particle `Particle`'s fields, and the particle container is drawn as `ParticleContainer`, with the same `dynamicProperties`. `container.update()` is a function, `updateParticles(container)`. `generateTexture` is `renderer.generateTexture`, its picture top row first as Pixi's render textures; `extract.pixels` is cable's `readPixels`, and `image`, `base64`, `canvas` and `download` are the platform's (the example above). `roundPixels`, `mapPosition` (`mapPositionToPoint`), `toLocal` (with `from`) and `toGlobal` work as Pixi's; `boundsOf` and `localBoundsOf` are `getBounds` and `getLocalBounds`, as functions. `cullable`, `cullableChildren` and `cullArea` are Pixi's, applied by `draw` itself: there is no `Culler` and no `culled`. There is no `boundsArea` (`filterArea` already sets the box filters use, and `cullArea` the one culling tests), no `measurable` (a hidden node inside already doesn't count) and no `getGlobalPosition` (`toGlobal(node, [0, 0], { root })`); groups and particles are hit only through a `hitArea`, as Pixi's containers.
+- **Pixi, names:** `anchor` is `Sprite.anchor` (0 to 1), `originX`/`originY` is `origin` and `skewX`/`skewY` is `skew`, with the same matrix; there is no `pivot`. `text`'s style has `TextStyle`'s names, a particle `Particle`'s fields, and the particle container is drawn as `ParticleContainer`, with the same `dynamicProperties`. `container.update()` is a function, `updateParticles(container)`. `generateTexture` is `renderer.generateTexture`, its picture top row first as Pixi's render textures; `extract.pixels` is cable's `readPixels`, and `image`, `base64`, `canvas` and `download` are the platform's (the example above). `roundPixels`, `mapPosition` (`mapPositionToPoint`), `toLocal` (with `from`) and `toGlobal` work as Pixi's; `boundsOf` and `localBoundsOf` are `getBounds` and `getLocalBounds`, as functions. `cullable`, `cullableChildren` and `cullArea` are Pixi's, applied by `draw` itself: there is no `Culler` and no `culled`. `cacheAsTexture` is Pixi's method as a field and `updateCacheTexture(node)` its method as a function; there is no `isCachedAsTexture` (`node.cacheAsTexture !== null` says it). There is no `boundsArea` (`filterArea` already sets the box filters use, and `cullArea` the one culling tests), no `measurable` (a hidden node inside already doesn't count) and no `getGlobalPosition` (`toGlobal(node, [0, 0], { root })`); groups and particles are hit only through a `hitArea`, as Pixi's containers.
 - **Pixi, defaults:** a filter's `blendMode`, `resolution` and `antialias` default to `inherit` (Pixi: `normal`, 1 and `off`).
 - **Pixi, blend modes:** Pixi mixes premultiplied colours, and its `linear-light`, `vivid-light` (dividing by 0) and saturation modes differ from the W3C formulas used here.
 - **Pixi, masks:** grey masks: `channel: 'luminance'` (or `'red'`, as Pixi). A soft mask's `red` channel is read premultiplied, so a see-through mask is less soft than in Pixi. A particle with no alpha covers nothing, not even a mask's stencil.
