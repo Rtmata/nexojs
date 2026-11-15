@@ -160,7 +160,7 @@ The messages are `{ type: 'line:pointer', input }` and `{ type: 'line:cursor', c
 
 ## Known limits
 
-- **Differences from Pixi's events:** `pointerenter` goes only to the nodes newly entered, as in the DOM; every release forgets the press, wherever it lands; inverse masks and whole mask groups count in the hit test; each dispatch makes a fresh event; `wheel` isn't passive, so `preventDefault()` stops the page scrolling; nothing calls `preventDefault()` on `pointerdown` by itself; with no node's `cursor`, the canvas's own CSS cursor shows; a global move over nothing has `target: null`; a throwing handler is reported and the next one still runs.
+- **Differences from Pixi's events:** `pointerenter` goes only to the nodes newly entered, as in the DOM; every release forgets the press, wherever it lands; inverse masks and whole mask groups count in the hit test; each dispatch makes a fresh event; `wheel` isn't passive, so `preventDefault()` stops the page scrolling; with no node's `cursor`, the canvas's own CSS cursor shows; a throwing handler is reported and the next one still runs.
 - **Not included:** `contextmenu`, `pointercancel` and `touchcancel`, and the events' `client`, `page` and `movement` fields.
 
 ## Why it works this way
