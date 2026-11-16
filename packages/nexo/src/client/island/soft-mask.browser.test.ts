@@ -49,6 +49,14 @@ for (const [name, launch, skip] of glEngines) {
       expect(near(await play(page, 'ramp', 'alpha'), bytes(RAMP))).toBe(true)
     })
 
+    test('a sprite of a generated texture masks by its alpha, as the picture it was made from', async () => {
+      expect(near(await play(page, 'generated', false), bytes(RAMP))).toBe(true)
+      const [left, middle, right] = await play(page, 'generated', true)
+      expect([left, right]).toEqual([0, 255]) // the blur fades across the middle only
+      expect(middle).toBeGreaterThan(64)
+      expect(middle).toBeLessThan(192)
+    })
+
     test("channel 'red' reads an opaque black-to-red ramp the same way", async () => {
       expect(near(await play(page, 'ramp', 'red'), bytes(RAMP))).toBe(true)
     })

@@ -3,7 +3,17 @@ import * as cable from '../cable/index'
 import { clear, framebuffer, texture } from '../cable/index'
 import { add } from '../line/index'
 import type { AdvancedBlendMode } from '../line/index'
-import { draw, fill, graphics, group, rect, renderer, sprite } from './index'
+import {
+  draw,
+  fill,
+  generateTexture,
+  graphics,
+  group,
+  rect,
+  renderer,
+  sprite,
+} from './index'
+import { blur } from '../glass/index'
 import type { Mask, Node } from './nodes'
 
 const life = { signal: new AbortController().signal }
@@ -70,6 +80,27 @@ function leftHalf() {
     const node = ramp(gpu, () => [...rgb, 255])
     draw(view, red(gpu, { mask: { node, soft: true, channel } }))
     return pixel(gpu.gl, 15, 5)[0]
+  },
+  /**
+   * Red through a soft mask that is a sprite of a texture generated from
+   * the alpha ramp (`blurred`: from a white square on the right half,
+   * blurred, as Pixi's spotlight is made): it keeps red as the picture's
+   * alpha, as the ramp itself would.
+   */
+  generated(blurred: boolean) {
+    const { gpu, view } = start()
+    const frame = { x: 0, y: 0, width: W, height: H }
+    let source: Node = alphaRamp(gpu)
+    if (blurred) {
+      const square = graphics({ filters: [blur({ strength: 4 })] })
+      rect(square, W / 2, -H, W, 3 * H) // past the top and bottom, so the blur fades only across
+      fill(square, [1, 1, 1, 1])
+      source = square
+    }
+    const made = generateTexture(view, source, { ...life, frame })
+    clear(gpu, [0, 0, 0, 1])
+    draw(view, red(gpu, { mask: { node: sprite(made.texture), soft: true } }))
+    return reds(gpu.gl)
   },
   /** Two soft-masked reds side by side in one draw, the second inverse: the red of each. */
   twoInOneDraw() {
