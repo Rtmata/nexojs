@@ -22,6 +22,7 @@ import { apply, type Matrix } from './matrix'
 import { pathCommands } from './svg-path'
 import { contains } from './vector/mesh'
 import { flatten, type Command } from './vector/path'
+import { strokeTriangles } from './vector/stroke'
 
 /** What an element and the groups around it say about how it is painted. */
 interface Look {
@@ -64,9 +65,9 @@ const QUIET = new Set([
  * linear and radial gradients they name. A path's subpaths that lie
  * inside another are its holes. Its `viewBox` is fitted into its
  * `width` and `height` as a browser fits it (`preserveAspectRatio`
- * included), with no clipping. It reads the file with the page's
- * `DOMParser`, so it needs a page: in a worker it throws, and `svgPath`
- * reads a path's `d` there. What it can't draw (text, an image, a
+ * included), with no clipping: shapes reaching past it are reported.
+ * It reads the file with the page's `DOMParser`, so it needs a page: in
+ * a worker it throws, and `svgPath` reads a path's `d` there. What it can't draw (text, an image, a
  * `transform`) is reported and skipped; what it draws otherwise than
  * the file says (a `rect`'s `ry`, a hole `nonzero` would fill) is
  * reported too.
@@ -80,7 +81,8 @@ export function svg(g: Graphics, text: string): void {
   const root = file.documentElement
   if (root.localName !== 'svg' || file.querySelector('parsererror'))
     throw new Error("island: svg: the text isn't an SVG file the page can read")
-  const view = viewOf(root)
+  const { view, viewport } = viewOf(root)
+  let past = false // whether a shape reaches past the viewport, which a browser clips
   const [sx, , , sy] = view
   const placed = (commands: Command[]): Command[] =>
     commands.map((command) => {
@@ -163,13 +165,31 @@ export function svg(g: Graphics, text: string): void {
       }
     }
     const stroked = paintOf(look.stroke, look.strokeOpacity * look.opacity)
+    const width = look.strokeWidth * Math.sqrt(Math.abs(sx * sy)) // an uneven stretch: the width scaled by the area's root
     if (stroked !== null) {
       write(g, ...shape.flat())
-      const width = look.strokeWidth * Math.sqrt(Math.abs(sx * sy)) // an uneven stretch: the width scaled by the area's root
       stroke(g, { width, fill: stroked })
+    }
+    if (viewport && (filled !== null || stroked !== null)) {
+      // what it covers (its stroke's own triangles, if stroked) against the viewport
+      const [right, bottom] = viewport
+      const covered = flatten(shape.flat(), 0.5).flatMap(
+        ({ points, closed }) =>
+          stroked === null
+            ? points
+            : [...points, ...strokeTriangles(points, closed, { width }, 0.5)],
+      )
+      for (let i = 0; i < covered.length; i += 2) {
+        const [x, y] = [covered[i]!, covered[i + 1]!]
+        if (x < 0 || y < 0 || x > right || y > bottom) past = true
+      }
     }
   }
   visit(root, SVG_LOOK)
+  if (past)
+    report(
+      `some shapes reach past the ${viewport![0]} × ${viewport![1]} viewport, which a browser clips; they are drawn whole`,
+    )
 }
 
 /** Markup is reported, not thrown: the rest of the file still draws. */
@@ -180,32 +200,43 @@ function report(what: string): void {
 /**
  * The root's `viewBox` fitted into its `width` and `height` (the
  * viewBox's own size where they're missing or not plain numbers), as
- * `preserveAspectRatio` says: `xMidYMid meet` by default.
+ * `preserveAspectRatio` says (`xMidYMid meet` by default), and the
+ * viewport's size: none when the file gives no size at all.
  */
-function viewOf(root: Element): Matrix {
+function viewOf(root: Element): {
+  view: Matrix
+  viewport: [number, number] | null
+} {
+  const side = (name: string) => {
+    const value = root.getAttribute(name)
+    return value !== null && /^[\d.]+(px)?$/.test(value.trim())
+      ? Number.parseFloat(value)
+      : null
+  }
   const box = (root.getAttribute('viewBox') ?? '')
     .trim()
     .split(/[\s,]+/)
     .map(Number)
-  if (box.length !== 4 || box.some((n) => !Number.isFinite(n)))
-    return [1, 0, 0, 1, 0, 0]
+  if (box.length !== 4 || box.some((n) => !Number.isFinite(n))) {
+    const [width, height] = [side('width'), side('height')]
+    const viewport: [number, number] | null =
+      width === null || height === null ? null : [width, height]
+    return { view: [1, 0, 0, 1, 0, 0], viewport }
+  }
   const [minX, minY, boxWidth, boxHeight] = box as [
     number,
     number,
     number,
     number,
   ]
-  const side = (name: string, otherwise: number) => {
-    const value = root.getAttribute(name)
-    return value !== null && /^[\d.]+(px)?$/.test(value.trim())
-      ? Number.parseFloat(value)
-      : otherwise
-  }
-  const [width, height] = [side('width', boxWidth), side('height', boxHeight)]
+  const width = side('width') ?? boxWidth
+  const height = side('height') ?? boxHeight
+  const viewport: [number, number] = [width, height]
   const [fitX, fitY] = [width / boxWidth, height / boxHeight]
   const ratio = root.getAttribute('preserveAspectRatio') ?? 'xMidYMid meet'
   const [align = 'xMidYMid', meetOrSlice = 'meet'] = ratio.trim().split(/\s+/)
-  if (align === 'none') return [fitX, 0, 0, fitY, -minX * fitX, -minY * fitY]
+  if (align === 'none')
+    return { view: [fitX, 0, 0, fitY, -minX * fitX, -minY * fitY], viewport }
   const scale =
     meetOrSlice === 'slice' ? Math.max(fitX, fitY) : Math.min(fitX, fitY)
   // the room left over, before (Min), shared (Mid) or after (Max)
@@ -213,7 +244,15 @@ function viewOf(root: Element): Matrix {
     part === 'Min' ? 0 : part === 'Mid' ? 0.5 : 1
   const tx = (width - boxWidth * scale) * share(align.slice(1, 4))
   const ty = (height - boxHeight * scale) * share(align.slice(5, 8))
-  return [scale, 0, 0, scale, tx - minX * scale, ty - minY * scale]
+  const view: Matrix = [
+    scale,
+    0,
+    0,
+    scale,
+    tx - minX * scale,
+    ty - minY * scale,
+  ]
+  return { view, viewport }
 }
 
 /** A presentation value: from the element's `style` first, as CSS ranks it, then its attribute. */

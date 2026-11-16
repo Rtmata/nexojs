@@ -227,7 +227,9 @@ const red = [1, 0, 0, 1] as const
   /**
    * viewBoxes fitted as a browser fits them: stretched to twice, and
    * centred in a wider viewport; an even-odd path with a hole that winds
-   * as its outline, and a rect whose corners differ, reported.
+   * as its outline, and a rect whose corners differ, reported; a circle
+   * past its file's edge reported once (a stroke on the edge, half
+   * outside, too: one report for the file).
    */
   svgViewBox() {
     const { gpu, view } = start()
@@ -252,6 +254,13 @@ const red = [1, 0, 0, 1] as const
       `<svg xmlns="http://www.w3.org/2000/svg">
         <path fill="lime" fill-rule="evenodd" d="M0 0h4v4h-4z M1 1h2v2h-2z"/>
         <rect x="0" y="0" width="4" height="4" rx="1" ry="2" fill="none"/>
+      </svg>`,
+    )
+    svg(
+      graphics(),
+      `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="8">
+        <rect width="10" height="8" fill="none" stroke="red" stroke-width="2"/>
+        <circle cx="9" cy="4" r="3"/>
       </svg>`,
     )
     window.reportError = original
