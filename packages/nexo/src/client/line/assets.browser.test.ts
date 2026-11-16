@@ -152,6 +152,10 @@ for (const [name, launch, skip] of glEngines) {
       expect(fetches['/fonts/strip.fnt']).toBe(1)
     })
 
+    test("a font loaded without a cache closes its picture when the caller's signal aborts", async () => {
+      expect(await play(page, 'fontWithoutCache')).toEqual([2, 0, true])
+    })
+
     test('a missing file says what answered', async () => {
       expect(await play(page, 'missing')).toBe(
         'line: /missing.png answered 404',

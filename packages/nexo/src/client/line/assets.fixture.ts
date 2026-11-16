@@ -107,6 +107,16 @@ const message = (p: Promise<unknown>) =>
       row: [0, 1, 2, 3].map((i) => [...top.slice(i * 4, i * 4 + 4)]),
     }
   },
+  /** A font loaded without a cache: its picture is closed when the caller's signal aborts. */
+  async fontWithoutCache() {
+    const mine = new AbortController()
+    const font = await loadBitmapFont('/fonts/strip.fnt', {
+      signal: mine.signal,
+    })
+    const before = font.atlas.width
+    mine.abort()
+    return [before, font.atlas.width, font.signal === mine.signal]
+  },
   rotated: () => message(loadAtlas('/sheets/rotated.json', life)),
   missing: () => message(loadImage('/missing.png', life)),
   /** A canvas red, then green: upload changes what the texture shows. */

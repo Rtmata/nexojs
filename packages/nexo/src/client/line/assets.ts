@@ -80,7 +80,8 @@ export function loadAtlas(url: string, options: LoadOptions): Promise<Atlas> {
  * An AngelCode BMFont `.fnt` file (text or XML) and its picture, as a
  * font island's `bitmapText` draws: a pixel font, or a single-channel
  * signed-distance one. Its `signal` is the one the loading lived by: the
- * cache's, or yours without a cache. Works in a worker.
+ * cache's, or yours without a cache; when it aborts, the picture is
+ * closed. Works in a worker.
  *
  *   const arcade = await loadBitmapFont('/fonts/arcade.fnt', { signal, cache })
  *   const score = bitmapText(arcade, 'HI 12000', { x: 8, y: 8 })
@@ -231,6 +232,11 @@ async function bitmapFontOf(
   const response = await fetched(url, signal)
   const { image, ...font } = readBitmapFont(await response.text(), response.url) // absolute: the picture resolves against it
   const atlas = await bitmapOf(image, signal, cache)
+  // the font ends with its signal: the cache closes its picture; without one, it is closed here
+  if (!cache) {
+    if (signal.aborted) throw (atlas.close(), signal.reason) // aborted while it was decoded
+    signal.addEventListener('abort', () => atlas.close(), { once: true })
+  }
   return { ...font, atlas, signal }
 }
 
