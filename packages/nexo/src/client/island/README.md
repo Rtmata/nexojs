@@ -79,6 +79,51 @@ island imports no other module's code. Its nodes have line's shape (`import type
 - `draw(view, node, { target, layer })` draws `node` and everything in it: siblings by `zIndex`, transform and `alpha` passed down the tree, leaves batched by kind, as few draw calls as the textures allow. `target` is a framebuffer to draw into instead of the surface; `layer` draws only the nodes in that layer (see Layers). Clearing is yours (cable's `clear`).
 - Nothing draws by itself: call `draw` in line's `ticker`, after what moves.
 
+### A scene in one call
+
+`scene(el, { cable, line, signal, background, antialias, onContextLost, onContextRestored })` writes the steps every page with a scene starts with: a canvas that fills `el`, a context, a renderer, the canvas kept at its size, the root group, its pointer events and a frame loop that clears and draws it. cable and line come in as values, as `renderer`'s backend does: island imports neither. It gives back what it made, as plain values: `{ canvas, gpu, view, stage }`.
+
+```ts
+import * as cable from '@nexoamigos/nexo/cable'
+import * as line from '@nexoamigos/nexo/line'
+import { scene, sprite } from '@nexoamigos/nexo/island'
+
+document.body.style.height = '100vh' // the canvas fills el: give el a size
+const { gpu, view, stage } = scene(document.body, {
+  cable,
+  line,
+  signal,
+  background: '#1099bb',
+})
+```
+
+The same, by hand, nothing hidden:
+
+```ts
+const canvas = document.createElement('canvas')
+canvas.style.cssText = 'display: block; width: 100%; height: 100%'
+document.body.append(canvas)
+signal.addEventListener('abort', () => canvas.remove(), { once: true })
+const gpu = cable.cable(canvas, { signal })
+const view = renderer(gpu, { signal, backend: cable })
+cable.fitCanvas(canvas, { signal, renderer: view })
+const stage = group()
+line.events(canvas, stage, { signal, view: mapPosition(view), hitTest })
+line.ticker(
+  () => {
+    cable.clear(gpu, '#1099bb')
+    draw(view, stage)
+  },
+  { signal },
+)
+```
+
+- `background` is any `ColorSource`; see-through by default, so `el`'s own background shows. A colour that isn't one throws at once.
+- `antialias`, `onContextLost` and `onContextRestored` are passed to `cable` as they are.
+- Aborting `signal` ends the loop, the events and the context, and the canvas leaves `el`.
+- A `ticker` of your own runs after the scene's in each frame, since it started after: what it changes shows on the next frame. Write the steps by hand to move things before the draw in the same frame.
+- When you need another renderer (`pixelPerfect`, `roundPixels`) or a worker, write the steps by hand: each is one line above.
+
 ### Textures made from nodes
 
 `generateTexture(view, node, { signal, resolution, frame, antialias, clearColor })` draws a node once into a texture of its own: a star drawn with graphics once and used by a thousand particles, a thumbnail of a screen. `frame` is line's `Rect` in the node's own space, by default what it covers (`localBoundsOf(node)`); the node's own place, turn and scale are left out, and the frame's corner is the texture's. `resolution` is the renderer's by default, `clearColor` see-through, and it is antialiased as the surface is unless `antialias` says. What comes back is the backend's framebuffer, typed as `GeneratedTexture` (cable's framebuffer as it is, WebGL's types and cable's field names, its picture in `.texture`, so `readPixels` takes it with no cast), stored top row first so it is upright as a sprite, and freed when `signal` aborts.
