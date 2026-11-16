@@ -42,7 +42,7 @@ function serve(route: Route) {
 /** Asks a fresh module worker one thing; the canvas, if any, is the page's, transferred. */
 const askWorker = (
   page: Page,
-  ask: 'ticks' | 'webgl2' | 'fitCanvas' | 'svg' | 'scene',
+  ask: 'ticks' | 'webgl2' | 'fitCanvas' | 'svg' | 'gradient' | 'scene',
 ) =>
   page.evaluate((ask) => {
     const worker = new Worker('/scene.js', { type: 'module' })
@@ -84,9 +84,10 @@ async function results(launch: (typeof glEngines)[number][1]) {
     const webgl2: boolean = await askWorker(page, 'webgl2')
     const fitCanvas: string = await askWorker(page, 'fitCanvas')
     const svg = await askWorker(page, 'svg')
+    const gradient = await askWorker(page, 'gradient')
     const inWorker = await askWorker(page, 'scene')
-    const onPageScene = await onPage(page)
-    return { ticks, webgl2, fitCanvas, svg, inWorker, onPage: onPageScene }
+    const scene = await onPage(page)
+    return { ticks, webgl2, fitCanvas, svg, gradient, inWorker, onPage: scene }
   } finally {
     await browser.close()
   }
@@ -123,6 +124,13 @@ for (const [name, launch, skip] of glEngines) {
       expect(got!.fitCanvas).toBe(
         'cable: fitCanvas needs the page (ResizeObserver, matchMedia), not a worker; on the page, fitCanvas(canvas, { signal, worker }) measures the canvas and posts its size, and in the worker followSize(gpu, self, { signal }) sets it',
       )
+    })
+
+    test('in a worker, a gradient is painted on an OffscreenCanvas, CSS colours read', () => {
+      const { offscreen, first, last } = got!.gradient
+      expect(offscreen).toBe(true)
+      expect(near(first, [255, 0, 0, 255])).toBe(true) // a pixel's middle is a little into the ramp
+      expect(near(last, [0, 0, 255, 255])).toBe(true)
     })
 
     test('in a worker, svgPath reads a path; svg says it needs a page and what to use', () => {

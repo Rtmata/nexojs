@@ -18,6 +18,7 @@ import {
   fill,
   graphics,
   group,
+  linearGradient,
   rect,
   renderer,
   sprite,
@@ -25,6 +26,7 @@ import {
   svgPath,
   text,
 } from './index'
+import { gradientPicture } from './fills'
 
 /** The page's canvas is 6 cells of 16 × 16. */
 const CELL = 16
@@ -40,6 +42,7 @@ if (typeof document === 'undefined')
       else if (data === 'webgl2') self.postMessage(webgl2InWorkers())
       else if (data === 'fitCanvas') self.postMessage(fitCanvasRefusal())
       else if (data === 'svg') self.postMessage(svgInWorker())
+      else if (data === 'gradient') self.postMessage(gradientInWorker())
       else self.postMessage(await run(data.canvas))
     } catch (error) {
       self.postMessage({ error: (error as Error).message })
@@ -52,6 +55,7 @@ type Ask =
   | 'webgl2'
   | 'fitCanvas'
   | 'svg'
+  | 'gradient'
   | { readonly canvas: OffscreenCanvas }
 
 /** Whether this engine gives a worker's OffscreenCanvas a WebGL2 context at all. */
@@ -65,6 +69,29 @@ function fitCanvasRefusal(): string {
     return 'no error'
   } catch (error) {
     return (error as Error).message
+  }
+}
+
+/** A gradient painted in a worker, as a renderer paints it there (on 2D: no WebGL needed): its first and last pixels. */
+function gradientInWorker() {
+  const canvas = gradientPicture(
+    linearGradient({
+      start: [0, 0],
+      end: [1, 0],
+      colorStops: [
+        { offset: 0, color: 'red' },
+        { offset: 1, color: [0, 0, 1] },
+      ],
+    }),
+  )
+  const pixels = canvas
+    .getContext('2d')!
+    .getImageData(0, 0, canvas.width, 1).data
+  const last = (canvas.width - 1) * 4
+  return {
+    offscreen: canvas instanceof OffscreenCanvas,
+    first: [...pixels.slice(0, 4)],
+    last: [...pixels.slice(last, last + 4)],
   }
 }
 
