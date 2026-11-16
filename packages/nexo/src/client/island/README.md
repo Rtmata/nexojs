@@ -78,6 +78,19 @@ island imports no other module's code. Its nodes have line's shape (`import type
 - `view.resolution` is real pixels per scene pixel: the scene is written in CSS pixels and drawn in real ones. 1 by default. It is a plain field read on every draw: cable's `fitCanvas(canvas, { signal, renderer: view })` keeps it at `devicePixelRatio` (in a worker, `followSize`), or set it yourself. With `pixelPerfect` it is not read: the zoom follows the target's size.
 - `draw(view, node, { target, layer })` draws `node` and everything in it: siblings by `zIndex`, transform and `alpha` passed down the tree, leaves batched by kind, as few draw calls as the textures allow. `target` is a framebuffer to draw into instead of the surface; `layer` draws only the nodes in that layer (see Layers). Clearing is yours (cable's `clear`).
 - Nothing draws by itself: call `draw` in line's `ticker`, after what moves.
+- `screenOf(view)` is the part of the scene the canvas shows, `{ width, height }` in scene units: the canvas's pixels over `view.resolution` (its CSS pixels, as `fitCanvas` keeps them), or, with `pixelPerfect`, over the zoom, only the reference area's side where `cropFrame` cuts the rest. It reads the canvas's size each time: call it in your frame, and what you centre with it stays centred after a resize. With `pixelPerfect` the reference area is centred on the canvas, so the middle of what shows is the reference area's middle, not this size's half.
+
+```ts
+ticker(
+  () => {
+    const { width, height } = screenOf(view)
+    ship.x = width / 2
+    ship.y = height / 2
+    draw(view, stage)
+  },
+  { signal },
+)
+```
 
 ### A scene in one call
 
