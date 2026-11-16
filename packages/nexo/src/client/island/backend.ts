@@ -81,7 +81,7 @@ export interface QuadBackend<
   targetAntialias(gpu: Gpu, target?: Target): boolean
   /** Smooths what was drawn into an antialiased target into its texture. */
   resolveSamples(gpu: Gpu, target: Target): void
-  /** Fills a target (or the surface) with one premultiplied colour, its masks emptied. */
+  /** Fills a target (or the surface) with one colour, not premultiplied (the backend premultiplies it), its masks emptied. */
   clear(
     gpu: Gpu,
     color: readonly [number, number, number, number],

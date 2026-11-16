@@ -30,6 +30,16 @@ for (const [name, launch, skip] of glEngines) {
       expect(await play(page, 'cleared')).toEqual([255, 0, 0, 255])
     })
 
+    test('clear takes any colour, and premultiplies it itself', async () => {
+      const sky = [0x10, 0x99, 0xbb, 255]
+      const read = await play(page, 'clearedAnyColor')
+      expect(read).toMatchObject({ css: sky, number: sky, threeNumbers: sky })
+      const [r, g, b, a] = read.halfRed
+      expect(Math.abs(r - 128)).toBeLessThanOrEqual(1)
+      expect([g, b, Math.abs(a - 128) <= 1]).toEqual([0, 0, true])
+      expect(read.notAColor).toContain('cable: "not a colour" is not a colour')
+    })
+
     test('render draws with a program, an attribute and a uniform', async () => {
       expect(await play(page, 'solid')).toEqual([0, 0, 255, 255])
     })

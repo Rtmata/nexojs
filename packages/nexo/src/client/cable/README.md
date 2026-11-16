@@ -24,7 +24,7 @@ const sprites = cable.batch(gpu, { capacity: 1000, signal })
 
 ticker(
   ({ now }) => {
-    cable.clear(gpu, [0, 0, 0, 1])
+    cable.clear(gpu, 'black')
     const x = 100 + 50 * Math.sin(now / 500)
     cable.addQuad(sprites, coin, {
       corners: [x, 40, x + 32, 40, x + 32, 72, x, 72],
@@ -51,7 +51,7 @@ cable imports no other module's code; it takes a few types from line (`FilterPla
 
 - `cable(surface, { signal, antialias })` opens a WebGL2 context on a `<canvas>` or an `OffscreenCanvas`, with a stencil buffer (for masks). Aborting `signal` loses the context at once and frees everything made with it. `antialias` (off by default) smooths edges drawn straight to the surface; pixel art stays sharp without it.
 - What it returns is plain data: `{ gl, surface, signal }`. `gl` is the platform's own context, for whatever cable doesn't wrap.
-- **Colours are premultiplied everywhere.** Textures are uploaded so, and blending is `source + destination × (1 − source alpha)`, so transparent edges never show a dark fringe. A half-transparent red is `[0.5, 0, 0, 0.5]`.
+- **Colours are premultiplied everywhere.** Textures are uploaded so, and blending is `source + destination × (1 − source alpha)`, so transparent edges never show a dark fringe. A half-transparent red is `[0.5, 0, 0, 0.5]`. `clear` takes its colour as line's `ColorSource` (`'#1099bb'`, `0x1099bb`, `[r, g, b, a?]` not premultiplied) and premultiplies it itself; the tints of `addQuad`, `addTriangles` and `drawParticles` stay four premultiplied numbers, written into every vertex as they come: the renderer above reads its colours once, not once per quad.
 - Without WebGL2 it throws, saying so; the page's HTML is what stays.
 - `targetAntialias(gpu, target?)` says whether `target` was made with `antialias`, or, without one, whether the surface really got it (what its context reports), as `targetSize(gpu, target?)` gives the size: island's filters that `inherit` follow where they are drawn.
 - `fitCanvas(canvas, { signal, renderer, worker })` keeps the canvas's buffer at its CSS size × `devicePixelRatio`, rounded, after resizes, zoom and moves to another monitor. Size the canvas with CSS; read `canvas.width` for its pixels. With `renderer` (island's, or anything with a `resolution` field), its `resolution` follows `devicePixelRatio` too. Page only; for a canvas handed to a worker, see below.
@@ -65,7 +65,7 @@ cable imports no other module's code; it takes a few types from line (`FilterPla
 | `texture(gpu, source, options)`      | An image, canvas, video frame or pixels on the GPU; `{ width, height }` makes an empty one.                         |
 | `upload(gpu, texture, source)`       | New pixels of the same size: a video's frame, a canvas that changed. Another size throws: make a new texture.       |
 | `render(gpu, draw)`                  | One draw call: `program`, `attributes`, `uniforms`, `samplers`, `vertices`, `primitive`, `target`.                  |
-| `clear(gpu, color, { target })`      | Fills the surface or a framebuffer with one colour and empties its stencil.                                         |
+| `clear(gpu, color, { target })`      | Fills the surface or a framebuffer with one colour, any `ColorSource`, and empties its stencil.                     |
 
 - `texture` options: `scaleMode` (`linear` by default; `nearest` keeps pixel art sharp; `sharp` is sharp-bilinear, even blocks at any zoom, read by a batch), `wrap` (`clamp`, `repeat`, `mirror`; both ways), `wrapS` and `wrapT` (each way apart: across, and down; a texture keeps both as fields), `mipmaps` (for textures drawn much smaller than their size: no shimmer), `signal`.
 - A name `render` doesn't find in the program (an attribute, uniform or sampler) throws, naming the ones it has: a typo would otherwise draw nothing, silently.

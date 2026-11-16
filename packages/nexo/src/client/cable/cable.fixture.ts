@@ -66,6 +66,21 @@ const scenarios = {
     clear(gpu, [1, 0, 0, 1])
     return pixel(gpu.gl)
   },
+  /** Every form of a colour, and a half-transparent one premultiplied by clear itself. */
+  clearedAnyColor() {
+    const gpu = start()
+    const read = (color: Parameters<typeof clear>[1]) => {
+      clear(gpu, color)
+      return pixel(gpu.gl)
+    }
+    return {
+      css: read('#1099bb'),
+      number: read(0x1099bb),
+      threeNumbers: read([0x10 / 255, 0x99 / 255, 0xbb / 255]),
+      halfRed: read([1, 0, 0, 0.5]),
+      notAColor: caught(() => clear(gpu, 'not a colour')),
+    }
+  },
   solid() {
     const gpu = start()
     fill(gpu, SOLID, { uniforms: { u_color: [0, 0, 1, 1] } })

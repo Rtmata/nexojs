@@ -79,7 +79,7 @@ test('a frame given is drawn instead, at the resolution given, over the clear co
     clearColor: [1, 0, 0, 0.5],
   })
   expect(made[0].texture).toEqual({ width: 90, height: 90 })
-  expect(clears).toEqual([[0.5, 0, 0, 0.5]]) // premultiplied
+  expect(clears).toEqual([[1, 0, 0, 0.5]]) // as given: the backend premultiplies it
   expect(corners[0]!.map((v) => Math.round(v * 1e6) / 1e6 + 0)).toEqual([
     15, 15, 45, 15, 45, 75, 15, 75,
   ])

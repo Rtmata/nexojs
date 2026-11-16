@@ -1,4 +1,4 @@
-import { premultiplied } from '../color/css'
+import { straight } from '../color/css'
 import type { ColorSource, Rect } from '../line/nodes'
 import { localBoundsOf } from './bounds'
 import { drawFramed } from './draw'
@@ -77,13 +77,9 @@ export function generateTexture(
       signal: options.signal,
     },
   )
-  backend.clear(
-    gpu,
-    premultiplied(options.clearColor ?? [0, 0, 0, 0], 'island'),
-    {
-      target,
-    },
-  )
+  backend.clear(gpu, straight(options.clearColor ?? [0, 0, 0, 0], 'island'), {
+    target,
+  })
   {
     // the frame's corner at the target's, the node's own place undone so its space is what is drawn
     const root: Matrix = [r, 0, 0, r, -frame.x * r, -frame.y * r]
