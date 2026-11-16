@@ -95,7 +95,7 @@ for (const [name, launch, skip] of glEngines) {
       ])
     })
 
-    test('svg fits a viewBox into its width and height as a browser does; a rect with rx ≠ ry and shapes past the viewport are reported, an even-odd hole is not', async () => {
+    test("svg fits a viewBox into its width and height as a browser does; a rect with rx ≠ ry, shapes past the viewport and a stroke's cap and join other than butt and miter are reported, an even-odd hole is not", async () => {
       expect(await play(page, 'svgViewBox')).toEqual({
         red: [255, 0, 0, 255],
         blue: [0, 0, 255, 255],
@@ -103,6 +103,8 @@ for (const [name, launch, skip] of glEngines) {
         reported: [
           "island: svg: a <rect>'s corners are 1 wide and 2 high, which isn't read; they are drawn 1 round",
           'island: svg: some shapes reach past the 10 × 8 viewport, which a browser clips; they are drawn whole',
+          "island: svg: a <polyline>'s stroke-linecap is round, which isn't read; its ends are drawn butt",
+          "island: svg: a <polyline>'s stroke-linejoin is bevel, which isn't read; its corners are drawn miter",
         ],
       })
     })

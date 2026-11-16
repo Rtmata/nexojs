@@ -229,7 +229,9 @@ const red = [1, 0, 0, 1] as const
    * centred in a wider viewport; an even-odd path with a hole that winds
    * as its outline, and a rect whose corners differ, reported; a circle
    * past its file's edge reported once (a stroke on the edge, half
-   * outside, too: one report for the file).
+   * outside, too: one report for the file); a stroke's cap and join
+   * other than butt and miter reported, inherited too, and not on a
+   * shape with no stroke.
    */
   svgViewBox() {
     const { gpu, view } = start()
@@ -261,6 +263,16 @@ const red = [1, 0, 0, 1] as const
       `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="8">
         <rect width="10" height="8" fill="none" stroke="red" stroke-width="2"/>
         <circle cx="9" cy="4" r="3"/>
+      </svg>`,
+    )
+    svg(
+      graphics(),
+      `<svg xmlns="http://www.w3.org/2000/svg">
+        <g stroke-linecap="round">
+          <polyline points="0 0 4 0 4 4" fill="none" stroke="red" stroke-linejoin="bevel"/>
+        </g>
+        <line x1="0" y1="0" x2="4" y2="0" stroke="red" stroke-linecap="butt" stroke-linejoin="miter"/>
+        <rect width="4" height="4" stroke-linecap="square"/>
       </svg>`,
     )
     window.reportError = original

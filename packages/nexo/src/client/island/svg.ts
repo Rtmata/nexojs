@@ -33,11 +33,15 @@ interface Look {
   readonly strokeOpacity: number
   readonly opacity: number
   readonly fillRule: string
+  readonly strokeLinecap: string
+  readonly strokeLinejoin: string
 }
 
-/** SVG's own: a black fill, no stroke, 1 wide, nonzero. */
+/** SVG's own: a black fill, no stroke, 1 wide, nonzero, butt ends, mitred corners. */
 const SVG_LOOK: Look = {
   fillRule: 'nonzero',
+  strokeLinecap: 'butt',
+  strokeLinejoin: 'miter',
   fill: 'black',
   stroke: 'none',
   strokeWidth: 1,
@@ -69,8 +73,9 @@ const QUIET = new Set([
  * It reads the file with the page's `DOMParser`, so it needs a page: in
  * a worker it throws, and `svgPath` reads a path's `d` there. What it can't draw (text, an image, a
  * `transform`) is reported and skipped; what it draws otherwise than
- * the file says (a `rect`'s `ry`, a hole `nonzero` would fill) is
- * reported too.
+ * the file says (a `rect`'s `ry`, a hole `nonzero` would fill, a
+ * stroke's `stroke-linecap` or `stroke-linejoin` other than `butt` and
+ * `miter`) is reported too.
  *
  *   svg(logo, await (await fetch('/logo.svg')).text())
  */
@@ -167,6 +172,15 @@ export function svg(g: Graphics, text: string): void {
     const stroked = paintOf(look.stroke, look.strokeOpacity * look.opacity)
     const width = look.strokeWidth * Math.sqrt(Math.abs(sx * sy)) // an uneven stretch: the width scaled by the area's root
     if (stroked !== null) {
+      // ends and corners are drawn as SVG's defaults: another value would draw differently, unsaid
+      if (look.strokeLinecap !== 'butt')
+        report(
+          `a <${name}>'s stroke-linecap is ${look.strokeLinecap}, which isn't read; its ends are drawn butt`,
+        )
+      if (look.strokeLinejoin !== 'miter')
+        report(
+          `a <${name}>'s stroke-linejoin is ${look.strokeLinejoin}, which isn't read; its corners are drawn miter`,
+        )
       write(g, ...shape.flat())
       stroke(g, { width, fill: stroked })
     }
@@ -278,6 +292,8 @@ function lookOf(element: Element, outer: Look): Look {
     strokeOpacity: number('stroke-opacity', outer.strokeOpacity),
     opacity: outer.opacity * number('opacity', 1),
     fillRule: valueOf(element, 'fill-rule') ?? outer.fillRule,
+    strokeLinecap: valueOf(element, 'stroke-linecap') ?? outer.strokeLinecap,
+    strokeLinejoin: valueOf(element, 'stroke-linejoin') ?? outer.strokeLinejoin,
   }
 }
 
