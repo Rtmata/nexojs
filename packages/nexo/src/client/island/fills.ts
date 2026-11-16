@@ -9,9 +9,9 @@ export interface ColorStop {
 }
 
 /**
- * Where a gradient's points are: `local`, 0 to 1 over the box of the
- * shape it fills (`[0, 0]` its top left, `[1, 1]` its bottom right);
- * `global`, in the graphics node's own pixels.
+ * Where a gradient's points, or a texture fill's matrix, are: `local`, 0
+ * to 1 over the box of the shape it fills (`[0, 0]` its top left, `[1,
+ * 1]` its bottom right); `global`, in the graphics node's own pixels.
  */
 export type TextureSpace = 'local' | 'global'
 
@@ -58,15 +58,19 @@ export interface Pattern {
 }
 
 /**
- * A texture over a shape, one texture pixel per node pixel, placed by
- * `matrix` (`[a, b, c, d, tx, ty]`, as a node's own: from the texture's
- * pixels to the node's), and multiplied by `color` (white by default).
- * Past its edges it is read as it was made to wrap.
+ * A texture over a shape, placed by `matrix` (`[a, b, c, d, tx, ty]`, as
+ * a node's own) and multiplied by `color` (white by default). In
+ * `textureSpace` `local`, the default as Pixi's, the texture is
+ * stretched over the shape's box (a stroke's grown by its width on every
+ * side) and `matrix` places it in that box's 0 to 1; in `global` it is
+ * one texture pixel per node pixel and `matrix` goes from the texture's
+ * pixels to the node's. Past its edges it is read as it was made to wrap.
  */
 export interface TextureFill {
   readonly texture: TextureLike
   readonly matrix?: Matrix
   readonly color?: ColorSource
+  readonly textureSpace?: TextureSpace
 }
 
 /** What `fill` and `stroke` paint with: a colour, a gradient, a pattern, or a texture. */
@@ -82,6 +86,7 @@ export type Paint =
       readonly kind: 'texture'
       readonly texture: TextureLike
       readonly matrix: Matrix
+      readonly textureSpace: TextureSpace
     }
 
 /**
@@ -241,9 +246,10 @@ export function gradientPicture(
 /**
  * Where each point of a shape's triangles (`[x0, y0, …]` in the node's
  * pixels) reads its paint's picture, 0 to 1. A linear gradient's picture
- * is one row along it; a radial one's covers its outer circle's square.
- * A `local` gradient spans `box` (`[left, top, width, height]`), or the
- * triangles' own box without one.
+ * is one row along it; a radial one's covers its outer circle's square; a
+ * pattern is one texture pixel per node pixel. A `local` gradient or
+ * texture spans `box` (`[left, top, width, height]`), or the triangles'
+ * own box without one.
  */
 export function uvsOf(
   positions: readonly number[],
@@ -251,21 +257,11 @@ export function uvsOf(
   box?: readonly [number, number, number, number],
 ): number[] {
   const uvs = new Array<number>(positions.length)
-  if (paint.kind === 'pattern' || paint.kind === 'texture') {
-    // one texture pixel per node pixel, the texture placed by its matrix
-    const back = paint.kind === 'texture' ? inverse(paint.matrix) : IDENTITY
-    const { width, height } = paint.texture
-    for (let i = 0; i < positions.length; i += 2) {
-      const [x, y] = apply(back, positions[i]!, positions[i + 1]!)
-      uvs[i] = x / width
-      uvs[i + 1] = y / height
-    }
-    return uvs
-  }
-  // the gradient's space: the shape's box as 0 to 1 (local), or the node's pixels as they are
+  // the paint's space: the shape's box as 0 to 1 (local), or the node's pixels as they are
+  const local = paint.kind !== 'pattern' && paint.textureSpace === 'local'
   let [left, top, width, height] = [0, 0, 1, 1]
-  if (paint.textureSpace === 'local' && box) [left, top, width, height] = box
-  else if (paint.textureSpace === 'local') {
+  if (local && box) [left, top, width, height] = box
+  else if (local) {
     const [xs, ys] = [[] as number[], [] as number[]]
     for (let i = 0; i < positions.length; i += 2)
       (xs.push(positions[i]!), ys.push(positions[i + 1]!))
@@ -273,10 +269,20 @@ export function uvsOf(
     width = Math.max(...xs) - left || 1 // a flat shape has no area to paint
     height = Math.max(...ys) - top || 1
   }
+  // a texture's matrix places it in that space: going back finds where in the texture
+  const back = paint.kind === 'texture' ? inverse(paint.matrix) : IDENTITY
   for (let i = 0; i < positions.length; i += 2) {
     const x = (positions[i]! - left) / width
     const y = (positions[i + 1]! - top) / height
-    if (paint.kind === 'linearGradient') {
+    if (paint.kind === 'pattern' || paint.kind === 'texture') {
+      // a local texture's space is already 0 to 1 over it; a global one's is its pixels
+      const [u, v] = apply(back, x, y)
+      const [across, down] = local
+        ? [1, 1]
+        : [paint.texture.width, paint.texture.height]
+      uvs[i] = u / across
+      uvs[i + 1] = v / down
+    } else if (paint.kind === 'linearGradient') {
       // how far along the line from start to end, as 0 to 1; one row, read in its middle
       const [sx, sy] = paint.start
       const [dx, dy] = [paint.end[0] - sx, paint.end[1] - sy]

@@ -72,11 +72,12 @@ for (const [name, launch, skip] of glEngines) {
       expect(corner).toBe(0)
     })
 
-    test('a pattern repeats across only; a texture fill is placed by its matrix and wraps as made', async () => {
+    test('a pattern repeats across only; a global texture fill is placed by its matrix and wraps as made; a local one stretches over the shape', async () => {
       expect(await play(page, 'patternFill')).toEqual({
         wraps: ['repeat', 'clamp'],
         tiled: [255, 0, 255, 0, 255, 0],
         placed: [255, 255, 0, 0, 255, 255, 0, 0],
+        stretched: [255, 255, 255, 255, 0, 0, 0, 0],
       })
     })
 

@@ -162,7 +162,8 @@ const red = [1, 0, 0, 1] as const
   },
   /**
    * A 2 × 1 red-then-blue texture that repeats across only: as a pattern
-   * over a 6 × 4 rectangle, and as a texture fill twice its size.
+   * over a 6 × 4 rectangle, as a global texture fill twice its size, and
+   * as a local one stretched over an 8 × 2 rectangle.
    */
   patternFill() {
     const { gpu, view } = start()
@@ -176,15 +177,24 @@ const red = [1, 0, 0, 1] as const
     fill(tiled, pattern(stripes, { repetition: 'repeat-x' }))
     const placed = graphics()
     rect(placed, 0, 10, 8, 2)
-    fill(placed, { texture: stripes, matrix: [2, 0, 0, 2, 0, 10] })
+    fill(placed, {
+      texture: stripes,
+      matrix: [2, 0, 0, 2, 0, 10],
+      textureSpace: 'global',
+    })
+    const stretched = graphics()
+    rect(stretched, 0, 14, 8, 2)
+    fill(stretched, { texture: stripes })
     draw(view, tiled)
     draw(view, placed)
+    draw(view, stretched)
     const reds = (y: number, n: number) =>
       Array.from({ length: n }, (_, x) => pixel(gpu.gl, x, y)[0])
     return {
       wraps: [stripes.wrapS, stripes.wrapT],
       tiled: reds(2, 6),
       placed: reds(11, 8),
+      stretched: reds(15, 8),
     }
   },
   /** An SVG file: a gradient from its defs, a group's fill, a path with a hole, opacity, a line; text and a transform reported. */

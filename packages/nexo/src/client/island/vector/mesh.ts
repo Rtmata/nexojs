@@ -65,7 +65,8 @@ export function meshesOf(
  * A fill's or a stroke's triangles, and where they read their paint. A
  * stroke is as Pixi v8.23 draws one: its width taken without its sign
  * (Pixi's line builder puts a negative half-width on the other side of
- * the path, the same band), and a `local` gradient spans the path's box
+ * the path, the same band), and a `local` gradient or texture spans the
+ * path's box
  * grown by the width on every side, sign included, so a negative width
  * shrinks it and, past half the shape, turns the gradient around.
  */

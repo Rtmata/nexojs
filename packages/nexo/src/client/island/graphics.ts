@@ -214,7 +214,7 @@ export function roundRect(
  * one; with nothing written since, it fills the last one's path again
  * (stroke a line, then fill it), as Pixi does. It fills with any `ColorSource` (kept premultiplied), a
  * `linearGradient` or `radialGradient`, a `pattern`, or `{ texture,
- * matrix?, color? }`.
+ * matrix?, color?, textureSpace? }`.
  *
  *   fill(g, 'tomato')
  *   fill(g, [1, 0, 0, 0.5]) // half-transparent red
@@ -255,8 +255,13 @@ function keptStyle(style: FillStyle): { color: Color; paint: Paint | null } {
     return { color: white, paint: style }
   if (typeof style !== 'object' || !('texture' in style))
     return { color: premultiplied(style, 'island'), paint: null }
-  const { texture, matrix = IDENTITY, color } = style
-  const placed = Object.freeze({ kind: 'texture' as const, texture, matrix })
+  const { texture, matrix = IDENTITY, color, textureSpace = 'local' } = style
+  const placed = Object.freeze({
+    kind: 'texture' as const,
+    texture,
+    matrix,
+    textureSpace,
+  })
   const tint = color === undefined ? white : premultiplied(color, 'island')
   return { color: tint, paint: placed }
 }

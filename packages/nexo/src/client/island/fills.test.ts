@@ -132,8 +132,42 @@ test('a pattern is one texture pixel per node pixel; a texture fill is placed by
     kind: 'texture',
     texture: tile,
     matrix: [2, 0, 0, 2, 10, 30], // twice its size, its corner on the box's
+    textureSpace: 'global',
   })
   expect(placed.slice(0, 6)).toEqual([0, 0, 1, 0, 1, 1])
+})
+
+test("a local texture fill stretches over the shape's box, its matrix in the box's 0 to 1, as Pixi's", () => {
+  const texture = { width: 10, height: 5 }
+  const stretched = uvsOf(box, {
+    kind: 'texture',
+    texture,
+    matrix: [1, 0, 0, 1, 0, 0],
+    textureSpace: 'local',
+  })
+  expect(stretched).toEqual([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1])
+  const halfAcross = uvsOf(box, {
+    kind: 'texture',
+    texture,
+    matrix: [0.5, 0, 0, 1, 0, 0], // the texture across half the box: twice over it
+    textureSpace: 'local',
+  })
+  expect(halfAcross.filter((_, i) => i % 2 === 0)).toEqual([0, 2, 2, 0, 2, 0])
+})
+
+test("a texture fill is local by default; a stroke's spans the path's box grown by its width, as Pixi's", () => {
+  const texture = { width: 10, height: 10 }
+  const g = graphics()
+  rect(g, 0, 0, 10, 10)
+  fill(g, { texture })
+  stroke(g, { width: 2, fill: { texture } })
+  expect(g.drawn[0]!.paint).toMatchObject({ textureSpace: 'local' })
+  const [filled, stroked] = meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)
+  expect(Math.min(...filled!.uvs!)).toBe(0)
+  expect(Math.max(...filled!.uvs!)).toBe(1)
+  // the band runs from -1 to 11; the box it reads, from -2 to 12
+  expect(Math.min(...stroked!.uvs!)).toBeCloseTo(1 / 14, 9)
+  expect(Math.max(...stroked!.uvs!)).toBeCloseTo(13 / 14, 9)
 })
 
 test('fill and stroke keep a gradient as it is over white, a texture fill copied, a colour with no paint', () => {
@@ -155,6 +189,7 @@ test('fill and stroke keep a gradient as it is over white, a texture fill copied
     kind: 'texture',
     texture,
     matrix: [1, 0, 0, 1, 0, 0],
+    textureSpace: 'local',
   })
   expect(Object.isFrozen(textured!.paint)).toBe(true)
   expect(textured!.color[0]).toBeCloseTo(128 / 255, 6)
