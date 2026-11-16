@@ -11,6 +11,7 @@ import {
   type Drawing,
 } from './renderer'
 import { cornersOf } from './shapes'
+import { premultipliedTint, type Tint } from './tint'
 
 /** A node's cached texture in one renderer: where it was drawn, what for, and its life. */
 export interface Cached {
@@ -27,16 +28,16 @@ export interface Cached {
 
 /**
  * Draws a node with `cacheAsTexture` as one quad of its cached texture,
- * placed by `world`, in `alpha`, mixed by `blend`. The texture is drawn
+ * placed by `world`, in `tint`, mixed by `blend`. The texture is drawn
  * first when there is none yet or it is stale: `content` draws what the
- * node holds (its own alpha, mask and filters left for the quad) into
- * it, in the node's own space.
+ * node holds (its own tint, alpha, mask and filters left for the quad)
+ * into it, in the node's own space.
  */
 export function drawCached(
   view: Drawing,
   node: Node,
   world: Matrix,
-  alpha: number,
+  tint: Tint,
   blend: BasicBlend,
   content: (view: Drawing, world: Matrix) => void,
 ): void {
@@ -89,7 +90,7 @@ export function drawCached(
       Object.assign(view, { level, inverted, active: null })
     }
   }
-  if (alpha <= 0) return
+  if (tint[3] <= 0) return
   {
     // one quad over the frame, the texture's whole pixels: rounding up made it a little larger
     const { frame, resolution, target } = cached
@@ -101,11 +102,10 @@ export function drawCached(
       x + width / resolution,
       y + height / resolution,
     ] as const
-    const tint = [alpha, alpha, alpha, alpha] as const
     view.wanted = { blend, stencil: stencilNow(view) }
     view.backend.addQuad(batchFor(view, 'plain'), target.texture, {
       corners: cornersOf(rect, world),
-      tint,
+      tint: premultipliedTint(tint),
     })
   }
 }

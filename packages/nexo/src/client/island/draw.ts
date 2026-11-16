@@ -23,11 +23,12 @@ import type { BlendMode, Mask, Node } from './nodes'
 import { meshesOf } from './vector/mesh'
 import { cornersOf, piecesOf, type Leaf } from './shapes'
 import { flat } from './strip'
+import { premultipliedTint, tintOf, WHITE, type Tint } from './tint'
 import type { PathStrip, Triangles } from './triangles'
 
 /**
  * Draws `node` and everything in it, in order: siblings by `zIndex`, a
- * transform and alpha passed down the tree. Clearing is yours (cable's
+ * transform, alpha and tint passed down the tree. Clearing is yours (cable's
  * `clear`). As few draw calls as the textures allow. With `pixelPerfect`,
  * the scene is placed (and cut, or drawn apart and upscaled) as Unity's
  * Pixel Perfect Camera does. Nodes inside with a `layer` are left out;
@@ -112,7 +113,7 @@ export function drawFramed(
     const grid = snapping ? reference : view.roundPixels ? whole : undefined
     Object.assign(view, { target, resolution: scale, grid })
   }
-  if (layer === undefined) visit(view, node, parent, 1, 'normal')
+  if (layer === undefined) visit(view, node, parent, WHITE, 'normal')
   else drawLayer(view, node, parent, layer)
   drawActive(view)
   Object.assign(view, {
@@ -125,7 +126,7 @@ function visit(
   view: Drawing,
   node: Node,
   parent: Matrix,
-  parentAlpha: number,
+  parentTint: Tint,
   parentBlend: Exclude<BlendMode, 'inherit'>,
 ): void {
   if (!node.visible) return
@@ -139,22 +140,22 @@ function visit(
     if (left >= width || top >= height || right <= 0 || bottom <= 0) return
   }
   const blend = node.blendMode === 'inherit' ? parentBlend : node.blendMode
-  const alpha = parentAlpha * node.alpha
+  const tint = tintOf(parentTint, node)
   const mask = node.mask
   const soft: SoftMask | null = mask?.soft
     ? {
         channel: mask.channel ?? 'alpha',
         inverse: mask.inverse ?? false,
-        draw: (v, w) => visit(v, mask.node, w, 1, 'normal'),
+        draw: (v, w) => visit(v, mask.node, w, WHITE, 'normal'),
       }
     : null
   // a cache is drawn as its quad; a mask's shape, or a measure, needs what is really in it
   const own = (v: Drawing, w: Matrix, b: BasicBlend) =>
     node.cacheAsTexture && !v.masking && !v.measuring
-      ? drawCached(v, node, w, alpha, b, (into, at) =>
-          drawNode(into, node, at, 1, 'normal'),
+      ? drawCached(v, node, w, tint, b, (into, at) =>
+          drawNode(into, node, at, WHITE, 'normal'),
         )
-      : drawNode(v, node, w, alpha, b)
+      : drawNode(v, node, w, tint, b)
   const inside = () => filtered(view, node, world, blend, own, soft)
   if (mask && !mask.soft && !view.masking) masked(view, mask, world, inside)
   else inside()
@@ -176,12 +177,12 @@ function drawLayer(
   type Member = {
     node: Node
     parent: Matrix
-    alpha: number
+    tint: Tint
     blend: Exclude<BlendMode, 'inherit'>
   }
   const members: Member[] = []
   const walk = (at: Member) => {
-    const { node, parent, alpha, blend } = at
+    const { node, parent, tint, blend } = at
     if (!node.visible) return
     if (node.layer === layer) members.push(at)
     if (node.kind !== 'group') return
@@ -191,13 +192,13 @@ function drawLayer(
       walk({
         node: child,
         parent: world,
-        alpha: alpha * node.alpha,
+        tint: tintOf(tint, node),
         blend: own,
       })
   }
-  walk({ node, parent, alpha: 1, blend: 'normal' })
+  walk({ node, parent, tint: WHITE, blend: 'normal' })
   members.sort((a, b) => a.node.zIndex - b.node.zIndex) // stable: equal ones stay in the tree's order
-  for (const m of members) visit(view, m.node, m.parent, m.alpha, m.blend)
+  for (const m of members) visit(view, m.node, m.parent, m.tint, m.blend)
 }
 
 /** A leaf with its blend and the mask state now; a group's children in zIndex order. */
@@ -205,18 +206,18 @@ function drawNode(
   view: Drawing,
   node: Node,
   world: Matrix,
-  alpha: number,
+  tint: Tint,
   blend: BasicBlend,
 ): void {
   if (node.kind === 'group') {
     if (!node.cullableChildren) view.uncullable++
     for (const child of byZ(node.children))
-      if (child.layer === null) visit(view, child, world, alpha, blend) // one in a layer is drawn with its layer
+      if (child.layer === null) visit(view, child, world, tint, blend) // one in a layer is drawn with its layer
     if (!node.cullableChildren) view.uncullable--
     return
   }
   view.wanted = { blend, stencil: stencilNow(view) }
-  DRAWERS[node.kind](view, node as never, world, alpha)
+  DRAWERS[node.kind](view, node as never, world, tint)
 }
 
 /**
@@ -251,11 +252,12 @@ function writeMask(
   step: StencilStep,
 ): void {
   view.masking = step
-  visit(view, node, world, 1, 'normal')
+  visit(view, node, world, WHITE, 'normal')
   view.masking = undefined
 }
 
-type Drawer = (view: Drawing, node: never, world: Matrix, alpha: number) => void
+/** A leaf drawn in `tint`, its parents' tint and alpha and its own multiplied. */
+type Drawer = (view: Drawing, node: never, world: Matrix, tint: Tint) => void
 
 /** How each kind of leaf is drawn: by a draw, and by `prepare`, leaf by leaf. */
 export const DRAWERS: Record<Exclude<Node['kind'], 'group'>, Drawer> = {
@@ -277,35 +279,31 @@ function byZ(children: readonly Node[]): readonly Node[] {
     : children
 }
 
-function drawLeaf(
-  view: Drawing,
-  node: Leaf,
-  world: Matrix,
-  alpha: number,
-): void {
-  if (alpha <= 0) return
-  const tint = [alpha, alpha, alpha, alpha] as const
+function drawLeaf(view: Drawing, node: Leaf, world: Matrix, tint: Tint): void {
+  if (tint[3] <= 0) return
+  const quadTint = premultipliedTint(tint)
   for (const { rect, uv } of piecesOf(node)) {
     const corners = cornersOf(rect, world)
     view.backend.addQuad(batchFor(view, 'plain'), node.texture, {
       corners,
       uv,
-      tint,
+      tint: quadTint,
     })
   }
 }
 
-/** Each fill and stroke as triangles in its colour, over its paint's picture if it has one, moved to the surface. */
+/** Each fill and stroke as triangles in its colour times the tint, over its paint's picture if it has one, moved to the surface. */
 function drawGraphics(
   view: Drawing,
   node: Graphics,
   world: Matrix,
-  alpha: number,
+  tint: Tint,
 ): void {
-  if (alpha <= 0) return
+  if (tint[3] <= 0) return
   const meshes = meshesOf(node, scaleOf(world))
+  const shade = premultipliedTint(tint)
   for (const { positions, color, paint, uvs } of meshes) {
-    const tint = color.map((c) => c * alpha) as [number, number, number, number]
+    const colour = color.map((c, i) => c * shade[i]!) as unknown as Tint // both premultiplied: their product is too
     let picture: unknown = null
     if (paint?.kind === 'linearGradient' || paint?.kind === 'radialGradient') {
       // painted once per renderer for each set of values: frozen, a gradient can't go stale, and equal ones share it; freed with the renderer
@@ -338,7 +336,7 @@ function drawGraphics(
     view.backend.addTriangles(batchFor(view, 'plain'), picture, {
       positions: moved(positions, world),
       ...(uvs && { uvs }),
-      tint,
+      tint: colour,
     })
   }
 }
@@ -348,12 +346,15 @@ function drawMesh(
   view: Drawing,
   node: Triangles | PathStrip,
   world: Matrix,
-  alpha: number,
+  tint: Tint,
 ): void {
-  if (alpha <= 0) return
+  if (tint[3] <= 0) return
   const { positions, uvs } = flat(node)
   if (positions.length === 0) return
-  const tint = [alpha, alpha, alpha, alpha] as const
-  const triangles = { positions: moved(positions, world), uvs, tint }
+  const triangles = {
+    positions: moved(positions, world),
+    uvs,
+    tint: premultipliedTint(tint),
+  }
   view.backend.addTriangles(batchFor(view, 'plain'), node.texture, triangles)
 }

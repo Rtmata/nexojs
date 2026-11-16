@@ -5,6 +5,7 @@ import {
   type Particles,
 } from './particles'
 import { batchFor, drawActive, type Drawing } from './renderer'
+import { premultipliedTint, type Tint } from './tint'
 
 /**
  * The particles in one draw call of their own, after what is batched
@@ -18,9 +19,9 @@ export function drawParticles(
   view: Drawing,
   node: Particles,
   world: Matrix,
-  alpha: number,
+  tint: Tint,
 ): void {
-  if (alpha <= 0 || node.count === 0) return
+  if (tint[3] <= 0 || node.count === 0) return
   // the GPU places each quad by its frame's size alone: drawn, a trimmed one would land out of place
   const trimmed = node.frames.findIndex((frame) => frame.length > 4)
   if (trimmed >= 0) throw trimmedFrame(trimmed)
@@ -61,7 +62,7 @@ export function drawParticles(
     upload,
     frames: node.frames,
     matrix: world,
-    tint: [alpha, alpha, alpha, alpha],
+    tint: premultipliedTint(tint), // times each particle's own tint and alpha, on the GPU
     target: view.target,
     blend: view.wanted.blend,
     stencil: view.wanted.stencil,

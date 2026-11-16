@@ -1,7 +1,20 @@
 /** island's scenes drawn with cable, pixels read back (y from the top). */
 import * as cable from '../cable/index'
-import { clear, texture } from '../cable/index'
-import { draw, group, nineSlice, renderer, sprite, tiling } from './index'
+import { clear, readPixels, texture } from '../cable/index'
+import {
+  addParticle,
+  bitmapFont,
+  bitmapText,
+  draw,
+  generateTexture,
+  group,
+  nineSlice,
+  particles,
+  renderer,
+  sprite,
+  text,
+  tiling,
+} from './index'
 import { add } from '../line/index'
 
 function start() {
@@ -29,6 +42,50 @@ const solid = (gpu: any, rgba: number[]) =>
   texture(gpu, new ImageData(new Uint8ClampedArray(rgba), 1, 1))
 
 ;(window as any).drawTest = {
+  /**
+   * A yellow group (red and green), with in it, each in a 4-pixel column:
+   * a white sprite, white text and white bitmap text (a full block),
+   * a cyan particle (green and blue). Read at the middle of each column,
+   * and the first pixel of a texture generated from a magenta-tinted white sprite.
+   */
+  tinted() {
+    const { gpu, view } = start()
+    const stage = group({ tint: 'yellow' })
+    const white = solid(gpu, [255, 255, 255, 255])
+    add(stage, sprite(white, { width: 4, height: 20 }), life)
+    const block = '\u2588'
+    const big = { fontSize: 40, fill: 'white', y: -10 } as const
+    add(stage, text(block, { ...big, x: 4 }), life)
+    const font = bitmapFont({
+      fontFamily: 'sans-serif',
+      characters: block,
+      ...life,
+    })
+    add(
+      stage,
+      bitmapText(font, block, { fontSize: 40, x: 8, y: -10, fill: 'white' }),
+      life,
+    )
+    const sparks = particles(white, { capacity: 1, x: 12 })
+    addParticle(sparks, { tint: 0x00ffff, scaleX: 4, scaleY: 20 })
+    add(stage, sparks, life)
+    draw(view, stage)
+    const columns = [2, 6, 10, 14].map((x) => pixel(gpu.gl, x, 10))
+    const made = generateTexture(
+      view,
+      sprite(white, { width: 1, height: 1, tint: 0xff00ff }),
+      life,
+    )
+    return {
+      columns,
+      generated: [
+        ...readPixels(gpu, {
+          target: made,
+          rect: { x: 0, y: 0, width: 1, height: 1 },
+        }),
+      ],
+    }
+  },
   /** A 4×4 red sprite at (2, 2) inside a group moved by (10, 0). */
   placed() {
     const { gpu, view } = start()

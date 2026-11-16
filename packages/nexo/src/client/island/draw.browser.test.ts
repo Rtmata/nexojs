@@ -43,6 +43,18 @@ for (const [name, launch, skip] of glEngines) {
       expect(a).toBe(255)
     })
 
+    test("a group's tint reaches a sprite, text, bitmap text and particles (times each one's own); a generated texture keeps the node's", async () => {
+      expect(await play(page, 'tinted')).toEqual({
+        columns: [
+          [255, 255, 0, 255],
+          [255, 255, 0, 255],
+          [255, 255, 0, 255],
+          [0, 255, 0, 255], // cyan times yellow
+        ],
+        generated: [255, 0, 255, 255],
+      })
+    })
+
     test('a hidden group draws nothing inside it', async () => {
       expect(await play(page, 'hidden')).toEqual([0, 0, 0, 255])
     })

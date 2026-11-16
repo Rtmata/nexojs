@@ -1,5 +1,6 @@
 import type {
   BlendMode,
+  ColorSource,
   Common as LineCommon,
   Frame,
   Mask as LineMask,
@@ -16,6 +17,14 @@ export type { BlendMode, Frame }
 /** What every island node has: line's shared fields, its mask made of island's nodes, and its slant. */
 export interface Common extends LineCommon {
   mask: Mask | null
+  /**
+   * A colour multiplied into everything it draws, and into everything in
+   * it, down the tree as `alpha` is (Pixi's `tint`): white, the default,
+   * changes nothing; `0xff0000` keeps only the red. Any opaque
+   * `ColorSource`: its see-through part is `alpha`, so a colour with an
+   * alpha of its own throws.
+   */
+  tint: ColorSource
   /**
    * How far its y axis leans, in radians: its vertical lines slant, the
    * bottom going right as `skewX` grows (y down). 0 by default.
@@ -133,6 +142,7 @@ export const COMMON = (): Common => ({
   skewX: 0,
   skewY: 0,
   alpha: 1,
+  tint: 0xffffff,
   visible: true,
   zIndex: 0,
   blendMode: 'inherit',
