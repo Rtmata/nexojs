@@ -55,6 +55,14 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
+    test('the canvas has its size as soon as the scene is made: screenOf is right before any frame', async () => {
+      const density = await page.evaluate(() => devicePixelRatio)
+      expect(await play(page, 'atOnce')).toEqual({
+        buffer: [Math.round(24 * density), Math.round(12 * density)],
+        screen: { width: 24, height: 12 },
+      })
+    })
+
     test("the stage's events are wired to the canvas", async () => {
       await page.mouse.click(23, 3) // the square, moved to x 20, drawn there
       expect(await play(page, 'taps')).toBe(1)

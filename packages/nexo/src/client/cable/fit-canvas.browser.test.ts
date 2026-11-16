@@ -61,6 +61,19 @@ for (const [name, engine] of engines) {
       await context.close()
     })
 
+    test('the buffer and the resolution are set when fitCanvas is called, not a frame later', async () => {
+      const context = await browser.newContext({ deviceScaleFactor: 2 })
+      const page = await context.newPage()
+      await page.setContent(
+        '<!doctype html><title>fit</title><body style="margin:0">',
+      )
+      await page.addScriptTag({ content: code })
+      expect(
+        await page.evaluate(() => (window as any).fitTest.startedSize()),
+      ).toEqual([200, 100, 2])
+      await context.close()
+    })
+
     test("a renderer's resolution starts at the density and follows its changes, the buffer with it", async () => {
       const context = await browser.newContext({ deviceScaleFactor: 2 })
       const page = await context.newPage()

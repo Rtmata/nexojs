@@ -9,8 +9,8 @@ type SizeMessage = {
 }
 
 /**
- * Keeps the canvas's buffer at its size on screen times the display's
- * density, until `signal` aborts: sharp on a HiDPI screen, after a zoom,
+ * Sets the canvas's buffer to its size on screen times the display's
+ * density now, and keeps it so until `signal` aborts: sharp on a HiDPI screen, after a zoom,
  * on another monitor. Its CSS size × `devicePixelRatio`, rounded, as
  * Pixi does, in every browser: one way, the same in all (the device-pixel
  * box isn't in Safari, and can't be checked under a test's emulated
@@ -65,6 +65,11 @@ export function fitCanvas(
       if (canvas.width !== width) canvas.width = width
       if (canvas.height !== height) canvas.height = height
     }
+  }
+  {
+    // sized now, from the box it has now: the observer first answers a frame later, and until then the canvas would be 300 × 150
+    const { width, height } = canvas.getBoundingClientRect()
+    fit(width, height)
   }
   const observer = new ResizeObserver(([entry]) => {
     const css = entry!.contentBoxSize[0]!

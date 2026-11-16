@@ -3,7 +3,7 @@ import * as cable from '../cable/index'
 import { readPixels, texture } from '../cable/index'
 import * as line from '../line/index'
 import { add, on } from '../line/index'
-import { scene, sprite } from './index'
+import { scene, screenOf, sprite } from './index'
 
 const controller = new AbortController()
 const { signal } = controller
@@ -124,6 +124,23 @@ const frame = () => new Promise((next) => requestAnimationFrame(next))
       moved,
       right,
     }
+  },
+  /** A scene of its own, read in the task that made it: its buffer, and screenOf its view. */
+  atOnce() {
+    const own = new AbortController()
+    const box = Object.assign(document.createElement('div'), {
+      style:
+        'position: absolute; left: 0; top: 60px; width: 24px; height: 12px',
+    })
+    document.body.append(box)
+    const made = scene(box, { cable, line, signal: own.signal })
+    const read = {
+      buffer: [made.canvas.width, made.canvas.height],
+      screen: screenOf(made.view),
+    }
+    own.abort()
+    box.remove()
+    return read
   },
   taps: () => taps,
   ended() {

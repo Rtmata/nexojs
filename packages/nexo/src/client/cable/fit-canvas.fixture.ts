@@ -31,6 +31,15 @@ const view = renderer(null, {
     ;(window as any).stop = new AbortController()
     fitCanvas(canvas, { signal: (window as any).stop.signal, renderer: view })
   },
+  /** The buffer and resolution read in the same task as fitCanvas, before any observer could answer. */
+  startedSize() {
+    ;(window as any).fitTest.start()
+    return [
+      (window as any).canvas.width,
+      (window as any).canvas.height,
+      view.resolution,
+    ]
+  },
   size: () => [(window as any).canvas.width, (window as any).canvas.height],
   resolution: () => view.resolution,
   grow: () => ((window as any).canvas.style.width = '150px'),
