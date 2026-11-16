@@ -161,6 +161,28 @@ test('cut needs a fill just before it; fill and stroke need a path', () => {
   expect(() => fill(graphics(), red)).toThrow('island: fill has no path')
 })
 
+test('with nothing written since, a stroke strokes the path just filled, and a fill fills the path just stroked, as Pixi', () => {
+  const g = graphics()
+  rect(g, 0, 0, 10, 10)
+  fill(g, red)
+  stroke(g, { width: 2, fill: red })
+  expect(g.drawn[1]!.path).toEqual(g.drawn[0]!.path)
+  fill(g, red)
+  expect(g.drawn[2]!.path).toEqual(g.drawn[0]!.path)
+  expect(meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)).toHaveLength(3)
+})
+
+test('after a cut, the holes were written since the fill: a stroke has no path', () => {
+  const g = graphics()
+  rect(g, 0, 0, 10, 10)
+  fill(g, red)
+  rect(g, 2, 2, 2, 2)
+  cut(g)
+  expect(() => stroke(g, { width: 2, fill: red })).toThrow(
+    'island: stroke has no path',
+  )
+})
+
 test('erase empties the node, and a change makes new triangles', () => {
   const g = graphics()
   rect(g, 0, 0, 10, 10)

@@ -211,7 +211,8 @@ export function roundRect(
 
 /**
  * Fills the path written since the last fill or stroke, and starts a new
- * one. It fills with any `ColorSource` (kept premultiplied), a
+ * one; with nothing written since, it fills the last one's path again
+ * (stroke a line, then fill it), as Pixi does. It fills with any `ColorSource` (kept premultiplied), a
  * `linearGradient` or `radialGradient`, a `pattern`, or `{ texture,
  * matrix?, color? }`.
  *
@@ -221,13 +222,14 @@ export function roundRect(
  */
 export function fill(g: Graphics, style: FillStyle): void {
   const kept = keptStyle(style)
-  const path = taken(g, 'fill')
+  const path = pathToPaint(g, 'fill')
   g.drawn.push({ kind: 'fill', path, ...kept, holes: [] })
 }
 
 /**
  * Strokes the path written since the last fill or stroke, and starts a
- * new one. Its `fill` is what it paints with: anything `fill` takes.
+ * new one; with nothing written since, it strokes the last one's path
+ * again (fill a rectangle, then outline it), as Pixi does. Its `fill` is what it paints with: anything `fill` takes.
  *
  *   stroke(g, { width: 4, fill: 0xffffff, cap: 'round' })
  *   stroke(g, { width: 2, fill: sky }) // a gradient
@@ -242,7 +244,7 @@ export function stroke(
       'island: stroke needs fill (a colour, gradient, pattern or texture)',
     )
   const kept = keptStyle(paint)
-  const path = taken(g, 'stroke')
+  const path = pathToPaint(g, 'stroke')
   g.drawn.push({ kind: 'stroke', path, ...kept, style: line })
 }
 
@@ -274,6 +276,22 @@ export function erase(g: Graphics): void {
   g.path = []
   g.drawn = []
   g.version++
+}
+
+/**
+ * The path a fill or stroke paints: the one written since the last fill
+ * or stroke, or, with nothing written since, that one's again. Holes cut
+ * since count as written, as Pixi counts them.
+ */
+function pathToPaint(g: Graphics, use: string): Command[] {
+  const last = g.drawn.at(-1)
+  const nothingSince =
+    g.path.length === 0 &&
+    last !== undefined &&
+    (last.kind === 'stroke' || last.holes.length === 0)
+  if (!nothingSince) return taken(g, use)
+  g.version++
+  return last.path
 }
 
 /** The path written so far, taken for one use; none is a mistake worth saying. */
