@@ -3,7 +3,8 @@
  * against a 16 ms frame, three scenes on today's code: a 10 000-tile
  * world scrolling as one group (culling off and on, and where a frame's
  * time goes), a level of 300 texts, 50 graphics, 20 bitmap texts and
- * three filters (prepare against the first draw), and 1000 graphics
+ * three filters (prepare, and prepareInSteps in 8 ms steps, against
+ * the first draw), and 1000 graphics
  * drawing the same tree (against one texture of it). Each case runs
  * several times on a fixed seed: the median of the runs, and their
  * lowest and highest. Not a test: run it by hand.
@@ -38,7 +39,7 @@ const runs = (values: number[]) => {
 /**
  * Where the drawing time of one run goes: each function's own time in
  * a sampling profile, counting only the samples inside island's
- * drawing (under `drawFramed`), apart for prepare's walk and a draw's.
+ * drawing (under `drawFramed`) or `prepare`, apart for each.
  */
 async function whereTimeGoes(label: string, run: () => Promise<unknown>) {
   const cdp = await page.context().newCDPSession(page)
@@ -58,10 +59,9 @@ async function whereTimeGoes(label: string, run: () => Promise<unknown>) {
     const stack: string[] = []
     for (let at: number | undefined = id; at !== undefined; at = parent.get(at))
       stack.push(nameOf(at))
-    if (!stack.includes('drawFramed')) continue
-    const walk = stack.some((name) => /^prepare\d*$/.test(name))
-      ? 'prepare'
-      : 'draw'
+    const preparing = stack.some((name) => /^prepare\d*$/.test(name))
+    if (!preparing && !stack.includes('drawFramed')) continue
+    const walk = preparing ? 'prepare' : 'draw'
     const own = tally.get(walk) ?? new Map<string, number>()
     tally.set(walk, own)
     const name = stack[0] || '(anonymous)'
@@ -104,15 +104,25 @@ await whereTimeGoes('culling off, cable', () =>
 console.log(
   '\nPreparing a level, 300 texts, 50 graphics, 20 bitmap texts, 3 filters, all new',
 )
-const cold = await repeat(RUNS, () => bench('level', false))
-const ready = await repeat(RUNS, () => bench('level', true))
+const cold = await repeat(RUNS, () => bench('level', 'none'))
+const ready = await repeat(RUNS, () => bench('level', 'prepare'))
+const stepped = await repeat(RUNS, () => bench('level', 'steps'))
 console.log(`bitmapFont made          ${runs(cold.map((r) => r.fontMs))}`)
 console.log(`first draw, no prepare   ${runs(cold.map((r) => r.firstDraw))}`)
 console.log(`prepare                  ${runs(ready.map((r) => r.prepareMs))}`)
 console.log(`first draw after prepare ${runs(ready.map((r) => r.firstDraw))}`)
 console.log(`second draw              ${runs(cold.map((r) => r.secondDraw))}`)
+console.log(
+  `prepareInSteps, 8 ms steps: frames ${runs(stepped.map((r) => r.steps.frames))}`,
+)
+console.log(
+  `  longest step            ${runs(stepped.map((r) => r.steps.longest))}`,
+)
+console.log(
+  `  first draw after        ${runs(stepped.map((r) => r.firstDraw))}`,
+)
 await whereTimeGoes('a level prepared, then drawn twice', () =>
-  bench('level', true),
+  bench('level', 'prepare'),
 )
 
 console.log('\nForest, 1000 equal trees (3 circles and a polygon, filled)')

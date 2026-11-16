@@ -19,7 +19,7 @@ import {
  * fading in from alpha 0 is prepared too), masks' nodes and every layer
  * included; nothing is culled (what is off the screen now may come in
  * next) and nothing is drawn. It takes as long as it takes: call it on
- * a loading screen.
+ * a loading screen, or make it a step a frame with `prepareInSteps`.
  *
  *   prepare(view, levelTwo)
  */
@@ -27,10 +27,66 @@ export function prepare(renderer: Renderer, node: Node): void {
   for (const item of workOf(renderer, node)) item()
 }
 
+/** `prepare` by parts: what `prepareInSteps` gives. */
+export interface PreparingSteps {
+  /**
+   * Makes the next items until about `ms` milliseconds have passed:
+   * the clock is read between items, so one item may run past it. After
+   * `done` it does nothing. It throws once the renderer has ended.
+   */
+  step(options: { readonly ms: number }): void
+  /** Whether everything `prepare` would make has been made. */
+  readonly done: boolean
+}
+
+/**
+ * `prepare` by parts, for a loading screen that keeps moving: the same
+ * items in the same order, made a few at a time by `step`, called from
+ * your own loop (a ticker); no loop or timer of its own, so it works in
+ * a worker too. The nodes are read when it is called, as `prepare`
+ * reads them.
+ *
+ *   const job = prepareInSteps(view, levelTwo)
+ *   ticker(() => {
+ *     spinner.rotation += 0.1
+ *     job.step({ ms: 8 })
+ *     if (job.done) startLevel()
+ *     draw(view, loadingScreen)
+ *   }, { signal })
+ */
+export function prepareInSteps(renderer: Renderer, node: Node): PreparingSteps {
+  const { signal } = drawingOf(renderer)
+  const work = workOf(renderer, node)
+  let next = 0 // the first item not made yet
+  return {
+    step({ ms }) {
+      if (next === work.length) return
+      if (signal.aborted)
+        throw new Error(
+          'island: prepareInSteps: the renderer has ended (its signal aborted); prepare with a renderer that is still running',
+        )
+      if (!(ms >= 0))
+        throw new Error(
+          `island: prepareInSteps: step's ms is ${ms}; give how many milliseconds a step may take, 0 or more`,
+        )
+      const start = performance.now()
+      while (next < work.length) {
+        work[next]!()
+        next++ // after the item: one that throws is tried again on the next step
+        if (performance.now() - start >= ms) return
+      }
+    },
+    get done() {
+      return next === work.length
+    },
+  }
+}
+
 type Blend = Exclude<BlendMode, 'inherit'>
 
 /**
- * What preparing `node` makes, as items in the order a draw meets them:
+ * What preparing `node` makes, as items in the order a draw meets them
+ * (`prepare` runs them all, `prepareInSteps` a few at a time):
  * each leaf drawn by a probe that draws nothing, and the shaders of each
  * node drawn apart. Places, blends and filters are read now, as the
  * nodes are.

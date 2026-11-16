@@ -19,6 +19,7 @@ import {
   moveTo,
   poly,
   prepare,
+  prepareInSteps,
   quadraticTo,
   renderer,
   roundRect,
@@ -131,7 +132,7 @@ function tree(g: Graphics) {
    * of its groups, all new on a new renderer. With `prepared`, prepare
    * runs before the first draw. Times in ms.
    */
-  level(prepared: boolean) {
+  level(how: 'none' | 'prepare' | 'steps') {
     const { gpu, view, life, end } = start()
     const random = seeded(3)
     const words =
@@ -199,10 +200,20 @@ function tree(g: Graphics) {
       add(i < 5 ? bitmaps : level, node, life)
     }
     let prepareMs = 0
-    if (prepared) {
+    const steps = { frames: 0, longest: 0 } // prepareInSteps' 8 ms steps, a frame each
+    if (how === 'prepare') {
       const before = performance.now()
       prepare(view, level)
       prepareMs = performance.now() - before
+    }
+    if (how === 'steps') {
+      const job = prepareInSteps(view, level)
+      while (!job.done) {
+        const before = performance.now()
+        job.step({ ms: 8 })
+        steps.frames++
+        steps.longest = Math.max(steps.longest, performance.now() - before)
+      }
     }
     const times = [0, 0].map(() => {
       const before = performance.now()
@@ -211,7 +222,13 @@ function tree(g: Graphics) {
       return performance.now() - before
     })
     end()
-    return { fontMs, prepareMs, firstDraw: times[0]!, secondDraw: times[1]! }
+    return {
+      fontMs,
+      prepareMs,
+      steps,
+      firstDraw: times[0]!,
+      secondDraw: times[1]!,
+    }
   },
 
   /**

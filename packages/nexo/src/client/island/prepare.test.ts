@@ -1,4 +1,4 @@
-/** prepare without a GPU: what it makes, and that it draws nothing. */
+/** prepare and prepareInSteps without a GPU: what they make, and that they draw nothing. */
 import { expect, test } from 'bun:test'
 import { filter } from '../glass/filter'
 import type { FilterPlan } from '../line/nodes'
@@ -8,7 +8,7 @@ import { draw } from './draw'
 import type { BitmapFont } from './font/bitmap-font'
 import { bitmapText } from './font/bitmap-text'
 import { group, sprite } from './nodes'
-import { prepare } from './prepare'
+import { prepare, prepareInSteps } from './prepare'
 import { renderer } from './renderer'
 import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
 
@@ -16,7 +16,7 @@ const life = { signal: new AbortController().signal }
 const box = { width: 10, height: 10 }
 
 /** A renderer on a 100 × 100 surface that counts the batches and textures it makes, and what it draws. */
-function recording() {
+function recording(signal = life.signal) {
   const made = {
     batches: [] as (string | undefined)[],
     textures: [] as unknown[],
@@ -47,7 +47,7 @@ function recording() {
     MASK_FRAGMENT: 'mask',
     BLEND_FRAGMENTS: { overlay: 'overlay' },
   } as unknown as QuadBackend<null>
-  const view = renderer(null, { ...life, backend })
+  const view = renderer(null, { signal, backend })
   return { view, made, drawn }
 }
 
@@ -149,4 +149,74 @@ test("prepare compiles the shaders a draw runs nodes through: filters', screened
     'mask',
     'hidden',
   ])
+})
+
+/** Three bitmap texts over atlases of their own, one through a filter. */
+function threeTexts() {
+  const atlases = [1, 2, 3].map((n) => ({ width: 8 * n, height: 8 }))
+  const stage = group()
+  for (const [i, atlas] of atlases.entries()) {
+    const filters = i === 1 ? [filter({ fragment: 'blurred' })] : []
+    add(
+      stage,
+      bitmapText(fontOver(atlas), 'a', { fill: 0xffffff, filters }),
+      life,
+    )
+  }
+  return { stage, atlases }
+}
+
+test('prepareInSteps makes a step of work each step with no time to spare, done once all is made, then does nothing', () => {
+  const { view, made } = recording()
+  const { stage, atlases } = threeTexts()
+  const job = prepareInSteps(view, stage)
+  const seen: { textures: number; shaders: number; done: boolean }[] = []
+  for (let i = 0; i < 5; i++) {
+    job.step({ ms: 0 }) // the clock is past 0 ms after every item: one item a step
+    const { textures, shaders } = made
+    seen.push({
+      textures: textures.length,
+      shaders: shaders.length,
+      done: job.done,
+    })
+  }
+  expect(seen).toEqual([
+    { textures: 1, shaders: 0, done: false },
+    { textures: 2, shaders: 0, done: false },
+    { textures: 2, shaders: 1, done: false },
+    { textures: 3, shaders: 1, done: true },
+    { textures: 3, shaders: 1, done: true },
+  ])
+  expect(made.textures).toEqual(atlases)
+})
+
+test('prepareInSteps makes what prepare makes, in the same order', () => {
+  const [whole, steps] = [recording(), recording()]
+  const scene = threeTexts()
+  prepare(whole.view, scene.stage)
+  const job = prepareInSteps(steps.view, scene.stage)
+  while (!job.done) job.step({ ms: 0 })
+  expect(steps.made).toEqual(whole.made)
+  expect(steps.made.textures).toEqual(scene.atlases)
+})
+
+test('prepareInSteps with time for all makes everything in one step', () => {
+  const { view, made } = recording()
+  const job = prepareInSteps(view, threeTexts().stage)
+  job.step({ ms: 60_000 })
+  expect(job.done).toBe(true)
+  expect(made.textures).toHaveLength(3)
+})
+
+test('prepareInSteps throws once the renderer has ended, and on a step with no time', () => {
+  const ending = new AbortController()
+  const { view } = recording(ending.signal)
+  const job = prepareInSteps(view, threeTexts().stage)
+  expect(() => job.step({ ms: -1 })).toThrow(
+    "island: prepareInSteps: step's ms is -1; give how many milliseconds a step may take, 0 or more",
+  )
+  ending.abort()
+  expect(() => job.step({ ms: 8 })).toThrow(
+    'island: prepareInSteps: the renderer has ended (its signal aborted); prepare with a renderer that is still running',
+  )
 })

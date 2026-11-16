@@ -30,6 +30,14 @@ for (const [name, launch, skip] of glEngines) {
       expect(result).toEqual({ afterPrepare: 2, afterDraw: 2, untouched: true })
     })
 
+    test('prepareInSteps makes it all over several steps; the draw after makes no texture and links no program', async () => {
+      const result = await page.evaluate(() =>
+        (window as any).prepareTest.stepsAhead(),
+      )
+      expect(result.steps).toBeGreaterThan(1)
+      expect(result).toMatchObject({ newTextures: 0, newPrograms: 0 })
+    })
+
     test('prepare compiles the shaders of filters, a soft mask and a blend mode; the draw after links no program', async () => {
       const result = await page.evaluate(() =>
         (window as any).prepareTest.filtersAhead(),
