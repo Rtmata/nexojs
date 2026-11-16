@@ -27,6 +27,7 @@ class PageClock {
   private readonly intents = new WeakMap<Animation, 'paused' | 'playing'>()
   private readonly times = new WeakMap<Animation, number>()
   private readonly pause = Animation.prototype.pause
+  private readonly play = Animation.prototype.play
   private readonly finish = Animation.prototype.finish
   /** The platform's own `currentTime`, before the page's seeks are wrapped. */
   private readonly currentTime = Object.getOwnPropertyDescriptor(
@@ -34,13 +35,56 @@ class PageClock {
     'currentTime',
   )!
 
-  /** Wraps the page's ways to pause, resume, finish and seek (sent in by `INSTALL`). */
+  /** Wraps the page's ways to start, link, pause, resume, finish and seek (sent in by `INSTALL`). */
   watch(): void {
+    this.watchAnimate()
+    this.watchTimeline()
     this.watchPause()
     this.watchPlay()
     this.watchReverse()
     this.watchFinish()
     this.watchSeeks()
+  }
+
+  /**
+   * A WAAPI animation is held the moment the page makes it, at its start:
+   * left playing, it would run on the real timeline until the next
+   * advance, and a read in between would see however much real time
+   * passed. CSS animations and transitions are made by the browser's style
+   * update, with no call to wrap: `advance(0)` holds those.
+   */
+  private watchAnimate(): void {
+    const clock = this
+    const { animate } = Element.prototype
+    Element.prototype.animate = function (
+      this: Element,
+      ...args: Parameters<Element['animate']>
+    ) {
+      const animation = animate.apply(this, args)
+      clock.hold(animation)
+      return animation
+    }
+  }
+
+  /**
+   * An animation the page hands to a scroll or view timeline is the
+   * scroll's from then on: the hold it got when it was made is let go, or
+   * it would stay at its start whatever the page scrolls.
+   */
+  private watchTimeline(): void {
+    const clock = this
+    const timeline = Object.getOwnPropertyDescriptor(
+      Animation.prototype,
+      'timeline',
+    )!
+    Object.defineProperty(Animation.prototype, 'timeline', {
+      ...timeline,
+      set(this: Animation, next: AnimationTimeline | null) {
+        timeline.set!.call(this, next)
+        if (!clock.isOnClock(this) && clock.intents.get(this) !== 'paused')
+          clock.play.call(this)
+      },
+    })
   }
 
   private watchPause(): void {
@@ -54,10 +98,9 @@ class PageClock {
   /** `play` resumes on the document's real timeline: held at once, or the real time until the next advance would count. */
   private watchPlay(): void {
     const clock = this
-    const { play } = Animation.prototype
     Animation.prototype.play = function (this: Animation) {
       clock.intents.set(this, 'playing')
-      play.call(this)
+      clock.play.call(this)
       clock.hold(this)
     }
   }
@@ -109,15 +152,26 @@ class PageClock {
     this.currentTime.set!.call(animation, time)
   }
 
+  /**
+   * Only an animation on the document's own timeline runs on time. One on
+   * a scroll or view timeline moves with the scroll, and its times are
+   * percentages: seeking it in ms would throw.
+   */
+  private isOnClock(animation: Animation): boolean {
+    return animation.timeline === document.timeline
+  }
+
   /** Paused by the clock where it is now, and remembered there. */
   private hold(animation: Animation): void {
+    if (!this.isOnClock(animation)) return
     this.pause.call(animation)
     this.times.set(animation, Number(animation.currentTime ?? 0))
   }
 
   /** Every element animation (WAAPI and CSS) `ms` on. */
   seek(ms: number): void {
-    for (const animation of document.getAnimations()) this.step(animation, ms)
+    for (const animation of document.getAnimations())
+      if (this.isOnClock(animation)) this.step(animation, ms)
   }
 
   /**
@@ -206,13 +260,21 @@ function seekInPage(ms: number): void {
 class TestClock {
   constructor(private readonly page: ClockPage) {}
 
-  /** Moves both clocks `ms` on, a frame at a time. */
+  /**
+   * Moves both clocks `ms` on, a frame at a time. Even `advance(0)` takes
+   * one step: it moves nothing, and holds every animation where the clock
+   * stands — one it sees for the first time, at its start.
+   */
   async advance(ms: number): Promise<void> {
-    for (let left = ms; left > 0; left -= FRAME_MS) {
+    if (!(ms >= 0))
+      throw new RangeError(`theater: advance needs ms ≥ 0, got ${ms}`)
+    let left = ms
+    do {
       const step = Math.min(left, FRAME_MS)
       await this.page.clock.runFor(step)
       await this.page.evaluate(seekInPage, step)
-    }
+      left -= step
+    } while (left > 0)
   }
 }
 
@@ -222,9 +284,12 @@ export type { TestClock }
  * One clock for both of theater's engines in a browser test.
  * `advance(ms)` moves Playwright's clock — timers, `requestAnimationFrame`
  * and `performance`, so theater's frame loop — and every element
- * animation by the same amount, a frame at a time. Element animations stay
- * paused between advances. Scroll-linked ones follow the scroll, not
- * this clock.
+ * animation by the same amount, a frame at a time. A WAAPI animation is
+ * held from the moment it is made, and every animation the clock has seen
+ * stays held between advances. A CSS animation or transition is made by
+ * the browser, out of the clock's sight: it runs on real time until the
+ * next advance, so call `advance(0)` before reading one that just started.
+ * Scroll-linked ones follow the scroll, not this clock.
  *
  * It installs Playwright's clock and the page's half on `page`: for every
  * navigation (an init script), and in the document open now, since

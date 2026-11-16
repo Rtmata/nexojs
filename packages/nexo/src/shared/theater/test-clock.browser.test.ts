@@ -50,6 +50,71 @@ describe.skipIf(!chrome)('testClock in Chrome', () => {
     expect(await timeOfA(page)).toBeCloseTo(176, 0)
   })
 
+  test('a WAAPI animation made after the last advance is held at its start until the next one', async () => {
+    const { page, clock } = await clockedPage(browser, code, '<p id="a">a</p>')
+    await clock.advance(16)
+    await page.evaluate(() => {
+      document.getElementById('a')!.animate({ opacity: [0, 1] }, 1000)
+    })
+    await framesFor(page, 200)
+    expect(await timeOfA(page)).toBe(0)
+    await clock.advance(16)
+    expect(await timeOfA(page)).toBeCloseTo(16, 0)
+  })
+
+  test('advance(0) holds a CSS transition that just started at its start', async () => {
+    const { page, clock } = await clockedPage(
+      browser,
+      code,
+      '<style>#a { transition: translate 1000ms linear }</style><p id="a">a</p>',
+    )
+    await page.evaluate(() => {
+      const a = document.getElementById('a')!
+      a.getBoundingClientRect() // the start style, before the change
+      a.style.translate = '0 100px'
+    })
+    await framesFor(page, 200)
+    await clock.advance(0)
+    expect(await timeOfA(page)).toBe(0)
+    await clock.advance(16)
+    expect(await timeOfA(page)).toBeCloseTo(16, 0)
+  })
+
+  test("theater's scroll animation follows the page scroll, and advance leaves it to the scroll", async () => {
+    const { page, clock } = await clockedPage(
+      browser,
+      code,
+      '<style>body { margin: 0 } #a { margin-top: 1500px; height: 200px } #rest { height: 2300px }</style><p id="a">a</p><div id="rest"></div>',
+    )
+    await page.evaluate(() => {
+      const { animate, scroll } = (window as any).theater
+      const a = document.getElementById('a')!
+      scroll(animate(a, { opacity: [0, 1] }, { easing: 'linear' }), {
+        subject: a,
+        signal: new AbortController().signal,
+      })
+    })
+    const opacityAt = async (y: number) => {
+      await page.evaluate((y) => window.scrollTo(0, y), y)
+      await framesFor(page, 50)
+      await clock.advance(16)
+      return page.evaluate(() =>
+        Number(getComputedStyle(document.getElementById('a')!).opacity),
+      )
+    }
+    // the view's cover runs from 1500 − 720 = 780 to 1700: 920 px
+    expect(await opacityAt(780 + 460)).toBeCloseTo(0.5, 1)
+    expect(await opacityAt(780 + 230)).toBeCloseTo(0.25, 1)
+  })
+
+  test('advance refuses a negative or NaN time', async () => {
+    const { clock } = await clockedPage(browser, code, '<p id="a">a</p>')
+    for (const ms of [-16, NaN])
+      await expect(clock.advance(ms)).rejects.toThrow(
+        'theater: advance needs ms ≥ 0',
+      )
+  })
+
   test('a CSS animation paused by animation-play-state stays put until CSS lets it go', async () => {
     const css =
       '<style>@keyframes rise { to { translate: 0 40px } } #a { animation: rise 400ms linear; animation-play-state: paused }</style>'

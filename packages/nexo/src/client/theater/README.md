@@ -115,7 +115,7 @@ Every piece takes a `signal`: aborting it stops what the piece started. Nothing 
 
 ## Testing motion
 
-- `testClock(page)` (Playwright) drives both engines with one clock: `await clock.advance(200)` moves CSS animations, WAAPI animations and theater's frame loop together, so a test sees an exact frame.
+- `testClock(page)` (Playwright) drives both engines with one clock: `await clock.advance(200)` moves CSS animations, WAAPI animations and theater's frame loop together, so a test sees an exact frame. A WAAPI animation is held from the moment it is made. CSS animations and transitions can't be caught when the browser makes them: until the next advance they run on real time, so call `await clock.advance(0)` before reading one that just started.
 - `flashes(page, { seconds, clock })` captures the page's real frames on that clock and counts them by WCAG 2.3.1, region by region: `report.failures` should be empty. `predictFlashes()` gives the same check, predicted from the running animations' keyframes, cheap enough for development; it can't see images, video or canvas.
 
 ## Coming from Svelte and SwiftUI

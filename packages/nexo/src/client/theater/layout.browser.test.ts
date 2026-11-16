@@ -216,6 +216,7 @@ describe.skipIf(!chrome)('layout in Chrome', () => {
       )
       w.setRows([3, 1, 2])
     })
+    await clock.advance(0) // a CSS transition starts out of the clock's sight: held here, at its start
     const moving = await page.evaluate(() =>
       document.getElementById('n3')!.hasAttribute('data-moving'),
     )
