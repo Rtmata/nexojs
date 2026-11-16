@@ -128,6 +128,43 @@ async function lostAndBack(surface: Surface) {
   }
 }
 
+/**
+ * A program, a buffer, two textures and a framebuffer, each freed by one
+ * signal of their own; the context lost and given back; then one texture
+ * drawn (so remade, with the program and the buffer) and all freed,
+ * inside console markers. The other texture and the framebuffer still
+ * hold the lost context's handles.
+ */
+async function freedAfterLoss() {
+  const canvas = document.createElement('canvas')
+  Object.assign(canvas, { width: 4, height: 4 })
+  const gpu = cable(canvas, { signal: new AbortController().signal })
+  const own = new AbortController()
+  const { signal } = own
+  const shader = program(gpu, { vertex: VERTEX, fragment: SAMPLED }, { signal })
+  const position = { buffer: buffer(gpu, FULL, { signal }), size: 2 as const }
+  const blue = new ImageData(new Uint8ClampedArray([0, 0, 255, 255]), 1, 1)
+  const drawn = texture(gpu, blue, { signal })
+  texture(gpu, blue, { signal })
+  framebuffer(gpu, { width: 4, height: 4 }, { signal })
+  const lose = gpu.gl.getExtension('WEBGL_lose_context')!
+  lose.loseContext()
+  await fired(canvas, 'webglcontextlost')
+  lose.restoreContext()
+  await fired(canvas, 'webglcontextrestored')
+  render(gpu, {
+    program: shader,
+    attributes: { a_position: position },
+    samplers: { u_image: drawn },
+    vertices: 6,
+  })
+  const remade = gpu.gl.isTexture(drawn.handle)
+  console.info('freeing: start')
+  own.abort()
+  console.info('freeing: end')
+  return { remade, remadeFreed: !gpu.gl.isTexture(drawn.handle) }
+}
+
 const scenarios = {
   lostAndBack: () => {
     const canvas = document.createElement('canvas')
@@ -135,6 +172,7 @@ const scenarios = {
     return lostAndBack(canvas)
   },
   lostAndBackOffscreen: () => lostAndBack(new OffscreenCanvas(4, 4)),
+  freedAfterLoss,
   cleared() {
     const gpu = start()
     clear(gpu, [1, 0, 0, 1])

@@ -107,6 +107,20 @@ for (const [name, launch, skip] of glEngines) {
         page.removeAllListeners('console')
       })
 
+    test("freeing after a lost context deletes only the new context's objects: the old ones went with it, and deleting them would log", async () => {
+      const logged: string[] = []
+      page.on('console', (message) => logged.push(message.text()))
+      expect(await play(page, 'freedAfterLoss')).toEqual({
+        remade: true,
+        remadeFreed: true,
+      })
+      const start = logged.indexOf('freeing: start')
+      expect(logged.slice(start + 1, logged.indexOf('freeing: end'))).toEqual(
+        [],
+      )
+      page.removeAllListeners('console')
+    })
+
     test('a resource is freed by its own signal, while the context lives', async () => {
       expect(await play(page, 'freed')).toEqual([true, false])
     })

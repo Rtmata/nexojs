@@ -153,7 +153,9 @@ const kept = new WeakMap<object, Kept>()
  * Keeps `resource` (its GL objects just made) for a lost context:
  * `remake` makes them again, from what the resource keeps, on its first
  * use after the context comes back (`current`). `free` deletes them when
- * the context ends or `signal` aborts; nothing remakes them after.
+ * the context ends or `signal` aborts; nothing remakes them after. Stale
+ * ones are not deleted: they went with the lost context, and the new one
+ * refuses them with a warning.
  */
 export function keep(
   gpu: Cable,
@@ -169,8 +171,9 @@ export function keep(
     ? AbortSignal.any([gpu.signal, parts.signal])
     : gpu.signal // whichever ends first: explicit, never a destructor
   const free = () => {
+    const gone = stale(gpu, resource) // asked before it is forgotten
     kept.delete(resource)
-    parts.free()
+    if (!gone) parts.free()
   }
   life.addEventListener('abort', free, { once: true })
 }
