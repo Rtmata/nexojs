@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import type { QuadBackend, TextureLike } from './backend'
-import { cornersOf, piecesOf } from './shapes'
+import { cornersOf, piecesOf, sizeOf } from './shapes'
 import { IDENTITY, local, times } from './matrix'
 import { group, sprite } from './nodes'
 import { draw } from './draw'
@@ -18,12 +18,14 @@ test('a sprite is plain data, the texture size by default', () => {
     kind: 'sprite',
     x: 5,
     y: 0,
-    width: 10,
-    height: 20,
+    width: null,
+    height: null,
+    frame: null,
     anchor: [0, 0],
     alpha: 1,
     zIndex: 0,
   })
+  expect(sizeOf(ship)).toEqual({ width: 10, height: 20 })
 })
 
 test('corners: around the anchor, then moved', () => {

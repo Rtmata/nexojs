@@ -1,14 +1,16 @@
-import { expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import type { TextureLike } from './backend'
+import { localBoundsOf } from './bounds'
 import { advance, animation, grid } from './frames'
+import { hitTest } from './hit-test'
 import { nineSlice, sprite, tiling } from './nodes'
-import { piecesOf } from './shapes'
+import { piecesOf, sizeOf, type Leaf } from './shapes'
 
 const sheet: TextureLike = { width: 64, height: 32 }
 
 test('a sprite draws its frame: the frame size, its part of the texture', () => {
   const coin = sprite(sheet, { frame: [32, 0, 16, 16] })
-  expect([coin.width, coin.height]).toEqual([16, 16])
+  expect(sizeOf(coin)).toEqual({ width: 16, height: 16 })
   expect(piecesOf(coin)[0]!.uv).toEqual([0.5, 0, 0.75, 0.5])
 })
 
@@ -17,7 +19,7 @@ test("a trimmed frame: the sprite is its picture's size before trimming, its rec
     frame: [32, 0, 10, 12, 3, 4, 16, 16],
     anchor: [0.5, 0.5],
   })
-  expect([coin.width, coin.height]).toEqual([16, 16])
+  expect(sizeOf(coin)).toEqual({ width: 16, height: 16 })
   expect(piecesOf(coin)[0]).toStrictEqual({
     rect: [-5, -4, 5, 8],
     uv: [0.5, 0, 42 / 64, 12 / 32],
@@ -84,4 +86,48 @@ test('a nine-slice keeps its borders and stretches the middle', () => {
   expect(pieces[4]!.rect).toEqual([10, 10, 90, 50])
   expect(pieces[8]!.rect).toEqual([90, 50, 100, 60])
   expect(rounded(pieces[8]!.uv)).toEqual([0.667, 0.667, 1, 1])
+})
+
+describe('a leaf follows its texture while its size is null', () => {
+  const small: TextureLike = { width: 16, height: 16 }
+  const big: TextureLike = { width: 40, height: 20 }
+  const hit = (node: Leaf, x: number, y: number) =>
+    hitTest.contains(node, hitTest.fromPointer(x, y))
+
+  test('a new texture brings its size to the draw, the bounds and the hit', () => {
+    const hero = sprite(small)
+    expect(hit(hero, 30, 10)).toBe(false)
+    hero.texture = big
+    expect(piecesOf(hero)[0]).toStrictEqual({
+      rect: [0, 0, 40, 20],
+      uv: [0, 0, 1, 1],
+    })
+    expect(localBoundsOf(hero)).toEqual({ x: 0, y: 0, width: 40, height: 20 })
+    expect(hit(hero, 30, 10)).toBe(true)
+  })
+
+  test('a width of its own stays; the null height still follows', () => {
+    const hero = sprite(small, { width: 32 })
+    hero.texture = big
+    expect(sizeOf(hero)).toEqual({ width: 32, height: 20 })
+    expect(piecesOf(hero)[0]!.rect).toEqual([0, 0, 32, 20])
+  })
+
+  test('a null frame is the whole texture, whichever it is', () => {
+    const coin = sprite(sheet, { frame: [32, 0, 16, 16] })
+    coin.frame = null
+    expect(piecesOf(coin)[0]!.uv).toEqual([0, 0, 1, 1])
+    expect(sizeOf(coin)).toEqual({ width: 64, height: 32 })
+    coin.texture = big
+    expect(piecesOf(coin)[0]!.rect).toEqual([0, 0, 40, 20])
+  })
+
+  test('a tiling and a nine-slice follow their texture too', () => {
+    const floor = tiling(small)
+    const box = nineSlice(small, { borders: [4, 4, 4, 4] })
+    floor.texture = big
+    box.texture = big
+    expect(localBoundsOf(floor)).toEqual({ x: 0, y: 0, width: 40, height: 20 })
+    expect(piecesOf(box)[8]!.rect).toEqual([36, 16, 40, 20])
+  })
 })

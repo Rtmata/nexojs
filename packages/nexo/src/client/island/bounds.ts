@@ -4,10 +4,9 @@ import { layoutBitmap } from './font/bitmap-text'
 import { IDENTITY, local, moved, scaleOf, times, type Matrix } from './matrix'
 import type { Node } from './nodes'
 import { particleCorners } from './particles-draw'
-import { cornersOf } from './shapes'
+import { boxOf, cornersOf, sizeOf } from './shapes'
 import { flat } from './strip'
 import { textSize } from './text'
-import { boxOf } from './text-draw'
 import { meshesOf } from './vector/mesh'
 
 /**
@@ -91,7 +90,7 @@ function ownOrChildren(node: Node, world: Matrix): Box {
     case 'sprite':
     case 'tiling':
     case 'nineSlice':
-      return grow(box, aroundAnchor(node.anchor, node, world))
+      return grow(box, aroundAnchor(node.anchor, sizeOf(node), world))
     case 'text': // measured now, as a draw would paint it: its width and height are the last draw's, stale once content or style change
       return grow(box, aroundAnchor(node.anchor, textSize(node), world))
     case 'bitmapText':

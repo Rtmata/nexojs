@@ -73,9 +73,14 @@ interface Leaf extends Common {
   texture: TextureLike
   /** The point that sits at x, y, from 0 to 1: `[0.5, 0.5]` is its centre. */
   anchor: [number, number]
-  /** Its size in scene pixels. */
-  width: number
-  height: number
+  /**
+   * Its size in scene pixels. `null` (the default) is its texture's: a
+   * sprite's frame's (a trimmed frame's before trimming), a tiling's or a
+   * nine-slice's whole texture, so it follows a new texture or frame. A
+   * number keeps that size whatever it shows.
+   */
+  width: number | null
+  height: number | null
 }
 
 /** A node that holds others and moves them together. Groups nest. */
@@ -87,8 +92,8 @@ export interface Group extends Common {
 /** A texture, or a frame of it, in the scene. */
 export interface Sprite extends Leaf {
   readonly kind: 'sprite'
-  /** The part of the texture drawn: all of it by default. */
-  frame: Frame
+  /** The part of the texture drawn: `null` (the default) is all of it, whatever the texture. */
+  frame: Frame | null
 }
 
 /** A texture repeated over an area. The texture must be made with `wrap: 'repeat'`. */
@@ -163,12 +168,12 @@ export function updateCacheTexture(node: Node): void {
   node.cacheVersion++
 }
 
-/** What a leaf starts with: in place, its anchor at the top left. */
-const leafBase = () => ({ ...COMMON(), anchor: [0, 0] as [number, number] })
-
-const sizeOf = (texture: TextureLike) => ({
-  width: texture.width,
-  height: texture.height,
+/** What a leaf starts with: in place, its anchor at the top left, the size of what it shows. */
+const leafBase = () => ({
+  ...COMMON(),
+  anchor: [0, 0] as [number, number],
+  width: null,
+  height: null,
 })
 
 /** The fields a leaf's maker takes. */
@@ -185,18 +190,18 @@ export function group(fields: Partial<Common> = {}): Group {
 
 /**
  * A texture, or a frame of it, in the scene, as plain data; the frame's
- * size by default (a trimmed frame's size before trimming).
+ * size while `width` and `height` are `null` (a trimmed frame's size
+ * before trimming), so a new texture or frame brings its own size.
  *
  *   const coin = sprite(sheet, { frame: [32, 0, 16, 16], anchor: [0.5, 0.5] })
+ *   coin.texture = gem // drawn, measured and hit at the gem's size
  */
 export function sprite(
   texture: TextureLike,
   fields: Fields<Sprite> = {},
 ): Sprite {
-  const frame = fields.frame ?? ([0, 0, texture.width, texture.height] as const)
-  const [, , w, h, , , sourceWidth = w, sourceHeight = h] = frame
-  const base = { ...leafBase(), width: sourceWidth, height: sourceHeight }
-  return { ...base, ...fields, frame, kind: 'sprite', texture }
+  const base = { ...leafBase(), frame: null }
+  return { ...base, ...fields, kind: 'sprite', texture }
 }
 
 /**
@@ -209,8 +214,8 @@ export function tiling(
   texture: TextureLike,
   fields: Fields<Tiling> = {},
 ): Tiling {
-  const base = { ...leafBase(), ...sizeOf(texture), offset: [0, 0] }
-  return { ...base, ...fields, kind: 'tiling', texture } as Tiling
+  const base = { ...leafBase(), offset: [0, 0] as [number, number] }
+  return { ...base, ...fields, kind: 'tiling', texture }
 }
 
 /**
@@ -223,6 +228,7 @@ export function nineSlice(
   texture: TextureLike,
   fields: Fields<NineSlice> = {},
 ): NineSlice {
-  const base = { ...leafBase(), ...sizeOf(texture), borders: [0, 0, 0, 0] }
-  return { ...base, ...fields, kind: 'nineSlice', texture } as NineSlice
+  const borders: [number, number, number, number] = [0, 0, 0, 0]
+  const base = { ...leafBase(), borders }
+  return { ...base, ...fields, kind: 'nineSlice', texture }
 }

@@ -4,6 +4,7 @@ import { apply, IDENTITY, inverse, local, times, type Matrix } from './matrix'
 import type { Node } from './nodes'
 import { framingOf } from './pixel-perfect'
 import { drawingOf, type Renderer } from './renderer'
+import { boxOf, sizeOf } from './shapes'
 import { flat } from './strip'
 
 /** island's probe: the pointer in scene pixels, and the transform from the space it is in to the scene. */
@@ -36,20 +37,13 @@ function containsPoint(node: Node, probe: Probe): boolean {
   switch (node.kind) {
     case 'sprite':
     case 'tiling':
-    case 'nineSlice':
-    case 'text':
-    case 'bitmapText': {
-      const [left, top] = [
-        -node.anchor[0] * node.width,
-        -node.anchor[1] * node.height,
-      ]
-      return (
-        x >= left &&
-        x <= left + node.width &&
-        y >= top &&
-        y <= top + node.height
-      )
+    case 'nineSlice': {
+      const { width, height } = sizeOf(node)
+      return inBox(boxOf(node.anchor, width, height), x, y)
     }
+    case 'text':
+    case 'bitmapText':
+      return inBox(boxOf(node.anchor, node.width, node.height), x, y)
     case 'graphics': {
       const scale = Math.sqrt(Math.abs(determinant(probe.world)))
       return meshesOf(node, scale).some((mesh) =>
@@ -63,6 +57,15 @@ function containsPoint(node: Node, probe: Probe): boolean {
     case 'particles':
       return false // Pixi's containers and ParticleContainer have no shape of their own
   }
+}
+
+/** Whether (x, y) is in `[left, top, right, bottom]`, edges included. */
+function inBox(
+  [left, top, right, bottom]: readonly number[],
+  x: number,
+  y: number,
+): boolean {
+  return x >= left && x <= right && y >= top && y <= bottom
 }
 
 function determinant([a, b, c, d]: Matrix): number {

@@ -3,7 +3,7 @@ import { layoutBitmap, type Placed } from './font/bitmap-text'
 import type { Matrix } from './matrix'
 import { batchFor, type Drawing } from './renderer'
 import { premultiplied } from '../color/css'
-import { cornersOf } from './shapes'
+import { boxOf, cornersOf } from './shapes'
 import { paintText, type Text } from './text'
 
 /** A browser-drawn text's texture, made again only when what it shows changed. */
@@ -116,16 +116,6 @@ function madeAtlas(view: Drawing, node: BitmapText): unknown {
   const made = view.backend.texture(view.gpu, node.font.atlas, options)
   view.made.set(node.font, made)
   return made
-}
-
-/** A block's rectangle around its anchor: `[left, top, right, bottom]`. */
-export function boxOf(
-  anchor: [number, number],
-  width: number,
-  height: number,
-): [number, number, number, number] {
-  const [left, top] = [0 - anchor[0] * width, 0 - anchor[1] * height]
-  return [left, top, left + width, top + height]
 }
 
 function ended(fontFamily: string): Error {
