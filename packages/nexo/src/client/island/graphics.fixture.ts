@@ -197,7 +197,7 @@ const red = [1, 0, 0, 1] as const
       stretched: reds(15, 8),
     }
   },
-  /** An SVG file: a gradient from its defs, a group's fill, a path with a hole, opacity, a line; text and a transform reported. */
+  /** An SVG file: a gradient from its defs, a group's fill, a path with a hole, opacity, a line; text reported. */
   svgFile() {
     const { gpu, view } = start()
     const reported: string[] = []
@@ -218,7 +218,6 @@ const red = [1, 0, 0, 1] as const
         <circle cx="15" cy="11" r="3" fill="#ffffff" fill-opacity="0.5"/>
         <line x1="0" y1="18" x2="20" y2="18" stroke="yellow" stroke-width="2"/>
         <text x="0" y="0">hi</text>
-        <rect transform="rotate(45)" width="5" height="5"/>
       </svg>`,
     )
     window.reportError = original
@@ -314,6 +313,61 @@ const red = [1, 0, 0, 1] as const
       red: at(15, 5), // the rect at 5 in its viewBox, twice: 10 to 20
       blue: at(7, 5), // a 10-wide viewBox in a 20-wide viewport: 5 to 15
       beside: at(3, 5),
+      reported,
+    }
+  },
+  /**
+   * Transforms, composed down the tree and with the viewBox (twice): a
+   * group's move around a rect's scale, a slant, an ellipse turned on
+   * end, a gradient in the file's units moved with its shape; one that
+   * isn't a transform list reported and drawn without it, and gradients
+   * it can't place as SVG does reported.
+   */
+  svgTransforms() {
+    const { gpu, view } = start()
+    const reported: string[] = []
+    const original = window.reportError
+    window.reportError = (error) => reported.push((error as Error).message)
+    const g = graphics()
+    svg(
+      g,
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" width="20" height="20">
+        <defs>
+          <linearGradient id="across" gradientUnits="userSpaceOnUse" x1="-6" x2="-4">
+            <stop offset="0" stop-color="red"/>
+            <stop offset="1" stop-color="blue"/>
+          </linearGradient>
+          <radialGradient id="glow" gradientUnits="userSpaceOnUse" r="1">
+            <stop offset="0" stop-color="red"/>
+          </radialGradient>
+          <linearGradient id="box">
+            <stop offset="0" stop-color="red"/>
+          </linearGradient>
+        </defs>
+        <rect transform="translate(6 8)" x="-6" width="2" height="2" fill="url(#across)"/>
+        <rect transform="skewX(10)" x="8" y="8" width="1" height="1" fill="url(#glow)"/>
+        <rect transform="rotate(10 8 8)" x="8" y="6" width="1" height="1" fill="url(#box)"/>
+        <g transform="translate(5 0)">
+          <rect transform="scale(0.5)" width="10" height="10" fill="red"/>
+        </g>
+        <rect transform="skewX(45)" x="-4" y="5" width="2" height="4" fill="blue"/>
+        <ellipse transform="rotate(90 2.5 2.5)" cx="2.5" cy="2.5" rx="2.4" ry="0.6" fill="lime"/>
+        <rect transform="rotate(45deg)" x="9" y="9" width="1" height="1" fill="white"/>
+      </svg>`,
+    )
+    window.reportError = original
+    draw(view, g)
+    const at = (x: number, y: number) => pixel(gpu.gl, x, y)
+    return {
+      moved: at(15, 5), // the rect, halved to 5 then moved to 5 in the viewBox: 10 to 20
+      notMoved: at(9, 1), // 4.75 across: left of the moved rect, right of the ellipse
+      slanted: at(9, 14), // 7.25 down, the slant runs from 3.25 to 5.25: 6.5 to 10.5
+      unslanted: at(2, 14),
+      upright: at(5, 1), // the ellipse on end: 0.1 to 4.9 down at 2.5 across
+      across: at(1, 5),
+      unturned: at(19, 19), // the rect whose transform isn't read, where it says
+      gradientStart: at(0, 18), // the gradient moved with its rect: red at its left, blue at its right
+      gradientEnd: at(3, 18),
       reported,
     }
   },

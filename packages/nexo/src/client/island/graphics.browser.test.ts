@@ -92,7 +92,6 @@ for (const [name, launch, skip] of glEngines) {
       expect(got.reported).toEqual([
         "island: svg: a <path>'s fill-rule is nonzero and a hole winds the way its outline does, which nonzero fills; it is drawn as a hole (even-odd)",
         "island: svg: <text> isn't read; it is skipped",
-        "island: svg: <rect> has a transform, which isn't read; it is skipped",
       ])
     })
 
@@ -119,6 +118,28 @@ for (const [name, launch, skip] of glEngines) {
         reported: [
           "island: svg: a <rect>'s corners are 1 wide and 2 high, which isn't read; they are drawn 1 round",
           'island: svg: some shapes reach past the 10 × 8 viewport, which a browser clips; they are drawn whole',
+        ],
+      })
+    })
+
+    test('svg applies transforms down the tree and with the viewBox; one that is no transform list is reported and left out, as a browser does', async () => {
+      const got = await play(page, 'svgTransforms')
+      expect(got.gradientStart[0]).toBeGreaterThan(200)
+      expect(got.gradientEnd[2]).toBeGreaterThan(200)
+      expect(got).toEqual({
+        moved: [255, 0, 0, 255],
+        notMoved: [0, 0, 0, 255],
+        slanted: [0, 0, 255, 255],
+        unslanted: [0, 0, 0, 255],
+        upright: [0, 255, 0, 255],
+        across: [0, 0, 0, 255],
+        unturned: [255, 255, 255, 255],
+        gradientStart: expect.any(Array),
+        gradientEnd: expect.any(Array),
+        reported: [
+          "island: svg: the radial gradient #glow in the file's units, stretched unevenly or slanted, isn't read; it is skipped",
+          "island: svg: the gradient #box spans its shape's box, and the shape is turned, slanted or flipped: it spans the box of the shape as drawn",
+          `island: svg: <rect>'s transform "rotate(45deg)" isn't a transform list; it is drawn without it, as a browser does`,
         ],
       })
     })

@@ -185,7 +185,7 @@ function arcPoints(
 }
 
 /** The signed angle an arc turns, as Canvas 2D reads start, end and direction. */
-function sweepOf({
+export function sweepOf({
   start,
   end,
   anticlockwise,

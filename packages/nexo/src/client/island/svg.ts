@@ -18,10 +18,10 @@ import {
   write,
   type Graphics,
 } from './graphics'
-import { apply, type Matrix } from './matrix'
+import { apply, IDENTITY, scaleOf, times, type Matrix } from './matrix'
 import { pathCommands } from './svg-path'
 import { contains } from './vector/mesh'
-import { flatten, type Command } from './vector/path'
+import { flatten, sweepOf, type Command } from './vector/path'
 import { strokeTriangles, type Cap, type Join } from './vector/stroke'
 
 /** What an element and the groups around it say about how it is painted. */
@@ -71,15 +71,19 @@ const QUIET = new Set([
  * An SVG file's shapes written and painted into `g`: `path`, `rect`,
  * `circle`, `ellipse`, `line`, `polygon` and `polyline`, inside `svg`
  * and `g`, with their fill, stroke, stroke width, ends, corners and
- * miter limit, opacities, and the linear and radial gradients they name. A path's subpaths that lie
- * inside another are its holes. Its `viewBox` is fitted into its
- * `width` and `height` as a browser fits it (`preserveAspectRatio`
- * included), with no clipping: shapes reaching past it are reported.
- * It reads the file with the page's `DOMParser`, so it needs a page: in
- * a worker it throws, and `svgPath` reads a path's `d` there. What it can't draw (text, an image, a
- * `transform`) is reported and skipped; what it draws otherwise than
- * the file says (a `rect`'s `ry`, a hole `nonzero` would fill, a
- * `stroke-linejoin` of `arcs` or `miter-clip`) is reported too.
+ * miter limit, opacities, and the linear and radial gradients they
+ * name. A path's subpaths that lie inside another are its holes. Its
+ * `viewBox` is fitted into its `width` and `height` as a browser fits it
+ * (`preserveAspectRatio` included), with no clipping: shapes reaching
+ * past it are reported. Each element's `transform` (`matrix`,
+ * `translate`, `scale`, `rotate`, `skewX`, `skewY`) applies to it and
+ * what it holds, inside the groups' and the viewBox. It reads the file
+ * with the page's `DOMParser`, so it needs a page: in a worker it
+ * throws, and `svgPath` reads a path's `d` there. What it can't draw
+ * (text, an image, a `gradientTransform`) is reported and skipped; what
+ * it draws otherwise than the file says (a `rect`'s `ry`, a hole
+ * `nonzero` would fill, a `stroke-linejoin` of `arcs` or `miter-clip`,
+ * a transform it can't read) is reported too.
  *
  *   svg(logo, await (await fetch('/logo.svg')).text())
  */
@@ -92,28 +96,12 @@ export function svg(g: Graphics, text: string): void {
     throw new Error("island: svg: the text isn't an SVG file the page can read")
   const { view, viewport } = viewOf(root)
   let past = false // whether a shape reaches past the viewport, which a browser clips
-  const [sx, , , sy] = view
-  const placed = (commands: Command[]): Command[] =>
-    commands.map((command) => {
-      // the file's units into the drawing's: a uniform scale keeps circles and arcs round
-      if (command.op === 'close') return command
-      const [x, y] = apply(view, command.x, command.y)
-      if (command.op === 'move' || command.op === 'line')
-        return { ...command, x, y }
-      if (command.op === 'ellipse')
-        return { ...command, x, y, rx: command.rx * sx, ry: command.ry * sy }
-      if (command.op === 'arc')
-        return { ...command, x, y, radius: command.radius * sx } // only round corners, refused below when stretched
-      if (command.op === 'quadratic') {
-        const [cx, cy] = apply(view, command.cx, command.cy)
-        return { ...command, cx, cy, x, y }
-      }
-      const [c1x, c1y] = apply(view, command.c1x, command.c1y)
-      const [c2x, c2y] = apply(view, command.c2x, command.c2y)
-      return { ...command, c1x, c1y, c2x, c2y, x, y }
-    })
-  const gradients = new Map<string, FillStyle | null>() // by id and opacity: each made once
-  const paintOf = (paint: string, opacity: number): FillStyle | null => {
+  const gradients = new Map<string, FillStyle | null>() // by id, opacity and the matrix it goes through: each made once
+  const paintOf = (
+    paint: string,
+    opacity: number,
+    matrix: Matrix,
+  ): FillStyle | null => {
     if (paint === 'none') return null
     const named = /^url\(\s*#([^)]+?)\s*\)/.exec(paint)
     if (!named) {
@@ -121,18 +109,29 @@ export function svg(g: Graphics, text: string): void {
       const [r, g, b, a] = straight(paint, 'island')
       return [r, g, b, a * opacity]
     }
-    const key = `${named[1]} ${opacity}`
+    const key = `${named[1]} ${opacity} ${matrix.join(' ')}`
     if (!gradients.has(key))
-      gradients.set(key, gradientOf(file, named[1]!, opacity, view))
+      gradients.set(key, gradientOf(file, named[1]!, opacity, matrix))
     return gradients.get(key)!
   }
-  const visit = (element: Element, outer: Look) => {
+  const visit = (element: Element, outer: Look, around: Matrix) => {
     const name = element.localName
     if (QUIET.has(name) || valueOf(element, 'display') === 'none') return
-    if (element.hasAttribute('transform'))
-      return report(
-        `<${name}> has a transform, which isn't read; it is skipped`,
+    // its own transform, applied before those of the groups around it
+    let matrix = around
+    const written = element.getAttribute('transform')
+    if (written !== null && element === root)
+      report(
+        "the root <svg>'s transform isn't read (a browser turns it as CSS does, round the middle of its box); it is drawn without it",
       )
+    else if (written !== null) {
+      const own = transformOf(written)
+      if (own === null)
+        report(
+          `<${name}>'s transform "${written}" isn't a transform list; it is drawn without it, as a browser does`,
+        )
+      else matrix = times(around, own)
+    }
     const nestedView = ['viewBox', 'x', 'y'].some((a) =>
       element.hasAttribute(a),
     )
@@ -142,21 +141,16 @@ export function svg(g: Graphics, text: string): void {
       )
     const look = lookOf(element, outer)
     if (name === 'svg' || name === 'g') {
-      for (const child of element.children) visit(child, look)
+      for (const child of element.children) visit(child, look, matrix)
       return
     }
     const read = shapeOf(element)
     if (!read) return report(`<${name}> isn't read; it is skipped`)
-    const stretched = sx !== sy
-    if (stretched && read.flat().some((command) => command.op === 'arc'))
-      return report(
-        "a <rect>'s round corners under a viewBox that stretches it unevenly aren't read; it is skipped",
-      )
-    const shape = read.map(placed)
+    const shape = read.map((commands) => placed(commands, matrix))
     const filled =
       name === 'line'
         ? null
-        : paintOf(look.fill, look.fillOpacity * look.opacity)
+        : paintOf(look.fill, look.fillOpacity * look.opacity, matrix)
     if (filled !== null) {
       const parts = nested(shape)
       if (look.fillRule !== 'evenodd' && parts.some((part) => part.sameWay))
@@ -173,8 +167,12 @@ export function svg(g: Graphics, text: string): void {
         }
       }
     }
-    const stroked = paintOf(look.stroke, look.strokeOpacity * look.opacity)
-    const width = look.strokeWidth * Math.sqrt(Math.abs(sx * sy)) // an uneven stretch: the width scaled by the area's root
+    const stroked = paintOf(
+      look.stroke,
+      look.strokeOpacity * look.opacity,
+      matrix,
+    )
+    const width = look.strokeWidth * scaleOf(matrix) // an uneven stretch or a slant: the width scaled by the area's root
     // its ends and corners as stroke draws them; a value it has no word for is reported and drawn as SVG's default
     const cap = CAPS.find((c) => c === look.strokeLinecap)
     const join = JOINS.find((j) => j === look.strokeLinejoin)
@@ -216,11 +214,165 @@ export function svg(g: Graphics, text: string): void {
       }
     }
   }
-  visit(root, SVG_LOOK)
+  visit(root, SVG_LOOK, view)
   if (past)
     report(
       `some shapes reach past the ${viewport![0]} × ${viewport![1]} viewport, which a browser clips; they are drawn whole`,
     )
+}
+
+/** How many numbers each transform function takes. */
+const TRANSFORM_ARITY: Record<string, readonly number[]> = {
+  matrix: [6],
+  translate: [1, 2],
+  scale: [1, 2],
+  rotate: [1, 3],
+  skewX: [1],
+  skewY: [1],
+}
+
+/**
+ * An SVG `transform` list as one matrix: `matrix`, `translate`, `scale`,
+ * `rotate` (around a point too), `skewX` and `skewY`, angles in degrees,
+ * separated by spaces or commas, the last one applied first as SVG says.
+ * `null` for text that isn't such a list: a browser then ignores the
+ * whole attribute.
+ *
+ *   transformOf('translate(10 0) scale(2)') // [2, 0, 0, 2, 10, 0]
+ */
+export function transformOf(text: string): Matrix | null {
+  const number = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/g
+  const call = /\s*(\w+)\s*\(([^)]*)\)\s*,?/y
+  let matrix: Matrix = IDENTITY
+  while (call.lastIndex < text.length) {
+    const start = call.lastIndex
+    const found = call.exec(text)
+    if (!found) return text.slice(start).trim() === '' ? matrix : null
+    const [, name = '', inside = ''] = found
+    const n = (inside.match(number) ?? []).map(Number)
+    const allNumbers = inside.replace(number, '').replace(/[\s,]/g, '') === ''
+    if (!allNumbers || !TRANSFORM_ARITY[name]?.includes(n.length)) return null
+    // this function's own matrix, angles in degrees
+    const [first = 0, second, third = 0] = n
+    const radians = (first * Math.PI) / 180
+    const [cos, sin] = [Math.cos(radians), Math.sin(radians)]
+    let step: Matrix
+    switch (name) {
+      case 'matrix':
+        step = n as unknown as Matrix
+        break
+      case 'translate':
+        step = [1, 0, 0, 1, first, second ?? 0]
+        break
+      case 'scale':
+        step = [first, 0, 0, second ?? first, 0, 0]
+        break
+      case 'skewX':
+        step = [1, 0, Math.tan(radians), 1, 0, 0]
+        break
+      case 'skewY':
+        step = [1, Math.tan(radians), 0, 1, 0, 0]
+        break
+      default: {
+        // rotate, around (cx, cy): there and back again round the turn
+        const [cx, cy] = [second ?? 0, third]
+        step = [
+          cos,
+          sin,
+          -sin,
+          cos,
+          cx - cos * cx + sin * cy,
+          cy - sin * cx - cos * cy,
+        ]
+      }
+    }
+    matrix = times(matrix, step)
+  }
+  return matrix
+}
+
+/**
+ * The commands moved by `matrix`, from the file's units into the
+ * drawing's. Lines and curves go through any matrix as they are. Under a
+ * scale along the axes an ellipse stays one, and a circle's arc under an
+ * even one; under anything else (a turn, a slant, a flip, an uneven scale
+ * for an arc) they become Bézier curves first, which any matrix moves
+ * exactly.
+ */
+function placed(commands: readonly Command[], matrix: Matrix): Command[] {
+  const [a, b, c, d] = matrix
+  const alongAxes = b === 0 && c === 0 && a > 0 && d > 0
+  const curved = commands.flatMap((command): Command[] => {
+    if (command.op === 'ellipse' && !alongAxes) {
+      const { x, y, rx, ry } = command
+      const round = beziersRound(x, y, rx, ry, 0, 2 * Math.PI)
+      return [{ op: 'move', x: x + rx, y }, ...round, { op: 'close' }]
+    }
+    if (command.op === 'arc' && !(alongAxes && a === d)) {
+      // Canvas's arc starts with a line to where it starts
+      const { x, y, radius, start } = command
+      const from = {
+        x: x + radius * Math.cos(start),
+        y: y + radius * Math.sin(start),
+      }
+      const round = beziersRound(x, y, radius, radius, start, sweepOf(command))
+      return [{ op: 'line', ...from }, ...round]
+    }
+    return [command]
+  })
+  return curved.map((command) => {
+    if (command.op === 'close') return command
+    const [x, y] = apply(matrix, command.x, command.y)
+    if (command.op === 'move' || command.op === 'line')
+      return { ...command, x, y }
+    if (command.op === 'ellipse')
+      return { ...command, x, y, rx: command.rx * a, ry: command.ry * d }
+    if (command.op === 'arc')
+      return { ...command, x, y, radius: command.radius * a }
+    if (command.op === 'quadratic') {
+      const [cx, cy] = apply(matrix, command.cx, command.cy)
+      return { ...command, cx, cy, x, y }
+    }
+    const [c1x, c1y] = apply(matrix, command.c1x, command.c1y)
+    const [c2x, c2y] = apply(matrix, command.c2x, command.c2y)
+    return { ...command, c1x, c1y, c2x, c2y, x, y }
+  })
+}
+
+/**
+ * Bézier curves along an ellipse round (x, y), from angle `start` turning
+ * `sweep` radians, an eighth of a turn at most each: no farther from it
+ * than four millionths of its radius.
+ */
+function beziersRound(
+  x: number,
+  y: number,
+  rx: number,
+  ry: number,
+  start: number,
+  sweep: number,
+): Command[] {
+  const count = Math.max(1, Math.ceil(Math.abs(sweep) / (Math.PI / 4)))
+  const step = sweep / count
+  const k = (4 / 3) * Math.tan(step / 4) // how far the control points reach along the tangents
+  return Array.from({ length: count }, (_, i): Command => {
+    const [from, to] = [start + step * i, start + step * (i + 1)]
+    const [cos0, sin0, cos1, sin1] = [
+      Math.cos(from),
+      Math.sin(from),
+      Math.cos(to),
+      Math.sin(to),
+    ]
+    return {
+      op: 'bezier',
+      c1x: x + rx * (cos0 - k * sin0),
+      c1y: y + ry * (sin0 + k * cos0),
+      c2x: x + rx * (cos1 + k * sin1),
+      c2y: y + ry * (sin1 - k * cos1),
+      x: x + rx * cos1,
+      y: y + ry * sin1,
+    }
+  })
 }
 
 /** Markup is reported, not thrown: the rest of the file still draws. */
@@ -413,16 +565,17 @@ function amount(value: string | null, otherwise: number): number {
 }
 
 /**
- * The gradient an `id` names, at `opacity`: its own stops, or those of
- * the gradient its `href` names. What island can't paint as SVG would
- * (a `gradientTransform`, a radial one that repeats) is reported and the
- * paint skipped.
+ * The gradient an `id` names, at `opacity`, on a shape drawn through
+ * `matrix`: its own stops, or those of the gradient its `href` names.
+ * What island can't paint as SVG would (a `gradientTransform`, a radial
+ * one that repeats, a radial one in the file's units under a matrix that
+ * isn't a turn and an even scale) is reported and the paint skipped.
  */
 function gradientOf(
   file: Document,
   id: string,
   opacity: number,
-  view: Matrix,
+  matrix: Matrix,
 ): FillStyle | null {
   const element = file.getElementById(id)
   const name = element?.localName
@@ -470,15 +623,27 @@ function gradientOf(
     const color: ColorSource = [r, g, b, alpha]
     return { offset, color }
   })
-  // in the file's units (userSpaceOnUse), its points go through the viewBox as the shapes do
+  // in the file's units (userSpaceOnUse), its points go through the matrix as the shapes do
   const global = element.getAttribute('gradientUnits') === 'userSpaceOnUse'
   const textureSpace = global ? 'global' : 'local'
-  const [scale] = view
+  const [a, b, c, d] = matrix
+  // a turn and an even scale (a flip too) keep circles round and right angles right
+  const even =
+    Math.abs(a * a + b * b - (c * c + d * d)) <= 1e-9 * (a * a + b * b) &&
+    Math.abs(a * c + b * d) <= 1e-9 * (a * a + b * b)
+  if (!global && !(b === 0 && c === 0 && a > 0 && d > 0))
+    report(
+      `the gradient #${id} spans its shape's box, and the shape is turned, slanted or flipped: it spans the box of the shape as drawn`,
+    )
+  if (global && !even && name === 'linearGradient')
+    report(
+      `the gradient #${id} in the file's units is stretched unevenly or slanted: its ends are placed, its stripes stay square to the line between them`,
+    )
   const at = (name: string, otherwise: number) =>
     amount(element.getAttribute(name), otherwise)
   const point = (x: number, y: number) =>
-    (global ? apply(view, x, y) : [x, y]) as [number, number]
-  const length = (r: number) => (global ? r * scale : r)
+    (global ? apply(matrix, x, y) : [x, y]) as [number, number]
+  const length = (r: number) => (global ? r * scaleOf(matrix) : r)
   if (name === 'linearGradient')
     return linearGradient({
       start: point(at('x1', 0), at('y1', 0)),
@@ -487,9 +652,9 @@ function gradientOf(
       textureSpace,
       wrapMode,
     })
-  if (global && view[0] !== view[3]) {
+  if (global && !even) {
     report(
-      `the radial gradient #${id} in the file's units, under a viewBox that stretches it unevenly, isn't read; it is skipped`,
+      `the radial gradient #${id} in the file's units, stretched unevenly or slanted, isn't read; it is skipped`,
     )
     return null
   }
