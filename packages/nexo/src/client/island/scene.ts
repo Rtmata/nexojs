@@ -30,20 +30,18 @@ export interface SceneCable<Gpu> extends QuadBackend<Gpu, any, any, any> {
 
 /**
  * What `scene` needs from line, as a value (`import * as line from
- * '@nexoamigos/nexo/line'`): pointer events for the canvas, and the
- * frame loop.
+ * '@nexoamigos/nexo/line'`): pointer events for the canvas.
  */
 export interface SceneLine {
   events(canvas: HTMLCanvasElement, root: Group, options: EventsOptions): void
-  ticker(tick: () => void, options: { signal: AbortSignal }): void
 }
 
 export interface SceneOptions<Gpu> {
-  /** Ends it all: the loop, the events, the context, and the canvas leaves `el`. */
+  /** Ends it all: the events, the context, and the canvas leaves `el`. */
   readonly signal: AbortSignal
   readonly cable: SceneCable<Gpu>
   readonly line: SceneLine
-  /** What each frame is cleared with, any `ColorSource`: see-through by default, so `el`'s own background shows. */
+  /** What `draw` clears with, any `ColorSource`: see-through by default, so `el`'s own background shows. */
   readonly background?: ColorSource
   /** Passed to `cable`: smooths the edges drawn straight to the canvas. */
   readonly antialias?: boolean
@@ -59,24 +57,25 @@ export interface Scene<Gpu> {
   readonly gpu: Gpu
   readonly view: Renderer
   readonly stage: Group
+  /** Clears the canvas with `background` and draws `stage`: call it last in your frame. */
+  readonly draw: () => void
 }
 
 /**
- * A scene filling `el`, drawn every frame, in one call: the steps every
- * page with a scene writes, in this order. A canvas sized by CSS to fill
- * `el` (give `el` a size: `height: 100vh` for the whole window), a
- * context on it (`cable.cable`), a renderer, the canvas's buffer and the
- * renderer's resolution kept at its size on screen (`cable.fitCanvas`),
- * the root group, pointer events for it (`line.events`) and a frame loop
- * that clears with `background` and draws the stage (`line.ticker`).
- * cable and line come in as values: island imports neither.
+ * A scene filling `el`, in one call: the steps every page with a scene
+ * writes, in this order. A canvas sized by CSS to fill `el` (give `el` a
+ * size: `height: 100vh` for the whole window), a context on it
+ * (`cable.cable`), a renderer, the canvas's buffer and the renderer's
+ * resolution kept at its size on screen (`cable.fitCanvas`), the root
+ * group and pointer events for it (`line.events`). It starts no loop:
+ * `draw` clears with `background` and draws the stage, called last in
+ * your own ticker, so what the frame changed shows in that frame. cable
+ * and line come in as values: island imports neither.
  *
  *   import * as cable from '@nexoamigos/nexo/cable'
  *   import * as line from '@nexoamigos/nexo/line'
- *   const { gpu, view, stage } = scene(document.body, { cable, line, signal, background: '#1099bb' })
- *
- * A ticker of your own, started after, runs after this one's draw in
- * each frame: what it changes shows on the next.
+ *   const { gpu, stage, draw } = scene(document.body, { cable, line, signal, background: '#1099bb' })
+ *   line.ticker(({ dt }) => { ship.rotation += 0.002 * dt; draw() }, { signal })
  */
 export function scene<Gpu>(
   el: HTMLElement,
@@ -98,12 +97,9 @@ export function scene<Gpu>(
   cable.fitCanvas(canvas, { signal, renderer: view })
   const stage = group()
   line.events(canvas, stage, { signal, view: mapPosition(view), hitTest })
-  line.ticker(
-    () => {
-      cable.clear(gpu, background)
-      draw(view, stage)
-    },
-    { signal },
-  )
-  return { canvas, gpu, view, stage }
+  const drawStage = () => {
+    cable.clear(gpu, background)
+    draw(view, stage)
+  }
+  return { canvas, gpu, view, stage, draw: drawStage }
 }

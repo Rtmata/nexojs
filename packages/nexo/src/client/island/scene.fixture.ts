@@ -1,4 +1,4 @@
-/** `scene` on a test page: a canvas in a div, drawn every frame by line's ticker. */
+/** `scene` on a test page: a canvas in a div, drawn when the page's own ticker calls its `draw`. */
 import * as cable from '../cable/index'
 import { readPixels, texture } from '../cable/index'
 import * as line from '../line/index'
@@ -13,11 +13,20 @@ const el = Object.assign(document.createElement('div'), {
 document.body.append(el)
 
 let taps = 0
-const made = scene(el, { cable, line, signal, background: '#1099bb' })
+let clears = 0 // cable's clear, counted: scene draws only when told
+const counted = {
+  ...cable,
+  clear: (...args: Parameters<typeof cable.clear>) => {
+    clears++
+    cable.clear(...args)
+  },
+}
+const made = scene(el, { cable: counted, line, signal, background: '#1099bb' })
+let square: ReturnType<typeof sprite>
 {
   // a red square in the corner that counts its taps
   const red = new ImageData(new Uint8ClampedArray([255, 0, 0, 255]), 1, 1)
-  const square = sprite(texture(made.gpu, red), {
+  square = sprite(texture(made.gpu, red), {
     width: 10,
     height: 10,
     eventMode: 'static',
@@ -26,27 +35,39 @@ const made = scene(el, { cable, line, signal, background: '#1099bb' })
   on(square, 'pointertap', () => taps++, { signal })
 }
 
-/** The next frame's pixels, read after the scene's own tick has drawn it. */
-const drawn = () =>
+/** In the next frame: the square moved to `x`, then `draw`, then the pixels at the corner, at `x` and at the right edge. */
+const drawn = (x: number) =>
   new Promise<number[][]>((done) => {
     const once = new AbortController()
     line.ticker(
       () => {
         once.abort()
+        square.x = x
+        made.draw()
         const { width } = made.canvas
-        const at = (x: number, y: number) => [
-          ...readPixels(made.gpu, { rect: { x, y, width: 1, height: 1 } }),
+        const at = (px: number) => [
+          ...readPixels(made.gpu, {
+            rect: { x: px, y: 0, width: 1, height: 1 },
+          }),
         ]
-        done([at(0, 0), at(width - 1, 0)])
+        done([at(0), at(Math.round(x * made.view.resolution)), at(width - 1)])
       },
       { signal: once.signal },
     )
   })
 
+const frame = () => new Promise((next) => requestAnimationFrame(next))
+
 ;(window as any).sceneTest = {
+  /** Frames go by with no draw: nothing is cleared. */
+  async idle() {
+    await frame()
+    await frame()
+    return clears
+  },
   async shown() {
-    await new Promise((frame) => requestAnimationFrame(frame)) // the size observed first
-    const [corner, right] = await drawn()
+    await frame() // the size observed first
+    const [corner, moved, right] = await drawn(20)
     return {
       inEl: made.canvas.parentElement === el,
       buffer: [made.canvas.width, made.canvas.height],
@@ -54,6 +75,7 @@ const drawn = () =>
       resolution: made.view.resolution,
       stage: made.stage.kind,
       corner,
+      moved,
       right,
     }
   },

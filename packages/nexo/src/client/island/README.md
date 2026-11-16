@@ -94,7 +94,7 @@ ticker(
 
 ### A scene in one call
 
-`scene(el, { cable, line, signal, background, antialias, onContextLost, onContextRestored })` writes the steps every page with a scene starts with: a canvas that fills `el`, a context, a renderer, the canvas kept at its size, the root group, its pointer events and a frame loop that clears and draws it. cable and line come in as values, as `renderer`'s backend does: island imports neither. It gives back what it made, as plain values: `{ canvas, gpu, view, stage }`.
+`scene(el, { cable, line, signal, background, antialias, onContextLost, onContextRestored })` writes the steps every page with a scene starts with: a canvas that fills `el`, a context, a renderer, the canvas kept at its size, the root group and its pointer events. cable and line come in as values, as `renderer`'s backend does: island imports neither. It starts no loop. It gives back what it made, as plain values: `{ canvas, gpu, view, stage, draw }`, where `draw()` clears the canvas with `background` and draws `stage`. Call it last in your own ticker, so what the frame changed shows in that frame.
 
 ```ts
 import * as cable from '@nexoamigos/nexo/cable'
@@ -102,12 +102,19 @@ import * as line from '@nexoamigos/nexo/line'
 import { scene, sprite } from '@nexoamigos/nexo/island'
 
 document.body.style.height = '100vh' // the canvas fills el: give el a size
-const { gpu, view, stage } = scene(document.body, {
+const { gpu, view, stage, draw } = scene(document.body, {
   cable,
   line,
   signal,
   background: '#1099bb',
 })
+line.ticker(
+  ({ dt }) => {
+    ship.rotation += 0.002 * dt
+    draw()
+  },
+  { signal },
+)
 ```
 
 The same, by hand, nothing hidden:
@@ -123,7 +130,8 @@ cable.fitCanvas(canvas, { signal, renderer: view })
 const stage = group()
 line.events(canvas, stage, { signal, view: mapPosition(view), hitTest })
 line.ticker(
-  () => {
+  ({ dt }) => {
+    ship.rotation += 0.002 * dt
     cable.clear(gpu, '#1099bb')
     draw(view, stage)
   },
@@ -133,8 +141,7 @@ line.ticker(
 
 - `background` is any `ColorSource`; see-through by default, so `el`'s own background shows. A colour that isn't one throws at once.
 - `antialias`, `onContextLost` and `onContextRestored` are passed to `cable` as they are.
-- Aborting `signal` ends the loop, the events and the context, and the canvas leaves `el`.
-- A `ticker` of your own runs after the scene's in each frame, since it started after: what it changes shows on the next frame. Write the steps by hand to move things before the draw in the same frame.
+- Aborting `signal` ends the events and the context, and the canvas leaves `el`; your ticker ends with its own signal.
 - When you need another renderer (`pixelPerfect`, `roundPixels`) or a worker, write the steps by hand: each is one line above.
 
 ### Textures made from nodes

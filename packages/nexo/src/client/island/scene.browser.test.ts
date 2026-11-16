@@ -26,7 +26,11 @@ for (const [name, launch, skip] of glEngines) {
       await browser?.close()
     })
 
-    test('a canvas filling the element, its buffer and resolution at the density, cleared with the background and drawn every frame', async () => {
+    test('it starts no loop: frames go by and nothing is drawn until draw is called', async () => {
+      expect(await play(page, 'idle')).toBe(0)
+    })
+
+    test('a canvas filling the element, its buffer and resolution at the density; draw clears with the background and shows a change made before it in the same frame', async () => {
       const shown = await play(page, 'shown')
       const density = shown.density
       expect(shown).toEqual({
@@ -35,13 +39,14 @@ for (const [name, launch, skip] of glEngines) {
         density,
         resolution: density,
         stage: 'group',
-        corner: [255, 0, 0, 255],
+        corner: [0x10, 0x99, 0xbb, 255], // the square left the corner in this frame, before draw
+        moved: [255, 0, 0, 255],
         right: [0x10, 0x99, 0xbb, 255],
       })
     })
 
     test("the stage's events are wired to the canvas", async () => {
-      await page.mouse.click(3, 3)
+      await page.mouse.click(23, 3) // the square, moved to x 20, drawn there
       expect(await play(page, 'taps')).toBe(1)
     })
 
