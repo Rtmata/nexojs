@@ -60,7 +60,8 @@ export function graphics(fields: Partial<Common> = {}): Graphics {
   }
 }
 
-function write(g: Graphics, ...commands: Command[]): void {
+/** Adds commands to the path being written: what every path function does (and `svgPath`). */
+export function write(g: Graphics, ...commands: Command[]): void {
   g.path.push(...commands)
   g.version++
 }

@@ -71,7 +71,11 @@ function holesIn(outline: Contour, holes: Contour[]): number[][] {
 }
 
 /** Whether (x, y) is inside the polygon, by counting edge crossings. */
-function contains(points: readonly number[], x: number, y: number): boolean {
+export function contains(
+  points: readonly number[],
+  x: number,
+  y: number,
+): boolean {
   let inside = false
   for (let i = 0, j = points.length - 2; i < points.length; j = i, i += 2)
     if (crossing(points, i, j, x, y)) inside = !inside

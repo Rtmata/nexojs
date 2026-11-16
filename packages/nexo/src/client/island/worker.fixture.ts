@@ -21,6 +21,8 @@ import {
   rect,
   renderer,
   sprite,
+  svg,
+  svgPath,
   text,
 } from './index'
 
@@ -37,6 +39,7 @@ if (typeof document === 'undefined')
       if (data === 'ticks') self.postMessage(await ticks())
       else if (data === 'webgl2') self.postMessage(webgl2InWorkers())
       else if (data === 'fitCanvas') self.postMessage(fitCanvasRefusal())
+      else if (data === 'svg') self.postMessage(svgInWorker())
       else self.postMessage(await run(data.canvas))
     } catch (error) {
       self.postMessage({ error: (error as Error).message })
@@ -45,7 +48,11 @@ if (typeof document === 'undefined')
 else (window as any).workerScene = run
 
 type Ask =
-  'ticks' | 'webgl2' | 'fitCanvas' | { readonly canvas: OffscreenCanvas }
+  | 'ticks'
+  | 'webgl2'
+  | 'fitCanvas'
+  | 'svg'
+  | { readonly canvas: OffscreenCanvas }
 
 /** Whether this engine gives a worker's OffscreenCanvas a WebGL2 context at all. */
 const webgl2InWorkers = () => !!new OffscreenCanvas(1, 1).getContext('webgl2')
@@ -59,6 +66,19 @@ function fitCanvasRefusal(): string {
   } catch (error) {
     return (error as Error).message
   }
+}
+
+/** In a worker, svgPath reads a path's text; svg, which needs the page's DOMParser, says so. */
+function svgInWorker() {
+  const g = graphics()
+  svgPath(g, 'M0 0 h4 v4 z')
+  let refused = 'no error'
+  try {
+    svg(graphics(), '<svg xmlns="http://www.w3.org/2000/svg"/>')
+  } catch (error) {
+    refused = (error as Error).message
+  }
+  return { commands: g.path.length, refused }
 }
 
 /** line's ticker on the worker's own frames, no `source`: the `dt` of its first few ticks. */

@@ -42,7 +42,7 @@ function serve(route: Route) {
 /** Asks a fresh module worker one thing; the canvas, if any, is the page's, transferred. */
 const askWorker = (
   page: Page,
-  ask: 'ticks' | 'webgl2' | 'fitCanvas' | 'scene',
+  ask: 'ticks' | 'webgl2' | 'fitCanvas' | 'svg' | 'scene',
 ) =>
   page.evaluate((ask) => {
     const worker = new Worker('/scene.js', { type: 'module' })
@@ -83,8 +83,10 @@ async function results(launch: (typeof glEngines)[number][1]) {
     const ticks: number[] = await askWorker(page, 'ticks')
     const webgl2: boolean = await askWorker(page, 'webgl2')
     const fitCanvas: string = await askWorker(page, 'fitCanvas')
+    const svg = await askWorker(page, 'svg')
     const inWorker = await askWorker(page, 'scene')
-    return { ticks, webgl2, fitCanvas, inWorker, onPage: await onPage(page) }
+    const onPageScene = await onPage(page)
+    return { ticks, webgl2, fitCanvas, svg, inWorker, onPage: onPageScene }
   } finally {
     await browser.close()
   }
@@ -121,6 +123,13 @@ for (const [name, launch, skip] of glEngines) {
       expect(got!.fitCanvas).toBe(
         'cable: fitCanvas needs the page (ResizeObserver, matchMedia), not a worker; on the page, fitCanvas(canvas, { signal, worker }) measures the canvas and posts its size, and in the worker followSize(gpu, self, { signal }) sets it',
       )
+    })
+
+    test('in a worker, svgPath reads a path; svg says it needs a page and what to use', () => {
+      expect(got!.svg).toEqual({
+        commands: 4,
+        refused: 'island: svg needs a page: in a worker, use svgPath',
+      })
     })
 
     test("on the page's thread: image, shape, text, bitmap text, filter and soft mask draw", () => {

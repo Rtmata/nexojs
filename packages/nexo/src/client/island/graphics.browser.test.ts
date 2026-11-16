@@ -80,6 +80,20 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
+    test("svg draws a file's shapes, holes, gradients and opacities; what it can't draw is reported", async () => {
+      const got = await play(page, 'svgFile')
+      expect(got.left[0]).toBeGreaterThan(240)
+      expect(got.right[2]).toBeGreaterThan(240)
+      expect(got.ring).toEqual([0, 255, 0, 255])
+      expect(got.hole).toEqual([0, 0, 0, 255])
+      expect(Math.abs(got.circle[0] - 128)).toBeLessThanOrEqual(2)
+      expect(got.line).toEqual([255, 255, 0, 255])
+      expect(got.reported).toEqual([
+        "island: svg: <text> isn't read; it is skipped",
+        "island: svg: <rect> has a transform, which isn't read; it is skipped",
+      ])
+    })
+
     test('the graphics picture draws', async () => {
       expect(await play(page, 'picture')).toBe(true)
       const picture = process.env.GRAPHICS_PICTURE // a path, to look at the picture

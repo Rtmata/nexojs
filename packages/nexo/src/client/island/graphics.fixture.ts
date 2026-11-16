@@ -23,6 +23,7 @@ import {
   roundRect,
   sprite,
   stroke,
+  svg,
 } from './index'
 import { add } from '../line/index'
 
@@ -182,6 +183,43 @@ const red = [1, 0, 0, 1] as const
       wraps: [stripes.wrapS, stripes.wrapT],
       tiled: reds(2, 6),
       placed: reds(11, 8),
+    }
+  },
+  /** An SVG file: a gradient from its defs, a group's fill, a path with a hole, opacity, a line; text and a transform reported. */
+  svgFile() {
+    const { gpu, view } = start()
+    const reported: string[] = []
+    const original = window.reportError
+    window.reportError = (error) => reported.push((error as Error).message)
+    const g = graphics()
+    svg(
+      g,
+      `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">
+        <defs>
+          <linearGradient id="fade">
+            <stop offset="0" stop-color="red"/>
+            <stop offset="100%" style="stop-color: blue"/>
+          </linearGradient>
+        </defs>
+        <rect width="20" height="5" fill="url(#fade)"/>
+        <g fill="lime"><path d="M0 6h10v10h-10z M3 9h4v4h-4z"/></g>
+        <circle cx="15" cy="11" r="3" fill="#ffffff" fill-opacity="0.5"/>
+        <line x1="0" y1="18" x2="20" y2="18" stroke="yellow" stroke-width="2"/>
+        <text x="0" y="0">hi</text>
+        <rect transform="rotate(45)" width="5" height="5"/>
+      </svg>`,
+    )
+    window.reportError = original
+    draw(view, g)
+    const at = (x: number, y: number) => pixel(gpu.gl, x, y)
+    return {
+      left: at(0, 2),
+      right: at(19, 2),
+      ring: at(1, 11),
+      hole: at(5, 11),
+      circle: at(15, 11),
+      line: at(10, 18),
+      reported,
     }
   },
   /** For the eye: shapes, a donut, the three joins and caps, curves; antialias on. */
