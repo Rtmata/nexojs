@@ -282,6 +282,7 @@ draw(view, stage) // the tiles off the screen aren't drawn
 - The draw skips in its own walk and writes nothing on the nodes: to ask whether something is in sight, compare `boundsOf` with the screen.
 - Filters don't grow what is tested: a glow whose node is just off the edge is skipped with it. Give it a `cullArea` that holds the glow.
 - A cullable group is measured, children and all, before it is drawn: for a group of many, a `cullArea` costs less.
+- `bun packages/nexo/src/client/island/scene.bench.ts` measures three scenes in a real window: a world of 10 000 tiles scrolling as one group (about 2.9 ms of CPU a frame, 2.0 ms with each tile `cullable`), a level of texts, graphics, bitmap texts and filters prepared (its first draw after `prepare` about 3.4 ms, against 134 ms without), and 1000 graphics drawing the same tree (3.4 ms a frame, 0.6 ms as one texture), measured on the maintainer's machine. `NEXO_BENCH_GPU=nvidia` runs it on the NVIDIA card of a laptop that has two, and stops if another GPU answers; left out, the browser picks.
 
 ## Layers
 
