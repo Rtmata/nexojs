@@ -86,6 +86,27 @@ for (const [name, launch, skip] of glEngines) {
       )
     })
 
+    for (const surface of ['canvas', 'OffscreenCanvas'])
+      test(`a lost context on a ${surface}: nothing throws or logs while it is gone, and what was made draws the same when it is back`, async () => {
+        const logged: string[] = []
+        page.on('console', (message) => logged.push(message.text()))
+        const scenario =
+          surface === 'canvas' ? 'lostAndBack' : 'lostAndBackOffscreen'
+        const read = await play(page, scenario)
+        const BLUE = [0, 0, 255, 255]
+        expect(read).toEqual({
+          before: BLUE,
+          whileLost: 'no error',
+          after: BLUE,
+          madeWhileLost: BLUE,
+          layerAfter: [0, 0, 0, 0], // a framebuffer comes back empty: what was drawn into it went with the context
+          calls: { lost: 1, restored: 1 },
+        })
+        const start = logged.indexOf('lost: start')
+        expect(logged.slice(start + 1, logged.indexOf('lost: end'))).toEqual([])
+        page.removeAllListeners('console')
+      })
+
     test('a resource is freed by its own signal, while the context lives', async () => {
       expect(await play(page, 'freed')).toEqual([true, false])
     })

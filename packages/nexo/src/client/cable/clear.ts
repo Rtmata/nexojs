@@ -10,6 +10,7 @@ export type Color = readonly [number, number, number, number]
  * Fills the surface, or a framebuffer, with one colour, any `ColorSource`
  * (`'#1099bb'`, `0x1099bb`, `[r, g, b, a?]` not premultiplied: cable
  * premultiplies it), and empties its stencil (every mask level back to 0).
+ * While the context is lost it does nothing.
  *
  *   clear(gpu, '#1099bb')
  *   clear(gpu, [1, 0, 0, 0.5], { target }) // half-transparent red
@@ -20,8 +21,10 @@ export function clear(
   options: { readonly target?: Framebuffer } = {},
 ): void {
   const { gl } = gpu
+  const rgba = premultiplied(color, 'cable') // a wrong colour throws even while the context is lost
+  if (gl.isContextLost()) return
   aim(gpu, options.target)
-  gl.clearColor(...premultiplied(color, 'cable'))
+  gl.clearColor(...rgba)
   gl.clearStencil(0)
   gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT)
 }

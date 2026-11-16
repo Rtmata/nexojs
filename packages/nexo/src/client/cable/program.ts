@@ -1,4 +1,4 @@
-import { freeWith, type Cable } from './cable'
+import { keep, type Cable } from './cable'
 
 export interface ProgramSource {
   /** GLSL ES 3.00 vertex shader (`#version 300 es`). */
@@ -13,17 +13,23 @@ export interface Uniform {
   readonly type: number
 }
 
-/** A linked shader program and where its inputs are: attribute and uniform names as GLSL writes them. */
+/**
+ * A linked shader program and where its inputs are: attribute and
+ * uniform names as GLSL writes them. All three are made again from its
+ * shaders on its first use after a lost context comes back.
+ */
 export interface Program {
-  readonly handle: WebGLProgram
-  readonly attributes: ReadonlyMap<string, number>
-  readonly uniforms: ReadonlyMap<string, Uniform>
+  handle: WebGLProgram
+  attributes: ReadonlyMap<string, number>
+  uniforms: ReadonlyMap<string, Uniform>
 }
 
 /**
  * A vertex and a fragment shader, compiled and linked. A mistake throws
  * with the driver's message and the source line it points at, numbered.
- * Freed with the context, or with `signal`.
+ * Freed with the context, or with `signal`. It keeps its shaders: made
+ * while the context is lost, or used after it comes back, it is compiled
+ * again then.
  *
  *   const shader = program(gpu, { vertex, fragment })
  */
@@ -33,18 +39,22 @@ export function program(
   options: { readonly signal?: AbortSignal } = {},
 ): Program {
   const { gl } = gpu
-  const handle = linked(gl, [
-    compiled(gl, gl.VERTEX_SHADER, source.vertex, 'vertex'),
-    compiled(gl, gl.FRAGMENT_SHADER, source.fragment, 'fragment'),
-  ])
-  freeWith(gpu, options.signal, () => gl.deleteProgram(handle))
-  return inputsOf(gl, handle)
-}
-
-/** The program, and where each of its attributes and uniforms is. */
-function inputsOf(gl: WebGL2RenderingContext, handle: WebGLProgram): Program {
-  const attributes = attributesOf(gl, handle)
-  return { handle, attributes, uniforms: uniformsOf(gl, handle) }
+  /** The program, and where each of its attributes and uniforms is. */
+  const made = (): Program => {
+    const handle = linked(gl, [
+      compiled(gl, gl.VERTEX_SHADER, source.vertex, 'vertex'),
+      compiled(gl, gl.FRAGMENT_SHADER, source.fragment, 'fragment'),
+    ])
+    const attributes = attributesOf(gl, handle)
+    return { handle, attributes, uniforms: uniformsOf(gl, handle) }
+  }
+  const shader = made()
+  keep(gpu, shader, {
+    remake: () => Object.assign(shader, made()),
+    free: () => gl.deleteProgram(shader.handle),
+    signal: options.signal,
+  })
+  return shader
 }
 
 function compiled(
@@ -57,6 +67,7 @@ function compiled(
   gl.shaderSource(shader, text)
   gl.compileShader(shader)
   if (gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return shader
+  if (gl.isContextLost()) return shader // nothing compiles now: it is compiled again when the context is back
   const log = gl.getShaderInfoLog(shader) ?? ''
   gl.deleteShader(shader)
   throw new Error(
@@ -73,6 +84,7 @@ function linked(
   gl.linkProgram(handle)
   for (const shader of shaders) gl.deleteShader(shader) // the program keeps what it needs
   if (gl.getProgramParameter(handle, gl.LINK_STATUS)) return handle
+  if (gl.isContextLost()) return handle // nothing links now: it is linked again when the context is back
   const log = gl.getProgramInfoLog(handle) ?? ''
   gl.deleteProgram(handle)
   throw new Error(`cable: the shaders don't link together: ${log.trim()}`)

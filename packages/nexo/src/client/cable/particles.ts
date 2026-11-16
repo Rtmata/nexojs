@@ -1,5 +1,5 @@
 import type { PixelGrid } from './batch'
-import { freeWith, type Cable } from './cable'
+import { current, keep, stale, type Cable } from './cable'
 import type { Color } from './clear'
 import { aim, type Framebuffer } from './framebuffer'
 import { program, type Program } from './program'
@@ -47,10 +47,11 @@ export interface ParticleBuffers {
   readonly gpu: Cable
   readonly capacity: number
   readonly program: Program
-  readonly vertexArray: WebGLVertexArrayObject
-  readonly columns: Readonly<Record<ParticleColumn, WebGLBuffer>>
+  /** These three are made again on the first draw after a lost context comes back, which copies every column and the frames. */
+  vertexArray: WebGLVertexArrayObject
+  columns: Readonly<Record<ParticleColumn, WebGLBuffer>>
   /** `[x, y, width, height]` in texture pixels, a texel per frame. */
-  readonly frames: WebGLTexture
+  frames: WebGLTexture
 }
 
 /**
@@ -66,37 +67,46 @@ export function particleBuffers(
   const { gl } = gpu
   const { capacity, signal } = options
   const shader = program(gpu, { vertex: VERTEX, fragment: FRAGMENT }, options)
-  const vertexArray = gl.createVertexArray()!
-  const columns = {} as Record<ParticleColumn, WebGLBuffer>
-  {
-    // a buffer per column, read once per particle: whole numbers as whole numbers
-    gl.bindVertexArray(vertexArray)
-    for (const [name, integer] of COLUMNS) {
-      const handle = gl.createBuffer()!
-      gl.bindBuffer(gl.ARRAY_BUFFER, handle)
-      gl.bufferData(gl.ARRAY_BUFFER, capacity * 4, gl.DYNAMIC_DRAW)
-      const at = shader.attributes.get(`a_${name}`)!
-      gl.enableVertexAttribArray(at)
-      if (integer) gl.vertexAttribIPointer(at, 1, gl.UNSIGNED_INT, 0, 0)
-      else gl.vertexAttribPointer(at, 1, gl.FLOAT, false, 0, 0)
-      gl.vertexAttribDivisor(at, 1)
-      columns[name] = handle
+  const parts = () => {
+    current(gpu, shader) // its attributes' places are read below
+    const vertexArray = gl.createVertexArray()!
+    const columns = {} as Record<ParticleColumn, WebGLBuffer>
+    {
+      // a buffer per column, read once per particle: whole numbers as whole numbers
+      gl.bindVertexArray(vertexArray)
+      for (const [name, integer] of COLUMNS) {
+        const handle = gl.createBuffer()!
+        gl.bindBuffer(gl.ARRAY_BUFFER, handle)
+        gl.bufferData(gl.ARRAY_BUFFER, capacity * 4, gl.DYNAMIC_DRAW)
+        const at = shader.attributes.get(`a_${name}`)!
+        gl.enableVertexAttribArray(at)
+        if (integer) gl.vertexAttribIPointer(at, 1, gl.UNSIGNED_INT, 0, 0)
+        else gl.vertexAttribPointer(at, 1, gl.FLOAT, false, 0, 0)
+        gl.vertexAttribDivisor(at, 1)
+        columns[name] = handle
+      }
+      gl.bindVertexArray(null)
     }
-    gl.bindVertexArray(null)
+    const frames = gl.createTexture()!
+    {
+      // read texel by texel: no filtering, no mipmaps
+      gl.bindTexture(gl.TEXTURE_2D, frames)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+    }
+    return { vertexArray, columns, frames }
   }
-  const frames = gl.createTexture()!
-  {
-    // read texel by texel: no filtering, no mipmaps
-    gl.bindTexture(gl.TEXTURE_2D, frames)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
-  }
-  freeWith(gpu, signal, () => {
-    gl.deleteVertexArray(vertexArray)
-    for (const handle of Object.values(columns)) gl.deleteBuffer(handle)
-    gl.deleteTexture(frames)
+  const made = { gpu, capacity, program: shader, ...parts() }
+  keep(gpu, made, {
+    remake: () => Object.assign(made, parts()),
+    free: () => {
+      gl.deleteVertexArray(made.vertexArray)
+      for (const handle of Object.values(made.columns)) gl.deleteBuffer(handle)
+      gl.deleteTexture(made.frames)
+    },
+    signal,
   })
-  return { gpu, capacity, program: shader, vertexArray, columns, frames }
+  return made
 }
 
 /** Every column, and whether it holds whole numbers. */
@@ -139,7 +149,9 @@ export interface DrawParticlesOptions {
  * later one on top). Each is a quad of its frame, scaled and turned
  * around its anchor and placed at its x, y, worked out on the GPU from
  * the columns, then put through `matrix`. A particle with no alpha
- * covers nothing, not even a mask's stencil.
+ * covers nothing, not even a mask's stencil. While the context is lost
+ * it draws nothing; the first draw after it comes back copies every
+ * column and the frames, whatever `upload` says.
  *
  *   drawParticles(room, spark, { columns, count, upload: ['x', 'y'], frames, matrix: [1, 0, 0, 1, 0, 0] })
  */
@@ -153,17 +165,20 @@ export function drawParticles(
     throw new RangeError(
       `cable: drawParticles got ${count} particles for room for ${source.capacity}; make the buffers with a larger capacity`,
     )
-  if (count === 0) return
   const { gpu, program } = source
   const { gl } = gpu
+  if (count === 0 || gl.isContextLost()) return
+  const remade = stale(gpu, source) // its buffers are new and empty: everything is copied
+  current(gpu, source)
+  const upload = remade ? COLUMNS.map(([name]) => name) : options.upload
   {
     // the columns asked for, as they are: a copy of the first `count` entries each
-    for (const name of options.upload) {
+    for (const name of upload) {
       gl.bindBuffer(gl.ARRAY_BUFFER, source.columns[name])
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, columns[name], 0, count)
     }
   }
-  if (options.upload.includes('frame')) {
+  if (upload.includes('frame')) {
     // the frames, a texel each; not premultiplied: these are numbers, not colours
     const most = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number
     if (options.frames.length > most)
@@ -179,6 +194,7 @@ export function drawParticles(
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
   }
   aim(gpu, options.target)
+  current(gpu, program)
   gl.useProgram(program.handle)
   {
     // where and how: the target's size, the matrix, the grid, the tint, the texture's size and units
@@ -197,6 +213,7 @@ export function drawParticles(
     gl.uniform1i(program.uniforms.get('u_texture')!.location, 0)
     gl.uniform1i(program.uniforms.get('u_frames')!.location, 1)
     gl.activeTexture(gl.TEXTURE0)
+    current(gpu, texture) // made again, if it must be, in its own unit
     gl.bindTexture(gl.TEXTURE_2D, texture.handle)
     gl.activeTexture(gl.TEXTURE1)
     gl.bindTexture(gl.TEXTURE_2D, source.frames)

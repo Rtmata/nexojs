@@ -369,6 +369,24 @@ ticker(
 - CSS pixels are the canvas's real pixels over the renderer's `resolution`, as `fitCanvas` keeps them.
 - Masks, filters, culling and layers don't change it: the element is over the canvas, whatever is drawn.
 
+### A lost context
+
+When the browser takes the GPU away and gives it back (see cable's _A lost context_), a scene draws as it did, with nothing to do in your frame loop: while it is gone, `draw` draws nothing and throws nothing; when it is back, cable makes again what it kept (sprites' textures, text and gradients painted on their canvases, fonts' atlases, shaders, batches, particles' buffers), and island draws its own caches again by itself (`cacheAsTexture`). What `generateTexture` gave comes back empty, the right size: only the GPU held its pixels. Make it again in cable's `onContextRestored`:
+
+```ts
+let starLife = new AbortController()
+let star: GeneratedTexture
+const gpu = cable.cable(canvas, {
+  signal,
+  onContextRestored: () => {
+    starLife.abort() // the empty one is freed
+    starLife = new AbortController()
+    star = generateTexture(view, starShape, { signal: starLife.signal })
+    field.texture = star.texture
+  },
+})
+```
+
 ## In a worker
 
 Scenes draw on an `OffscreenCanvas` in a worker as on the page: sprites from line's `loadImage`, graphics, `text`, `bitmapText`, glass's filters and masks (see cable for the setup). `svg` and `loadVideo` need the page (`svgPath` doesn't); `fitCanvas(canvas, { signal, worker })` measures on the page and the worker's `followSize(gpu, self, { signal, renderer: view })` applies the size and the resolution. WebKit on Linux gives workers no WebGL2; there the same scene runs on the page's thread.

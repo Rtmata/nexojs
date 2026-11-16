@@ -1,16 +1,17 @@
 import type { Rect } from '../line/nodes'
-import { freeWith, type Cable } from './cable'
-import { texture, type ScaleMode, type Texture } from './texture'
+import { current, keep, type Cable } from './cable'
+import { madeTexture, type ScaleMode, type Texture } from './texture'
 
 /** A texture `render` can draw into, and then read like any other. */
 export interface Framebuffer {
-  readonly handle: WebGLFramebuffer
+  /** Made again, empty, on its first use after a lost context comes back, as are its texture and twin. */
+  handle: WebGLFramebuffer
   readonly texture: Texture
   /**
    * Where draws go instead when it is antialiased: a multisampled twin,
    * smoothed into `texture` by `resolveSamples`. `null` when it is not.
    */
-  readonly multisampled: WebGLFramebuffer | null
+  multisampled: WebGLFramebuffer | null
   /**
    * Whether its top row is stored first, as an uploaded image's is, so
    * its texture is upright wherever it is drawn as a picture (a sprite).
@@ -24,6 +25,8 @@ export interface Framebuffer {
 /**
  * An empty texture to draw into instead of the surface: a pass of a
  * filter, a cached layer. Freed with the context, or with `signal`.
+ * What was drawn into it is lost with the context: after the context
+ * comes back, it is made again empty, on its next use.
  * `antialias` smooths the edges drawn into it, as the surface's own
  * option does: draws go to a multisampled twin (4 samples, or fewer if
  * the GPU has fewer), and `resolveSamples` turns them into the texture.
@@ -46,46 +49,57 @@ export function framebuffer(
   const { gl } = gpu
   const { FRAMEBUFFER: F, COLOR_ATTACHMENT0, STENCIL_ATTACHMENT: STENCIL } = gl
   const topRowFirst = options.topRowFirst ?? false
-  const color = { ...texture(gpu, size, options), topRowFirst }
-  const handle = gl.createFramebuffer()!
-  const samples = options.antialias
-    ? Math.min(4, gl.getParameter(gl.MAX_SAMPLES))
-    : 0
-  const stencil = renderbuffer(gl, gl.STENCIL_INDEX8, size, samples) // masks work when drawing into it
-  const renderbuffers = [stencil]
-  {
-    // the texture, read after: drawn into too, unless a multisampled twin is
-    gl.bindFramebuffer(F, handle)
-    gl.framebufferTexture2D(
-      F,
-      COLOR_ATTACHMENT0,
-      gl.TEXTURE_2D,
-      color.handle,
-      0,
-    )
-    if (!options.antialias)
+  const color = madeTexture(gpu, size, options, { topRowFirst })
+  let renderbuffers: WebGLRenderbuffer[] = [] // what `parts` made, freed with it
+  const parts = () => {
+    current(gpu, color) // attached below: made again first, when it is stale
+    const handle = gl.createFramebuffer()!
+    const samples = options.antialias
+      ? Math.min(4, gl.getParameter(gl.MAX_SAMPLES))
+      : 0
+    const stencil = renderbuffer(gl, gl.STENCIL_INDEX8, size, samples) // masks work when drawing into it
+    renderbuffers = [stencil]
+    {
+      // the texture, read after: drawn into too, unless a multisampled twin is
+      gl.bindFramebuffer(F, handle)
+      gl.framebufferTexture2D(
+        F,
+        COLOR_ATTACHMENT0,
+        gl.TEXTURE_2D,
+        color.handle,
+        0,
+      )
+      if (!options.antialias)
+        gl.framebufferRenderbuffer(F, STENCIL, gl.RENDERBUFFER, stencil)
+    }
+    const multisampled = options.antialias ? gl.createFramebuffer()! : null
+    if (multisampled) {
+      // the twin draws go to, its colour and stencil with the same samples
+      const samplesColor = renderbuffer(gl, gl.RGBA8, size, samples)
+      gl.bindFramebuffer(F, multisampled)
+      gl.framebufferRenderbuffer(
+        F,
+        COLOR_ATTACHMENT0,
+        gl.RENDERBUFFER,
+        samplesColor,
+      )
       gl.framebufferRenderbuffer(F, STENCIL, gl.RENDERBUFFER, stencil)
+      renderbuffers.push(samplesColor)
+    }
+    gl.bindFramebuffer(F, null)
+    return { handle, multisampled }
   }
-  const multisampled = options.antialias ? gl.createFramebuffer()! : null
-  if (multisampled) {
-    // the twin draws go to, its colour and stencil with the same samples
-    const samplesColor = renderbuffer(gl, gl.RGBA8, size, samples)
-    gl.bindFramebuffer(F, multisampled)
-    gl.framebufferRenderbuffer(
-      F,
-      COLOR_ATTACHMENT0,
-      gl.RENDERBUFFER,
-      samplesColor,
-    )
-    gl.framebufferRenderbuffer(F, STENCIL, gl.RENDERBUFFER, stencil)
-    renderbuffers.push(samplesColor)
-  }
-  gl.bindFramebuffer(F, null)
-  freeWith(gpu, options.signal, () => {
-    for (const each of [handle, multisampled]) gl.deleteFramebuffer(each)
-    for (const each of renderbuffers) gl.deleteRenderbuffer(each)
+  const made: Framebuffer = { ...parts(), texture: color, topRowFirst }
+  keep(gpu, made, {
+    remake: () => Object.assign(made, parts()),
+    free: () => {
+      for (const each of [made.handle, made.multisampled])
+        gl.deleteFramebuffer(each)
+      for (const each of renderbuffers) gl.deleteRenderbuffer(each)
+    },
+    signal: options.signal,
   })
-  return { handle, texture: color, multisampled, topRowFirst }
+  return made
 }
 
 type Size = { readonly width: number; readonly height: number }
@@ -121,6 +135,8 @@ function renderbuffer(
 export function resolveSamples(gpu: Cable, target: Framebuffer): void {
   const { gl } = gpu
   if (!target.multisampled) throw new Error(NOT_ANTIALIASED)
+  if (gl.isContextLost()) return
+  current(gpu, target)
   const { width: w, height: h } = target.texture
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target.multisampled)
   gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, target.handle)
@@ -134,6 +150,7 @@ const NOT_ANTIALIASED =
 /** Points drawing at a framebuffer (its multisampled twin, if antialiased), or the surface when none, sized to it. */
 export function aim(gpu: Cable, target: Framebuffer | undefined): void {
   const { gl, surface } = gpu
+  if (target) current(gpu, target)
   const drawn = target ? (target.multisampled ?? target.handle) : null
   gl.bindFramebuffer(gl.FRAMEBUFFER, drawn)
   const { width, height } = target?.texture ?? surface
@@ -191,10 +208,13 @@ export interface CopyOptions {
 export function copyToTexture(gpu: Cable, options: CopyOptions): void {
   const { gl } = gpu
   const { x, y, width, height } = options.rect
-  const { source } = options
+  const { source, destination } = options
+  if (gl.isContextLost()) return
+  if (source) current(gpu, source)
+  current(gpu, destination)
   if (source?.multisampled) resolveSamples(gpu, source)
   gl.bindFramebuffer(gl.FRAMEBUFFER, source?.handle ?? null)
-  gl.bindTexture(gl.TEXTURE_2D, options.destination.handle)
+  gl.bindTexture(gl.TEXTURE_2D, destination.handle)
   if (source?.topRowFirst) {
     // its rows run top down: copied one at a time, turned over, so the destination holds them bottom up as always
     for (let row = 0; row < height; row++) {
@@ -212,7 +232,7 @@ export function copyToTexture(gpu: Cable, options: CopyOptions): void {
  * `target`, or of the surface, as RGBA bytes, premultiplied as they are
  * drawn, the top row first, whichever way the target stores its rows. An
  * antialiased framebuffer is resolved first. A `rect` past the target's
- * edge throws.
+ * edge throws. While the context is lost, every byte is 0.
  *
  *   const pixels = readPixels(gpu, { rect: { x: 0, y: 0, width: 1, height: 1 } }) // the top-left pixel
  */
@@ -228,9 +248,11 @@ export function readPixels(
     throw new RangeError(
       `cable: readPixels: rect ${x}, ${y}, ${width} × ${height} goes past the ${size.width} × ${size.height} target; read inside it`,
     )
+  const out = new Uint8Array(width * height * 4)
+  if (gl.isContextLost()) return out
+  if (target) current(gpu, target)
   if (target?.multisampled) resolveSamples(gpu, target)
   const topRowFirst = target?.topRowFirst ?? false
-  const out = new Uint8Array(width * height * 4)
   gl.bindFramebuffer(gl.FRAMEBUFFER, target?.handle ?? null)
   const row = topRowFirst ? y : size.height - y - height
   gl.readPixels(x, row, width, height, gl.RGBA, gl.UNSIGNED_BYTE, out)

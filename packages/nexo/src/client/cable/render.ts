@@ -1,5 +1,5 @@
 import type { Buffer } from './buffer'
-import type { Cable } from './cable'
+import { current, type Cable } from './cable'
 import { aim, type Framebuffer } from './framebuffer'
 import type { Program, Uniform } from './program'
 import type { Texture } from './texture'
@@ -39,17 +39,20 @@ export interface Draw {
  * One draw call: the program with its attributes, uniforms and samplers,
  * `vertices` vertices as `primitive` (triangles by default), into the surface or
  * `target`. A name the program doesn't have throws, naming it: a typo
- * would otherwise draw nothing, silently.
+ * would otherwise draw nothing, silently. While the context is lost it
+ * draws nothing.
  *
  *   render(gpu, { program: shader, attributes: { a_position: { buffer: quad, size: 2 } }, vertices: 6 })
  */
 export function render(gpu: Cable, draw: Draw): void {
   const { gl } = gpu
+  if (gl.isContextLost()) return
   aim(gpu, draw.target)
+  current(gpu, draw.program)
   gl.useProgram(draw.program.handle)
-  bindAttributes(gl, draw)
+  bindAttributes(gpu, draw)
   setUniforms(gl, draw)
-  bindTextures(gl, draw)
+  bindTextures(gpu, draw)
   gl.drawArrays(gl[PRIMITIVES[draw.primitive ?? 'triangles']], 0, draw.vertices)
 }
 
@@ -62,9 +65,11 @@ const PRIMITIVES = {
   points: 'POINTS',
 } as const
 
-function bindAttributes(gl: WebGL2RenderingContext, draw: Draw): void {
+function bindAttributes(gpu: Cable, draw: Draw): void {
+  const { gl } = gpu
   for (const [name, { buffer, size }] of Object.entries(draw.attributes)) {
     const location = known(draw.program.attributes, name, 'attribute')
+    current(gpu, buffer)
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer.handle)
     gl.enableVertexAttribArray(location)
     gl.vertexAttribPointer(location, size, gl.FLOAT, false, 0, 0)
@@ -86,10 +91,12 @@ function setUniforms(gl: WebGL2RenderingContext, draw: Draw): void {
 }
 
 /** Each texture in its own unit, the sampler told which. */
-function bindTextures(gl: WebGL2RenderingContext, draw: Draw): void {
+function bindTextures(gpu: Cable, draw: Draw): void {
+  const { gl } = gpu
   Object.entries(draw.samplers ?? {}).forEach(([name, texture], unit) => {
     const { location } = known(draw.program.uniforms, name, 'sampler')
     gl.activeTexture(gl.TEXTURE0 + unit)
+    current(gpu, texture) // a texture made again is bound as it is made: in its own unit, not over another's
     gl.bindTexture(gl.TEXTURE_2D, texture.handle)
     gl.uniform1i(location, unit)
   })

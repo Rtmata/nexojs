@@ -1,4 +1,4 @@
-import { freeWith, type Cable } from './cable'
+import { keep, type Cable } from './cable'
 
 /** What a texture can be made from: anything the browser can upload. */
 export type TextureSource = TexImageSource
@@ -31,7 +31,8 @@ export interface TextureOptions {
 
 /** An image on the GPU, its size in pixels. */
 export interface Texture {
-  readonly handle: WebGLTexture
+  /** Made again from what it shows on its first use after a lost context comes back. */
+  handle: WebGLTexture
   readonly width: number
   readonly height: number
   /** Whether its smaller copies are kept, remade on every `upload`. */
@@ -52,7 +53,9 @@ export interface Texture {
 /**
  * An image, canvas, video frame or pixels on the GPU, premultiplied as
  * `cable` says. `{ width, height }` makes an empty one. Freed with the
- * context, or with `signal`.
+ * context, or with `signal`. It keeps its source (the last one
+ * `upload` gave): after a lost context comes back, it is uploaded again
+ * on the texture's next use. An empty one comes back empty.
  *
  *   const image = texture(gpu, bitmap, { scaleMode: 'nearest' })
  */
@@ -61,17 +64,50 @@ export function texture(
   source: TextureSource | { readonly width: number; readonly height: number },
   options: TextureOptions = {},
 ): Texture {
+  return madeTexture(gpu, source, options, { topRowFirst: false })
+}
+
+/** `texture`, and whether its top row is first: a framebuffer's colour is made here too, so it is the same object cable remakes. */
+export function madeTexture(
+  gpu: Cable,
+  source: Parameters<typeof texture>[1],
+  options: TextureOptions,
+  rows: { readonly topRowFirst: boolean },
+): Texture {
   const { gl } = gpu
-  const handle = gl.createTexture()!
-  upload(gl, handle, source)
   const { mipmaps = false, scaleMode = 'linear', wrap = 'clamp' } = options
   const { wrapS = wrap, wrapT = wrap } = options
-  sampling(gl, { ...options, wrapS, wrapT })
-  if (mipmaps && isSource(source)) gl.generateMipmap(gl.TEXTURE_2D)
-  freeWith(gpu, options.signal, () => gl.deleteTexture(handle))
   const reading = { mipmaps, scaleMode, wrapS, wrapT }
-  return { handle, ...reading, topRowFirst: false, ...sizeOf(source) }
+  const made: Texture = {
+    handle: gl.createTexture()!,
+    ...reading,
+    ...rows,
+    ...sizeOf(source),
+  }
+  const fill = () => {
+    // the pixels it keeps, read as asked
+    const kept = sources.get(made) ?? source
+    upload(gl, made.handle, kept)
+    sampling(gl, { ...options, wrapS, wrapT })
+    if (mipmaps && isSource(kept)) gl.generateMipmap(gl.TEXTURE_2D)
+  }
+  fill()
+  keep(gpu, made, {
+    remake: () => {
+      made.handle = gl.createTexture()!
+      fill()
+    },
+    free: () => gl.deleteTexture(made.handle),
+    signal: options.signal,
+  })
+  return made
 }
+
+/**
+ * What each texture shows, when `upload` gave it new pixels since it was
+ * made: what it is uploaded from again after a lost context.
+ */
+export const sources = new WeakMap<Texture, TextureSource>()
 
 /** The pixels, or room for `width × height` of them when there are none yet. */
 function upload(

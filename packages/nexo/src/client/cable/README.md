@@ -49,7 +49,7 @@ cable imports no other module's code; it takes a few types from line (`FilterPla
 
 ## cable and fitCanvas
 
-- `cable(surface, { signal, antialias })` opens a WebGL2 context on a `<canvas>` or an `OffscreenCanvas`, with a stencil buffer (for masks). Aborting `signal` loses the context at once and frees everything made with it. `antialias` (off by default) smooths edges drawn straight to the surface; pixel art stays sharp without it.
+- `cable(surface, { signal, antialias, onContextLost, onContextRestored })` opens a WebGL2 context on a `<canvas>` or an `OffscreenCanvas`, with a stencil buffer (for masks). Aborting `signal` loses the context at once and frees everything made with it. `antialias` (off by default) smooths edges drawn straight to the surface; pixel art stays sharp without it. The two functions are called when the browser takes the GPU away and gives it back (see [A lost context](#a-lost-context)).
 - What it returns is plain data: `{ gl, surface, signal }`. `gl` is the platform's own context, for whatever cable doesn't wrap.
 - **Colours are premultiplied everywhere.** Textures are uploaded so, and blending is `source + destination × (1 − source alpha)`, so transparent edges never show a dark fringe. A half-transparent red is `[0.5, 0, 0, 0.5]`. `clear` takes its colour as line's `ColorSource` (`'#1099bb'`, `0x1099bb`, `[r, g, b, a?]` not premultiplied) and premultiplies it itself; the tints of `addQuad`, `addTriangles` and `drawParticles` stay four premultiplied numbers, written into every vertex as they come: the renderer above reads its colours once, not once per quad.
 - Without WebGL2 it throws, saying so; the page's HTML is what stays.
@@ -130,10 +130,28 @@ self.onmessage = ({ data }) => {
 
 WebKit on Linux (and Safari before 17) gives a worker's `OffscreenCanvas` no WebGL2: there cable throws saying so, and the same code runs on the page's thread, on the same `OffscreenCanvas`.
 
+## A lost context
+
+The browser can take the GPU away: a driver reset, too many contexts on one page, a phone putting the tab to sleep. cable cancels the loss (the WebGL way of asking for the context back) and waits; on a `<canvas>` and on an `OffscreenCanvas`, in a worker too.
+
+```ts
+const gpu = cable.cable(canvas, {
+  signal,
+  onContextLost: () => console.warn('the GPU is gone for now'),
+  onContextRestored: () => drawMinimap(), // what you drew into your own framebuffer, drawn again
+})
+```
+
+- **While it is lost**, every cable call draws nothing and none throws or logs, so the frame loop goes on as it was: `clear`, `render`, `flush` (which still empties the batch), `drawParticles`, `pass`, `copyToTexture` and `upload` do nothing, `readPixels` gives zeros. What is made meanwhile (a text's texture, a batch) is made when the context is back.
+- **When it is back**, everything cable made comes back on its next use, from what cable kept, as Pixi does: a texture is uploaded again from its source (the image, `ImageBitmap`, canvas, video or pixels it was made from, or the last one `upload` gave it), a program compiled again from its shaders, a buffer copied again from its `data`, a batch and particles' buffers made again (the first `drawParticles` after copies every column). The context's state (premultiplied uploads, blending) is set again.
+- **What doesn't come back:** what was drawn into a framebuffer, since only the GPU had it. A framebuffer comes back empty, the right size. island draws its own caches again by itself (`cacheAsTexture`); what you drew yourself (a `generateTexture`, a framebuffer you filled) you draw again in `onContextRestored`. A source you closed after making the texture (`bitmap.close()`, a `VideoFrame`'s `close()`) can't be uploaded again: keep it open while the texture lives.
+- `contextRestores(gpu)` says how many times the context came back: a cache of drawings keeps the count it was drawn at, and draws again when it changes.
+- What you make with `gpu.gl` yourself is yours to make again in `onContextRestored`.
+
 ## Known limits
 
 - WebGL2 only. There is no Canvas 2D fallback and no WebGPU backend yet; WebGPU is planned when Linux and WebKitGTK ship it by default.
-- Provisional names, not yet approved: the `antialias` option of `framebuffer` and `borrow`, and `ParticleColumn`.
+- Provisional names, not yet approved: the `antialias` option of `framebuffer` and `borrow`, `ParticleColumn`, and `contextRestores`.
 - `uFilterInput` is read at `vTextureCoord`, so it is meant to be the size of the pass's input: island always lends them so; calling `applyFilters` yourself with an `input` of another size than the pool lends makes later passes read it misplaced.
 
 ## Coming from Pixi and RetroArch
@@ -148,4 +166,5 @@ WebKit on Linux (and Safari before 17) gives a worker's `OffscreenCanvas` no Web
 - **WebGL2 only.** A Canvas 2D fallback would duplicate the renderer for about 3% of browsers, and Safari's Canvas 2D has no `ctx.filter`. Without WebGL2 the page's HTML is the answer: what matters lives there.
 - **Plain data and a signal.** A context, a texture, a batch are plain objects; one signal frees them all, in a visible call, never in a destructor. `gl` stays in reach for what cable doesn't wrap.
 - **Premultiplied alpha everywhere.** One rule for uploads, blending and filters, so a see-through edge is never darkened and filters compose without fixing colours between steps.
+- **A lost context comes back by itself.** Every resource keeps what it was made from, and is made again on its next use, as Pixi's are: the app's frame loop doesn't change, and nothing is made again that isn't drawn. Only what the GPU alone held, a framebuffer's pixels, is the app's to redraw.
 - **A typo throws.** WebGL ignores a uniform or attribute it doesn't have; cable names the one you wrote and the ones there are.

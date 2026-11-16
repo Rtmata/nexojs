@@ -6,6 +6,18 @@ export interface CableOptions {
   readonly signal: AbortSignal
   /** Smooths the edges of what is drawn straight to the surface; off by default (pixel art stays sharp). */
   readonly antialias?: boolean
+  /**
+   * Called when the browser takes the GPU away (a driver reset, too many
+   * contexts, a phone putting the tab to sleep). Until it is back, every
+   * cable call draws nothing, and none throws.
+   */
+  readonly onContextLost?: () => void
+  /**
+   * Called when the GPU is back. cable remakes what it made on its next
+   * use, from what it kept; what was only drawn into a framebuffer is
+   * gone, so remake here what you drew yourself (a `generateTexture`).
+   */
+  readonly onContextRestored?: () => void
 }
 
 /**
@@ -55,12 +67,33 @@ export interface Cable {
  *
  * An engine whose workers have no WebGL2 (WebKit on Linux, Safari 16)
  * throws saying so; the same code then runs on the page's thread.
+ *
+ * A context the browser takes away (a driver reset, too many contexts)
+ * is asked back: until it comes, cable draws nothing and nothing throws;
+ * then everything made with it is made again on its next use, from what
+ * it kept, but what was drawn into a framebuffer, which comes back empty.
  */
 export function cable(surface: Surface, options: CableOptions): Cable {
+  const { signal } = options
   const gl = contextOf(surface, options)
   setUp(gl)
-  options.signal.addEventListener('abort', () => release(gl), { once: true })
-  return { gl, surface, signal: options.signal }
+  restores.set(gl, 0)
+  {
+    // a lost context comes back only if the loss is cancelled; what was made is remade on its next use (`current`)
+    const lost = (event: Event) => {
+      event.preventDefault()
+      options.onContextLost?.()
+    }
+    const restored = () => {
+      restores.set(gl, restores.get(gl)! + 1)
+      setUp(gl) // a restored context starts from WebGL's defaults
+      options.onContextRestored?.()
+    }
+    surface.addEventListener('webglcontextlost', lost, { signal })
+    surface.addEventListener('webglcontextrestored', restored, { signal })
+  }
+  signal.addEventListener('abort', () => release(gl), { once: true })
+  return { gl, surface, signal }
 }
 
 function contextOf(
@@ -93,14 +126,69 @@ function release(gl: WebGL2RenderingContext): void {
 }
 
 /**
- * Frees a resource when the context ends, or its own `signal` aborts if
- * given: whichever comes first. Explicit, never a destructor.
+ * How many times the context came back after a loss: 0 until the first.
+ * What is drawn only into a framebuffer is gone after each, so a cache of
+ * drawings (island's `cacheAsTexture`) keeps the count it was drawn at,
+ * and draws again when it changes.
+ *
+ *   const key = `${node.cacheVersion} ${contextRestores(gpu)}`
  */
-export function freeWith(
+export function contextRestores(gpu: Cable): number {
+  return restores.get(gpu.gl) ?? 0
+}
+
+/** Each context's restores so far, by its `gl`. */
+const restores = new WeakMap<WebGL2RenderingContext, number>()
+
+/** How a resource's GL objects are made again, and at which restore they last were. */
+interface Kept {
+  made: number
+  readonly remake: () => void
+}
+
+/** Every resource made with cable that is not freed yet, by the object you hold. */
+const kept = new WeakMap<object, Kept>()
+
+/**
+ * Keeps `resource` (its GL objects just made) for a lost context:
+ * `remake` makes them again, from what the resource keeps, on its first
+ * use after the context comes back (`current`). `free` deletes them when
+ * the context ends or `signal` aborts; nothing remakes them after.
+ */
+export function keep(
   gpu: Cable,
-  signal: AbortSignal | undefined,
-  free: () => void,
+  resource: object,
+  parts: {
+    readonly remake: () => void
+    readonly free: () => void
+    readonly signal: AbortSignal | undefined
+  },
 ): void {
-  const life = signal ? AbortSignal.any([gpu.signal, signal]) : gpu.signal
+  kept.set(resource, { made: contextRestores(gpu), remake: parts.remake })
+  const life = parts.signal
+    ? AbortSignal.any([gpu.signal, parts.signal])
+    : gpu.signal // whichever ends first: explicit, never a destructor
+  const free = () => {
+    kept.delete(resource)
+    parts.free()
+  }
   life.addEventListener('abort', free, { once: true })
+}
+
+/** Whether `resource`'s GL objects are from before the context last came back: its next use remakes them. */
+export function stale(gpu: Cable, resource: object): boolean {
+  const entry = kept.get(resource)
+  return entry !== undefined && entry.made !== contextRestores(gpu)
+}
+
+/**
+ * Makes `resource`'s GL objects again if they are stale. Marked made
+ * first: a remake that throws (a closed `ImageBitmap` to upload) throws
+ * once, not on every frame.
+ */
+export function current(gpu: Cable, resource: object): void {
+  if (!stale(gpu, resource)) return
+  const entry = kept.get(resource)!
+  entry.made = contextRestores(gpu)
+  entry.remake()
 }

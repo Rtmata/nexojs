@@ -8,8 +8,10 @@ import {
   clear,
   framebuffer,
   program,
+  readPixels,
   render,
   texture,
+  type Surface,
 } from './index'
 
 const VERTEX = `#version 300 es
@@ -60,7 +62,79 @@ function fill(gpu: ReturnType<typeof start>, fragment: string, extra: object) {
   })
 }
 
+/**
+ * Resolves a task after `surface` fires `type`: the browser allows a
+ * restore only once the loss's event is over (Chromium marks it
+ * cancelled after its listeners have run).
+ */
+const fired = (surface: Surface, type: string) =>
+  new Promise((done) =>
+    surface.addEventListener(type, () => setTimeout(done), { once: true }),
+  )
+
+/**
+ * A texture drawn through a program and a buffer, and a framebuffer
+ * cleared green, on `surface`; then the context lost (frames drawn and
+ * things made meanwhile, inside console markers) and given back.
+ */
+async function lostAndBack(surface: Surface) {
+  const calls = { lost: 0, restored: 0 }
+  const gpu = cable(surface, {
+    signal: new AbortController().signal,
+    onContextLost: () => calls.lost++,
+    onContextRestored: () => calls.restored++,
+  })
+  const shader = program(gpu, { vertex: VERTEX, fragment: SAMPLED })
+  const position = { buffer: buffer(gpu, FULL), size: 2 as const }
+  const blue = new ImageData(new Uint8ClampedArray([0, 0, 255, 255]), 1, 1)
+  const image = texture(gpu, blue)
+  const layer = framebuffer(gpu, { width: 4, height: 4 })
+  clear(gpu, [0, 1, 0, 1], { target: layer })
+  const drawn = (sampled = shader) => {
+    clear(gpu, [0, 0, 0, 1])
+    render(gpu, {
+      program: sampled,
+      attributes: { a_position: position },
+      samplers: { u_image: image },
+      vertices: 6,
+    })
+    return [...readPixels(gpu, { rect: { x: 1, y: 1, width: 1, height: 1 } })]
+  }
+  const before = drawn()
+  const lose = gpu.gl.getExtension('WEBGL_lose_context')!
+  lose.loseContext()
+  await fired(surface, 'webglcontextlost')
+  console.info('lost: start')
+  const whileLost = caught(() => {
+    for (let frame = 0; frame < 10; frame++) drawn()
+    readPixels(gpu, { target: layer })
+  })
+  const madeWhileLost = program(gpu, { vertex: VERTEX, fragment: SAMPLED })
+  console.info('lost: end')
+  lose.restoreContext()
+  await fired(surface, 'webglcontextrestored')
+  return {
+    before,
+    whileLost,
+    after: drawn(),
+    madeWhileLost: drawn(madeWhileLost),
+    layerAfter: [
+      ...readPixels(gpu, {
+        target: layer,
+        rect: { x: 0, y: 0, width: 1, height: 1 },
+      }),
+    ],
+    calls,
+  }
+}
+
 const scenarios = {
+  lostAndBack: () => {
+    const canvas = document.createElement('canvas')
+    Object.assign(canvas, { width: 4, height: 4 })
+    return lostAndBack(canvas)
+  },
+  lostAndBackOffscreen: () => lostAndBack(new OffscreenCanvas(4, 4)),
   cleared() {
     const gpu = start()
     clear(gpu, [1, 0, 0, 1])

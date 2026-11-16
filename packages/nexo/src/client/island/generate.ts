@@ -36,7 +36,9 @@ export interface GeneratedTexture {
  * node's own place, turn and scale are left out: its top-left corner is
  * the frame's. Its top row is stored first, so it is upright as a
  * sprite. What it returns is the backend's framebuffer (`.texture` is
- * the picture), freed when `signal` aborts.
+ * the picture), freed when `signal` aborts. Only the GPU holds its
+ * pixels: after a lost context comes back it is empty, so make it again
+ * in cable's `onContextRestored`.
  *
  *   const star = generateTexture(view, starShape, { signal, resolution: 2 })
  *   const field = particles(star.texture, { capacity: 1000 })

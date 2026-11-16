@@ -1,4 +1,4 @@
-import { freeWith, type Cable } from './cable'
+import { current, keep, type Cable } from './cable'
 import type { Color } from './clear'
 import { aim, type Framebuffer } from './framebuffer'
 import { program, type Program } from './program'
@@ -24,9 +24,10 @@ export interface Batch {
   /** Room for this many quads: `capacity × 4` vertices and `capacity × 6` indices. */
   readonly capacity: number
   readonly program: Program
-  readonly vertexArray: WebGLVertexArrayObject
-  readonly vertexBuffer: WebGLBuffer
-  readonly indexBuffer: WebGLBuffer
+  /** These three are made again on the batch's first use after a lost context comes back. */
+  vertexArray: WebGLVertexArrayObject
+  vertexBuffer: WebGLBuffer
+  indexBuffer: WebGLBuffer
   readonly data: Float32Array
   readonly indexData: Uint32Array
   /** The textures in this draw, each in its own unit, by its index in the shader. */
@@ -55,20 +56,32 @@ export interface BatchOptions {
 /**
  * Room for `capacity` quads (or the triangles that fit in the same room),
  * made once: a vertex buffer, an index buffer rewritten on each flush, and
- * a shader that reads up to as many textures as the GPU has units (16 at
- * most). Freed with the context, or with `signal`.
+ * a shader that reads 16 textures (every WebGL2 GPU has that many). Freed
+ * with the context, or with `signal`. All of it is made again on its
+ * first use after a lost context comes back.
  *
  *   const sprites = batch(gpu, { capacity: 10_000, signal })
  */
 export function batch(gpu: Cable, options: BatchOptions): Batch {
-  const units = unitsOf(gpu.gl)
-  const shader = program(gpu, shaders(units, options.fragment), options)
-  const made = buffers(gpu, shader, options.capacity)
-  freeWith(gpu, options.signal, () => free(gpu.gl, made))
+  const shader = program(gpu, shaders(UNITS, options.fragment), options)
   const white = whitePixel(gpu, options.signal)
   const cpu = empty(options.capacity)
-  return { gpu, program: shader, units, white, ...made, ...cpu }
+  const parts = () => buffers(gpu, shader, options.capacity)
+  const made = { gpu, program: shader, units: UNITS, white, ...parts(), ...cpu }
+  keep(gpu, made, {
+    remake: () => Object.assign(made, parts()),
+    free: () => free(gpu.gl, made),
+    signal: options.signal,
+  })
+  return made
 }
+
+/**
+ * The texture units a batch reads, as Pixi's: WebGL2 promises at least
+ * 16 to a fragment shader, so it is known without asking the GPU, which
+ * can't answer while the context is lost.
+ */
+const UNITS = 16
 
 /** The CPU side: room for `capacity` quads, nothing yet. */
 function empty(capacity: number) {
@@ -87,11 +100,6 @@ function empty(capacity: number) {
 function whitePixel(gpu: Cable, signal?: AbortSignal): Texture {
   const pixel = new ImageData(new Uint8ClampedArray([255, 255, 255, 255]), 1, 1)
   return texture(gpu, pixel, { scaleMode: 'nearest', signal })
-}
-
-/** The texture units a fragment shader can read, 16 at most (as Pixi). */
-function unitsOf(gl: WebGL2RenderingContext): number {
-  return Math.min(16, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number)
 }
 
 /** What `addQuad` takes: the four corners in surface pixels, and how much of the texture. */
@@ -251,13 +259,21 @@ export interface PixelGrid {
   readonly origin: readonly [number, number]
 }
 
-/** Draws what was added, into the surface or `target`, and empties the batch. */
+/**
+ * Draws what was added, into the surface or `target`, and empties the
+ * batch. While the context is lost it only empties it.
+ */
 export function flush(source: Batch, options: FlushOptions = {}): void {
   if (source.indices === 0) return
-  const { gl } = source.gpu
-  aim(source.gpu, options.target)
-  upload(gl, source)
-  draw(gl, source, options)
+  const { gpu } = source
+  if (!gpu.gl.isContextLost()) {
+    // made again first if the context came back since its last draw, then drawn
+    aim(gpu, options.target)
+    current(gpu, source.program)
+    current(gpu, source)
+    upload(gpu.gl, source)
+    draw(gpu.gl, source, options)
+  }
   Object.assign(source, { vertices: 0, indices: 0 })
   source.textures.length = 0
 }
@@ -351,6 +367,7 @@ function drawWith(
 function bindUnits(gl: WebGL2RenderingContext, source: Batch): void {
   source.textures.forEach((texture, unit) => {
     gl.activeTexture(gl.TEXTURE0 + unit)
+    current(source.gpu, texture) // a texture made again is bound as it is made: in its own unit, not over another's
     gl.bindTexture(gl.TEXTURE_2D, texture.handle)
   })
   // samplers past this draw's textures read unit 0: another unit may still hold a texture drawn into now (a pass's), and reading it is a feedback loop that drops the draw

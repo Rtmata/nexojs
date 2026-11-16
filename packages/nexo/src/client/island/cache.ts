@@ -15,7 +15,7 @@ import { cornersOf } from './shapes'
 /** A node's cached texture in one renderer: where it was drawn, what for, and its life. */
 export interface Cached {
   readonly target: Target
-  /** What the texture was drawn for: the node's `cacheVersion`, the resolution, antialias and scale mode. */
+  /** What the texture was drawn for: the node's `cacheVersion`, the resolution, antialias, scale mode and the context's restores (a lost context empties it). */
   key: string
   /** What its framebuffer was made for: size, antialias and scale mode; another needs another framebuffer. */
   readonly shape: string
@@ -45,7 +45,8 @@ export function drawCached(
   const r = checkedResolution(settings.resolution ?? view.resolution)
   const antialias = settings.antialias ?? backend.targetAntialias(gpu)
   const scaleMode = settings.scaleMode ?? 'linear'
-  const key = `${node.cacheVersion} ${r} ${antialias} ${scaleMode}`
+  const restores = backend.contextRestores(gpu)
+  const key = `${node.cacheVersion} ${r} ${antialias} ${scaleMode} ${restores}`
   let cached = view.caches.get(node)
   if (cached?.key !== key) {
     const frame = localBoundsOf(node)
