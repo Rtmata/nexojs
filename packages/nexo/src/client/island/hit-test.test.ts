@@ -73,7 +73,7 @@ describe('island: what each node is hit by', () => {
   test('a stroke counts where it is drawn, not inside it', () => {
     const ring = graphics()
     circle(ring, 50, 50, 20)
-    stroke(ring, { color: [1, 1, 1, 1], width: 4 })
+    stroke(ring, { fill: [1, 1, 1, 1], width: 4 })
     expect([
       hits(ring, 50, 50),
       hits(ring, 70, 50),

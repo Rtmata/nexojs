@@ -113,7 +113,7 @@ test('a curve gets more segments the bigger it shows on screen', () => {
   const g = graphics()
   moveTo(g, 0, 0)
   bezierTo(g, 50, 100, 100, -100, 150, 0)
-  stroke(g, { width: 2, color: red })
+  stroke(g, { width: 2, fill: red })
   const small = meshesOf(g, 1)[0]!.positions.length
   const big = meshesOf(g, 8)[0]!.positions.length
   expect(big).toBeGreaterThan(small)
@@ -165,7 +165,7 @@ test('fill and stroke take a colour in any form and keep it premultiplied; a wro
   rect(g, 0, 0, 10, 10)
   fill(g, [1, 0, 0, 0.5])
   rect(g, 0, 0, 10, 10)
-  stroke(g, { width: 2, color: 0x00ff00 })
+  stroke(g, { width: 2, fill: 0x00ff00 })
   expect(g.drawn.map((d) => d.color)).toEqual([
     [0.5, 0, 0, 0.5],
     [0, 1, 0, 1],

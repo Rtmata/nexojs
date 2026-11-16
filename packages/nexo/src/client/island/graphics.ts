@@ -216,16 +216,17 @@ export function fill(g: Graphics, style: FillStyle): void {
 
 /**
  * Strokes the path written since the last fill or stroke, and starts a
- * new one. Its `color` is anything `fill` takes.
+ * new one. Its `fill` is what it paints with: anything `fill` takes.
  *
- *   stroke(g, { width: 4, color: 0xffffff, cap: 'round' })
+ *   stroke(g, { width: 4, fill: 0xffffff, cap: 'round' })
+ *   stroke(g, { width: 2, fill: sky }) // a gradient
  */
 export function stroke(
   g: Graphics,
-  style: StrokeStyle & { readonly color: FillStyle },
+  style: StrokeStyle & { readonly fill: FillStyle },
 ): void {
-  const { color, ...line } = style
-  const kept = keptStyle(color)
+  const { fill: paint, ...line } = style
+  const kept = keptStyle(paint)
   const path = taken(g, 'stroke')
   g.drawn.push({ kind: 'stroke', path, ...kept, style: line })
 }

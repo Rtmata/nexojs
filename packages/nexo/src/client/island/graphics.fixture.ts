@@ -77,7 +77,7 @@ const red = [1, 0, 0, 1] as const
     const g = graphics()
     moveTo(g, 2, 10)
     lineTo(g, 18, 10)
-    stroke(g, { width: 4, color: [1, 1, 1, 1] })
+    stroke(g, { width: 4, fill: [1, 1, 1, 1] })
     add(stage, g, life)
     draw(view, stage)
     return { line: pixel(gpu.gl, 10, 10), off: pixel(gpu.gl, 10, 3) }
@@ -302,14 +302,14 @@ function pictureShapes() {
     const cap = (['butt', 'round', 'square'] as const)[i]!
     const x = 30 + i * 110
     poly(lines, [x, 150, x + 35, 100, x + 70, 150], false)
-    stroke(lines, { width: 12, color: light, join, cap })
+    stroke(lines, { width: 12, fill: light, join, cap })
   })
   const curves = graphics()
   moveTo(curves, 20, 200)
   bezierTo(curves, 90, 160, 160, 240, 230, 200)
   quadraticTo(curves, 280, 170, 340, 210)
-  stroke(curves, { width: 4, color: coral, cap: 'round' })
+  stroke(curves, { width: 4, fill: coral, cap: 'round' })
   arc(curves, 340, 120, 10, 0, Math.PI * 1.5)
-  stroke(curves, { width: 3, color: sky })
+  stroke(curves, { width: 3, fill: sky })
   return [shapes, lines, curves]
 }

@@ -146,7 +146,7 @@ test('fill and stroke keep a gradient as it is over white, a texture fill copied
   rect(g, 0, 0, 10, 10)
   fill(g, style)
   rect(g, 0, 0, 10, 10)
-  stroke(g, { width: 2, color: sky })
+  stroke(g, { width: 2, fill: sky })
   rect(g, 0, 0, 10, 10)
   fill(g, 0xff0000)
   const [gradient, textured, stroked, plain] = g.drawn
@@ -165,4 +165,14 @@ test('fill and stroke keep a gradient as it is over white, a texture fill copied
     0.5, 0.5, 0.5, 0.5, 0.5, 0.5,
   ])
   expect(meshes[3]!.uvs).toBeNull()
+})
+
+test("a stroke's paint is its fill: there is no color beside it", () => {
+  const g = graphics()
+  rect(g, 0, 0, 10, 10)
+  stroke(g, { width: 2, fill: 0x00ff00 })
+  expect(g.drawn[0]!.color).toEqual([0, 1, 0, 1])
+  rect(g, 0, 0, 10, 10)
+  // @ts-expect-error: the field is `fill`, as Pixi's StrokeStyle.fill
+  expect(() => stroke(g, { width: 2, color: 0x00ff00 })).toThrow()
 })

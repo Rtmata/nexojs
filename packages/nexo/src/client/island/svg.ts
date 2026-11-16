@@ -166,7 +166,7 @@ export function svg(g: Graphics, text: string): void {
     if (stroked !== null) {
       write(g, ...shape.flat())
       const width = look.strokeWidth * Math.sqrt(Math.abs(sx * sy)) // an uneven stretch: the width scaled by the area's root
-      stroke(g, { width, color: stroked })
+      stroke(g, { width, fill: stroked })
     }
   }
   visit(root, SVG_LOOK)
