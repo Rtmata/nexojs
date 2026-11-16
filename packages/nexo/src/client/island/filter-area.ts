@@ -1,9 +1,10 @@
 import type { Rect } from '../line/nodes'
 import type { QuadBackend } from './backend'
-import { apply, type Matrix } from './matrix'
+import type { Matrix } from './matrix'
 import type { Node } from './nodes'
 import type { Box, Drawing } from './renderer'
 import type { Inside, Target } from './filtered'
+import { cornersOf } from './shapes'
 
 /**
  * What the node covers on the target (its `filterArea`, or what it
@@ -70,14 +71,8 @@ function covers(box: Box, points: readonly number[]): void {
 /** A rectangle in the node's space, as the box its corners cover on the target. */
 export function boxOfRect(rect: readonly number[], world: Matrix): Box {
   const [x, y, w, h] = rect as [number, number, number, number]
-  const at = (cx: number, cy: number) => apply(world, cx, cy)
   const box: Box = [Infinity, Infinity, -Infinity, -Infinity]
-  covers(box, [
-    ...at(x, y),
-    ...at(x + w, y),
-    ...at(x + w, y + h),
-    ...at(x, y + h),
-  ])
+  covers(box, cornersOf([x, y, x + w, y + h], world))
   return box
 }
 

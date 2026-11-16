@@ -110,7 +110,8 @@ export function particleCorners(
   for (let k = 0; k < 4; k++) {
     const lx = k === 1 || k === 2 ? left + w : left
     const ly = k >= 2 ? top + h : top
-    const [sx, sy] = [x[i]! + lx * cos - ly * sin, y[i]! + lx * sin + ly * cos]
+    const sx = x[i]! + lx * cos - ly * sin
+    const sy = y[i]! + lx * sin + ly * cos
     corners[k * 2] = a * sx + c * sy + tx
     corners[k * 2 + 1] = b * sx + d * sy + ty
   }

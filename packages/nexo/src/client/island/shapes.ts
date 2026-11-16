@@ -1,4 +1,4 @@
-import { apply, type Matrix } from './matrix'
+import type { Matrix } from './matrix'
 import type { NineSlice, Sprite, Tiling } from './nodes'
 
 /** One rectangle to draw, in the node's own pixels, and the part of the texture it shows. */
@@ -82,8 +82,16 @@ function cell(
 /** A rectangle's four corners, top-left first, through the node's world transform. */
 export function cornersOf(rect: Piece['rect'], world: Matrix): number[] {
   const [left, top, right, bottom] = rect
-  const local = [left, top, right, top, right, bottom, left, bottom]
-  return [0, 1, 2, 3].flatMap((i) =>
-    apply(world, local[i * 2]!, local[i * 2 + 1]!),
-  )
+  const [a, b, c, d, tx, ty] = world
+  // written out, not through `apply`: a pair per corner, for every quad every frame, is most of a sprite's draw
+  return [
+    a * left + c * top + tx,
+    b * left + d * top + ty,
+    a * right + c * top + tx,
+    b * right + d * top + ty,
+    a * right + c * bottom + tx,
+    b * right + d * bottom + ty,
+    a * left + c * bottom + tx,
+    b * left + d * bottom + ty,
+  ]
 }

@@ -17,14 +17,11 @@ export const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0]
 export function local(node: Common): Matrix {
   const { x, y, rotation, scaleX, scaleY, skewX, skewY } = node
   const { originX: ox, originY: oy } = node
-  const [a, b] = [
-    Math.cos(rotation + skewY) * scaleX,
-    Math.sin(rotation + skewY) * scaleX,
-  ]
-  const [c, d] = [
-    -Math.sin(rotation - skewX) * scaleY,
-    Math.cos(rotation - skewX) * scaleY,
-  ]
+  // plain numbers, not pairs: a draw makes one of these for every node, every frame
+  const a = Math.cos(rotation + skewY) * scaleX
+  const b = Math.sin(rotation + skewY) * scaleX
+  const c = -Math.sin(rotation - skewX) * scaleY
+  const d = Math.cos(rotation - skewX) * scaleY
   return [a, b, c, d, x + ox - (a * ox + c * oy), y + oy - (b * ox + d * oy)]
 }
 
@@ -65,8 +62,14 @@ export function scaleOf([a, b, c, d]: Matrix): number {
 
 /** Every point of `positions` (`[x0, y0, x1, y1, …]`) where `world` puts it. */
 export function moved(positions: readonly number[], world: Matrix): number[] {
+  const [a, b, c, d, tx, ty] = world
   const out = new Array<number>(positions.length)
-  for (let i = 0; i < positions.length; i += 2)
-    [out[i], out[i + 1]] = apply(world, positions[i]!, positions[i + 1]!)
+  for (let i = 0; i < positions.length; i += 2) {
+    // written in place, not through `apply`: a pair per point, every frame, is most of a shape's draw
+    const x = positions[i]!
+    const y = positions[i + 1]!
+    out[i] = a * x + c * y + tx
+    out[i + 1] = b * x + d * y + ty
+  }
   return out
 }
