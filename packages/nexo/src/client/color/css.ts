@@ -29,8 +29,13 @@ let probe: Probe | undefined
 export function straight(color: ColorSource, owner: string): Rgba {
   if (typeof color === 'string') return read.get(color) ?? readCss(color, owner)
   if (typeof color === 'number') {
-    if (!Number.isInteger(color) || color < 0 || color > 0xffffff)
-      throw notAColor(String(color), owner)
+    if (!(color >= 0 && color <= 0xffffff))
+      throw notAColor(String(color), owner) // NaN too
+    if (!Number.isInteger(color))
+      // what a random colour written as Math.random() * 0xffffff gives
+      throw new Error(
+        `${owner}: ${color} is not a colour: 0xRRGGBB is a whole number; round it down with Math.floor(${color})`,
+      )
     const [r, g, b] = [(color >> 16) & 255, (color >> 8) & 255, color & 255]
     return [r / 255, g / 255, b / 255, 1]
   }

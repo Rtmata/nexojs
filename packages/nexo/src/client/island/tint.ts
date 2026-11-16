@@ -13,8 +13,8 @@ export const WHITE: Tint = [1, 1, 1, 1]
 
 /**
  * A node's tint, from its parent's: its `tint` (opaque: its alpha is
- * `alpha`, so a colour with an alpha of its own throws) and its `alpha`
- * multiplied in.
+ * `alpha`, so a colour with an alpha of its own throws, and so does a
+ * fractional number) and its `alpha` multiplied in.
  *
  *   tintOf([1, 1, 1, 0.5], { tint: 0xff0000, alpha: 0.5 }) // [1, 0, 0, 0.25]
  */
@@ -22,7 +22,7 @@ export function tintOf(
   parent: Tint,
   node: { readonly tint: ColorSource; readonly alpha: number },
 ): Tint {
-  const [r, g, b] = rgb(node.tint, 'island', 'alpha')
+  const [r, g, b] = rgb(node.tint, 'island: tint', 'alpha') // a tint has no alpha: the node's own `alpha` is it
   const [pr, pg, pb, pa] = parent
   return [pr * r, pg * g, pb * b, pa * node.alpha]
 }

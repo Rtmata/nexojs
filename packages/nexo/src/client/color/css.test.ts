@@ -31,7 +31,9 @@ test('what is not a colour throws, naming it and the module', () => {
   expect(() => straight(0x1000000, 'island')).toThrow(
     'island: 16777216 is not a colour',
   )
-  expect(() => straight(1.5, 'glass')).toThrow('glass: 1.5 is not a colour')
+  expect(() => straight(1.5, 'glass')).toThrow(
+    'glass: 1.5 is not a colour: 0xRRGGBB is a whole number; round it down with Math.floor(1.5)',
+  )
   expect(() => straight([255, 0, 0], 'island')).toThrow(
     'island: [255, 0, 0] is not a colour',
   )

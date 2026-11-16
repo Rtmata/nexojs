@@ -187,7 +187,7 @@ export function addParticle(
   const at = target.count
   const [r, g, b] = rgb(
     fields.tint ?? PARTICLE_DEFAULTS.tint,
-    'island',
+    'island: tint',
     'alpha',
   )
   const byte = (channel: number) => Math.round(channel * 255)

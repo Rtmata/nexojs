@@ -51,13 +51,20 @@ test('a tint is multiplied down the tree, alpha with it, and reaches the backend
   expect(premultipliedTint([1, 0.5, 0, 0.5])).toEqual([0.5, 0.25, 0, 0.5])
 })
 
-test('a tint with an alpha of its own throws, saying to write it in alpha; anything not a colour throws', () => {
+test('a tint with an alpha of its own throws, naming tint and saying to write it in alpha; anything not a colour throws', () => {
   const { view } = recording()
   expect(() => draw(view, group({ tint: [1, 0, 0, 0.5] }))).toThrow(
-    'its alpha in `alpha` (alpha: 0.5)',
+    "island: tint: [1, 0, 0, 0.5] has an alpha of its own, which isn't read here; write it opaque, and its alpha in `alpha` (alpha: 0.5)",
   )
   expect(() => draw(view, group({ tint: -1 }))).toThrow(
-    'island: -1 is not a colour',
+    'island: tint: -1 is not a colour',
+  )
+})
+
+test('a fractional tint, as Math.random() * 0xffffff gives, throws saying to round it down with Math.floor', () => {
+  const { view } = recording()
+  expect(() => draw(view, group({ tint: 0x8000ff + 0.5 }))).toThrow(
+    'island: tint: 8388863.5 is not a colour: 0xRRGGBB is a whole number; round it down with Math.floor(8388863.5)',
   )
 })
 

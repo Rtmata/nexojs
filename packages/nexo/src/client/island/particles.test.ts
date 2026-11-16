@@ -59,7 +59,7 @@ test('a tint in any opaque form is kept as 0xRRGGBB; one with an alpha of its ow
   ).toThrow('its alpha in `alpha` (alpha: 0.25)')
   expect(() =>
     addParticle(particles(texture, { capacity: 1 }), { tint: -1 }),
-  ).toThrow('island: -1 is not a colour')
+  ).toThrow('island: tint: -1 is not a colour')
 })
 
 test('full particles throw instead of growing', () => {
