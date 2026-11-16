@@ -174,5 +174,7 @@ test("a stroke's paint is its fill: there is no color beside it", () => {
   expect(g.drawn[0]!.color).toEqual([0, 1, 0, 1])
   rect(g, 0, 0, 10, 10)
   // @ts-expect-error: the field is `fill`, as Pixi's StrokeStyle.fill
-  expect(() => stroke(g, { width: 2, color: 0x00ff00 })).toThrow()
+  expect(() => stroke(g, { width: 2, color: 0x00ff00 })).toThrow(
+    'island: stroke needs fill (a colour, gradient, pattern or texture)',
+  )
 })

@@ -226,6 +226,10 @@ export function stroke(
   style: StrokeStyle & { readonly fill: FillStyle },
 ): void {
   const { fill: paint, ...line } = style
+  if (paint === undefined)
+    throw new Error(
+      'island: stroke needs fill (a colour, gradient, pattern or texture)',
+    )
   const kept = keptStyle(paint)
   const path = taken(g, 'stroke')
   g.drawn.push({ kind: 'stroke', path, ...kept, style: line })
