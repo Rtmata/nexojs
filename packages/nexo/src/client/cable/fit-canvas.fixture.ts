@@ -29,8 +29,13 @@ const view = renderer(null, {
     document.body.append(canvas)
     ;(window as any).canvas = canvas
     ;(window as any).stop = new AbortController()
-    fitCanvas(canvas, { signal: (window as any).stop.signal, renderer: view })
+    ;(window as any).resized = []
+    const onResize = (size: object) => (window as any).resized.push(size)
+    const signal = (window as any).stop.signal
+    fitCanvas(canvas, { signal, renderer: view, onResize })
   },
+  /** What onResize was called with so far. */
+  resized: () => (window as any).resized,
   /** The buffer and resolution read in the same task as fitCanvas, before any observer could answer. */
   startedSize() {
     ;(window as any).fitTest.start()

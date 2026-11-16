@@ -63,6 +63,13 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
+    test('a change of density alone (a zoom, another monitor) clears the canvas with the background, as a new size does', async () => {
+      expect(await play(page, 'densityChange')).toEqual({
+        width: 10,
+        corner: [0x10, 0x99, 0xbb, 255],
+      })
+    })
+
     test("the stage's events are wired to the canvas", async () => {
       await page.mouse.click(23, 3) // the square, moved to x 20, drawn there
       expect(await play(page, 'taps')).toBe(1)

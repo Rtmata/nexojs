@@ -24,7 +24,11 @@ export interface SceneCable<Gpu> extends QuadBackend<Gpu, any, any, any> {
   ): Gpu
   fitCanvas(
     canvas: HTMLCanvasElement,
-    options: { signal: AbortSignal; renderer: { resolution: number } },
+    options: {
+      signal: AbortSignal
+      renderer: { resolution: number }
+      onResize: () => void
+    },
   ): void
 }
 
@@ -41,7 +45,7 @@ export interface SceneOptions<Gpu> {
   readonly signal: AbortSignal
   readonly cable: SceneCable<Gpu>
   readonly line: SceneLine
-  /** What the canvas is cleared with, any `ColorSource`: when the scene is made, on each new size, and by `draw`. See-through by default, so `el`'s own background shows. */
+  /** What the canvas is cleared with, any `ColorSource`: when the scene is made, on each new size or density, and by `draw`. See-through by default, so `el`'s own background shows. */
   readonly background?: ColorSource
   /** Passed to `cable`: smooths the edges drawn straight to the canvas. */
   readonly antialias?: boolean
@@ -68,7 +72,8 @@ export interface Scene<Gpu> {
  * (`cable.cable`), a renderer, the canvas's buffer and the renderer's
  * resolution kept at its size on screen (`cable.fitCanvas`), the root
  * group and pointer events for it (`line.events`). The canvas shows
- * `background` from the start and after each new size, before any draw.
+ * `background` from the start and after each new size or density, before
+ * any draw: `fitCanvas`'s `onResize` clears it.
  * It starts no loop:
  * `draw` clears with `background` and draws the stage, called last in
  * your own ticker, so what the frame changed shows in that frame. cable
@@ -96,20 +101,12 @@ export function scene<Gpu>(
   const context = { signal, antialias, onContextLost, onContextRestored }
   const gpu = cable.cable(canvas, context)
   const view = renderer(gpu, { signal, backend: cable })
-  cable.fitCanvas(canvas, { signal, renderer: view })
-  {
-    // the background shows before the first draw (while pictures load), and
-    // again after a new size, which blanks the canvas until the next draw.
-    // Only the background: the stage is drawn by draw, in your frame. This
-    // observer is made after fitCanvas's, and observers answer in the order
-    // they were made, so the canvas has its new size when it is cleared
-    cable.clear(gpu, background)
-    const resized = new ResizeObserver(() => cable.clear(gpu, background))
-    resized.observe(canvas)
-    signal.addEventListener('abort', () => resized.disconnect(), {
-      once: true,
-    })
-  }
+  // the background shows before the first draw (while pictures load), and
+  // again after a new size or density, which blanks the canvas until the
+  // next draw: fitCanvas calls onResize on its first sizing, now, and after
+  // each change. Only the background: the stage is drawn by draw, in your frame
+  const onResize = () => cable.clear(gpu, background)
+  cable.fitCanvas(canvas, { signal, renderer: view, onResize })
   const stage = group()
   line.events(canvas, stage, { signal, view: mapPosition(view), hitTest })
   const drawStage = () => {

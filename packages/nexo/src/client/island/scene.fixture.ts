@@ -5,6 +5,19 @@ import * as line from '../line/index'
 import { add, on } from '../line/index'
 import { scene, screenOf, sprite } from './index'
 
+/**
+ * Every media query the page asks for, so a density change can be
+ * played: no engine changes `devicePixelRatio` and fires the query's
+ * `change` while a test runs (as in cable's fitCanvas test).
+ */
+const queries: MediaQueryList[] = []
+const ask = window.matchMedia.bind(window)
+window.matchMedia = (query: string) => {
+  const list = ask(query)
+  queries.push(list)
+  return list
+}
+
 const controller = new AbortController()
 const { signal } = controller
 const el = Object.assign(document.createElement('div'), {
@@ -138,6 +151,41 @@ const frame = () => new Promise((next) => requestAnimationFrame(next))
       buffer: [made.canvas.width, made.canvas.height],
       screen: screenOf(made.view),
     }
+    own.abort()
+    box.remove()
+    return read
+  },
+  /** A scene of its own, never drawn, read after the display's density alone changes: its new buffer's width and its corner. */
+  densityChange() {
+    const own = new AbortController()
+    const box = Object.assign(document.createElement('div'), {
+      style:
+        'position: absolute; left: 0; top: 80px; width: 10px; height: 10px',
+    })
+    document.body.append(box)
+    const made = scene(box, {
+      cable,
+      line,
+      signal: own.signal,
+      background: '#1099bb',
+    })
+    const before = devicePixelRatio
+    Object.defineProperty(window, 'devicePixelRatio', {
+      value: before + 1,
+      configurable: true,
+    })
+    for (const list of queries.splice(0))
+      list.dispatchEvent(new Event('change'))
+    const read = {
+      width: made.canvas.width / (before + 1),
+      corner: [
+        ...readPixels(made.gpu, { rect: { x: 0, y: 0, width: 1, height: 1 } }),
+      ],
+    }
+    Object.defineProperty(window, 'devicePixelRatio', {
+      value: before,
+      configurable: true,
+    })
     own.abort()
     box.remove()
     return read

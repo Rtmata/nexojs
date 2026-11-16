@@ -17,9 +17,13 @@ type SizeMessage = {
  * density). Size the canvas with CSS; read `canvas.width` for the pixels
  * it has. With `renderer` (island's, or anything with a `resolution`),
  * its `resolution` follows `devicePixelRatio` too, from now on, so the
- * scene's CSS pixels are drawn in the canvas's real ones.
+ * scene's CSS pixels are drawn in the canvas's real ones. With
+ * `onResize`, it is called with the buffer's size and the density each
+ * time either changes, the first sizing included: a new size empties
+ * the canvas, so it is where to clear or draw again.
  *
  *   fitCanvas(canvas, { signal, renderer: view })
+ *   fitCanvas(canvas, { signal, onResize: () => clear(gpu, 'black') })
  *
  * Only on the page: a worker has no ResizeObserver, matchMedia or
  * `devicePixelRatio`. A canvas handed to a worker can't be resized from
@@ -38,15 +42,21 @@ export function fitCanvas(
     readonly signal: AbortSignal
     readonly renderer?: { resolution: number }
     readonly worker?: { postMessage(message: unknown): void }
+    readonly onResize?: (size: {
+      readonly width: number
+      readonly height: number
+      readonly resolution: number
+    }) => void
   },
 ): void {
   if (typeof ResizeObserver === 'undefined')
     throw new Error(
       'cable: fitCanvas needs the page (ResizeObserver, matchMedia), not a worker; on the page, fitCanvas(canvas, { signal, worker }) measures the canvas and posts its size, and in the worker followSize(gpu, self, { signal }) sets it',
     )
-  const { signal, renderer, worker } = options
+  const { signal, renderer, worker, onResize } = options
   if (signal.aborted) return
-  /** The buffer for a CSS size, at the density now: set, or posted to the worker. */
+  let fitted = { width: 0, height: 0, resolution: 0 } // what the last fit set: none yet
+  /** The buffer for a CSS size, at the density now: set, or posted to the worker; then told, when it changed. */
   const fit = (cssWidth: number, cssHeight: number) => {
     const resolution = devicePixelRatio
     const width = Math.max(1, Math.round(cssWidth * resolution))
@@ -65,6 +75,12 @@ export function fitCanvas(
       if (canvas.width !== width) canvas.width = width
       if (canvas.height !== height) canvas.height = height
     }
+    const same =
+      fitted.width === width &&
+      fitted.height === height &&
+      fitted.resolution === resolution
+    fitted = { width, height, resolution }
+    if (!same) onResize?.(fitted)
   }
   {
     // sized now, from the box it has now: the observer first answers a frame later, and until then the canvas would be 300 × 150

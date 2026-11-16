@@ -74,6 +74,34 @@ for (const [name, engine] of engines) {
       await context.close()
     })
 
+    test('onResize is called with the size and density on the first sizing and after each change of either, and only then', async () => {
+      const context = await browser.newContext({ deviceScaleFactor: 2 })
+      const page = await context.newPage()
+      await page.setContent(
+        '<!doctype html><title>fit</title><body style="margin:0">',
+      )
+      await page.addScriptTag({ content: code })
+      const resized = () =>
+        page.evaluate(() => (window as any).fitTest.resized())
+      await page.evaluate(() => (window as any).fitTest.start())
+      await sizeOf(page) // the observer's first answer: the same size, not told again
+      expect(await resized()).toEqual([
+        { width: 200, height: 100, resolution: 2 },
+      ])
+      await page.evaluate(() => (window as any).fitTest.grow())
+      await sizeOf(page)
+      await page.evaluate(() => (window as any).fitTest.density(3))
+      expect(await resized()).toEqual([
+        { width: 200, height: 100, resolution: 2 },
+        { width: 300, height: 100, resolution: 2 },
+        { width: 450, height: 150, resolution: 3 },
+      ])
+      await page.evaluate(() => (window as any).stop.abort())
+      await page.evaluate(() => (window as any).fitTest.density(1))
+      expect(await resized()).toHaveLength(3) // stopped: not told
+      await context.close()
+    })
+
     test("a renderer's resolution starts at the density and follows its changes, the buffer with it", async () => {
       const context = await browser.newContext({ deviceScaleFactor: 2 })
       const page = await context.newPage()
