@@ -171,7 +171,7 @@ Beside line's fields, every island node has `skewX` and `skewY`, in radians, 0 b
 | `bitmapText(font, content, { fontSize, fill, … })`       | Text from a bitmap font: cheap to change every frame; a signed-distance one is sharp at any size.                  |
 | `particles(texture, { capacity, frames, … })`            | Many quads of one texture as typed-array columns: tens of thousands moving every frame.                            |
 
-A sprite, a tiling and a nine-slice are the size of what they show while their `width` and `height` are `null`, the default: a sprite its `frame`, the others their whole texture. So `hero.texture = jumping` is the whole swap: the next draw, `boundsOf` and the hit test all take the new picture's size. A number keeps that size whatever it shows, and each side is its own (`width: 64` with `height: null` stretches only across). A sprite's `frame` is `null` by default too: the whole texture, whichever it is. To read the size a `null` stands for, `localBoundsOf(node)`.
+A sprite, a tiling and a nine-slice are the size of what they show while their `width` and `height` are `null`, the default: a sprite its `frame`, the others their whole texture. So `hero.texture = jumping` is the whole swap: the next draw, `boundsOf` and the hit test all take the new picture's size. A number keeps that size whatever it shows, and each side is its own (`width: 64` with `height: null` stretches only across). A sprite's `frame` is `null` by default too: the whole texture, whichever it is. To read the size a `null` stands for, `sizeOf(node)` (`{ width, height }`, the size it is drawn at).
 
 ### Sheets and animations
 
