@@ -93,6 +93,79 @@ test('the hole is filled the same way round or the other', () => {
   expect(area(holeOther)).toBeCloseTo(64, 6)
 })
 
+/** How many of the triangles cover (x, y), strictly inside. */
+function covering(positions: readonly number[], x: number, y: number): number {
+  let count = 0
+  for (let i = 0; i < positions.length; i += 6) {
+    const [ax, ay, bx, by, cx, cy] = positions.slice(i, i + 6) as number[]
+    const sides = [
+      (bx! - ax!) * (y - ay!) - (by! - ay!) * (x - ax!),
+      (cx! - bx!) * (y - by!) - (cy! - by!) * (x - bx!),
+      (ax! - cx!) * (y - cy!) - (ay! - cy!) * (x - cx!),
+    ]
+    if (sides.every((s) => s > 0) || sides.every((s) => s < 0)) count++
+  }
+  return count
+}
+
+test("holes touching the outline are cut, as Pixi's example draws them: once inside, none in the holes", () => {
+  const g = graphics()
+  rect(g, 350, 350, 150, 150)
+  fill(g, red)
+  circle(g, 375, 375, 25) // touches the left and top sides
+  circle(g, 425, 425, 25)
+  circle(g, 475, 475, 25) // touches the right and bottom sides
+  cut(g)
+  const { positions } = meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)[0]!
+  const [filled] = g.drawn
+  if (filled?.kind !== 'fill') throw new Error('a fill was drawn first')
+  const holes = flatten(filled.holes[0]!, DEFAULT_CURVE_TOLERANCE)
+  const holeArea = holes.reduce((sum, { points }) => {
+    let twice = 0
+    for (let i = 0, j = points.length - 2; i < points.length; j = i, i += 2)
+      twice += points[j]! * points[i + 1]! - points[i]! * points[j + 1]!
+    return sum + Math.abs(twice) / 2
+  }, 0)
+  expect(area(positions)).toBeCloseTo(22500 - holeArea, 6)
+  for (const [x, y] of [
+    [375, 375],
+    [360, 362],
+    [425, 425],
+    [475, 475],
+    [490, 488],
+  ] as const)
+    expect(covering(positions, x, y)).toBe(0)
+  for (const [x, y] of [
+    [352.1, 352.3],
+    [498.2, 352.4],
+    [352.3, 498.1],
+    [451.3, 401.7],
+  ] as const)
+    expect(covering(positions, x, y)).toBe(1)
+})
+
+test('square holes sharing sides with the outline and with each other are cut, once each', () => {
+  const outline = [0, 0, 100, 0, 100, 100, 0, 100]
+  const corner = [80, 0, 100, 0, 100, 20, 80, 20] // shares two sides and a corner
+  const inside = [10, 70, 20, 70, 20, 80, 10, 80] // shares a side with the next
+  const bottom = [0, 80, 0, 100, 20, 100, 20, 80] // the other way round, at the bottom left
+  const positions = fillTriangles(outline, [corner, inside, bottom])
+  expect(area(positions)).toBeCloseTo(10000 - 400 - 100 - 400, 6)
+  for (const [x, y] of [
+    [91.3, 10.7],
+    [15.2, 74.6],
+    [9.1, 90.8],
+  ] as const)
+    expect(covering(positions, x, y)).toBe(0)
+  for (const [x, y] of [
+    [43.3, 51.7],
+    [4.3, 74.1],
+    [26.1, 85.3],
+    [71.2, 9.4],
+  ] as const)
+    expect(covering(positions, x, y)).toBe(1)
+})
+
 test('a concave shape is filled without spilling over its notch', () => {
   const l = [0, 0, 10, 0, 10, 4, 4, 4, 4, 10, 0, 10] // an L
   expect(area(fillTriangles(l))).toBeCloseTo(64, 6)

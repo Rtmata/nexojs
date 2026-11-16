@@ -116,11 +116,18 @@ function holesOf(
   return drawn.holes.flatMap((h) => flatten(h, tolerance))
 }
 
-/** The holes whose first point lies inside this contour. */
+/**
+ * The holes with a point inside this contour. Any point, not the first:
+ * a hole touching the outline can start on its edge, which reads as
+ * outside.
+ */
 function holesIn(outline: Contour, holes: Contour[]): number[][] {
-  return holes
-    .filter((h) => contains(outline.points, h.points[0]!, h.points[1]!))
-    .map((h) => h.points)
+  const within = ({ points }: Contour) => {
+    for (let i = 0; i + 1 < points.length; i += 2)
+      if (contains(outline.points, points[i]!, points[i + 1]!)) return true
+    return false
+  }
+  return holes.filter(within).map((h) => h.points)
 }
 
 /** Whether (x, y) is inside the polygon, by counting edge crossings. */
