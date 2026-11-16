@@ -42,7 +42,14 @@ function serve(route: Route) {
 /** Asks a fresh module worker one thing; the canvas, if any, is the page's, transferred. */
 const askWorker = (
   page: Page,
-  ask: 'ticks' | 'webgl2' | 'fitCanvas' | 'svg' | 'gradient' | 'scene',
+  ask:
+    | 'ticks'
+    | 'webgl2'
+    | 'fitCanvas'
+    | 'svg'
+    | 'gradient'
+    | 'svgImage'
+    | 'scene',
 ) =>
   page.evaluate((ask) => {
     const worker = new Worker('/scene.js', { type: 'module' })
@@ -85,9 +92,13 @@ async function results(launch: (typeof glEngines)[number][1]) {
     const fitCanvas: string = await askWorker(page, 'fitCanvas')
     const svg = await askWorker(page, 'svg')
     const gradient = await askWorker(page, 'gradient')
+    const svgImage: string = await askWorker(page, 'svgImage')
     const inWorker = await askWorker(page, 'scene')
     const scene = await onPage(page)
-    return { ticks, webgl2, fitCanvas, svg, gradient, inWorker, onPage: scene }
+    return {
+      ...{ ticks, webgl2, fitCanvas, svg, gradient, svgImage, inWorker },
+      onPage: scene,
+    }
   } finally {
     await browser.close()
   }
@@ -138,6 +149,12 @@ for (const [name, launch, skip] of glEngines) {
         commands: 4,
         refused: 'island: svg needs a page: in a worker, use svgPath',
       })
+    })
+
+    test("in a worker, line's loadImage says an SVG needs the page, and what to do instead", () => {
+      expect(got!.svgImage).toBe(
+        'line: data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/> is an SVG, and a worker has no Image to draw one into pixels; load it with loadImage on the page and post the bitmap, or draw its paths as shapes with island\'s svgPath',
+      )
     })
 
     test("on the page's thread: image, shape, text, bitmap text, filter and soft mask draw", () => {

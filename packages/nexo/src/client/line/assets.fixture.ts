@@ -35,6 +35,17 @@ function shown(gpu: any, view: any, tex: any) {
   return pixel(gpu.gl)
 }
 
+/** A bitmap's size, and its pixels along a row, read through a 2D canvas. */
+function sizeOf(bitmap: ImageBitmap) {
+  return [bitmap.width, bitmap.height]
+}
+function rowOf(bitmap: ImageBitmap, y: number, xs: number[]) {
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
+  const context = canvas.getContext('2d')!
+  context.drawImage(bitmap, 0, 0)
+  return xs.map((x) => [...context.getImageData(x, y, 1, 1).data])
+}
+
 const message = (p: Promise<unknown>) =>
   p.then(
     () => 'no error',
@@ -50,6 +61,43 @@ const message = (p: Promise<unknown>) =>
       px: shown(gpu, view, texture(gpu, bitmap)),
     }
   },
+  async svgSizes() {
+    const own = await loadImage('/two.svg', life)
+    const sharp = await loadImage('/two.svg', { ...life, resolution: 4 })
+    const widthOnly = await loadImage('/two.svg', { ...life, width: 4 })
+    const both = await loadImage('/two.svg', { ...life, width: 4, height: 4 })
+    const odd = await loadImage('/two.svg', { ...life, resolution: 1.25 })
+    return {
+      own: sizeOf(own),
+      resolution: sizeOf(sharp),
+      row: rowOf(sharp, 2, [2, 3, 4, 5]),
+      widthOnly: sizeOf(widthOnly),
+      both: sizeOf(both),
+      roundedUp: sizeOf(odd),
+    }
+  },
+  async svgUnsized() {
+    const own = await loadImage('/unsized.svg', life)
+    const sized = await loadImage('/unsized.svg', {
+      ...life,
+      width: 2,
+      height: 1,
+      resolution: 3,
+    })
+    return { own: sizeOf(own), sized: sizeOf(sized) }
+  },
+  async pngSized() {
+    const cache = assets(life)
+    const big = await loadImage('/strip.png', { ...life, cache, resolution: 2 })
+    const own = await loadImage('/strip.png', { ...life, cache })
+    return { size: sizeOf(big), own: sizeOf(own), apart: big !== own }
+  },
+  badSize: () =>
+    message(
+      Promise.resolve().then(() =>
+        loadImage('/two.svg', { ...life, resolution: 0 }),
+      ),
+    ),
   async cached() {
     const cache = assets(life)
     const [a, b] = await Promise.all([

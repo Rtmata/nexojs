@@ -13,6 +13,7 @@ export type {
   Bundle,
   BundleLoadOptions,
   BundleManifest,
+  ImageSize,
   LoadOptions,
 } from '../assets'
 export type { BitmapFont, Glyph } from '../bitmap-font'

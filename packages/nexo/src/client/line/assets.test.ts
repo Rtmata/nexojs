@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { assets, loadBundle, type BundleLoadOptions } from './assets'
+import { assets, loadBundle, sizeFor, type BundleLoadOptions } from './assets'
 
 const life = { signal: new AbortController().signal }
 
@@ -51,4 +51,28 @@ test('an empty manifest is an empty bundle, with no progress', async () => {
   )
   expect(bundle).toStrictEqual({})
   expect(progress).toEqual([])
+})
+
+test("an image's size: its own when none is asked; one side asked keeps its shape; both asked are as asked", () => {
+  const own = { width: 40, height: 20 }
+  expect(sizeFor(own, {})).toEqual({
+    width: 40,
+    height: 20,
+    resolution: undefined,
+  })
+  expect(sizeFor(own, { width: 10 })).toEqual({
+    width: 10,
+    height: 5,
+    resolution: undefined,
+  })
+  expect(sizeFor(own, { height: 10, resolution: 2 })).toEqual({
+    width: 20,
+    height: 10,
+    resolution: 2,
+  })
+  expect(sizeFor(own, { width: 1, height: 1 })).toEqual({
+    width: 1,
+    height: 1,
+    resolution: undefined,
+  })
 })

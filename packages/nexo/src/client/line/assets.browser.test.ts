@@ -31,6 +31,11 @@ const STRIP =
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGP4z8AAQv8BD/kD/YURmXYAAAAASUVORK5CYII='
 const frame = (x: number) => ({ frame: { x, y: 0, w: 1, h: 1 } })
 
+/** 2×1 red then blue as a vector; and one with no size of its own, only a viewBox. */
+const svg = (body: string) => ({ contentType: 'image/svg+xml', body })
+const TWO = `<svg xmlns="http://www.w3.org/2000/svg" width="2" height="1"><rect width="1" height="1" fill="red"/><rect x="1" width="1" height="1" fill="blue"/></svg>`
+const UNSIZED = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 1"><rect width="2" height="1" fill="red"/></svg>`
+
 const FILES: Record<string, { contentType: string; body: string | Buffer }> = {
   '/': {
     contentType: 'text/html',
@@ -38,6 +43,8 @@ const FILES: Record<string, { contentType: string; body: string | Buffer }> = {
   },
   '/half-red.png': png(HALF_RED),
   '/strip.png': png(STRIP),
+  '/two.svg': svg(TWO),
+  '/unsized.svg': svg(UNSIZED),
   '/sheets/hash.json': json({
     frames: { red: frame(0), blue: frame(1) },
     animations: { flash: ['blue', 'red'] },
@@ -101,6 +108,44 @@ for (const [name, launch, skip] of glEngines) {
       expect(size).toEqual([1, 1])
       expect(Math.abs(px[0] - 128)).toBeLessThanOrEqual(2)
       expect(px.slice(1)).toEqual([0, 0, 255])
+    })
+
+    test('an SVG is drawn into pixels at its own size, or at the size and resolution asked, sharp: no blend where red meets blue', async () => {
+      expect(await play(page, 'svgSizes')).toEqual({
+        own: [2, 1],
+        resolution: [8, 4],
+        // at 4 real pixels per CSS pixel, the vector is drawn there, not a 2-pixel picture stretched
+        row: [
+          [255, 0, 0, 255],
+          [255, 0, 0, 255],
+          [0, 0, 255, 255],
+          [0, 0, 255, 255],
+        ],
+        widthOnly: [4, 2], // its shape kept
+        both: [4, 4],
+        roundedUp: [3, 2], // 1.25 × 2 = 2.5 → 3
+      })
+    })
+
+    test('an SVG with no size of its own is 300 × 150, as browsers size one; width and height size it', async () => {
+      expect(await play(page, 'svgUnsized')).toEqual({
+        own: [300, 150],
+        sized: [6, 3],
+      })
+    })
+
+    test('a picture of pixels is resized to the size asked; another size is another bitmap in the cache', async () => {
+      expect(await play(page, 'pngSized')).toEqual({
+        size: [4, 2],
+        own: [2, 1],
+        apart: true,
+      })
+    })
+
+    test('a size that is not a number above 0 throws at once', async () => {
+      expect(await play(page, 'badSize')).toBe(
+        "line: loadImage's resolution is 0; it's a number above 0, or left out for the image's own",
+      )
     })
 
     test('the same URL in one cache is the same bitmap, fetched once', async () => {

@@ -50,17 +50,48 @@ function forget(cache: Assets): void {
 }
 
 /**
+ * The size of the bitmap `loadImage` gives, as Pixi's `loadSvg` takes it:
+ * `width × resolution` by `height × resolution` pixels, rounded up.
+ */
+export interface ImageSize {
+  /** In CSS pixels: the image's own by default; with only `height`, its own width scaled the same, keeping its shape. */
+  readonly width?: number
+  /** In CSS pixels: the image's own by default; with only `width`, its own height scaled the same, keeping its shape. */
+  readonly height?: number
+  /** Real pixels per CSS pixel: 1 by default; 2 or `devicePixelRatio` for an SVG drawn larger, so it stays sharp. */
+  readonly resolution?: number
+}
+
+/**
  * An image, decoded with its alpha premultiplied (as cable draws), into
- * an `ImageBitmap`. Works in a worker.
+ * an `ImageBitmap`. An SVG (served as `image/svg+xml`) is drawn into
+ * pixels by the page at `width` × `height` × `resolution`, so it stays
+ * sharp at the size it will be shown (an `<svg>` with no width and
+ * height is 300 × 150, as browsers size one); a picture of pixels is
+ * resized to that size. Works in a worker, except an SVG: a worker has no `Image`
+ * to draw one with.
  *
  *   const sheet = await loadImage('/img/hero.png', { signal })
+ *   const logo = await loadImage('/img/logo.svg', { signal, resolution: 2 })
+ *   sprite(cable.texture(gpu, logo), { width: logo.width / 2, height: logo.height / 2 })
  */
 export function loadImage(
   url: string,
-  options: LoadOptions,
+  options: LoadOptions & ImageSize,
 ): Promise<ImageBitmap> {
-  return load(`image ${url}`, options, (signal) =>
-    bitmapOf(url, signal, options.cache),
+  const { width, height, resolution } = options
+  const size = { width, height, resolution }
+  for (const [name, value] of Object.entries(size))
+    if (value !== undefined && !(Number.isFinite(value) && value > 0))
+      throw new Error(
+        `line: loadImage's ${name} is ${value}; it's a number above 0, or left out for the image's own`,
+      )
+  const sized = Object.values(size).some((value) => value !== undefined)
+  const key = sized
+    ? `image ${url} ${width} ${height} ${resolution}`
+    : `image ${url}` // another size is another bitmap
+  return load(key, options, (signal) =>
+    bitmapOf(url, signal, options.cache, size),
   )
 }
 
@@ -197,20 +228,80 @@ async function fetched(url: string, signal: AbortSignal): Promise<Response> {
   return response
 }
 
-/** WebGL leaves an ImageBitmap's alpha as it is, so it's premultiplied here. */
+/**
+ * WebGL leaves an ImageBitmap's alpha as it is, so it's premultiplied
+ * here. `createImageBitmap` takes no SVG, so an SVG is drawn by an
+ * `Image` onto a canvas of the size asked, and the bitmap made from that.
+ */
 async function bitmapOf(
   url: string,
   signal: AbortSignal,
   cache?: Assets,
+  size: ImageSize = {},
 ): Promise<ImageBitmap> {
   const blob = await (await fetched(url, signal)).blob()
-  const bitmap = await createImageBitmap(blob, {
-    premultiplyAlpha: 'premultiply',
-  }).catch(() => {
-    throw new Error(`line: ${url} is not an image the browser can decode`)
-  })
+  const premultiplyAlpha = 'premultiply'
+  let bitmap: ImageBitmap
+  if (blob.type.startsWith('image/svg+xml')) {
+    if (typeof Image === 'undefined')
+      throw new Error(
+        `line: ${url} is an SVG, and a worker has no Image to draw one into pixels; load it with loadImage on the page and post the bitmap, or draw its paths as shapes with island's svgPath`,
+      )
+    const image = new Image()
+    const source = URL.createObjectURL(blob)
+    image.src = source
+    await image.decode().then(
+      () => URL.revokeObjectURL(source),
+      () => {
+        URL.revokeObjectURL(source)
+        throw new Error(`line: ${url} is an SVG the browser can't draw`)
+      },
+    )
+    const own = { width: image.naturalWidth, height: image.naturalHeight } // 300 × 150 when its <svg> has no width and height, in every browser
+    const { width, height, resolution: r = 1 } = sizeFor(own, size)
+    const canvas = new OffscreenCanvas(
+      Math.ceil(width * r),
+      Math.ceil(height * r),
+    )
+    const context = canvas.getContext('2d')!
+    context.imageSmoothingQuality = 'high' // a fractional resolution resamples the edge pixels: as smoothly as it can
+    context.drawImage(image, 0, 0, width * r, height * r) // the exact size, so the rounding up trims nothing
+    bitmap = await createImageBitmap(canvas, { premultiplyAlpha })
+  } else {
+    bitmap = await createImageBitmap(blob, { premultiplyAlpha }).catch(() => {
+      throw new Error(`line: ${url} is not an image the browser can decode`)
+    })
+    if (Object.values(size).some((value) => value !== undefined)) {
+      // a picture of pixels has no more detail to give: resized, smoothly
+      const { width, height, resolution: r = 1 } = sizeFor(bitmap, size)
+      const decoded = bitmap
+      bitmap = await createImageBitmap(decoded, {
+        premultiplyAlpha,
+        resizeWidth: Math.ceil(width * r),
+        resizeHeight: Math.ceil(height * r),
+        resizeQuality: 'high',
+      })
+      decoded.close()
+    }
+  }
+  if (signal.aborted) throw (bitmap.close(), signal.reason) // given up on while it was decoded
   cache?.bitmaps.add(bitmap)
   return bitmap
+}
+
+/** The size asked, each side the image's own when left out, or scaled as the other side when only that one is given. */
+export function sizeFor(
+  own: { readonly width: number; readonly height: number },
+  asked: ImageSize,
+): { width: number; height: number; resolution?: number } {
+  const { width, height, resolution } = asked
+  if (width !== undefined && height !== undefined)
+    return { width, height, resolution }
+  if (width !== undefined)
+    return { width, height: (own.height * width) / own.width, resolution }
+  if (height !== undefined)
+    return { width: (own.width * height) / own.height, height, resolution }
+  return { width: own.width, height: own.height, resolution }
 }
 
 async function atlasOf(
@@ -233,10 +324,8 @@ async function bitmapFontOf(
   const { image, ...font } = readBitmapFont(await response.text(), response.url) // absolute: the picture resolves against it
   const atlas = await bitmapOf(image, signal, cache)
   // the font ends with its signal: the cache closes its picture; without one, it is closed here
-  if (!cache) {
-    if (signal.aborted) throw (atlas.close(), signal.reason) // aborted while it was decoded
+  if (!cache)
     signal.addEventListener('abort', () => atlas.close(), { once: true })
-  }
   return { ...font, atlas, signal }
 }
 

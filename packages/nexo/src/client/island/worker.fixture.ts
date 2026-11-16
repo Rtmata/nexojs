@@ -43,6 +43,7 @@ if (typeof document === 'undefined')
       else if (data === 'fitCanvas') self.postMessage(fitCanvasRefusal())
       else if (data === 'svg') self.postMessage(svgInWorker())
       else if (data === 'gradient') self.postMessage(gradientInWorker())
+      else if (data === 'svgImage') self.postMessage(await svgImageInWorker())
       else self.postMessage(await run(data.canvas))
     } catch (error) {
       self.postMessage({ error: (error as Error).message })
@@ -56,7 +57,18 @@ type Ask =
   | 'fitCanvas'
   | 'svg'
   | 'gradient'
+  | 'svgImage'
   | { readonly canvas: OffscreenCanvas }
+
+/** What line's loadImage says when an SVG reaches it in a worker, which has no Image to draw one. */
+async function svgImageInWorker(): Promise<string> {
+  const url =
+    'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'
+  return loadImage(url, { signal: new AbortController().signal }).then(
+    () => 'no error',
+    (error: Error) => error.message,
+  )
+}
 
 /** Whether this engine gives a worker's OffscreenCanvas a WebGL2 context at all. */
 const webgl2InWorkers = () => !!new OffscreenCanvas(1, 1).getContext('webgl2')
