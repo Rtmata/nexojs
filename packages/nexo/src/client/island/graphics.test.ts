@@ -308,6 +308,22 @@ test("a renderer's curveTolerance rounds every node that has none of its own", (
   expect(drawn[1]).toBe(byDefault[0]!.positions.length / 6) // its own 0.25 wins over the renderer's
 })
 
+test("the renderer's curveTolerance is a field read on every draw: a change cuts again, going back finds the old triangles", () => {
+  const { view, drawn } = counting()
+  const g = graphics({ x: 50 })
+  circle(g, 0, 0, 40)
+  fill(g, red)
+  draw(view, g)
+  const before = meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)
+  view.curveTolerance = 0.03
+  draw(view, g)
+  expect(drawn[1]!).toBeGreaterThan(2 * drawn[0]!)
+  view.curveTolerance = DEFAULT_CURVE_TOLERANCE
+  draw(view, g)
+  expect(drawn[2]).toBe(drawn[0])
+  expect(meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)).toBe(before) // the same triangles, not made again
+})
+
 test('a curveTolerance of 0 or less, or not a number, throws', () => {
   expect(() => counting({ curveTolerance: 0 })).toThrow(
     'island: curveTolerance is 0;',
@@ -319,4 +335,9 @@ test('a curveTolerance of 0 or less, or not a number, throws', () => {
     'island: curveTolerance is NaN;',
   )
   expect(() => draw(counting().view, g)).toThrow('island: curveTolerance')
+  const { view } = counting()
+  view.curveTolerance = -1 // the renderer's, changed: refused at the next draw, even with nothing curved
+  expect(() => draw(view, graphics())).toThrow(
+    "island: curveTolerance is -1; it's how far a curve's segments may stray from it, in screen pixels above 0 (0.25 by default)",
+  )
 })

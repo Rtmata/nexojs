@@ -118,6 +118,16 @@ test('a size, resolution or setting that changes gives it a new framebuffer, and
   ])
 })
 
+test("the renderer's curveTolerance changed draws it again: its curves are cut as a draw would cut them", () => {
+  const { view, quads } = recording()
+  const node = hud()
+  draw(view, node)
+  quads.length = 0
+  view.curveTolerance = 0.03
+  draw(view, node)
+  expect(quads).toHaveLength(3) // its two sprites into the texture, then the cache
+})
+
 test('cacheAsTexture back to null frees it on the next draw, and the node is drawn as it is', () => {
   const { view, made, quads } = recording()
   const node = hud()

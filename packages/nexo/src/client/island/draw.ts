@@ -21,7 +21,7 @@ import type { Graphics } from './graphics'
 import { gradientPicture } from './fills'
 import { straight } from '../color/css'
 import type { BlendMode, Mask, Node } from './nodes'
-import { meshesOf } from './vector/mesh'
+import { checkedCurveTolerance, meshesOf } from './vector/mesh'
 import { cornersOf, piecesOf, type Leaf } from './shapes'
 import { flat } from './strip'
 import { premultipliedTint, tintOf, WHITE, type Tint } from './tint'
@@ -44,6 +44,7 @@ export function draw(
   options: { readonly target?: unknown; readonly layer?: string } = {},
 ): void {
   const view = drawingOf(renderer)
+  view.curveTolerance = checkedCurveTolerance(renderer.curveTolerance) // read now: it may have changed since the last draw
   const { target, layer } = options
   const settings = view.pixelPerfect
   if (!settings) {

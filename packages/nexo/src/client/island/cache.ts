@@ -17,7 +17,7 @@ import { premultipliedTint, type Tint } from './tint'
 /** A node's cached texture in one renderer: where it was drawn, what for, and its life. */
 export interface Cached {
   readonly target: Target
-  /** What the texture was drawn for: the node's `cacheVersion`, the resolution, antialias, scale mode and the context's restores (a lost context empties it). */
+  /** What the texture was drawn for: the node's `cacheVersion`, the resolution, the renderer's curve tolerance, antialias, scale mode and the context's restores (a lost context empties it). */
   key: string
   /** What its framebuffer was made for: size, antialias and scale mode; another needs another framebuffer. */
   readonly shape: string
@@ -48,7 +48,8 @@ export function drawCached(
   const antialias = settings.antialias ?? backend.targetAntialias(gpu)
   const scaleMode = settings.scaleMode ?? 'linear'
   const restores = backend.contextRestoresOf(gpu)
-  const key = `${node.cacheVersion} ${r} ${antialias} ${scaleMode} ${restores}`
+  const curves = view.curveTolerance // the renderer's: a change rounds the curves inside again, as a draw would
+  const key = `${node.cacheVersion} ${r} ${curves} ${antialias} ${scaleMode} ${restores}`
   let cached = view.caches.get(node)
   if (cached?.key !== key) {
     const frame = localBoundsOf(node)

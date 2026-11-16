@@ -10,6 +10,7 @@ import {
   type Drawing,
   type Renderer,
 } from './renderer'
+import { checkedCurveTolerance } from './vector/mesh'
 
 /**
  * Makes now what drawing `node` would make the first time, so that draw
@@ -107,6 +108,7 @@ function workOf(renderer: Renderer, node: Node): (() => void)[] {
       flush: () => {},
     },
     resolution: k,
+    curveTolerance: checkedCurveTolerance(renderer.curveTolerance), // as a draw reads it now: curves are made as they will be drawn
     target: undefined,
     grid: undefined,
     active: null,

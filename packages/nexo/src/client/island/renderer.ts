@@ -18,6 +18,14 @@ export interface Renderer {
    * which `fitCanvas` already keeps in real pixels.
    */
   resolution: number
+  /**
+   * How far curves' segments may stray from them on screen, in screen
+   * pixels, for every graphics node whose own `curveTolerance` is `null`.
+   * A plain field read on every draw, as `resolution`: a change makes
+   * those nodes' triangles again at the next draw, and going back finds
+   * the old ones.
+   */
+  curveTolerance: number
 }
 
 /** A renderer's inside: its batches made when first needed, and what it is drawing now. Not public. */
@@ -30,8 +38,8 @@ export interface Drawing {
   resolution: number
   readonly roundPixels: boolean
   readonly pixelPerfect: PixelPerfect | undefined
-  /** How far curves' segments may stray on screen, for graphics nodes whose own `curveTolerance` is `null`. */
-  readonly curveTolerance: number
+  /** How far curves' segments may stray on screen in the draw under way, for graphics nodes whose own `curveTolerance` is `null`: the renderer's. */
+  curveTolerance: number
   /** The grid the draw under way snaps vertices to, if any. */
   grid: PixelGrid | undefined
   readonly batches: Map<BatchKind, unknown>
@@ -107,7 +115,8 @@ export interface RendererOptions<Gpu> {
    */
   readonly pixelPerfect?: PixelPerfect
   /**
-   * How far curves' segments may stray from them on screen, in screen
+   * How far curves' segments may stray from them on screen to start
+   * with (the renderer's `curveTolerance` field, changeable), in screen
    * pixels, for every graphics node whose own `curveTolerance` is `null`:
    * circles, ellipses, arcs, round corners and Bézier curves. 0.25 by
    * default; smaller is rounder and costs more triangles.
@@ -134,9 +143,9 @@ export function renderer<Gpu>(
   const curveTolerance = checkedCurveTolerance(
     options.curveTolerance ?? DEFAULT_CURVE_TOLERANCE,
   )
-  const view: Renderer = { backend, resolution }
+  const view: Renderer = { backend, resolution, curveTolerance }
   const given = { backend, gpu, signal, capacity }
-  const pixels = { pixelPerfect, roundPixels, curveTolerance }
+  const pixels = { pixelPerfect, roundPixels }
   drawings.set(view, { ...given, ...pixels, ...nothingYet() })
   return view
 }
@@ -166,6 +175,7 @@ function nothingYet() {
     ...{ measuring: null as Box | null, pool: undefined as unknown },
     grid: undefined as PixelGrid | undefined,
     resolution: 1, // each draw sets it
+    curveTolerance: DEFAULT_CURVE_TOLERANCE, // each draw sets it
   }
 }
 

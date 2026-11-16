@@ -4,6 +4,7 @@ import { localBoundsOf } from './bounds'
 import { drawFramed } from './draw'
 import { inverse, local, times, type Matrix } from './matrix'
 import type { Node } from './nodes'
+import { checkedCurveTolerance } from './vector/mesh'
 import { checkedResolution, drawingOf, type Renderer } from './renderer'
 
 /**
@@ -55,6 +56,7 @@ export function generateTexture(
   },
 ): GeneratedTexture {
   const view = drawingOf(renderer)
+  view.curveTolerance = checkedCurveTolerance(renderer.curveTolerance) // read now, as a draw does: it may have changed
   const frame = options.frame ?? localBoundsOf(node)
   const r = checkedResolution(options.resolution ?? renderer.resolution)
   const width = Math.ceil(frame.width * r)

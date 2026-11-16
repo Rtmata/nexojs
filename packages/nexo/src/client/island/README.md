@@ -278,8 +278,8 @@ fill(icon, 'gold')
 svg(logo, await (await fetch('/logo.svg')).text()) // on the page
 ```
 
-- Curves are cut into straight segments no farther than `curveTolerance` screen pixels from them: circles, ellipses, arcs, round corners and Bézier curves alike. 0.25 by default; smaller is rounder and costs more triangles (0.03 rounds a circle about as finely as Pixi does). Set it for the whole renderer, `renderer(gpu, { …, curveTolerance: 0.1 })`, or for one node, `graphics({ curveTolerance: 0.03 })` or `g.curveTolerance = 0.03`; a node's `null` (the default) takes the renderer's. A value of 0 or less, or not a number, throws. `boundsOf` and the hit test have no renderer: they take the node's own, or 0.25.
-- Triangles are made again only when the node changed, when its `curveTolerance` does, or when its scale on screen moves to another power of two (curves are flattened by their size on screen).
+- Curves are cut into straight segments no farther than `curveTolerance` screen pixels from them: circles, ellipses, arcs, round corners and Bézier curves alike. 0.25 by default; smaller is rounder and costs more triangles (0.03 rounds a circle about as finely as Pixi does). Set it for the whole renderer, `renderer(gpu, { …, curveTolerance: 0.1 })` or later `view.curveTolerance = 0.1` (a plain field read on every draw, as `resolution`), or for one node, `graphics({ curveTolerance: 0.03 })` or `g.curveTolerance = 0.03`; a node's `null` (the default) takes the renderer's. A value of 0 or less, or not a number, throws. `boundsOf` and the hit test have no renderer: they take the node's own, or 0.25.
+- Triangles are made again only when the node changed, when its `curveTolerance` or the renderer's does (going back finds the old ones), or when its scale on screen moves to another power of two (curves are flattened by their size on screen).
 
 ### Text
 
