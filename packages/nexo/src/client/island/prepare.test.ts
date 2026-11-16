@@ -70,10 +70,9 @@ test('what is off the target now is prepared too, culled or not', () => {
   expect(made.batches).toEqual(['plain'])
 })
 
-test('nodes in a layer are prepared too: a bitmap text’s atlas and its batch', () => {
-  const { view, made } = recording()
-  const atlas = { width: 64, height: 64 }
-  const font = {
+/** A one-glyph bitmap font over `atlas`. */
+function fontOver(atlas: object): BitmapFont {
+  return {
     atlas,
     glyphs: { a: { rect: [0, 0, 8, 8], offset: [0, 0], advance: 8 } },
     fontSize: 16,
@@ -83,6 +82,31 @@ test('nodes in a layer are prepared too: a bitmap text’s atlas and its batch',
     fontFamily: 'test',
     signal: life.signal,
   } as unknown as BitmapFont
+}
+
+test('a level fading in from alpha 0 is prepared, and a hidden node too: their atlases are made', () => {
+  const { view, made } = recording()
+  const [faded, hidden] = [
+    { width: 64, height: 64 },
+    { width: 32, height: 32 },
+  ]
+  const stage = group()
+  const level = group({ alpha: 0 })
+  add(stage, level, life)
+  add(level, bitmapText(fontOver(faded), 'a', { fill: 0xffffff }), life)
+  add(
+    stage,
+    bitmapText(fontOver(hidden), 'a', { visible: false, fill: 0xffffff }),
+    life,
+  )
+  prepare(view, stage)
+  expect(made.textures).toEqual([faded, hidden])
+})
+
+test('nodes in a layer are prepared too: a bitmap text’s atlas and its batch', () => {
+  const { view, made } = recording()
+  const atlas = { width: 64, height: 64 }
+  const font = fontOver(atlas)
   const stage = group()
   add(stage, bitmapText(font, 'a', { layer: 'names', fill: 0xffffff }), life)
   prepare(view, stage)
@@ -90,7 +114,7 @@ test('nodes in a layer are prepared too: a bitmap text’s atlas and its batch',
   expect(made.batches).toEqual(['sdf'])
 })
 
-test("prepare compiles the shaders a draw runs nodes through: filters', screened passes, a soft mask's, a blend mode's; a hidden node's none", () => {
+test("prepare compiles the shaders a draw runs nodes through: filters', screened passes, a soft mask's, a blend mode's, a hidden node's too, each after what is inside it, as a draw", () => {
   const { view, made } = recording()
   const glow = {
     ...filter({ fragment: 'glow' }),
@@ -117,5 +141,12 @@ test("prepare compiles the shaders a draw runs nodes through: filters', screened
     life,
   )
   prepare(view, stage)
-  expect(made.shaders).toEqual(['inner', 'glow', 'halo', 'overlay', 'mask'])
+  expect(made.shaders).toEqual([
+    'glow',
+    'halo',
+    'overlay',
+    'inner',
+    'mask',
+    'hidden',
+  ])
 })

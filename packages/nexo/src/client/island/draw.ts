@@ -257,8 +257,8 @@ function writeMask(
 
 type Drawer = (view: Drawing, node: never, world: Matrix, alpha: number) => void
 
-/** How each kind of leaf is drawn. */
-const DRAWERS: Record<Exclude<Node['kind'], 'group'>, Drawer> = {
+/** How each kind of leaf is drawn: by a draw, and by `prepare`, leaf by leaf. */
+export const DRAWERS: Record<Exclude<Node['kind'], 'group'>, Drawer> = {
   sprite: drawLeaf,
   tiling: drawLeaf,
   nineSlice: drawLeaf,
