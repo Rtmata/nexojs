@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test'
 import { fill, graphics } from './graphics'
 import { svg } from './svg'
 import { pathCommands, svgPath } from './svg-path'
-import { meshesOf } from './vector/mesh'
+import { DEFAULT_CURVE_TOLERANCE, meshesOf } from './vector/mesh'
 
 const line = (x: number, y: number) => ({ op: 'line' as const, x, y })
 
@@ -66,7 +66,7 @@ test('a filled arc path covers its area: a half disc', () => {
   const g = graphics()
   svgPath(g, 'M -20 0 A 20 20 0 0 1 20 0 Z')
   fill(g, 0xffffff)
-  const positions = meshesOf(g, 1)[0]!.positions
+  const positions = meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)[0]!.positions
   let area = 0
   for (let i = 0; i < positions.length; i += 6) {
     const [ax, ay, bx, by, cx, cy] = positions.slice(i, i + 6) as number[]

@@ -11,11 +11,17 @@ import {
   roundRect,
   stroke,
   bezierTo,
+  ellipse,
+  quadraticTo,
 } from './graphics'
 import { linearGradient } from './fills'
+import type { QuadBackend } from './backend'
+import { draw } from './draw'
+import { renderer } from './renderer'
+import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
 import { fillTriangles } from './vector/fill'
 import { flatten } from './vector/path'
-import { meshesOf } from './vector/mesh'
+import { DEFAULT_CURVE_TOLERANCE, meshesOf } from './vector/mesh'
 import { strokeTriangles } from './vector/stroke'
 
 /** The area the triangles cover, counting each once. */
@@ -34,7 +40,7 @@ test('a filled rectangle is two triangles of its area', () => {
   const g = graphics()
   rect(g, 0, 0, 100, 50)
   fill(g, red)
-  const [mesh] = meshesOf(g, 1)
+  const [mesh] = meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)
   expect(mesh!.positions.length).toBe(12)
   expect(area(mesh!.positions)).toBeCloseTo(5000, 6)
 })
@@ -44,7 +50,9 @@ test('a filled circle covers πr², within the curve tolerance', () => {
   circle(g, 0, 0, 50)
   fill(g, red)
   // segments 0.25 px inside the curve lose under 1% of a 50 px circle's area
-  const ratio = area(meshesOf(g, 1)[0]!.positions) / (Math.PI * 2500)
+  const ratio =
+    area(meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)[0]!.positions) /
+    (Math.PI * 2500)
   expect(ratio).toBeGreaterThan(0.99)
   expect(ratio).toBeLessThanOrEqual(1)
 })
@@ -55,7 +63,9 @@ test('a cut makes a hole: a square ring has the outer area minus the inner', () 
   fill(g, red)
   rect(g, 25, 25, 50, 50)
   cut(g)
-  expect(area(meshesOf(g, 1)[0]!.positions)).toBeCloseTo(10000 - 2500, 6)
+  expect(
+    area(meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)[0]!.positions),
+  ).toBeCloseTo(10000 - 2500, 6)
 })
 
 test('a donut: a circle cut from a circle', () => {
@@ -65,7 +75,9 @@ test('a donut: a circle cut from a circle', () => {
   circle(g, 0, 0, 20)
   cut(g)
   const expected = Math.PI * (2500 - 400)
-  expect(area(meshesOf(g, 1)[0]!.positions) / expected).toBeCloseTo(1, 2)
+  expect(
+    area(meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)[0]!.positions) / expected,
+  ).toBeCloseTo(1, 2)
 })
 
 test('the hole is filled the same way round or the other', () => {
@@ -115,8 +127,8 @@ test('a curve gets more segments the bigger it shows on screen', () => {
   moveTo(g, 0, 0)
   bezierTo(g, 50, 100, 100, -100, 150, 0)
   stroke(g, { width: 2, fill: red })
-  const small = meshesOf(g, 1)[0]!.positions.length
-  const big = meshesOf(g, 8)[0]!.positions.length
+  const small = meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)[0]!.positions.length
+  const big = meshesOf(g, 8, DEFAULT_CURVE_TOLERANCE)[0]!.positions.length
   expect(big).toBeGreaterThan(small)
 })
 
@@ -132,7 +144,7 @@ test('a round rectangle stays within its box and is nearly its area', () => {
   const g = graphics()
   roundRect(g, 0, 0, 100, 50, 10)
   fill(g, red)
-  const positions = meshesOf(g, 1)[0]!.positions
+  const positions = meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)[0]!.positions
   const expected = 5000 - (4 - Math.PI) * 100
   expect(area(positions) / expected).toBeCloseTo(1, 2)
   expect(
@@ -153,10 +165,10 @@ test('erase empties the node, and a change makes new triangles', () => {
   const g = graphics()
   rect(g, 0, 0, 10, 10)
   fill(g, red)
-  const before = meshesOf(g, 1)
-  expect(meshesOf(g, 1)).toBe(before) // unchanged: the same triangles
+  const before = meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)
+  expect(meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)).toBe(before) // unchanged: the same triangles
   erase(g)
-  expect(meshesOf(g, 1)).toEqual([])
+  expect(meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)).toEqual([])
   lineTo(g, 0, 0)
   expect(g.path).toHaveLength(1)
 })
@@ -188,7 +200,7 @@ function gradientStroke(width: number) {
     width,
     fill: linearGradient({ start: [0, 0], end: [1, 0], colorStops }),
   })
-  return meshesOf(g, 1)[0]!
+  return meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)[0]!
 }
 
 /** Each point's x and where it reads the gradient along it, by x. */
@@ -217,4 +229,94 @@ test("a stroke's local gradient spans the path's box grown by the width on every
   // -60: wider than half the square, the box turns over (60 to 40): the gradient runs right to left
   const turned = alongX(gradientStroke(-60))
   expect(turned.get(-30)! > turned.get(130)!).toBe(true)
+})
+
+/** A filled circle of radius 100 and how many triangles it makes at size 1, as a draw without a renderer of its own would. */
+function circleTriangles(g = graphics()): number {
+  circle(g, 0, 0, 100)
+  fill(g, red)
+  return meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)[0]!.positions.length / 6
+}
+
+test('by default a 100 px circle is 45 segments: 0.25 px from the curve', () => {
+  expect(circleTriangles()).toBe(44) // its 45 segments as triangles, the count before curveTolerance came
+})
+
+test("a node's own curveTolerance is its alone: 0.03 rounds a circle about as Pixi does", () => {
+  const fine = circleTriangles(graphics({ curveTolerance: 0.03 }))
+  const pixiPoints = 4 * Math.ceil(2.3 * Math.sqrt(100 + 100)) // Pixi v8.23's buildCircle: a quarter's points from rx + ry
+  expect(Math.abs(fine + 2 - pixiPoints) / pixiPoints).toBeLessThan(0.05)
+  expect(circleTriangles()).toBe(44) // a node beside it keeps the default
+})
+
+test('curveTolerance covers every curve: ellipses, round corners and Bézier curves too', () => {
+  const triangles = (curveTolerance: number | null) => {
+    const g = graphics({ curveTolerance })
+    ellipse(g, 0, 0, 80, 40)
+    roundRect(g, 200, 0, 100, 50, 20)
+    moveTo(g, 0, 200)
+    bezierTo(g, 50, 300, 100, 100, 150, 200)
+    quadraticTo(g, 200, 300, 250, 200)
+    stroke(g, { width: 2, fill: red })
+    return meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)[0]!.positions.length
+  }
+  const [coarse, fine] = [triangles(null), triangles(0.03)]
+  expect(fine).toBeGreaterThan(2.5 * coarse)
+})
+
+test('changing curveTolerance makes the triangles again; going back finds the old ones', () => {
+  const g = graphics()
+  circle(g, 0, 0, 100)
+  fill(g, red)
+  const before = meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)
+  g.curveTolerance = 0.03
+  const fine = meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)
+  expect(fine[0]!.positions.length).toBeGreaterThan(
+    2 * before[0]!.positions.length,
+  )
+  g.curveTolerance = null
+  expect(meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)).toBe(before)
+})
+
+/** A renderer without a GPU that counts the triangles a draw hands it. */
+function counting(options: { curveTolerance?: number } = {}) {
+  const drawn: number[] = []
+  const backend = {
+    ...WITHOUT_GPU_FILTERS,
+    batch: () => ({}),
+    addQuad: () => {},
+    addTriangles: (_b: unknown, _t: unknown, t: { positions: number[] }) =>
+      void drawn.push(t.positions.length / 6),
+    flush: () => {},
+    SDF_FRAGMENT: '',
+  } as unknown as QuadBackend<null>
+  const life = { signal: new AbortController().signal }
+  return { view: renderer(null, { ...life, backend, ...options }), drawn }
+}
+
+test("a renderer's curveTolerance rounds every node that has none of its own", () => {
+  const { view, drawn } = counting({ curveTolerance: 0.03 })
+  const [plain, coarse] = [graphics({ x: 50 }), graphics({ x: 50 })]
+  coarse.curveTolerance = 0.25
+  for (const g of [plain, coarse]) {
+    circle(g, 0, 0, 40) // inside the 100 × 100 target: not culled
+    fill(g, red)
+    draw(view, g)
+  }
+  expect(drawn[0]!).toBeGreaterThan(2 * drawn[1]!)
+  const byDefault = meshesOf(plain, 1, DEFAULT_CURVE_TOLERANCE)
+  expect(drawn[1]).toBe(byDefault[0]!.positions.length / 6) // its own 0.25 wins over the renderer's
+})
+
+test('a curveTolerance of 0 or less, or not a number, throws', () => {
+  expect(() => counting({ curveTolerance: 0 })).toThrow(
+    'island: curveTolerance is 0;',
+  )
+  const g = graphics({ curveTolerance: Number.NaN })
+  circle(g, 0, 0, 10)
+  fill(g, red)
+  expect(() => meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)).toThrow(
+    'island: curveTolerance is NaN;',
+  )
+  expect(() => draw(counting().view, g)).toThrow('island: curveTolerance')
 })

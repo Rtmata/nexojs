@@ -138,7 +138,7 @@ function visit(
     // skipped, with all it holds, when what it covers is wholly off the target; a filter measuring itself, or prepare, sees it all
     const [left, top, right, bottom] = node.cullArea
       ? boxOfRect(node.cullArea, world)
-      : boundsThrough(node, world)
+      : boundsThrough(node, world, view.curveTolerance)
     const { width, height } = view.backend.targetSize(view.gpu, view.target)
     if (left >= width || top >= height || right <= 0 || bottom <= 0) return
   }
@@ -303,7 +303,7 @@ function drawGraphics(
   tint: Tint,
 ): void {
   if (tint[3] <= 0) return
-  const meshes = meshesOf(node, scaleOf(world))
+  const meshes = meshesOf(node, scaleOf(world), view.curveTolerance)
   const shade = premultipliedTint(tint)
   for (const { positions, color, paint, uvs } of meshes) {
     const colour = color.map((c, i) => c * shade[i]!) as unknown as Tint // both premultiplied: their product is too

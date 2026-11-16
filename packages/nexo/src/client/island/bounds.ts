@@ -7,7 +7,7 @@ import { particleCorners } from './particles-draw'
 import { boxOf, cornersOf, sizeOf } from './shapes'
 import { flat } from './strip'
 import { textSize } from './text'
-import { meshesOf } from './vector/mesh'
+import { DEFAULT_CURVE_TOLERANCE, meshesOf } from './vector/mesh'
 
 /**
  * The rectangle `node` and everything in it cover in the scene (the space
@@ -17,7 +17,9 @@ import { meshesOf } from './vector/mesh'
  * mask cuts what it covers to the mask's own; filters don't grow it.
  * Nothing covered is `{ x: 0, y: 0, width: 0, height: 0 }`.
  * No renderer needed: it reads the nodes, so it works in tests and game
- * logic as well as before a draw.
+ * logic as well as before a draw; curves are measured at each node's own
+ * `curveTolerance`, or else the default one (a renderer's may differ by
+ * a fraction of a pixel).
  *
  *   const box = boundsOf(enemies, { root: stage })
  *   camera.x = -(box.x + box.width / 2)
@@ -32,7 +34,8 @@ export function boundsOf(node: Node, options: { readonly root: Node }): Rect {
     .slice(0, -1)
     .reduce((world, step) => times(world, local(step)), IDENTITY)
   // the node asked for counts even hidden: only hidden nodes inside it are skipped
-  return rectOf(boundsThrough(node, times(parent, local(node))))
+  const world = times(parent, local(node))
+  return rectOf(boundsThrough(node, world, DEFAULT_CURVE_TOLERANCE))
 }
 
 /**
@@ -43,7 +46,7 @@ export function boundsOf(node: Node, options: { readonly root: Node }): Rect {
  *   const { width, height } = localBoundsOf(panel)
  */
 export function localBoundsOf(node: Node): Rect {
-  return rectOf(boundsThrough(node, IDENTITY))
+  return rectOf(boundsThrough(node, IDENTITY, DEFAULT_CURVE_TOLERANCE))
 }
 
 /** `[left, top, right, bottom]`; while nothing is in it, left is past right. */
@@ -52,9 +55,9 @@ type Box = [number, number, number, number]
 const EMPTY = (): Box => [Infinity, Infinity, -Infinity, -Infinity]
 
 /** What `node` covers, placed in its parent at `parent`: nothing when hidden. */
-function covered(node: Node, parent: Matrix): Box {
+function covered(node: Node, parent: Matrix, tolerance: number): Box {
   return node.visible
-    ? boundsThrough(node, times(parent, local(node)))
+    ? boundsThrough(node, times(parent, local(node)), tolerance)
     : EMPTY()
 }
 
@@ -62,13 +65,18 @@ function covered(node: Node, parent: Matrix): Box {
  * What `node` covers through `world`, its own transform included: its
  * own shape or its children, cut by its mask. An inverse mask hides only
  * inside its shape, so it cuts nothing off the outside. A draw tests it
- * to skip what is off the target.
+ * to skip what is off the target. Curves stray from the shape by
+ * `tolerance` screen pixels at most, unless a node says its own.
  */
-export function boundsThrough(node: Node, world: Matrix): Box {
-  const box = ownOrChildren(node, world)
+export function boundsThrough(
+  node: Node,
+  world: Matrix,
+  tolerance: number,
+): Box {
+  const box = ownOrChildren(node, world, tolerance)
   const mask = node.mask
   if (!mask || mask.inverse) return box
-  const shape = covered(mask.node, world) // the mask sits in the node's own space
+  const shape = covered(mask.node, world, tolerance) // the mask sits in the node's own space
   return [
     Math.max(box[0], shape[0]),
     Math.max(box[1], shape[1]),
@@ -78,12 +86,12 @@ export function boundsThrough(node: Node, world: Matrix): Box {
 }
 
 /** A leaf by what it draws (as the hit test and the GPU see it), a group by its children. */
-function ownOrChildren(node: Node, world: Matrix): Box {
+function ownOrChildren(node: Node, world: Matrix, tolerance: number): Box {
   const box = EMPTY()
   switch (node.kind) {
     case 'group':
       for (const child of node.children) {
-        const inner = covered(child, world)
+        const inner = covered(child, world, tolerance)
         if (inner[0] <= inner[2] && inner[1] <= inner[3]) grow(box, inner) // its two corners, as points
       }
       return box
@@ -96,7 +104,7 @@ function ownOrChildren(node: Node, world: Matrix): Box {
     case 'bitmapText':
       return grow(box, aroundAnchor(node.anchor, layoutBitmap(node), world))
     case 'graphics': // curves flattened at their size on screen, as drawn
-      for (const mesh of meshesOf(node, scaleOf(world)))
+      for (const mesh of meshesOf(node, scaleOf(world), tolerance))
         grow(box, moved(mesh.positions, world))
       return box
     case 'triangles':

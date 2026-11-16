@@ -12,33 +12,52 @@ export interface Mesh {
   readonly uvs: number[] | null
 }
 
-/** The furthest a curve's segments stray from it on screen, in surface pixels. */
-const SCREEN_TOLERANCE = 0.25
+/**
+ * The furthest a curve's segments stray from it on screen, in surface
+ * pixels, unless the renderer or the node says otherwise (`curveTolerance`).
+ */
+export const DEFAULT_CURVE_TOLERANCE = 0.25
 
-/** What was made for a node: for which version, and by size on screen. */
+/** A curve tolerance is screen pixels above 0: checked where it is given, the renderer's, and on each use, the node's (a field that can change). */
+export function checkedCurveTolerance(tolerance: number): number {
+  if (Number.isFinite(tolerance) && tolerance > 0) return tolerance
+  throw new RangeError(
+    `island: curveTolerance is ${tolerance}; it's how far a curve's segments may stray from it, in screen pixels above 0 (${DEFAULT_CURVE_TOLERANCE} by default)`,
+  )
+}
+
+/** What was made for a node: for which version, and by how far its segments may stray in its own pixels. */
 const made = new WeakMap<
   Graphics,
-  { version: number; byBucket: Map<number, Mesh[]> }
+  { version: number; byTolerance: Map<number, Mesh[]> }
 >()
 
 /**
- * The node's triangles for its size on screen (`scale`): made once per
- * version and per doubling of size, so a still shape costs nothing and a
- * growing one gets finer curves as it grows. Each size is kept until the
- * shape changes: a draw at one and a hit test at another don't remake
- * each other's.
+ * The node's triangles for its size on screen (`scale`), its curves
+ * within the node's `curveTolerance`, or else `tolerance` (the
+ * renderer's), in screen pixels. Made once per version, per doubling of
+ * size and per tolerance, so a still shape costs nothing, a growing one
+ * gets finer curves as it grows, and a new tolerance makes them again.
+ * Each is kept until the shape changes: a draw at one size and a hit
+ * test at another don't remake each other's.
  */
-export function meshesOf(g: Graphics, scale: number): Mesh[] {
+export function meshesOf(
+  g: Graphics,
+  scale: number,
+  tolerance: number,
+): Mesh[] {
+  const onScreen = checkedCurveTolerance(g.curveTolerance ?? tolerance)
   const bucket = 2 ** Math.round(Math.log2(Math.max(scale, 1e-6)))
+  const own = onScreen / bucket // the same in the node's own pixels: equal ones make equal triangles
   let known = made.get(g)
   if (known?.version !== g.version) {
-    known = { version: g.version, byBucket: new Map() }
+    known = { version: g.version, byTolerance: new Map() }
     made.set(g, known)
   }
-  const meshes = known.byBucket.get(bucket)
+  const meshes = known.byTolerance.get(own)
   if (meshes) return meshes
-  const fresh = g.drawn.map((drawn) => meshOf(drawn, SCREEN_TOLERANCE / bucket))
-  known.byBucket.set(bucket, fresh)
+  const fresh = g.drawn.map((drawn) => meshOf(drawn, own))
+  known.byTolerance.set(own, fresh)
   return fresh
 }
 

@@ -8,7 +8,7 @@ import {
   type PatternTexture,
 } from './fills'
 import { fill, graphics, rect, stroke } from './graphics'
-import { meshesOf } from './vector/mesh'
+import { DEFAULT_CURVE_TOLERANCE, meshesOf } from './vector/mesh'
 
 const stops = [
   { offset: 0, color: 0xff0000 },
@@ -160,7 +160,7 @@ test('fill and stroke keep a gradient as it is over white, a texture fill copied
   expect(textured!.color[0]).toBeCloseTo(128 / 255, 6)
   expect(stroked!.paint).toBe(sky)
   expect(plain!.paint).toBeNull()
-  const meshes = meshesOf(g, 1)
+  const meshes = meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)
   expect(meshes[0]!.uvs!.filter((_, i) => i % 2 === 1).sort()).toEqual([
     0.5, 0.5, 0.5, 0.5, 0.5, 0.5,
   ])

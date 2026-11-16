@@ -1,5 +1,5 @@
 import type { HitTest } from '../line/hit'
-import { meshesOf } from './vector/mesh'
+import { DEFAULT_CURVE_TOLERANCE, meshesOf } from './vector/mesh'
 import { apply, IDENTITY, inverse, local, times, type Matrix } from './matrix'
 import type { Node } from './nodes'
 import { framingOf } from './pixel-perfect'
@@ -46,9 +46,9 @@ function containsPoint(node: Node, probe: Probe): boolean {
       return inBox(boxOf(node.anchor, node.width, node.height), x, y)
     case 'graphics': {
       const scale = Math.sqrt(Math.abs(determinant(probe.world)))
-      return meshesOf(node, scale).some((mesh) =>
-        inTriangles(mesh.positions, x, y),
-      )
+      // no renderer here: the node's own tolerance, or the default one
+      const meshes = meshesOf(node, scale, DEFAULT_CURVE_TOLERANCE)
+      return meshes.some((mesh) => inTriangles(mesh.positions, x, y))
     }
     case 'triangles':
     case 'pathStrip':

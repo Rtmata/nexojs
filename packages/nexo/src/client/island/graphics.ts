@@ -40,6 +40,14 @@ export interface Graphics extends Common {
   path: Command[]
   drawn: Drawn[]
   version: number
+  /**
+   * How far its curves' segments may stray from them on screen, in
+   * screen pixels: circles, ellipses, arcs, round corners and Bézier
+   * curves alike. Smaller is rounder and costs more triangles (0.03 is
+   * about as fine as Pixi's circles). `null`, the default, takes the
+   * renderer's `curveTolerance`. A change makes its triangles again.
+   */
+  curveTolerance: number | null
 }
 
 /**
@@ -49,9 +57,12 @@ export interface Graphics extends Common {
  *   rect(g, 0, 0, 100, 60)
  *   fill(g, 0x457b9d)
  */
-export function graphics(fields: Partial<Common> = {}): Graphics {
+export function graphics(
+  fields: Partial<Common & Pick<Graphics, 'curveTolerance'>> = {},
+): Graphics {
   return {
     ...COMMON(),
+    curveTolerance: null,
     ...fields,
     kind: 'graphics',
     path: [],

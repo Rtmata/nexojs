@@ -2,6 +2,7 @@ import type { Flush, PixelGrid, QuadBackend, StencilStep } from './backend'
 import type { Cached } from './cache'
 import type { Node } from './nodes'
 import type { PixelPerfect } from './pixel-perfect'
+import { checkedCurveTolerance, DEFAULT_CURVE_TOLERANCE } from './vector/mesh'
 
 /** The batches a scene draws with: plain textures, and signed-distance text. */
 export type BatchKind = 'plain' | 'sdf'
@@ -29,6 +30,8 @@ export interface Drawing {
   resolution: number
   readonly roundPixels: boolean
   readonly pixelPerfect: PixelPerfect | undefined
+  /** How far curves' segments may stray on screen, for graphics nodes whose own `curveTolerance` is `null`. */
+  readonly curveTolerance: number
   /** The grid the draw under way snaps vertices to, if any. */
   grid: PixelGrid | undefined
   readonly batches: Map<BatchKind, unknown>
@@ -103,6 +106,13 @@ export interface RendererOptions<Gpu> {
    * `resolution` out.
    */
   readonly pixelPerfect?: PixelPerfect
+  /**
+   * How far curves' segments may stray from them on screen, in screen
+   * pixels, for every graphics node whose own `curveTolerance` is `null`:
+   * circles, ellipses, arcs, round corners and Bézier curves. 0.25 by
+   * default; smaller is rounder and costs more triangles.
+   */
+  readonly curveTolerance?: number
 }
 
 /**
@@ -121,9 +131,12 @@ export function renderer<Gpu>(
   const capacity = options.capacity ?? 10_000
   const pixelPerfect = checkedPixelPerfect(options)
   const roundPixels = options.roundPixels ?? false
+  const curveTolerance = checkedCurveTolerance(
+    options.curveTolerance ?? DEFAULT_CURVE_TOLERANCE,
+  )
   const view: Renderer = { backend, resolution }
   const given = { backend, gpu, signal, capacity }
-  const pixels = { pixelPerfect, roundPixels }
+  const pixels = { pixelPerfect, roundPixels, curveTolerance }
   drawings.set(view, { ...given, ...pixels, ...nothingYet() })
   return view
 }

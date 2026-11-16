@@ -28,7 +28,7 @@ import {
   text,
   type Graphics,
 } from './index'
-import { meshesOf } from './vector/mesh'
+import { DEFAULT_CURVE_TOLERANCE, meshesOf } from './vector/mesh'
 
 const [WIDTH, HEIGHT] = [800, 600]
 
@@ -276,7 +276,7 @@ function tree(g: Graphics) {
       return g
     })
     const before = performance.now()
-    for (const g of trees) meshesOf(g, 1)
+    for (const g of trees) meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)
     return performance.now() - before
   },
 }
