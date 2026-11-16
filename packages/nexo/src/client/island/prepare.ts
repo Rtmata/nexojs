@@ -1,4 +1,5 @@
 import { drawFramed } from './draw'
+import { plansDrawn } from './filtered'
 import type { Node } from './nodes'
 import { framingOf } from './pixel-perfect'
 import {
@@ -11,7 +12,8 @@ import {
 /**
  * Makes now what drawing `node` would make the first time, so that draw
  * doesn't stall the frame it lands in: text textures, bitmap fonts'
- * atlases, graphics' triangles and gradients, the batches and their shaders. It walks
+ * atlases, graphics' triangles and gradients, the batches and their
+ * shaders, the shaders of filters, soft masks and blend modes. It walks
  * as a draw does, every layer too, but sees all as a filter measuring
  * itself does: nothing is culled (what is off the screen now may come
  * in next) and nothing is drawn. It takes as long as it takes: call it
@@ -44,4 +46,14 @@ export function prepare(renderer: Renderer, node: Node): void {
   drawFramed(probe, node, [k, 0, 0, k, 0, 0], { target: undefined })
   for (const layer of layers)
     drawFramed(probe, node, [k, 0, 0, k, 0, 0], { target: undefined, layer })
+  {
+    // the shaders a node drawn apart runs through: compiling one is the longest stall of a first draw
+    const compile = (inside: Node) => {
+      if (!inside.visible) return
+      const plans = plansDrawn(view, inside)
+      if (plans.length > 0) real.prepareFilters(view.gpu, plans)
+      if (inside.kind === 'group') inside.children.forEach(compile)
+    }
+    compile(node)
+  }
 }

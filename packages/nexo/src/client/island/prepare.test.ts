@@ -1,5 +1,7 @@
 /** prepare without a GPU: what it makes, and that it draws nothing. */
 import { expect, test } from 'bun:test'
+import { filter } from '../glass/filter'
+import type { FilterPlan } from '../line/nodes'
 import { add } from '../line/tree'
 import type { QuadBackend } from './backend'
 import { draw } from './draw'
@@ -18,6 +20,7 @@ function recording() {
   const made = {
     batches: [] as (string | undefined)[],
     textures: [] as unknown[],
+    shaders: [] as string[],
   }
   const drawn = { quads: 0, flushes: 0 }
   const backend = {
@@ -35,6 +38,14 @@ function recording() {
     ),
     upload: () => {},
     SDF_FRAGMENT: 'sdf',
+    prepareFilters: (_gpu: unknown, plans: FilterPlan[]) =>
+      made.shaders.push(
+        ...plans.flatMap((p) =>
+          [...p.passes, ...(p.screened ?? [])].map((pass) => pass.fragment),
+        ),
+      ),
+    MASK_FRAGMENT: 'mask',
+    BLEND_FRAGMENTS: { overlay: 'overlay' },
   } as unknown as QuadBackend<null>
   const view = renderer(null, { ...life, backend })
   return { view, made, drawn }
@@ -77,4 +88,34 @@ test('nodes in a layer are prepared too: a bitmap text’s atlas and its batch',
   prepare(view, stage)
   expect(made.textures).toEqual([atlas])
   expect(made.batches).toEqual(['sdf'])
+})
+
+test("prepare compiles the shaders a draw runs nodes through: filters', screened passes, a soft mask's, a blend mode's; a hidden node's none", () => {
+  const { view, made } = recording()
+  const glow = {
+    ...filter({ fragment: 'glow' }),
+    make: () => ({
+      passes: [{ fragment: 'glow' }],
+      screened: [{ fragment: 'halo' }],
+      padding: 0,
+    }),
+  }
+  const stage = group()
+  const inner = group({ filters: [filter({ fragment: 'inner' })] })
+  add(stage, inner, life)
+  add(inner, sprite(box, { filters: [glow] }), life)
+  add(inner, sprite(box, { blendMode: 'overlay' }), life)
+  add(stage, sprite(box, { mask: { node: sprite(box), soft: true } }), life)
+  add(
+    stage,
+    sprite(box, { filters: [filter({ fragment: 'off', enabled: false })] }),
+    life,
+  )
+  add(
+    stage,
+    sprite(box, { visible: false, filters: [filter({ fragment: 'hidden' })] }),
+    life,
+  )
+  prepare(view, stage)
+  expect(made.shaders).toEqual(['inner', 'glow', 'halo', 'overlay', 'mask'])
 })

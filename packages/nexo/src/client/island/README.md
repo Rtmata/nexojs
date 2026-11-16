@@ -108,14 +108,14 @@ const png = await canvas.convertToBlob({ type: 'image/png' })
 
 ### Preparing a scene
 
-`prepare(view, node)` makes now what the first draw of `node` would make: text textures, bitmap fonts' atlases, graphics' triangles and gradients, the batches and their shaders, so that draw doesn't stall its frame. It walks as a draw does, every layer included, and draws nothing; nothing is culled, since what is off the screen now may come in next. It runs to the end in one call: use it on a loading screen.
+`prepare(view, node)` makes now what the first draw of `node` would make: text textures, bitmap fonts' atlases, graphics' triangles and gradients, the batches and their shaders, and the shaders of filters, soft masks and advanced blend modes, so that draw doesn't stall its frame. It walks as a draw does, every layer included, and draws nothing; nothing is culled, since what is off the screen now may come in next. It runs to the end in one call: use it on a loading screen.
 
 ```ts
 prepare(view, levelTwo) // on the loading screen
 ticker(() => draw(view, stage), { signal })
 ```
 
-- Hidden nodes are left out, as a draw leaves them out. A cached node's own texture, particles' buffers, filters' shaders and the targets they draw into, and a soft mask's node are still made on the first draw.
+- Hidden nodes are left out, as a draw leaves them out. A cached node's own texture, particles' buffers, the targets filters draw into, and a soft mask's node are still made on the first draw.
 
 ### Cached nodes
 

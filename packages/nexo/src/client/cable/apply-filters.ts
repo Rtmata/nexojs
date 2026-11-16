@@ -2,7 +2,7 @@ import type { FilterPlan } from '../line/nodes'
 import type { Cable } from './cable'
 import { clear } from './clear'
 import type { Framebuffer } from './framebuffer'
-import { pass, type Size } from './pass'
+import { pass, programFor, type Size } from './pass'
 import { borrow, giveBack, type Pool } from './pool'
 import type { Texture } from './texture'
 
@@ -60,6 +60,25 @@ export function applyFilters(
     }
     if (received !== options.input) giveBack(options.pool, received)
   }
+}
+
+/**
+ * Compiles now every shader `applyFilters` compiles the first time it
+ * draws `plans`: each pass's, the `screened` ones too, and the plain copy
+ * it draws when a list has no passes. It draws nothing. A shader is
+ * compiled once per context, and compiling stalls the frame it lands in:
+ * island's `prepare` calls this on a loading screen instead.
+ *
+ *   prepareFilters(gpu, [glow.make(glow), blur.make(blur)])
+ */
+export function prepareFilters(
+  gpu: Cable,
+  plans: readonly FilterPlan<Texture>[],
+): void {
+  for (const plan of plans)
+    for (const step of [...plan.passes, ...(plan.screened ?? [])])
+      programFor(gpu, step)
+  programFor(gpu, COPY)
 }
 
 type Step = FilterPlan<Texture>['passes'][number]

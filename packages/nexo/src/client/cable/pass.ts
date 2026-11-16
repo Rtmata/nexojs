@@ -83,7 +83,7 @@ export function pass(gpu: Cable, options: PassOptions): void {
  * first.
  */
 export function drawPass(gpu: Cable, options: PassOptions): void {
-  const shader = programFor(gpu, options.vertex ?? VERTEX, options.fragment)
+  const shader = programFor(gpu, options)
   render(gpu, {
     program: shader,
     attributes: { aPosition: { buffer: quadOf(gpu), size: 2 } },
@@ -143,7 +143,16 @@ const RESERVED = new Set(['uTexture', 'uFilterInput', 'uBackTexture'])
 /** Each context's compiled passes, by their shaders. */
 const programs = new WeakMap<Cable, Map<string, Program>>()
 
-function programFor(gpu: Cable, vertex: string, fragment: string): Program {
+/**
+ * The program a pass with these shaders draws with, compiled the first
+ * time it is asked for on `gpu` and kept: Pixi's filter vertex when
+ * `vertex` is left out.
+ */
+export function programFor(
+  gpu: Cable,
+  shaders: { readonly vertex?: string; readonly fragment: string },
+): Program {
+  const { vertex = VERTEX, fragment } = shaders
   const known = programs.get(gpu) ?? new Map<string, Program>()
   programs.set(gpu, known)
   const key = `${vertex}\n--\n${fragment}`

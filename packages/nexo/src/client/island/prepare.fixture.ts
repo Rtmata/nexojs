@@ -1,8 +1,9 @@
-/** prepare in a real engine: a text's texture made ahead, and nothing drawn by it. */
+/** prepare in a real engine: a text's texture and filters' shaders made ahead, and nothing drawn by it. */
 import * as cable from '../cable/index'
-import { clear, readPixels } from '../cable/index'
+import { clear, readPixels, texture } from '../cable/index'
+import { blur, glow } from '../glass/index'
 import { add } from '../line/index'
-import { draw, group, prepare, renderer, text } from './index'
+import { draw, group, prepare, renderer, sprite, text } from './index'
 
 const life = { signal: new AbortController().signal }
 
@@ -32,5 +33,34 @@ const life = { signal: new AbortController().signal }
     )
     draw(view, stage)
     return { afterPrepare, afterDraw: counted.textures, untouched }
+  },
+  /**
+   * Sprites through filters, a soft mask and an advanced blend mode,
+   * prepared, then drawn: programs the GPU linked during each.
+   */
+  filtersAhead() {
+    const canvas = document.createElement('canvas')
+    Object.assign(canvas, { width: 20, height: 20 })
+    const gpu = cable.cable(canvas, life)
+    const view = renderer(gpu, { ...life, backend: cable })
+    const counted = { programs: 0 }
+    const link = gpu.gl.createProgram.bind(gpu.gl)
+    gpu.gl.createProgram = () => (counted.programs++, link())
+    const white = texture(
+      gpu,
+      new ImageData(new Uint8ClampedArray([255, 255, 255, 255]), 1, 1),
+    )
+    const stage = group()
+    add(stage, sprite(white, { filters: [blur(), glow()] }), life)
+    add(stage, sprite(white, { x: 8, blendMode: 'overlay' }), life)
+    add(
+      stage,
+      sprite(white, { y: 8, mask: { node: sprite(white), soft: true } }),
+      life,
+    )
+    prepare(view, stage)
+    const afterPrepare = counted.programs
+    draw(view, stage)
+    return { afterPrepare, newInDraw: counted.programs - afterPrepare }
   },
 }

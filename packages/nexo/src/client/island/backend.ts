@@ -105,6 +105,8 @@ export interface QuadBackend<
       resolution: number
     },
   ): void
+  /** Compiles now what `applyFilters` compiles on its first draw of `plans` (each pass's shader), drawing nothing: what `prepare` makes ahead. */
+  prepareFilters(gpu: Gpu, plans: readonly FilterPlan<Picture>[]): void
   /**
    * Draws `area` of `input` (from its bottom-left corner, as a lent
    * target holds it) into `rect` of `target` (y down), any size, read as

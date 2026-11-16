@@ -66,6 +66,30 @@ export function filtered(
   drawFiltered(view, job, inside, filters, blendOf(filters, blend), soft)
 }
 
+/**
+ * What drawing `node` apart runs through, as `filtered` builds it: its
+ * enabled filters' plans, a soft mask's pass, its advanced blend mode's
+ * pass; none when it is drawn as it is. Without the values a draw fills
+ * in (sizes, textures): what `prepare` compiles ahead.
+ */
+export function plansDrawn(view: Drawing, node: Node): FilterPlan[] {
+  const filters = node.filters.filter((f) => f.enabled)
+  const own = node.blendMode === 'inherit' ? 'normal' : node.blendMode // inherited, it is a parent's basic blend: an advanced parent draws its children in normal
+  const blend = blendOf(filters, own)
+  const plans = plansOf(filters)
+  if (node.mask?.soft)
+    plans.push({
+      passes: [{ fragment: view.backend.MASK_FRAGMENT }],
+      padding: 0,
+    })
+  if (isAdvanced(blend))
+    plans.push({
+      passes: [{ fragment: view.backend.BLEND_FRAGMENTS[blend] }],
+      padding: 0,
+    })
+  return plans
+}
+
 /** Whether the GPU can't mix `blend` alone: it needs the backdrop, in a pass of its own. */
 function isAdvanced(blend: Blend): blend is AdvancedBlendMode {
   return !BASIC.includes(blend)
