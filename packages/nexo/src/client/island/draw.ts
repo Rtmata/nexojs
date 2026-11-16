@@ -18,6 +18,7 @@ import { drawParticles } from './particles-draw'
 import { local, moved, scaleOf, times, type Matrix } from './matrix'
 import type { Graphics } from './graphics'
 import { gradientPicture } from './fills'
+import { straight } from '../color/css'
 import type { BlendMode, Mask, Node } from './nodes'
 import { meshesOf } from './vector/mesh'
 import { cornersOf, piecesOf, type Leaf } from './shapes'
@@ -310,7 +311,12 @@ function drawGraphics(
       // painted once per renderer for each set of values: frozen, a gradient can't go stale, and equal ones share it; freed with the renderer
       let key = view.made.get(paint) as string | undefined
       if (key === undefined) {
-        key = JSON.stringify(paint)
+        // each colour as its numbers: 'red' and '#f00' are one gradient
+        const colorStops = paint.colorStops.map(({ offset, color }) => ({
+          offset,
+          color: straight(color, 'island'),
+        }))
+        key = JSON.stringify({ ...paint, colorStops })
         view.made.set(paint, key)
       }
       picture = view.gradients.get(key)
