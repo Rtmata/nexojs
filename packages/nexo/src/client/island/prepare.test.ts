@@ -7,6 +7,7 @@ import type { QuadBackend } from './backend'
 import { draw } from './draw'
 import type { BitmapFont } from './font/bitmap-font'
 import { bitmapText } from './font/bitmap-text'
+import { circle, fill, graphics } from './graphics'
 import { group, sprite } from './nodes'
 import { prepare, prepareInSteps } from './prepare'
 import { renderer } from './renderer'
@@ -60,6 +61,29 @@ test('prepare makes the batches a draw would use, and draws nothing', () => {
   expect(drawn).toEqual({ quads: 0, flushes: 0 })
   draw(view, stage)
   expect(made.batches).toHaveLength(1) // the draw uses what prepare made
+})
+
+test("prepare cuts curves at the renderer's curveTolerance as it is when prepare runs: the draw after it cuts nothing again", () => {
+  const { view } = recording()
+  view.curveTolerance = 0.03 // changed after the renderer was made, before prepare
+  const g = graphics()
+  circle(g, 0, 0, 40)
+  fill(g, [1, 0, 0, 1])
+  const counted = { cuts: 0 }
+  {
+    // each time its curves are cut into triangles, its drawn list is mapped once
+    const drawn = g.drawn
+    g.drawn = Object.assign([...drawn], {
+      map: (cut: (d: (typeof drawn)[number]) => unknown) => {
+        counted.cuts++
+        return drawn.map(cut)
+      },
+    }) as typeof drawn
+  }
+  prepare(view, g)
+  expect(counted.cuts).toBe(1)
+  draw(view, g)
+  expect(counted.cuts).toBe(1) // the draw found prepare's triangles
 })
 
 test('what is off the target now is prepared too, culled or not', () => {
