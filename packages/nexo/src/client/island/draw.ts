@@ -13,7 +13,7 @@ import { boxOfRect } from './filter-area'
 import { boundsThrough } from './bounds'
 import { drawCached } from './cache'
 import { framingOf } from './pixel-perfect'
-import type { StencilStep } from './backend'
+import type { PixelGrid, StencilStep } from './backend'
 import { drawBitmapText, drawText } from './text-draw'
 import { drawParticles } from './particles-draw'
 import { local, moved, scaleOf, times, type Matrix } from './matrix'
@@ -108,14 +108,10 @@ export function drawFramed(
     }
   {
     // where it goes, how big a scene pixel is there, and the grid vertices snap to
-    const [scale, , , , x, y] = root
-    const snapping = view.pixelPerfect?.gridSnapping === 'pixelSnapping'
-    const reference = { size: scale, origin: [x, y] as const } // whole reference pixels, from the scene's corner
-    const whole = { size: 1, origin: [0, 0] as const } // whole target pixels
-    const grid = snapping ? reference : view.roundPixels ? whole : undefined
+    const grid = gridOf(view, root)
     const { width, height } = view.backend.targetSize(view.gpu, target)
     const viewport: Box = [0, 0, width, height]
-    Object.assign(view, { target, resolution: scale, grid, viewport })
+    Object.assign(view, { target, resolution: root[0], grid, viewport })
   }
   if (layer === undefined) visit(view, node, parent, WHITE, 'normal')
   else drawLayer(view, node, parent, layer)
@@ -124,6 +120,21 @@ export function drawFramed(
     ...{ active: null, level: 0, inverted: 0, uncullable: 0 },
     grid: undefined,
   })
+}
+
+/**
+ * The grid a draw under `root` snaps every vertex to, in target pixels:
+ * whole reference pixels with pixelPerfect's `pixelSnapping`, whole
+ * target pixels with `roundPixels`, or none. `hitTestOf` snaps to it too.
+ */
+export function gridOf(
+  view: Pick<Drawing, 'pixelPerfect' | 'roundPixels'>,
+  root: Matrix,
+): PixelGrid | undefined {
+  const [scale, , , , x, y] = root
+  if (view.pixelPerfect?.gridSnapping === 'pixelSnapping')
+    return { size: scale, origin: [x, y] } // from the scene's corner
+  return view.roundPixels ? { size: 1, origin: [0, 0] } : undefined
 }
 
 function visit(

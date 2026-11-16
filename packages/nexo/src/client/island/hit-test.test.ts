@@ -5,7 +5,7 @@
 import { describe, expect, test } from 'bun:test'
 import { hitPath } from '../line/hit'
 import { add } from '../line/tree'
-import type { QuadBackend } from './backend'
+import type { PixelGrid, QuadBackend } from './backend'
 import { toGlobal, toLocal } from './coordinates'
 import {
   circle,
@@ -56,6 +56,12 @@ describe('island: what each node is hit by', () => {
       hits(turned, 55, 75),
       hits(turned, 70, 52),
     ]).toEqual([true, false, false])
+  })
+
+  test('a sprite scaled to nothing covers no pixel, so nothing hits it, even on the line it shrank to', () => {
+    const flat = sprite(box, { x: 50, y: 50, scaleX: 0 })
+    const gone = sprite(box, { x: 50, y: 50, scaleX: 0, scaleY: 0 })
+    expect([hits(flat, 50, 55), hits(gone, 10, 10)]).toEqual([false, false])
   })
 
   test('a slanted sprite: its slanted rectangle', () => {
@@ -144,20 +150,30 @@ describe('island: what each node is hit by', () => {
 })
 
 describe('island: hitTestOf, curves hit as a renderer draws them', () => {
-  /** A renderer without a GPU that keeps every triangle corner a draw hands it, in real pixels. */
-  function recording(options: { resolution: number; curveTolerance: number }) {
+  /**
+   * A renderer without a GPU on a 400 × 400 target that keeps every
+   * triangle corner a draw hands it (a quad as two triangles), in real
+   * pixels, and the grids its flushes snap them to.
+   */
+  function recording(options: object) {
     const corners: number[] = []
+    const grids: (PixelGrid | undefined)[] = []
     const backend = {
       ...WITHOUT_GPU_FILTERS,
       batch: () => ({}),
-      addQuad: () => {},
+      addQuad: (_b: unknown, _t: unknown, quad: { corners: number[] }) => {
+        const [ax, ay, bx, by, cx, cy, dx, dy] = quad.corners as number[]
+        corners.push(ax!, ay!, bx!, by!, cx!, cy!, ax!, ay!, cx!, cy!, dx!, dy!)
+      },
       addTriangles: (_b: unknown, _t: unknown, t: { positions: number[] }) =>
         void corners.push(...t.positions),
-      flush: () => {},
+      flush: (_b: unknown, flush: { pixelGrid?: PixelGrid }) =>
+        void grids.push(flush.pixelGrid),
       targetSize: () => ({ width: 400, height: 400 }),
       SDF_FRAGMENT: '',
     } as unknown as QuadBackend<null>
-    return { view: renderer(null, { ...life, backend, ...options }), corners }
+    const view = renderer(null, { ...life, backend, ...options })
+    return { view, corners, grids }
   }
 
   /** Whether (x, y) is in any of the triangles (three x, y pairs each), edges included. */
@@ -212,6 +228,59 @@ describe('island: hitTestOf, curves hit as a renderer draws them', () => {
     expect(hits(hitTest, outside)).toBe(true) // plain hitTest: 0.25 at scene size, rounder than what shows
     view.curveTolerance = DEFAULT_CURVE_TOLERANCE // read on each test, as a draw reads it
     expect(hits(exact, outside)).toBe(true)
+  })
+
+  test('with snapping on, a pointer just inside or outside a snapped edge hits as the drawn pixels show: roundPixels, and pixelPerfect’s pixelSnapping', () => {
+    const settings = [
+      { root: [2, 0, 0], options: { resolution: 2, roundPixels: true } },
+      {
+        root: [4, 20, 20], // a 90 × 90 reference on 400 × 400: zoom 4, its area at (20, 20); whole reference pixels
+        options: {
+          pixelPerfect: {
+            referenceResolution: [90, 90],
+            gridSnapping: 'pixelSnapping',
+          },
+        },
+      },
+      {
+        root: [3, 20, 20], // a 120 × 120 reference: zoom 3 at (20, 20); whole target pixels, a third of a reference pixel
+        options: {
+          pixelPerfect: { referenceResolution: [120, 120] },
+          roundPixels: true,
+        },
+      },
+    ] as const
+    for (const { root, options } of settings) {
+      const coin = sprite(box, { x: 10.3, y: 20.7, scaleX: 1.07 })
+      const disc = graphics({ x: 40.35, y: 20.6 })
+      circle(disc, 0, 0, 6.3)
+      fill(disc, [1, 0, 0, 1])
+      for (const node of [coin, disc]) {
+        node.eventMode = 'static'
+        const { view, corners, grids } = recording(options)
+        const stage = group()
+        stage.children.push(node)
+        draw(view, stage)
+        // the corners where the GPU snaps them (its shader's rounding), back in scene pixels
+        const { size, origin } = grids[0]!
+        const [k, x0, y0] = root
+        const drawn = corners.map((side, i) => {
+          const o = origin[i % 2]!
+          const snapped = Math.floor((side - o) / size + 0.5) * size + o
+          return (snapped - (i % 2 === 0 ? x0 : y0)) / k
+        })
+        // every point of a fine lattice around the node, none on a snapped edge: hit exactly where drawn
+        const exact = hitTestOf(view)
+        const [left, top] = node === coin ? [8, 18] : [32, 12]
+        const missed: number[][] = []
+        for (let x = left + 0.05; x < left + 16; x += 0.2)
+          for (let y = top + 0.05; y < top + 16; y += 0.2) {
+            const hit = hitPath<Node>(stage, x, y, exact).path.at(-1) === node
+            if (hit !== inTriangles(drawn, x, y)) missed.push([x, y])
+          }
+        expect(missed).toEqual([])
+      }
+    }
   })
 })
 

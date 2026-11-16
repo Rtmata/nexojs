@@ -1,5 +1,6 @@
 import type { Flush, PixelGrid, QuadBackend, StencilStep } from './backend'
 import type { Cached } from './cache'
+import type { Matrix } from './matrix'
 import type { Node } from './nodes'
 import { framingOf, type PixelPerfect } from './pixel-perfect'
 import { checkedCurveTolerance, DEFAULT_CURVE_TOLERANCE } from './vector/mesh'
@@ -227,9 +228,23 @@ export function checkedResolution(resolution: number): number {
 
 /** Real pixels per scene pixel a draw on the surface uses: pixelPerfect's zoom, or else the renderer's `resolution`. */
 export function drawScaleOf(view: Renderer): number {
+  return drawRootOf(view)[0]
+}
+
+/**
+ * Where a draw on the surface puts the scene: scaled by its draw scale
+ * and, with pixelPerfect, moved to the corner of its centred area. A
+ * scene drawn apart is a whole number of pixels lower in the lent target,
+ * which moves no vertex off the grid it snaps to.
+ */
+export function drawRootOf(view: Renderer): Matrix {
   const { pixelPerfect, backend, gpu } = drawingOf(view)
-  if (!pixelPerfect) return checkedResolution(view.resolution)
-  return framingOf(pixelPerfect, backend.targetSize(gpu)).scale
+  if (!pixelPerfect) {
+    const r = checkedResolution(view.resolution)
+    return [r, 0, 0, r, 0, 0]
+  }
+  const { scale: k, origin } = framingOf(pixelPerfect, backend.targetSize(gpu))
+  return [k, 0, 0, k, origin[0], origin[1]]
 }
 
 /** pixelPerfect's reference resolution is whole pixels above 0, and the zoom is its own: no `resolution` beside it. */
