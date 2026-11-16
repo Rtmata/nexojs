@@ -101,7 +101,7 @@ const red = [1, 0, 0, 1] as const
     draw(view, stage)
     return { top: pixel(gpu.gl, 10, 10), calls }
   },
-  /** A rectangle filled red to blue, drawn twice and in two roots: the gradient is painted once. */
+  /** Two rectangles filled red to blue by two equal gradients, drawn as two roots and again: painted once. */
   linearFill() {
     const { gpu } = start()
     let paintings = 0
@@ -113,19 +113,20 @@ const red = [1, 0, 0, 1] as const
       ),
     }
     const view = renderer(gpu, { ...life, backend })
-    const across = linearGradient({
-      start: [0, 0],
-      end: [1, 0],
-      colorStops: [
-        { offset: 0, color: [1, 0, 0] },
-        { offset: 1, color: [0, 0, 1] },
-      ],
-    })
+    const across = () =>
+      linearGradient({
+        start: [0, 0],
+        end: [1, 0],
+        colorStops: [
+          { offset: 0, color: [1, 0, 0] },
+          { offset: 1, color: [0, 0, 1] },
+        ],
+      })
     const [a, b] = [graphics(), graphics()]
     rect(a, 0, 0, 20, 10)
-    fill(a, across)
+    fill(a, across())
     rect(b, 0, 10, 20, 10)
-    fill(b, across)
+    fill(b, across()) // another object, the same values
     draw(view, a)
     draw(view, b)
     draw(view, a)

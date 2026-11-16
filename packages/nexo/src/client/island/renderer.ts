@@ -32,8 +32,14 @@ export interface Drawing {
   /** The grid the draw under way snaps vertices to, if any. */
   grid: PixelGrid | undefined
   readonly batches: Map<BatchKind, unknown>
-  /** What the renderer made itself, by the node or source it is for: textures (text, font atlases), particles' buffers. */
+  /** What the renderer made itself, by the node or source it is for: textures (text, font atlases), particles' buffers, a gradient's key. */
   readonly made: WeakMap<object, unknown>
+  /**
+   * Painted gradients, by their values (a gradient's JSON): equal ones
+   * share a texture. Kept until the renderer ends, as each one's values
+   * may come again.
+   */
+  readonly gradients: Map<string, unknown>
   /**
    * The textures of nodes with `cacheAsTexture`, by node: a map, not
    * weak, so each draw can free those whose node turned theirs off.
@@ -132,6 +138,7 @@ function nothingYet() {
     batches: new Map(),
     made: new WeakMap<object, unknown>(),
     caches: new Map<Node, Cached>(),
+    gradients: new Map<string, unknown>(),
     ...{ active, target: undefined, wanted: plain(), held: plain() },
     ...{ level: 0, inverted: 0, uncullable: 0, masking: undefined },
     ...{ measuring: null as Box | null, pool: undefined as unknown },

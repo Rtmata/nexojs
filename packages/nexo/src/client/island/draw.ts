@@ -307,8 +307,13 @@ function drawGraphics(
     const tint = color.map((c) => c * alpha) as [number, number, number, number]
     let picture: unknown = null
     if (paint?.kind === 'linearGradient' || paint?.kind === 'radialGradient') {
-      // painted once per renderer, by the gradient itself: frozen, it can't go stale; freed with the renderer
-      picture = view.made.get(paint)
+      // painted once per renderer for each set of values: frozen, a gradient can't go stale, and equal ones share it; freed with the renderer
+      let key = view.made.get(paint) as string | undefined
+      if (key === undefined) {
+        key = JSON.stringify(paint)
+        view.made.set(paint, key)
+      }
+      picture = view.gradients.get(key)
       if (!picture) {
         const wrap = paint.kind === 'linearGradient' ? paint.wrapMode : 'clamp'
         const options = {
@@ -321,7 +326,7 @@ function drawGraphics(
           gradientPicture(paint),
           options,
         )
-        view.made.set(paint, picture)
+        view.gradients.set(key, picture)
       }
     } else if (paint) picture = paint.texture
     view.backend.addTriangles(batchFor(view, 'plain'), picture, {

@@ -56,7 +56,7 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
-    test('a linear gradient runs across its shape, painted once for every draw and root', async () => {
+    test('a linear gradient runs across its shape, painted once for every draw, root and equal gradient', async () => {
       const { paintings, left, middle, right } = await play(page, 'linearFill')
       expect(paintings).toBe(1)
       expect(left[0]).toBeGreaterThan(240)
