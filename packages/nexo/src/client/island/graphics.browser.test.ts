@@ -89,9 +89,21 @@ for (const [name, launch, skip] of glEngines) {
       expect(Math.abs(got.circle[0] - 128)).toBeLessThanOrEqual(2)
       expect(got.line).toEqual([255, 255, 0, 255])
       expect(got.reported).toEqual([
+        "island: svg: a <path>'s fill-rule is nonzero and a hole winds the way its outline does, which nonzero fills; it is drawn as a hole (even-odd)",
         "island: svg: <text> isn't read; it is skipped",
         "island: svg: <rect> has a transform, which isn't read; it is skipped",
       ])
+    })
+
+    test('svg fits a viewBox into its width and height as a browser does; a rect with rx ≠ ry is reported, an even-odd hole is not', async () => {
+      expect(await play(page, 'svgViewBox')).toEqual({
+        red: [255, 0, 0, 255],
+        blue: [0, 0, 255, 255],
+        beside: [0, 0, 0, 255],
+        reported: [
+          "island: svg: a <rect>'s corners are 1 wide and 2 high, which isn't read; they are drawn 1 round",
+        ],
+      })
     })
 
     test('the graphics picture draws', async () => {

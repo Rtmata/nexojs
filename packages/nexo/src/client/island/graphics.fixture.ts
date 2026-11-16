@@ -223,6 +223,47 @@ const red = [1, 0, 0, 1] as const
       reported,
     }
   },
+  /**
+   * viewBoxes fitted as a browser fits them: stretched to twice, and
+   * centred in a wider viewport; an even-odd path with a hole that winds
+   * as its outline, and a rect whose corners differ, reported.
+   */
+  svgViewBox() {
+    const { gpu, view } = start()
+    const reported: string[] = []
+    const original = window.reportError
+    window.reportError = (error) => reported.push((error as Error).message)
+    const [twice, centred, plain] = [graphics(), graphics(), graphics()]
+    svg(
+      twice,
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" width="20" height="20">
+        <rect x="5" width="5" height="5" fill="red"/>
+      </svg>`,
+    )
+    svg(
+      centred,
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 0 10 10" width="20" height="10">
+        <rect x="10" y="0" width="10" height="10" fill="blue"/>
+      </svg>`,
+    )
+    svg(
+      plain,
+      `<svg xmlns="http://www.w3.org/2000/svg">
+        <path fill="lime" fill-rule="evenodd" d="M0 0h4v4h-4z M1 1h2v2h-2z"/>
+        <rect x="0" y="0" width="4" height="4" rx="1" ry="2" fill="none"/>
+      </svg>`,
+    )
+    window.reportError = original
+    draw(view, centred)
+    draw(view, twice)
+    const at = (x: number, y: number) => pixel(gpu.gl, x, y)
+    return {
+      red: at(15, 5), // the rect at 5 in its viewBox, twice: 10 to 20
+      blue: at(7, 5), // a 10-wide viewBox in a 20-wide viewport: 5 to 15
+      beside: at(3, 5),
+      reported,
+    }
+  },
   /** For the eye: shapes, a donut, the three joins and caps, curves; antialias on. */
   picture() {
     const canvas = document.createElement('canvas')

@@ -186,7 +186,7 @@ fill(bar, health)
 ```
 
 - Colours are line's `ColorSource`, as everywhere in island: `0xRRGGBB`, a CSS colour (`'tomato'`, `'rgb(255 99 71 / 50%)'`) or `[r, g, b, a?]` from 0 to 1, not premultiplied (half-transparent red is `[1, 0, 0, 0.5]`); island premultiplies it. Smooth edges come from cable's `antialias: true`.
-- `svgPath(g, d)` writes an SVG path's `d` text into the path (every command, arcs as curves); fill or stroke it after. It only reads text, so it works in a worker. `svg(g, text)` draws a whole SVG file: `path`, `rect`, `circle`, `ellipse`, `line`, `polygon` and `polyline` inside `svg` and `g`, with their fill, stroke, stroke width, opacities and the linear and radial gradients they name; a subpath inside another is its hole. It reads in the file's own units. `svg` is island's one function that needs a page (the browser's `DOMParser`): in a worker it throws, saying to use `svgPath`. What it can't draw (text, images, a `transform`, a `gradientTransform`) is reported and skipped.
+- `svgPath(g, d)` writes an SVG path's `d` text into the path (every command, arcs as curves); fill or stroke it after. It only reads text, so it works in a worker. `svg(g, text)` draws a whole SVG file: `path`, `rect`, `circle`, `ellipse`, `line`, `polygon` and `polyline` inside `svg` and `g`, with their fill, stroke, stroke width, opacities and the linear and radial gradients they name; a subpath inside another is its hole. Its `viewBox` is fitted into its `width` and `height` as a browser fits it (`preserveAspectRatio` included), without clipping. `svg` is island's one function that needs a page (the browser's `DOMParser`): in a worker it throws, saying to use `svgPath`. What it can't draw (text, images, a `transform`, a `gradientTransform`) is reported and skipped; what it draws otherwise than the file says is reported too.
 
 ```ts
 svgPath(icon, 'M10 10 H 90 V 90 H 10 Z')
@@ -360,7 +360,7 @@ Scenes draw on an `OffscreenCanvas` in a worker as on the page: sprites from lin
 - A shape mask inside an inverse shape mask throws. Soft masks nest in any combination.
 - An advanced blend mode, or a filter with `backdrop`, under a filter `resolution` below the renderer's throws: a copy can't scale.
 - A see-through stroke shows its inner overlap darker where a line turns. Polygons are triangulated by ear clipping, fine for shapes, slow for huge polygons.
-- `svg` reads no `transform`, `gradientTransform`, `viewBox` scale, CSS stylesheet or `fill-rule`: a subpath inside an odd number of others is a hole (even-odd, which nonzero matches when holes wind the other way, as icon tools write them). A `rect` with both `rx` and `ry` takes `rx` for both.
+- `svg` reads no `transform`, `gradientTransform`, CSS stylesheet, nested `viewBox` or clipping to the viewport. It fills even-odd (a subpath inside an odd number of others is a hole); where the file's `nonzero` would fill a hole that winds the way its outline does, it says so. A `rect` with different `rx` and `ry` is drawn `rx` round, and said so. Under a `viewBox` that stretches unevenly, a stroke's width is scaled by the root of the stretch's area, and round `rect` corners are skipped.
 - `bitmapText` has no right-to-left, and only a `.fnt` font brings kerning pairs (`bitmapFont` has none); `text` has both, from the browser. A `.fnt` font is one page, plain pixels or a single-channel distance field: multi-channel (msdf) isn't drawn.
 - `Particles`, `ParticleFields`, `ParticleProperties` and the `island/particles` piece are provisional names.
 
