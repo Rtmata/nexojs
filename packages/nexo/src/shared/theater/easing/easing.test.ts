@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { backIn, backInOut, backOut } from './back'
+import { backIn, backInOut, backOut, PLACEHOLDER_back } from './back'
 import { bounceOut } from './bounce'
 import { fromCss } from './css'
 import { cubicBezier } from './cubic-bezier'
@@ -35,6 +35,26 @@ describe('Penner families', () => {
   test('back pulls before 0 and overshoots past 1', () => {
     expect(backIn(0.2)).toBeLessThan(0)
     expect(backOut(0.8)).toBeGreaterThan(1)
+  })
+
+  test("back with an overshoot of one's own: Penner's by default, the same curves; a bigger one pulls further; ends stay put", () => {
+    const penner = PLACEHOLDER_back()
+    for (const t of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+      expect(penner.backIn(t)).toBe(backIn(t))
+      expect(penner.backOut(t)).toBe(backOut(t))
+      expect(penner.backInOut(t)).toBe(backInOut(t))
+    }
+    const gsap = PLACEHOLDER_back(1.7) // gsap's back.out(1.7)
+    expect(gsap.backOut(0.5)).toBeCloseTo(1 - 0.25 * (2.7 * 0.5 - 1.7), 12)
+    const strong = PLACEHOLDER_back(4)
+    expect(strong.backIn(0.2)).toBeLessThan(backIn(0.2))
+    for (const easing of Object.values(strong)) {
+      expect(easing(0)).toBeCloseTo(0, 10)
+      expect(easing(1)).toBeCloseTo(1, 10)
+    }
+    expect(() => PLACEHOLDER_back(Number.NaN)).toThrow(
+      'theater: back: overshoot is NaN; give a number, 1.70158 by default',
+    )
   })
 })
 
