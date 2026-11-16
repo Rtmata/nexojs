@@ -34,6 +34,10 @@ export interface Probe {
   readonly world: Matrix
   /** The nearest node with `cacheAsTexture` the probe is in (itself included), or null outside every cache: what it holds is drawn into its texture, so `hitTestOf` tests it there. */
   readonly cache: ProbeCache | null
+  /** The node whose own space it is in; null above the root. */
+  readonly node: Node | null
+  /** Inside a stencil mask (one not `soft`), which draws what it holds as it is: a node's `cacheAsTexture` there isn't used, so it isn't here either. */
+  readonly masking: boolean
 }
 
 /** A node with `cacheAsTexture` a probe is in, and the caches around it. */
@@ -59,18 +63,29 @@ export interface ProbeCache {
  *   events(canvas, stage, { signal, view: mapPosition(view), hitTest })
  */
 export const hitTest: HitTest<Probe> = {
-  fromPointer: (x, y) => ({ global: [x, y], world: IDENTITY, cache: null }),
+  fromPointer: (x, y) => ({
+    global: [x, y],
+    world: IDENTITY,
+    cache: null,
+    node: null,
+    masking: false,
+  }),
   toLocal: (node, probe) => {
     const own = local(node as Node)
     const world = times(probe.world, own)
     const around = probe.cache
     const inside = around && { ...around, world: times(around.world, own) }
-    if (!(node as Node).cacheAsTexture)
-      return { global: probe.global, world, cache: inside }
+    // line carries the probe into a mask's node from the node it masks
+    const mask = probe.node?.mask
+    const entering = mask?.node === node && !mask.soft
+    const masking = probe.masking || entering
+    const here = { global: probe.global, world, node: node as Node, masking }
+    if (!(node as Node).cacheAsTexture || masking)
+      return { ...here, cache: inside }
     // a cache of its own: what is under it is drawn into its texture, placed where its quad shows
     const placed = inside ? inside.world : world
     const cache = { node: node as Node, placed, world: IDENTITY, outer: around }
-    return { global: probe.global, world, cache }
+    return { ...here, cache }
   },
   toPoint: (probe) => apply(inverse(probe.world), ...probe.global),
   contains: (node, probe) =>

@@ -215,7 +215,7 @@ hud.cacheAsTexture = null // drawn as it is from now on
 
 - The texture holds what the node covers in its own space (`localBoundsOf`, its curves measured as they are drawn into it: at its resolution, the renderer's `curveTolerance`), at `resolution` real pixels per scene pixel (the draw's by default), antialiased as the surface unless `antialias` says, read `linear` unless `scaleMode` says. It is stored top row first, freed when the renderer's signal aborts or the cache is turned off; while its size holds, it is drawn over again in place.
 - The tree doesn't change: events reach the nodes inside as before, and `boundsOf` measures them. `hitTestOf(view)` hits them as the texture shows them (see _Pointer events_).
-- As a mask's shape, a cached node counts by what is in it, not by its texture's rectangle.
+- As a stencil mask's shape, a cached node counts by what is in it, drawn as it is, not by its texture, and the pointer is tested so too; a soft mask draws its picture as any node, through its caches, and is hit so.
 - With `roundPixels` or pixel snapping, what is drawn into the texture snaps to its whole pixels, and the quad to the draw's grid.
 - `updateCacheTexture` on a node with no `cacheAsTexture` throws: nothing is cached there to update.
 - A node dropped with its cache on keeps its texture until the renderer ends: set `cacheAsTexture` to `null` first, and the next draw frees it.

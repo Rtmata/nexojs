@@ -371,6 +371,46 @@ describe('island: hitTestOf, curves hit as a renderer draws them', () => {
   })
 })
 
+describe('island: hitTestOf, a cached node in a mask', () => {
+  /**
+   * A 100 × 100 sprite masked by a group holding a circle of 50 round its
+   * middle, the group cached at a twentieth: in its texture the circle is
+   * seven segments, whose sides sit 45 from the middle, where the drawn
+   * one, at the target's resolution, reaches nearly 50.
+   */
+  function maskedByCache(soft: boolean) {
+    const lens = graphics()
+    circle(lens, 50, 50, 50)
+    fill(lens, [1, 1, 1, 1])
+    const shade = group({ cacheAsTexture: { resolution: 0.05 } })
+    shade.children.push(lens)
+    const card = sprite({ width: 100, height: 100 })
+    card.mask = { node: shade, soft }
+    card.eventMode = 'static'
+    const stage = group()
+    stage.children.push(card)
+    const view = renderer(null, {
+      ...life,
+      backend: {
+        ...WITHOUT_GPU_FILTERS,
+        targetSize: () => ({ width: 400, height: 400 }),
+      } as unknown as QuadBackend<null>,
+    })
+    // 47 from the middle, between two of the cache's corners: inside the drawn circle, outside the cached one
+    const angle = Math.PI / 7
+    const [x, y] = [50 + 47 * Math.cos(angle), 50 + 47 * Math.sin(angle)]
+    return hitPath<Node>(stage, x, y, hitTestOf(view)).path.at(-1) === card
+  }
+
+  test('a stencil mask draws what it holds as it is, its caches skipped: the pointer is tested so', () => {
+    expect(maskedByCache(false)).toBe(true)
+  })
+
+  test('a soft mask draws its picture as any node, its caches used: the pointer is tested in them', () => {
+    expect(maskedByCache(true)).toBe(false)
+  })
+})
+
 describe('island: toLocal and toGlobal', () => {
   test('a point goes into a node through its parents, and back out', () => {
     const stage = group({ x: 100 })
