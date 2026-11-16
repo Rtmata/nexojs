@@ -5,19 +5,21 @@
  * (position and rotation every frame, or everything). Not a test: run
  * it by hand.
  *
- *   DISPLAY=:1 bun packages/nexo/src/client/island/particles.bench.ts
+ *   NEXO_BENCH_GPU=nvidia DISPLAY=:1 bun packages/nexo/src/client/island/particles.bench.ts
  */
 import { chromium } from 'playwright'
+import { benchGpu, benchLaunch } from './bench-gpu'
 
 const entry = new URL('./particles.bench.fixture.ts', import.meta.url).pathname
 const built = await Bun.build({ entrypoints: [entry], format: 'iife' })
 if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
 const code = await built.outputs[0]!.text()
 
-const browser = await chromium.launch({ headless: false })
+const browser = await chromium.launch(benchLaunch())
 const page = await browser.newPage()
 await page.setContent('<!doctype html><title>particles benchmark</title>')
 await page.addScriptTag({ content: code })
+console.log(`GPU: ${await benchGpu(page)}`)
 
 const FRAMES = 130
 const ms = (n: number) => n.toFixed(2).padStart(7)

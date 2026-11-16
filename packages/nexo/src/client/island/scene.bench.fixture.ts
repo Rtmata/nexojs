@@ -76,15 +76,6 @@ function tree(g: Graphics) {
 }
 
 ;(window as any).sceneBench = {
-  /** What the browser draws with: the real GPU, or SwiftShader (software). */
-  gpuName() {
-    const gl = document.createElement('canvas').getContext('webgl2')!
-    const info = gl.getExtension('WEBGL_debug_renderer_info')
-    return info
-      ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))
-      : String(gl.getParameter(gl.RENDERER))
-  },
-
   /**
    * A 100 × 100 world of 32-pixel tiles from one 256 × 256 atlas, in one
    * group that scrolls every frame, for `frames` animation frames.

@@ -8,16 +8,17 @@
  * several times on a fixed seed: the median of the runs, and their
  * lowest and highest. Not a test: run it by hand.
  *
- *   DISPLAY=:1 bun packages/nexo/src/client/island/scene.bench.ts
+ *   NEXO_BENCH_GPU=nvidia DISPLAY=:1 bun packages/nexo/src/client/island/scene.bench.ts
  */
 import { chromium } from 'playwright'
+import { benchGpu, benchLaunch } from './bench-gpu'
 
 const entry = new URL('./scene.bench.fixture.ts', import.meta.url).pathname
 const built = await Bun.build({ entrypoints: [entry], format: 'iife' })
 if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
 const code = await built.outputs[0]!.text()
 
-const browser = await chromium.launch({ headless: false })
+const browser = await chromium.launch(benchLaunch())
 const page = await browser.newPage()
 await page.setContent('<!doctype html><title>scene benchmark</title>')
 await page.addScriptTag({ content: code })
@@ -80,7 +81,7 @@ const repeat = async <T>(times: number, run: () => Promise<T>) => {
   return all
 }
 
-console.log(`GPU: ${await bench('gpuName')}`)
+console.log(`GPU: ${await benchGpu(page)}`)
 console.log(
   `${RUNS} runs each; columns: median of the runs, lowest – highest\n`,
 )
