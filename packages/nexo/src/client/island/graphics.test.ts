@@ -12,6 +12,7 @@ import {
   stroke,
   bezierTo,
 } from './graphics'
+import { linearGradient } from './fills'
 import { fillTriangles } from './vector/fill'
 import { flatten } from './vector/path'
 import { meshesOf } from './vector/mesh'
@@ -173,4 +174,47 @@ test('fill and stroke take a colour in any form and keep it premultiplied; a wro
   rect(g, 0, 0, 10, 10)
   expect(() => fill(g, [2, 0, 0])).toThrow('island: [2, 0, 0] is not a colour')
   expect(g.path).toHaveLength(5) // still there to fill
+})
+
+/** A 100 × 100 square stroked `width` wide with a gradient running left to right over its local box. */
+function gradientStroke(width: number) {
+  const g = graphics()
+  rect(g, 0, 0, 100, 100)
+  const colorStops = [
+    { offset: 0, color: [0, 0, 0] as const },
+    { offset: 1, color: [1, 1, 1] as const },
+  ]
+  stroke(g, {
+    width,
+    fill: linearGradient({ start: [0, 0], end: [1, 0], colorStops }),
+  })
+  return meshesOf(g, 1)[0]!
+}
+
+/** Each point's x and where it reads the gradient along it, by x. */
+const alongX = (mesh: { positions: number[]; uvs: number[] | null }) =>
+  new Map(
+    mesh.positions.flatMap((v, i) =>
+      i % 2 ? [] : [[v, mesh.uvs![i]!] as const],
+    ),
+  )
+
+test('a negative stroke width covers the band its size does, as Pixi draws it', () => {
+  const [wide, negative] = [gradientStroke(20), gradientStroke(-20)]
+  expect(area(negative.positions)).toBeCloseTo(area(wide.positions), 6)
+  const xs = (m: typeof wide) =>
+    [...new Set(m.positions.filter((_, i) => i % 2 === 0))].sort(
+      (a, b) => a - b,
+    )
+  expect(xs(negative)).toEqual(xs(wide)) // -10, 10, 90, 110
+})
+
+test("a stroke's local gradient spans the path's box grown by the width on every side, sign included, as Pixi's", () => {
+  // 20: the box is -20 to 120, so the outer edge at -10 reads 10 / 140
+  expect(alongX(gradientStroke(20)).get(-10)).toBeCloseTo(10 / 140, 9)
+  // -20: the box shrinks to 20 to 80, so -10 reads (-10 - 20) / 60, before the gradient's start
+  expect(alongX(gradientStroke(-20)).get(-10)).toBeCloseTo(-30 / 60, 9)
+  // -60: wider than half the square, the box turns over (60 to 40): the gradient runs right to left
+  const turned = alongX(gradientStroke(-60))
+  expect(turned.get(-30)! > turned.get(130)!).toBe(true)
 })

@@ -242,8 +242,14 @@ export function gradientPicture(
  * Where each point of a shape's triangles (`[x0, y0, …]` in the node's
  * pixels) reads its paint's picture, 0 to 1. A linear gradient's picture
  * is one row along it; a radial one's covers its outer circle's square.
+ * A `local` gradient spans `box` (`[left, top, width, height]`), or the
+ * triangles' own box without one.
  */
-export function uvsOf(positions: readonly number[], paint: Paint): number[] {
+export function uvsOf(
+  positions: readonly number[],
+  paint: Paint,
+  box?: readonly [number, number, number, number],
+): number[] {
   const uvs = new Array<number>(positions.length)
   if (paint.kind === 'pattern' || paint.kind === 'texture') {
     // one texture pixel per node pixel, the texture placed by its matrix
@@ -258,7 +264,8 @@ export function uvsOf(positions: readonly number[], paint: Paint): number[] {
   }
   // the gradient's space: the shape's box as 0 to 1 (local), or the node's pixels as they are
   let [left, top, width, height] = [0, 0, 1, 1]
-  if (paint.textureSpace === 'local') {
+  if (paint.textureSpace === 'local' && box) [left, top, width, height] = box
+  else if (paint.textureSpace === 'local') {
     const [xs, ys] = [[] as number[], [] as number[]]
     for (let i = 0; i < positions.length; i += 2)
       (xs.push(positions[i]!), ys.push(positions[i + 1]!))

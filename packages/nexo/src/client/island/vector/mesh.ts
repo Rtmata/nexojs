@@ -2,7 +2,7 @@ import { uvsOf, type Paint } from '../fills'
 import type { Color, Drawn, Graphics } from '../graphics'
 import { fillTriangles } from './fill'
 import { flatten, type Command, type Contour } from './path'
-import { strokeTriangles } from './stroke'
+import { strokeTriangles, type StrokeStyle } from './stroke'
 
 /** One fill's or stroke's triangles, in the node's own pixels; where each point reads its paint, if it has one. */
 export interface Mesh {
@@ -42,18 +42,51 @@ export function meshesOf(g: Graphics, scale: number): Mesh[] {
   return fresh
 }
 
+/**
+ * A fill's or a stroke's triangles, and where they read their paint. A
+ * stroke is as Pixi v8.23 draws one: its width taken without its sign
+ * (Pixi's line builder puts a negative half-width on the other side of
+ * the path, the same band), and a `local` gradient spans the path's box
+ * grown by the width on every side, sign included, so a negative width
+ * shrinks it and, past half the shape, turns the gradient around.
+ */
 function meshOf(drawn: Drawn, tolerance: number): Mesh {
   const contours = flatten(drawn.path, tolerance)
   const shape =
     drawn.kind === 'stroke'
       ? (c: Contour) =>
-          strokeTriangles(c.points, c.closed, drawn.style, tolerance)
+          strokeTriangles(c.points, c.closed, banded(drawn.style), tolerance)
       : (c: Contour) =>
           fillTriangles(c.points, holesIn(c, holesOf(drawn, tolerance)))
   const positions = contours.flatMap(shape)
   const { color, paint } = drawn
-  const uvs = paint === null ? null : uvsOf(positions, paint)
+  let uvs: number[] | null = null
+  if (paint && drawn.kind === 'stroke') {
+    const [left, top, width, height] = boxOf(contours)
+    const w = drawn.style.width
+    const grown = [left - w, top - w, width + 2 * w, height + 2 * w] as const
+    uvs = uvsOf(positions, paint, grown)
+  } else if (paint) uvs = uvsOf(positions, paint)
   return { color, paint, positions, uvs }
+}
+
+/** The style with its width's sign dropped: the band it covers either way. */
+const banded = (style: StrokeStyle): StrokeStyle => ({
+  ...style,
+  width: Math.abs(style.width),
+})
+
+/** The box around every point of the contours, `[left, top, width, height]`. */
+function boxOf(contours: readonly Contour[]): [number, number, number, number] {
+  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity]
+  for (const { points } of contours)
+    for (let i = 0; i < points.length; i += 2) {
+      left = Math.min(left, points[i]!)
+      right = Math.max(right, points[i]!)
+      top = Math.min(top, points[i + 1]!)
+      bottom = Math.max(bottom, points[i + 1]!)
+    }
+  return [left, top, right - left, bottom - top]
 }
 
 function holesOf(
