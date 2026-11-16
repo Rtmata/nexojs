@@ -56,6 +56,30 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
+    test('a linear gradient runs across its shape, painted once for every draw and root', async () => {
+      const { paintings, left, middle, right } = await play(page, 'linearFill')
+      expect(paintings).toBe(1)
+      expect(left[0]).toBeGreaterThan(240)
+      expect(left[2]).toBeLessThan(15)
+      expect(right[0]).toBeLessThan(15)
+      expect(right[2]).toBeGreaterThan(240)
+      expect(Math.abs(middle[0] - middle[2])).toBeLessThan(20) // halfway: as much red as blue
+    })
+
+    test('a radial gradient fades from its centre to its outer circle', async () => {
+      const { centre, corner } = await play(page, 'radialFill')
+      expect(centre).toBeGreaterThan(230)
+      expect(corner).toBe(0)
+    })
+
+    test('a pattern repeats across only; a texture fill is placed by its matrix and wraps as made', async () => {
+      expect(await play(page, 'patternFill')).toEqual({
+        wraps: ['repeat', 'clamp'],
+        tiled: [255, 0, 255, 0, 255, 0],
+        placed: [255, 255, 0, 0, 255, 255, 0, 0],
+      })
+    })
+
     test('the graphics picture draws', async () => {
       expect(await play(page, 'picture')).toBe(true)
       const picture = process.env.GRAPHICS_PICTURE // a path, to look at the picture

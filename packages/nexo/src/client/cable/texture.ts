@@ -18,7 +18,12 @@ export type Wrap = 'clamp' | 'repeat' | 'mirror'
 
 export interface TextureOptions {
   readonly scaleMode?: ScaleMode
+  /** Past its edge, both ways: `clamp` by default. */
   readonly wrap?: Wrap
+  /** Past its left and right edges, apart from `wrap`: a texture that repeats across only. */
+  readonly wrapS?: Wrap
+  /** Past its top and bottom edges, apart from `wrap`: a texture that repeats down only. */
+  readonly wrapT?: Wrap
   /** Smaller copies made with the texture, for when it's drawn much smaller than its size: no shimmer or moiré. */
   readonly mipmaps?: boolean
   readonly signal?: AbortSignal
@@ -33,6 +38,9 @@ export interface Texture {
   readonly mipmaps: boolean
   /** How it is sampled: a batch reads `sharp` ones its own way. */
   readonly scaleMode: ScaleMode
+  /** How it is read past its left and right edges, and past its top and bottom. */
+  readonly wrapS: Wrap
+  readonly wrapT: Wrap
   /**
    * Whether it is a `topRowFirst` framebuffer's texture: upright as a
    * picture, but upside down to what reads a framebuffer's rows bottom
@@ -56,11 +64,13 @@ export function texture(
   const { gl } = gpu
   const handle = gl.createTexture()!
   upload(gl, handle, source)
-  sampling(gl, options)
-  const { mipmaps = false, scaleMode = 'linear' } = options
+  const { mipmaps = false, scaleMode = 'linear', wrap = 'clamp' } = options
+  const { wrapS = wrap, wrapT = wrap } = options
+  sampling(gl, { ...options, wrapS, wrapT })
   if (mipmaps && isSource(source)) gl.generateMipmap(gl.TEXTURE_2D)
   freeWith(gpu, options.signal, () => gl.deleteTexture(handle))
-  return { handle, mipmaps, scaleMode, topRowFirst: false, ...sizeOf(source) }
+  const reading = { mipmaps, scaleMode, wrapS, wrapT }
+  return { handle, ...reading, topRowFirst: false, ...sizeOf(source) }
 }
 
 /** The pixels, or room for `width × height` of them when there are none yet. */
@@ -84,14 +94,16 @@ const WRAPS = {
   mirror: 'MIRRORED_REPEAT',
 } as const
 
-function sampling(gl: WebGL2RenderingContext, options: TextureOptions): void {
+function sampling(
+  gl: WebGL2RenderingContext,
+  options: TextureOptions & { readonly wrapS: Wrap; readonly wrapT: Wrap },
+): void {
   const mode = options.scaleMode ?? 'linear'
-  const wrap = gl[WRAPS[options.wrap ?? 'clamp']]
   const minify = options.mipmaps ? MIPMAPPED[mode] : MODES[mode]
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl[minify])
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl[MODES[mode]])
-  for (const name of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
-    gl.texParameteri(gl.TEXTURE_2D, name, wrap)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl[WRAPS[options.wrapS]])
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl[WRAPS[options.wrapT]])
 }
 
 /** Shrinking with mipmaps blends between sizes; up close `scaleMode` still decides (nearest keeps pixel art hard). */

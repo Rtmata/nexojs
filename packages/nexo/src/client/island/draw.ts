@@ -17,6 +17,7 @@ import { drawBitmapText, drawText } from './text-draw'
 import { drawParticles } from './particles-draw'
 import { local, moved, scaleOf, times, type Matrix } from './matrix'
 import type { Graphics } from './graphics'
+import { gradientPicture } from './fills'
 import type { BlendMode, Mask, Node } from './nodes'
 import { meshesOf } from './vector/mesh'
 import { cornersOf, piecesOf, type Leaf } from './shapes'
@@ -293,7 +294,7 @@ function drawLeaf(
   }
 }
 
-/** Each fill and stroke as triangles in the node's colour, moved to the surface. */
+/** Each fill and stroke as triangles in its colour, over its paint's picture if it has one, moved to the surface. */
 function drawGraphics(
   view: Drawing,
   node: Graphics,
@@ -301,10 +302,31 @@ function drawGraphics(
   alpha: number,
 ): void {
   if (alpha <= 0) return
-  for (const { positions, color } of meshesOf(node, scaleOf(world))) {
+  const meshes = meshesOf(node, scaleOf(world))
+  for (const { positions, color, paint, uvs } of meshes) {
     const tint = color.map((c) => c * alpha) as [number, number, number, number]
-    view.backend.addTriangles(batchFor(view, 'plain'), null, {
+    let picture: unknown = null
+    if (paint?.kind === 'linearGradient' || paint?.kind === 'radialGradient') {
+      // painted once per renderer, by the gradient itself: frozen, it can't go stale; freed with the renderer
+      picture = view.made.get(paint)
+      if (!picture) {
+        const wrap = paint.kind === 'linearGradient' ? paint.wrapMode : 'clamp'
+        const options = {
+          scaleMode: 'linear',
+          wrap,
+          signal: view.signal,
+        } as const
+        picture = view.backend.texture(
+          view.gpu,
+          gradientPicture(paint),
+          options,
+        )
+        view.made.set(paint, picture)
+      }
+    } else if (paint) picture = paint.texture
+    view.backend.addTriangles(batchFor(view, 'plain'), picture, {
       positions: moved(positions, world),
+      ...(uvs && { uvs }),
       tint,
     })
   }

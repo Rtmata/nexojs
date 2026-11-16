@@ -11,7 +11,7 @@ import {
 /**
  * Makes now what drawing `node` would make the first time, so that draw
  * doesn't stall the frame it lands in: text textures, bitmap fonts'
- * atlases, graphics' triangles, the batches and their shaders. It walks
+ * atlases, graphics' triangles and gradients, the batches and their shaders. It walks
  * as a draw does, every layer too, but sees all as a filter measuring
  * itself does: nothing is culled (what is off the screen now may come
  * in next) and nothing is drawn. It takes as long as it takes: call it

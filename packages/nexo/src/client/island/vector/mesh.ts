@@ -1,12 +1,15 @@
+import { uvsOf, type Paint } from '../fills'
 import type { Color, Drawn, Graphics } from '../graphics'
 import { fillTriangles } from './fill'
 import { flatten, type Command, type Contour } from './path'
 import { strokeTriangles } from './stroke'
 
-/** One colour's triangles, in the node's own pixels. */
+/** One fill's or stroke's triangles, in the node's own pixels; where each point reads its paint, if it has one. */
 export interface Mesh {
   readonly positions: number[]
   readonly color: Color
+  readonly paint: Paint | null
+  readonly uvs: number[] | null
 }
 
 /** The furthest a curve's segments stray from it on screen, in surface pixels. */
@@ -47,7 +50,10 @@ function meshOf(drawn: Drawn, tolerance: number): Mesh {
           strokeTriangles(c.points, c.closed, drawn.style, tolerance)
       : (c: Contour) =>
           fillTriangles(c.points, holesIn(c, holesOf(drawn, tolerance)))
-  return { color: drawn.color, positions: contours.flatMap(shape) }
+  const positions = contours.flatMap(shape)
+  const { color, paint } = drawn
+  const uvs = paint === null ? null : uvsOf(positions, paint)
+  return { color, paint, positions, uvs }
 }
 
 function holesOf(

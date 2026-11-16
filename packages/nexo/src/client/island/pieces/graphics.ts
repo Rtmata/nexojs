@@ -1,4 +1,4 @@
-/** The `graphics` piece: shapes as plain data, filled and stroked. */
+/** The `graphics` piece: shapes as plain data, filled and stroked with colours, gradients, patterns and textures. */
 export {
   arc,
   bezierTo,
@@ -18,4 +18,17 @@ export {
   stroke,
 } from '../graphics'
 export type { Color, Drawn, Graphics } from '../graphics'
+export { linearGradient, pattern, radialGradient } from '../fills'
+export type {
+  ColorStop,
+  FillStyle,
+  LinearGradient,
+  Paint,
+  Pattern,
+  PatternTexture,
+  RadialGradient,
+  Repetition,
+  TextureFill,
+  TextureSpace,
+} from '../fills'
 export type { Cap, Join, StrokeStyle } from '../vector/stroke'

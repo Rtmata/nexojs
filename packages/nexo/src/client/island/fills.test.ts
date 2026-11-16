@@ -1,0 +1,168 @@
+/** Fills without a GPU: gradients and patterns as frozen values, and where each point reads them. */
+import { expect, test } from 'bun:test'
+import {
+  linearGradient,
+  pattern,
+  radialGradient,
+  uvsOf,
+  type PatternTexture,
+} from './fills'
+import { fill, graphics, rect, stroke } from './graphics'
+import { meshesOf } from './vector/mesh'
+
+const stops = [
+  { offset: 0, color: 0xff0000 },
+  { offset: 1, color: [0, 0, 1] as [number, number, number] },
+]
+
+test('a gradient is frozen to its stops and their colours: changing one throws', () => {
+  const start: [number, number] = [0, 0]
+  const sky = linearGradient({ start, end: [0, 1], colorStops: stops })
+  start[0] = 5 // the caller's array is copied
+  expect(sky.start).toEqual([0, 0])
+  expect(sky.textureSpace).toBe('local')
+  expect(sky.wrapMode).toBe('clamp')
+  expect(() => ((sky as any).wrapMode = 'repeat')).toThrow(TypeError)
+  expect(() => ((sky.start as any)[0] = 1)).toThrow(TypeError)
+  expect(() => (sky.colorStops as any).push(stops[0])).toThrow(TypeError)
+  expect(() => ((sky.colorStops[0] as any).offset = 0.5)).toThrow(TypeError)
+  expect(() => ((sky.colorStops[1]!.color as any)[0] = 1)).toThrow(TypeError)
+  const glow = radialGradient({
+    center: [0.5, 0.5],
+    innerRadius: 0,
+    outerCenter: [0.5, 0.5],
+    outerRadius: 0.5,
+    colorStops: stops,
+  })
+  expect(() => ((glow as any).outerRadius = 1)).toThrow(TypeError)
+})
+
+test('a gradient that can be no gradient says why', () => {
+  expect(() =>
+    linearGradient({ start: [1, 1], end: [1, 1], colorStops: stops }),
+  ).toThrow(
+    'island: linearGradient: start and end are both [1,1]; a gradient needs a line to run along',
+  )
+  expect(() =>
+    linearGradient({ start: [0, 0], end: [1, 0], colorStops: [] }),
+  ).toThrow('island: linearGradient: colorStops is empty; give it at least one')
+  expect(() =>
+    linearGradient({
+      start: [0, 0],
+      end: [1, 0],
+      colorStops: [{ offset: 1.5, color: 0 }],
+    }),
+  ).toThrow("island: linearGradient: a stop's offset is 1.5; it's from 0 to 1")
+  expect(() =>
+    radialGradient({
+      center: [0.9, 0.5],
+      innerRadius: 0.2,
+      outerCenter: [0.5, 0.5],
+      outerRadius: 0.5,
+      colorStops: stops,
+    }),
+  ).toThrow(
+    'island: radialGradient: the inner circle must lie inside the outer one, whose radius is above 0',
+  )
+})
+
+test("a pattern's texture must wrap as its repetition says, each axis", () => {
+  const across: PatternTexture = {
+    width: 2,
+    height: 1,
+    wrapS: 'repeat',
+    wrapT: 'clamp',
+  }
+  const stripes = pattern(across, { repetition: 'repeat-x' })
+  expect(() => ((stripes as any).repetition = 'repeat')).toThrow(TypeError)
+  expect(() => pattern(across, { repetition: 'repeat' })).toThrow(
+    "island: pattern: 'repeat' needs a texture made with wrapS: 'repeat' and wrapT: 'repeat'; this one has 'repeat' and 'clamp'",
+  )
+  expect(() => pattern(across, { repetition: 'repeat-y' })).toThrow(
+    "island: pattern: 'repeat-y' needs a texture made with wrapS: 'clamp' and wrapT: 'repeat'; this one has 'repeat' and 'clamp'",
+  )
+})
+
+/** A 20 × 10 rectangle at 10, 30, as two triangles. */
+const box = [10, 30, 30, 30, 30, 40, 10, 30, 30, 40, 10, 40]
+
+test('a linear gradient in local space runs over the shape box; in global space, over the node pixels', () => {
+  const across = { start: [0, 0], end: [1, 0], colorStops: stops } as const
+  const local = uvsOf(box, linearGradient(across))
+  expect(local.filter((_, i) => i % 2 === 0)).toEqual([0, 1, 1, 0, 1, 0])
+  expect(local.filter((_, i) => i % 2 === 1)).toEqual([
+    0.5, 0.5, 0.5, 0.5, 0.5, 0.5,
+  ])
+  const global = uvsOf(
+    box,
+    linearGradient({ ...across, end: [40, 0], textureSpace: 'global' }),
+  )
+  expect(global.slice(0, 4)).toEqual([0.25, 0.5, 0.75, 0.5])
+  const diagonal = uvsOf(
+    box,
+    linearGradient({ start: [0, 0], end: [1, 1], colorStops: stops }),
+  )
+  expect(diagonal.slice(0, 6)).toEqual([0, 0.5, 0.5, 0.5, 1, 0.5]) // halfway at the top right
+})
+
+test("a radial gradient's picture covers its outer circle's square", () => {
+  const uvs = uvsOf(
+    box,
+    radialGradient({
+      center: [0.5, 0.5],
+      innerRadius: 0,
+      outerCenter: [0.5, 0.5],
+      outerRadius: 0.25,
+      colorStops: stops,
+    }),
+  )
+  expect(uvs.slice(0, 6)).toEqual([-0.5, -0.5, 1.5, -0.5, 1.5, 1.5])
+})
+
+test('a pattern is one texture pixel per node pixel; a texture fill is placed by its matrix', () => {
+  const tile: PatternTexture = {
+    width: 10,
+    height: 5,
+    wrapS: 'repeat',
+    wrapT: 'repeat',
+  }
+  const tiled = uvsOf(box, pattern(tile, { repetition: 'repeat' }))
+  expect(tiled.slice(0, 4)).toEqual([1, 6, 3, 6])
+  const placed = uvsOf(box, {
+    kind: 'texture',
+    texture: tile,
+    matrix: [2, 0, 0, 2, 10, 30], // twice its size, its corner on the box's
+  })
+  expect(placed.slice(0, 6)).toEqual([0, 0, 1, 0, 1, 1])
+})
+
+test('fill and stroke keep a gradient as it is over white, a texture fill copied, a colour with no paint', () => {
+  const sky = linearGradient({ start: [0, 0], end: [0, 1], colorStops: stops })
+  const g = graphics()
+  rect(g, 10, 30, 20, 10)
+  fill(g, sky)
+  const texture = { width: 10, height: 10 }
+  const style = { texture, color: 0x808080 }
+  rect(g, 0, 0, 10, 10)
+  fill(g, style)
+  rect(g, 0, 0, 10, 10)
+  stroke(g, { width: 2, color: sky })
+  rect(g, 0, 0, 10, 10)
+  fill(g, 0xff0000)
+  const [gradient, textured, stroked, plain] = g.drawn
+  expect([gradient!.paint, gradient!.color]).toStrictEqual([sky, [1, 1, 1, 1]])
+  expect(textured!.paint).toStrictEqual({
+    kind: 'texture',
+    texture,
+    matrix: [1, 0, 0, 1, 0, 0],
+  })
+  expect(Object.isFrozen(textured!.paint)).toBe(true)
+  expect(textured!.color[0]).toBeCloseTo(128 / 255, 6)
+  expect(stroked!.paint).toBe(sky)
+  expect(plain!.paint).toBeNull()
+  const meshes = meshesOf(g, 1)
+  expect(meshes[0]!.uvs!.filter((_, i) => i % 2 === 1).sort()).toEqual([
+    0.5, 0.5, 0.5, 0.5, 0.5, 0.5,
+  ])
+  expect(meshes[3]!.uvs).toBeNull()
+})

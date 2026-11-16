@@ -11,10 +11,13 @@ import {
   fill,
   graphics,
   group,
+  linearGradient,
   lineTo,
   moveTo,
+  pattern,
   poly,
   quadraticTo,
+  radialGradient,
   rect,
   renderer,
   roundRect,
@@ -96,6 +99,90 @@ const red = [1, 0, 0, 1] as const
     add(stage, g, life)
     draw(view, stage)
     return { top: pixel(gpu.gl, 10, 10), calls }
+  },
+  /** A rectangle filled red to blue, drawn twice and in two roots: the gradient is painted once. */
+  linearFill() {
+    const { gpu } = start()
+    let paintings = 0
+    const backend = {
+      ...cable,
+      texture: (...args: Parameters<typeof cable.texture>) => (
+        paintings++,
+        cable.texture(...args)
+      ),
+    }
+    const view = renderer(gpu, { ...life, backend })
+    const across = linearGradient({
+      start: [0, 0],
+      end: [1, 0],
+      colorStops: [
+        { offset: 0, color: [1, 0, 0] },
+        { offset: 1, color: [0, 0, 1] },
+      ],
+    })
+    const [a, b] = [graphics(), graphics()]
+    rect(a, 0, 0, 20, 10)
+    fill(a, across)
+    rect(b, 0, 10, 20, 10)
+    fill(b, across)
+    draw(view, a)
+    draw(view, b)
+    draw(view, a)
+    const at = (x: number, y: number) => pixel(gpu.gl, x, y)
+    return {
+      paintings,
+      left: at(0, 5),
+      middle: at(10, 15),
+      right: at(19, 15),
+    }
+  },
+  /** A white centre fading to black at the outer circle, over a whole square. */
+  radialFill() {
+    const { gpu, view } = start()
+    const g = graphics()
+    rect(g, 0, 0, 20, 20)
+    fill(
+      g,
+      radialGradient({
+        center: [0.5, 0.5],
+        innerRadius: 0,
+        outerCenter: [0.5, 0.5],
+        outerRadius: 0.5,
+        colorStops: [
+          { offset: 0, color: [1, 1, 1] },
+          { offset: 1, color: [0, 0, 0] },
+        ],
+      }),
+    )
+    draw(view, g)
+    return { centre: pixel(gpu.gl, 10, 10)[0], corner: pixel(gpu.gl, 0, 0)[0] }
+  },
+  /**
+   * A 2 × 1 red-then-blue texture that repeats across only: as a pattern
+   * over a 6 × 4 rectangle, and as a texture fill twice its size.
+   */
+  patternFill() {
+    const { gpu, view } = start()
+    const pixels = new Uint8ClampedArray([255, 0, 0, 255, 0, 0, 255, 255])
+    const stripes = texture(gpu, new ImageData(pixels, 2, 1), {
+      scaleMode: 'nearest',
+      wrapS: 'repeat',
+    })
+    const tiled = graphics()
+    rect(tiled, 0, 0, 6, 4)
+    fill(tiled, pattern(stripes, { repetition: 'repeat-x' }))
+    const placed = graphics()
+    rect(placed, 0, 10, 8, 2)
+    fill(placed, { texture: stripes, matrix: [2, 0, 0, 2, 0, 10] })
+    draw(view, tiled)
+    draw(view, placed)
+    const reds = (y: number, n: number) =>
+      Array.from({ length: n }, (_, x) => pixel(gpu.gl, x, y)[0])
+    return {
+      wraps: [stripes.wrapS, stripes.wrapT],
+      tiled: reds(2, 6),
+      placed: reds(11, 8),
+    }
   },
   /** For the eye: shapes, a donut, the three joins and caps, curves; antialias on. */
   picture() {

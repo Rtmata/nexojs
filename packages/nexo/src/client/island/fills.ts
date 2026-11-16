@@ -1,0 +1,287 @@
+import type { ColorSource, TextureLike } from '../line/nodes'
+import { apply, IDENTITY, inverse, type Matrix } from './matrix'
+import { canvasColor, context2d } from './text'
+
+/** One colour of a gradient, and where it is along it: 0 at the start, 1 at the end. */
+export interface ColorStop {
+  readonly offset: number
+  readonly color: ColorSource
+}
+
+/**
+ * Where a gradient's points are: `local`, 0 to 1 over the box of the
+ * shape it fills (`[0, 0]` its top left, `[1, 1]` its bottom right);
+ * `global`, in the graphics node's own pixels.
+ */
+export type TextureSpace = 'local' | 'global'
+
+/** A gradient along a line, as plain data that can't change: make it once, fill with it every frame. */
+export interface LinearGradient {
+  readonly kind: 'linearGradient'
+  readonly start: readonly [number, number]
+  readonly end: readonly [number, number]
+  readonly colorStops: readonly ColorStop[]
+  readonly textureSpace: TextureSpace
+  /** Past its start and end: `clamp` keeps the end colours, `repeat` starts again, `mirror` goes back. */
+  readonly wrapMode: 'clamp' | 'repeat' | 'mirror'
+}
+
+/** A gradient from an inner circle out to an outer one (Canvas 2D's), as plain data that can't change. */
+export interface RadialGradient {
+  readonly kind: 'radialGradient'
+  readonly center: readonly [number, number]
+  readonly innerRadius: number
+  readonly outerCenter: readonly [number, number]
+  readonly outerRadius: number
+  readonly colorStops: readonly ColorStop[]
+  readonly textureSpace: TextureSpace
+}
+
+/**
+ * How a pattern repeats: both ways, across only, down only, or not at all
+ * (the texture's edge pixels then stretch past it, as a texture that
+ * doesn't wrap is read).
+ */
+export type Repetition = 'repeat' | 'repeat-x' | 'repeat-y' | 'no-repeat'
+
+/** What a pattern's texture must say: how it was made to wrap, across (`wrapS`) and down (`wrapT`), as cable's textures say. */
+export interface PatternTexture extends TextureLike {
+  readonly wrapS: string
+  readonly wrapT: string
+}
+
+/** A texture repeated over a shape, one texture pixel per node pixel, as plain data that can't change. */
+export interface Pattern {
+  readonly kind: 'pattern'
+  readonly texture: PatternTexture
+  readonly repetition: Repetition
+}
+
+/**
+ * A texture over a shape, one texture pixel per node pixel, placed by
+ * `matrix` (`[a, b, c, d, tx, ty]`, as a node's own: from the texture's
+ * pixels to the node's), and multiplied by `color` (white by default).
+ * Past its edges it is read as it was made to wrap.
+ */
+export interface TextureFill {
+  readonly texture: TextureLike
+  readonly matrix?: Matrix
+  readonly color?: ColorSource
+}
+
+/** What `fill` and `stroke` paint with: a colour, a gradient, a pattern, or a texture. */
+export type FillStyle =
+  ColorSource | LinearGradient | RadialGradient | Pattern | TextureFill
+
+/** What a fill or stroke keeps of a style that isn't a colour alone: a gradient, a pattern, or a texture and its placing. */
+export type Paint =
+  | LinearGradient
+  | RadialGradient
+  | Pattern
+  | {
+      readonly kind: 'texture'
+      readonly texture: TextureLike
+      readonly matrix: Matrix
+    }
+
+/**
+ * A gradient along the line from `start` to `end`, for `fill` and
+ * `stroke`. Frozen: changing it throws, so a renderer can keep the
+ * picture it paints of it. Make it once and reuse it: each new one is a
+ * picture a renderer keeps until it ends.
+ *
+ *   const sky = linearGradient({ start: [0, 0], end: [0, 1], colorStops: [{ offset: 0, color: 'navy' }, { offset: 1, color: 'orange' }] })
+ *   rect(g, 0, 0, 800, 300); fill(g, sky)
+ */
+export function linearGradient(options: {
+  readonly start: readonly [number, number]
+  readonly end: readonly [number, number]
+  readonly colorStops: readonly ColorStop[]
+  readonly textureSpace?: TextureSpace
+  readonly wrapMode?: 'clamp' | 'repeat' | 'mirror'
+}): LinearGradient {
+  const { start, end } = options
+  if (start[0] === end[0] && start[1] === end[1])
+    throw new Error(
+      `island: linearGradient: start and end are both [${start}]; a gradient needs a line to run along`,
+    )
+  return Object.freeze({
+    kind: 'linearGradient',
+    start: Object.freeze([start[0], start[1]] as const),
+    end: Object.freeze([end[0], end[1]] as const),
+    colorStops: frozenStops(options.colorStops, 'linearGradient'),
+    textureSpace: options.textureSpace ?? 'local',
+    wrapMode: options.wrapMode ?? 'clamp',
+  })
+}
+
+/**
+ * A gradient from the circle at `center` out to the one at
+ * `outerCenter`, for `fill` and `stroke`; the inner circle lies inside
+ * the outer one. Frozen, as `linearGradient`'s.
+ *
+ *   const glow = radialGradient({ center: [0.5, 0.5], innerRadius: 0, outerCenter: [0.5, 0.5], outerRadius: 0.5, colorStops })
+ */
+export function radialGradient(options: {
+  readonly center: readonly [number, number]
+  readonly innerRadius: number
+  readonly outerCenter: readonly [number, number]
+  readonly outerRadius: number
+  readonly colorStops: readonly ColorStop[]
+  readonly textureSpace?: TextureSpace
+}): RadialGradient {
+  const { center, innerRadius, outerCenter, outerRadius } = options
+  const apart = Math.hypot(
+    center[0] - outerCenter[0],
+    center[1] - outerCenter[1],
+  )
+  if (
+    !(outerRadius > 0) ||
+    innerRadius < 0 ||
+    apart + innerRadius > outerRadius
+  )
+    throw new Error(
+      'island: radialGradient: the inner circle must lie inside the outer one, whose radius is above 0',
+    )
+  return Object.freeze({
+    kind: 'radialGradient',
+    center: Object.freeze([center[0], center[1]] as const),
+    innerRadius,
+    outerCenter: Object.freeze([outerCenter[0], outerCenter[1]] as const),
+    outerRadius,
+    colorStops: frozenStops(options.colorStops, 'radialGradient'),
+    textureSpace: options.textureSpace ?? 'local',
+  })
+}
+
+/** Each axis's wrap a repetition needs, across then down. */
+const WRAPS: Record<Repetition, readonly [string, string]> = {
+  repeat: ['repeat', 'repeat'],
+  'repeat-x': ['repeat', 'clamp'],
+  'repeat-y': ['clamp', 'repeat'],
+  'no-repeat': ['clamp', 'clamp'],
+}
+
+/**
+ * A texture repeated over a shape, for `fill` and `stroke`. The texture
+ * must have been made to wrap as `repetition` says (with cable: `wrapS`
+ * across, `wrapT` down): island reads a texture as it was made, and
+ * says so when the two differ. Frozen, as a gradient.
+ *
+ *   const stripes = cable.texture(gpu, image, { wrapS: 'repeat' })
+ *   roundRect(g, 0, 0, 120, 12, 6); fill(g, pattern(stripes, { repetition: 'repeat-x' }))
+ */
+export function pattern(
+  texture: PatternTexture,
+  options: { readonly repetition: Repetition },
+): Pattern {
+  const { repetition } = options
+  const [s, t] = WRAPS[repetition]
+  if (texture.wrapS !== s || texture.wrapT !== t)
+    throw new Error(
+      `island: pattern: '${repetition}' needs a texture made with wrapS: '${s}' and wrapT: '${t}'; this one has '${texture.wrapS}' and '${texture.wrapT}'`,
+    )
+  return Object.freeze({ kind: 'pattern', texture, repetition })
+}
+
+/** The stops copied and frozen, each offset checked: a gradient can't change after it's made. */
+function frozenStops(
+  stops: readonly ColorStop[],
+  name: string,
+): readonly ColorStop[] {
+  if (stops.length === 0)
+    throw new Error(
+      `island: ${name}: colorStops is empty; give it at least one`,
+    )
+  return Object.freeze(
+    stops.map(({ offset, color }) => {
+      if (!(offset >= 0 && offset <= 1))
+        throw new RangeError(
+          `island: ${name}: a stop's offset is ${offset}; it's from 0 to 1`,
+        )
+      const kept = Array.isArray(color) ? Object.freeze([...color]) : color
+      return Object.freeze({ offset, color: kept as ColorSource })
+    }),
+  )
+}
+
+/** A gradient's picture: 256 pixels along a linear one, 256 × 256 over a radial one's outer circle's square. */
+export const GRADIENT_SIZE = 256
+
+/** A gradient painted on a small canvas, in a worker too (as text is): the picture its fills read. */
+export function gradientPicture(
+  gradient: LinearGradient | RadialGradient,
+): OffscreenCanvas | HTMLCanvasElement {
+  const side = GRADIENT_SIZE
+  const linear = gradient.kind === 'linearGradient'
+  const ctx = context2d(side, linear ? 1 : side)
+  let painted: CanvasGradient
+  if (linear) painted = ctx.createLinearGradient(0, 0, side, 0)
+  else {
+    // the outer circle's square, from the gradient's space onto the canvas
+    const { center, innerRadius, outerCenter, outerRadius } = gradient
+    const scale = side / (2 * outerRadius)
+    const at = (x: number, origin: number) => (x - origin + outerRadius) * scale
+    painted = ctx.createRadialGradient(
+      at(center[0], outerCenter[0]),
+      at(center[1], outerCenter[1]),
+      innerRadius * scale,
+      side / 2,
+      side / 2,
+      outerRadius * scale,
+    )
+  }
+  for (const { offset, color } of gradient.colorStops)
+    painted.addColorStop(offset, canvasColor(color))
+  ctx.fillStyle = painted
+  ctx.fillRect(0, 0, side, linear ? 1 : side)
+  return ctx.canvas
+}
+
+/**
+ * Where each point of a shape's triangles (`[x0, y0, …]` in the node's
+ * pixels) reads its paint's picture, 0 to 1. A linear gradient's picture
+ * is one row along it; a radial one's covers its outer circle's square.
+ */
+export function uvsOf(positions: readonly number[], paint: Paint): number[] {
+  const uvs = new Array<number>(positions.length)
+  if (paint.kind === 'pattern' || paint.kind === 'texture') {
+    // one texture pixel per node pixel, the texture placed by its matrix
+    const back = paint.kind === 'texture' ? inverse(paint.matrix) : IDENTITY
+    const { width, height } = paint.texture
+    for (let i = 0; i < positions.length; i += 2) {
+      const [x, y] = apply(back, positions[i]!, positions[i + 1]!)
+      uvs[i] = x / width
+      uvs[i + 1] = y / height
+    }
+    return uvs
+  }
+  // the gradient's space: the shape's box as 0 to 1 (local), or the node's pixels as they are
+  let [left, top, width, height] = [0, 0, 1, 1]
+  if (paint.textureSpace === 'local') {
+    const [xs, ys] = [[] as number[], [] as number[]]
+    for (let i = 0; i < positions.length; i += 2)
+      (xs.push(positions[i]!), ys.push(positions[i + 1]!))
+    ;[left, top] = [Math.min(...xs), Math.min(...ys)]
+    width = Math.max(...xs) - left || 1 // a flat shape has no area to paint
+    height = Math.max(...ys) - top || 1
+  }
+  for (let i = 0; i < positions.length; i += 2) {
+    const x = (positions[i]! - left) / width
+    const y = (positions[i + 1]! - top) / height
+    if (paint.kind === 'linearGradient') {
+      // how far along the line from start to end, as 0 to 1; one row, read in its middle
+      const [sx, sy] = paint.start
+      const [dx, dy] = [paint.end[0] - sx, paint.end[1] - sy]
+      uvs[i] = ((x - sx) * dx + (y - sy) * dy) / (dx * dx + dy * dy)
+      uvs[i + 1] = 0.5
+    } else {
+      // where in the outer circle's square
+      const [cx, cy] = paint.outerCenter
+      const side = 2 * paint.outerRadius
+      uvs[i] = (x - cx + paint.outerRadius) / side
+      uvs[i + 1] = (y - cy + paint.outerRadius) / side
+    }
+  }
+  return uvs
+}

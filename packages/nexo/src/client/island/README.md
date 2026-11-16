@@ -108,7 +108,7 @@ const png = await canvas.convertToBlob({ type: 'image/png' })
 
 ### Preparing a scene
 
-`prepare(view, node)` makes now what the first draw of `node` would make: text textures, bitmap fonts' atlases, graphics' triangles, the batches and their shaders, so that draw doesn't stall its frame. It walks as a draw does, every layer included, and draws nothing; nothing is culled, since what is off the screen now may come in next. It runs to the end in one call: use it on a loading screen.
+`prepare(view, node)` makes now what the first draw of `node` would make: text textures, bitmap fonts' atlases, graphics' triangles and gradients, the batches and their shaders, so that draw doesn't stall its frame. It walks as a draw does, every layer included, and draws nothing; nothing is culled, since what is off the screen now may come in next. It runs to the end in one call: use it on a loading screen.
 
 ```ts
 prepare(view, levelTwo) // on the loading screen
@@ -166,6 +166,25 @@ Beside line's fields, every island node has `skewX` and `skewY`, in radians, 0 b
 
 - Path: `moveTo`, `lineTo`, `quadraticTo`, `bezierTo`, `arc`, `closePath`. Shapes, each its own closed run: `rect`, `roundRect`, `circle`, `ellipse`, `poly`. The words are Canvas 2D's.
 - `fill(g, color)` and `stroke(g, { width, color, join, cap })` take the path written since the last one. `cut(g)` takes it out of the last fill: a hole. `erase(g)` empties the node.
+- Besides a colour, `fill` and a stroke's `color` take a gradient, a pattern or a texture:
+  - `linearGradient({ start, end, colorStops, textureSpace, wrapMode })` runs from `start` to `end`; `radialGradient({ center, innerRadius, outerCenter, outerRadius, colorStops, textureSpace })` from an inner circle out to an outer one that holds it. `colorStops` are `{ offset, color }`, offsets from 0 to 1. `textureSpace` is `local` by default (0 to 1 over the box of the shape filled: `[0, 0]` its top left, `[1, 1]` its bottom right) or `global` (the node's own pixels). `wrapMode` says what lies past a linear one's ends: `clamp` (the end colours, by default), `repeat` or `mirror`.
+  - `pattern(texture, { repetition })` repeats a texture, one texture pixel per node pixel: `repeat`, `repeat-x`, `repeat-y` or `no-repeat`. The texture must have been made to wrap so (cable's `wrapS` across, `wrapT` down); `pattern` throws, naming both, when they differ. Without repeating, a texture's edge pixels stretch past it.
+  - `{ texture, matrix, color }` lays a texture over the shape, one texture pixel per node pixel, placed by `matrix` (`[a, b, c, d, tx, ty]`, from the texture's pixels to the node's) and multiplied by `color`.
+  - Gradients and patterns are frozen: changing one throws. A renderer paints each gradient once, on a small canvas (a worker too), and keeps that picture until the renderer ends: make a gradient once and reuse it, rather than a new one every frame.
+
+```ts
+const health = linearGradient({
+  start: [0, 0],
+  end: [1, 0],
+  colorStops: [
+    { offset: 0, color: 'red' },
+    { offset: 1, color: 'lime' },
+  ],
+})
+roundRect(bar, 0, 0, 120, 12, 6)
+fill(bar, health)
+```
+
 - Colours are line's `ColorSource`, as everywhere in island: `0xRRGGBB`, a CSS colour (`'tomato'`, `'rgb(255 99 71 / 50%)'`) or `[r, g, b, a?]` from 0 to 1, not premultiplied (half-transparent red is `[1, 0, 0, 0.5]`); island premultiplies it. Smooth edges come from cable's `antialias: true`.
 - Triangles are made again only when the node changed, or when its scale on screen moves to another power of two (curves are flattened by their size on screen).
 
@@ -338,7 +357,7 @@ Scenes draw on an `OffscreenCanvas` in a worker as on the page: sprites from lin
 
 ## Coming from Pixi and Unity
 
-- **Pixi, names:** `anchor` is `Sprite.anchor` (0 to 1), `originX`/`originY` is `origin` and `skewX`/`skewY` is `skew`, with the same matrix; there is no `pivot`. `text`'s style has `TextStyle`'s names, a particle `Particle`'s fields, and the particle container is drawn as `ParticleContainer`, with the same `dynamicProperties`. `container.update()` is a function, `updateParticles(container)`. `generateTexture` is `renderer.generateTexture`, its picture top row first as Pixi's render textures; `extract.pixels` is cable's `readPixels`, and `image`, `base64`, `canvas` and `download` are the platform's (the example above). `roundPixels`, `mapPosition` (`mapPositionToPoint`), `toLocal` (with `from`) and `toGlobal` work as Pixi's; `boundsOf` and `localBoundsOf` are `getBounds` and `getLocalBounds`, as functions. `cullable`, `cullableChildren` and `cullArea` are Pixi's, applied by `draw` itself: there is no `Culler` and no `culled`. `cacheAsTexture` is Pixi's method as a field and `updateCacheTexture(node)` its method as a function; there is no `isCachedAsTexture` (`node.cacheAsTexture !== null` says it). `splitText` and `splitBitmapText` are `SplitText.from` and `SplitBitmapText`, as functions that give the parts, with no `autoSplit`: split again when the text changes. `prepare` is `renderer.prepare.upload`, in one call that runs to the end: no queue and no uploads per frame. `DOMContainer` is `domPlacementOf`, a query: the element is placed by you, with what it gives. A `RenderLayer` is the `layer` field and `draw`'s `layer` option: the layer is drawn where that call is, not at a place in the tree; there is no `attach`, and `zIndex` orders it, with no `sortableChildren` or `sortFunction`. There is no `boundsArea` (`filterArea` already sets the box filters use, and `cullArea` the one culling tests), no `measurable` (a hidden node inside already doesn't count) and no `getGlobalPosition` (`toGlobal(node, [0, 0], { root })`); groups and particles are hit only through a `hitArea`, as Pixi's containers.
+- **Pixi, names:** `anchor` is `Sprite.anchor` (0 to 1), `originX`/`originY` is `origin` and `skewX`/`skewY` is `skew`, with the same matrix; there is no `pivot`. `text`'s style has `TextStyle`'s names, a particle `Particle`'s fields, and the particle container is drawn as `ParticleContainer`, with the same `dynamicProperties`. `container.update()` is a function, `updateParticles(container)`. `generateTexture` is `renderer.generateTexture`, its picture top row first as Pixi's render textures; `extract.pixels` is cable's `readPixels`, and `image`, `base64`, `canvas` and `download` are the platform's (the example above). `roundPixels`, `mapPosition` (`mapPositionToPoint`), `toLocal` (with `from`) and `toGlobal` work as Pixi's; `boundsOf` and `localBoundsOf` are `getBounds` and `getLocalBounds`, as functions. `cullable`, `cullableChildren` and `cullArea` are Pixi's, applied by `draw` itself: there is no `Culler` and no `culled`. `cacheAsTexture` is Pixi's method as a field and `updateCacheTexture(node)` its method as a function; there is no `isCachedAsTexture` (`node.cacheAsTexture !== null` says it). `splitText` and `splitBitmapText` are `SplitText.from` and `SplitBitmapText`, as functions that give the parts, with no `autoSplit`: split again when the text changes. `FillGradient` is `linearGradient` and `radialGradient`, one function each, frozen; `FillPattern` is `pattern`, which checks the texture's wrap instead of setting it; a texture fill is `fill(g, { texture, matrix, color })` as Pixi's, a texture pixel per node pixel. `prepare` is `renderer.prepare.upload`, in one call that runs to the end: no queue and no uploads per frame. `DOMContainer` is `domPlacementOf`, a query: the element is placed by you, with what it gives. A `RenderLayer` is the `layer` field and `draw`'s `layer` option: the layer is drawn where that call is, not at a place in the tree; there is no `attach`, and `zIndex` orders it, with no `sortableChildren` or `sortFunction`. There is no `boundsArea` (`filterArea` already sets the box filters use, and `cullArea` the one culling tests), no `measurable` (a hidden node inside already doesn't count) and no `getGlobalPosition` (`toGlobal(node, [0, 0], { root })`); groups and particles are hit only through a `hitArea`, as Pixi's containers.
 - **Pixi, defaults:** a filter's `blendMode`, `resolution` and `antialias` default to `inherit` (Pixi: `normal`, 1 and `off`).
 - **Pixi, blend modes:** Pixi mixes premultiplied colours, and its `linear-light`, `vivid-light` (dividing by 0) and saturation modes differ from the W3C formulas used here.
 - **Pixi, masks:** grey masks: `channel: 'luminance'` (or `'red'`, as Pixi). A soft mask's `red` channel is read premultiplied, so a see-through mask is less soft than in Pixi. A particle with no alpha covers nothing, not even a mask's stencil.

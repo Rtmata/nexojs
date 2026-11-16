@@ -19,6 +19,8 @@ export interface GeneratedTexture {
     readonly height: number
     readonly mipmaps: boolean
     readonly scaleMode: 'nearest' | 'linear' | 'sharp'
+    readonly wrapS: 'clamp' | 'repeat' | 'mirror'
+    readonly wrapT: 'clamp' | 'repeat' | 'mirror'
     readonly topRowFirst: boolean
   }
   readonly multisampled: WebGLFramebuffer | null

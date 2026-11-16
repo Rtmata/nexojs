@@ -1,5 +1,6 @@
 import { premultiplied } from '../color/css'
-import type { ColorSource } from '../line/nodes'
+import type { FillStyle, Paint } from './fills'
+import { IDENTITY } from './matrix'
 import { COMMON, type Common } from './nodes'
 import type { Command } from './vector/path'
 import type { StrokeStyle } from './vector/stroke'
@@ -7,18 +8,25 @@ import type { StrokeStyle } from './vector/stroke'
 /** A colour as `fill` and `stroke` keep it: four numbers from 0 to 1, premultiplied as the backend draws it (half-transparent red is `[0.5, 0, 0, 0.5]`). */
 export type Color = readonly [number, number, number, number]
 
-/** What a graphics node has drawn so far: fills (with their holes) and strokes, each with its path. */
+/**
+ * What a graphics node has drawn so far: fills (with their holes) and
+ * strokes, each with its path, its colour, and what it paints besides
+ * (`paint`: a gradient, a pattern or a texture, multiplied by `color`;
+ * `null` for the colour alone).
+ */
 export type Drawn =
   | {
       readonly kind: 'fill'
       readonly path: Command[]
       readonly color: Color
+      readonly paint: Paint | null
       readonly holes: Command[][]
     }
   | {
       readonly kind: 'stroke'
       readonly path: Command[]
       readonly color: Color
+      readonly paint: Paint | null
       readonly style: StrokeStyle
     }
 
@@ -190,32 +198,48 @@ export function roundRect(
 }
 
 /**
- * Fills the path written since the last fill or stroke in `color`, any
- * `ColorSource` (kept premultiplied), and starts a new one.
+ * Fills the path written since the last fill or stroke, and starts a new
+ * one. It fills with any `ColorSource` (kept premultiplied), a
+ * `linearGradient` or `radialGradient`, a `pattern`, or `{ texture,
+ * matrix?, color? }`.
  *
  *   fill(g, 'tomato')
  *   fill(g, [1, 0, 0, 0.5]) // half-transparent red
+ *   fill(g, sky) // a gradient
  */
-export function fill(g: Graphics, color: ColorSource): void {
-  const kept = premultiplied(color, 'island')
+export function fill(g: Graphics, style: FillStyle): void {
+  const kept = keptStyle(style)
   const path = taken(g, 'fill')
-  g.drawn.push({ kind: 'fill', path, color: kept, holes: [] })
+  g.drawn.push({ kind: 'fill', path, ...kept, holes: [] })
 }
 
 /**
- * Strokes the path written since the last fill or stroke in `color`, any
- * `ColorSource` (kept premultiplied), and starts a new one.
+ * Strokes the path written since the last fill or stroke, and starts a
+ * new one. Its `color` is anything `fill` takes.
  *
  *   stroke(g, { width: 4, color: 0xffffff, cap: 'round' })
  */
 export function stroke(
   g: Graphics,
-  style: StrokeStyle & { readonly color: ColorSource },
+  style: StrokeStyle & { readonly color: FillStyle },
 ): void {
   const { color, ...line } = style
-  const kept = premultiplied(color, 'island')
+  const kept = keptStyle(color)
   const path = taken(g, 'stroke')
-  g.drawn.push({ kind: 'stroke', path, color: kept, style: line })
+  g.drawn.push({ kind: 'stroke', path, ...kept, style: line })
+}
+
+/** A colour premultiplied; a gradient or pattern as it is (frozen), over white; a texture fill copied, so a later change to it doesn't reach the shape. */
+function keptStyle(style: FillStyle): { color: Color; paint: Paint | null } {
+  const white = [1, 1, 1, 1] as const
+  if (typeof style === 'object' && 'kind' in style)
+    return { color: white, paint: style }
+  if (typeof style !== 'object' || !('texture' in style))
+    return { color: premultiplied(style, 'island'), paint: null }
+  const { texture, matrix = IDENTITY, color } = style
+  const placed = Object.freeze({ kind: 'texture' as const, texture, matrix })
+  const tint = color === undefined ? white : premultiplied(color, 'island')
+  return { color: tint, paint: placed }
 }
 
 /** Takes the path written since the last fill, stroke or cut out of the last fill: a hole. */

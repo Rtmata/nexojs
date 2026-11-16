@@ -38,11 +38,15 @@ export interface QuadBackend<
    * framebuffer); `blend`: how it mixes; `stencil`: its part in a mask.
    */
   flush(batch: Batch, options?: Flush): void
-  /** A texture from pixels the browser drew (text, a font atlas). */
+  /** A texture from pixels the browser drew (text, a font atlas, a gradient); `wrap`: how it is read past its edges. */
   texture(
     gpu: Gpu,
     source: TexImageSource,
-    options?: { scaleMode?: 'nearest' | 'linear'; signal?: AbortSignal },
+    options?: {
+      scaleMode?: 'nearest' | 'linear'
+      wrap?: 'clamp' | 'repeat' | 'mirror'
+      signal?: AbortSignal
+    },
   ): Picture
   /** New pixels of the same size for a texture made by `texture`. */
   upload(gpu: Gpu, texture: Picture, source: TexImageSource): void

@@ -67,7 +67,7 @@ cable imports no other module's code; it takes a few types from line (`FilterPla
 | `render(gpu, draw)`                  | One draw call: `program`, `attributes`, `uniforms`, `samplers`, `vertices`, `primitive`, `target`.                  |
 | `clear(gpu, color, { target })`      | Fills the surface or a framebuffer with one colour and empties its stencil.                                         |
 
-- `texture` options: `scaleMode` (`linear` by default; `nearest` keeps pixel art sharp; `sharp` is sharp-bilinear, even blocks at any zoom, read by a batch), `wrap` (`clamp`, `repeat`, `mirror`), `mipmaps` (for textures drawn much smaller than their size: no shimmer), `signal`.
+- `texture` options: `scaleMode` (`linear` by default; `nearest` keeps pixel art sharp; `sharp` is sharp-bilinear, even blocks at any zoom, read by a batch), `wrap` (`clamp`, `repeat`, `mirror`; both ways), `wrapS` and `wrapT` (each way apart: across, and down; a texture keeps both as fields), `mipmaps` (for textures drawn much smaller than their size: no shimmer), `signal`.
 - A name `render` doesn't find in the program (an attribute, uniform or sampler) throws, naming the ones it has: a typo would otherwise draw nothing, silently.
 - Everything made takes an optional `signal` of its own, and is freed with the context anyway.
 

@@ -218,7 +218,7 @@ function shadow(
 }
 
 /** A colour as the canvas takes it: a CSS colour as written, a number or an array as `rgb()`; anything else throws. */
-function canvasColor(color: ColorSource): string {
+export function canvasColor(color: ColorSource): string {
   const [r, g, b, a] = straight(color, 'island')
   if (typeof color === 'string') return color
   return `rgb(${r * 255} ${g * 255} ${b * 255} / ${a})`
