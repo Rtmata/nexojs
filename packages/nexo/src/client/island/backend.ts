@@ -1,6 +1,7 @@
 import type {
   AdvancedBlendMode,
   FilterPlan,
+  GpuBlendMode,
   Rect,
   TextureLike,
 } from '../line/nodes'
@@ -183,7 +184,7 @@ export interface ParticleDraw extends Flush {
  */
 export interface Flush {
   readonly target?: unknown
-  readonly blend?: 'normal' | 'add' | 'multiply' | 'screen' | 'erase' | 'none'
+  readonly blend?: GpuBlendMode
   readonly stencil?: StencilStep
   /** A grid every vertex snaps to, in target pixels (y down): for `roundPixels` and pixel snapping. */
   readonly pixelGrid?: PixelGrid

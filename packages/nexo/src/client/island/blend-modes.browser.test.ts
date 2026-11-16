@@ -88,6 +88,51 @@ function expected(mode: string, rgba: number[]): number[] {
   return [...co.map((v) => v * 255), 255]
 }
 
+/**
+ * Pixi v8.23's GPU blends, as factors on premultiplied colours (source
+ * `s`, what is below `d`, 0 to 1): the colour, then the alpha.
+ */
+type Px = [number, number, number, number]
+const over = (s: number, d: number, sa: number) => s + d * (1 - sa)
+const GPU_SPEC: Record<string, (s: Px, d: Px) => number[]> = {
+  normal: (s, d) => s.map((c, i) => over(c, d[i]!, s[3])),
+  add: (s, d) => s.map((c, i) => c + d[i]!),
+  multiply: (s, d) => [
+    ...[0, 1, 2].map((i) => s[i]! * d[i]! + d[i]! * (1 - s[3])),
+    over(s[3], d[3], s[3]),
+  ],
+  screen: (s, d) => [
+    ...[0, 1, 2].map((i) => s[i]! + d[i]! * (1 - s[i]!)),
+    over(s[3], d[3], s[3]),
+  ],
+  erase: (s, d) => d.map((c) => c * (1 - s[3])),
+  none: (s) => s,
+  min: (s, d) => s.map((c, i) => Math.min(c, d[i]!)),
+  max: (s, d) => s.map((c, i) => Math.max(c, d[i]!)),
+  'normal-npm': (s, d) => [
+    ...[0, 1, 2].map((i) => s[i]! * s[3] + d[i]! * (1 - s[3])),
+    over(s[3], d[3], s[3]),
+  ],
+  'add-npm': (s, d) => [
+    ...[0, 1, 2].map((i) => s[i]! * s[3] + d[i]!),
+    s[3] + d[3],
+  ],
+  'screen-npm': (s, d) => [
+    ...[0, 1, 2].map((i) => s[i]! * s[3] + d[i]! * (1 - s[i]!)),
+    over(s[3], d[3], s[3]),
+  ],
+}
+
+/** A half see-through source over a half see-through backdrop, both straight: what each GPU mode stores, in bytes. */
+const SOURCE = [230, 77, 128, 153]
+const UNDER: Px = [0.2, 0.6, 0.8, 0.5]
+function gpuExpected(mode: string): number[] {
+  const sa = SOURCE[3]! / 255
+  const s = [...SOURCE.slice(0, 3).map((v) => (v / 255) * sa), sa] as Px
+  const d = [...UNDER.slice(0, 3).map((v) => v * UNDER[3]), UNDER[3]] as Px
+  return GPU_SPEC[mode]!(s, d).map((v) => Math.min(1, v) * 255)
+}
+
 const near = (got: number[], want: number[]) =>
   got.every((v, i) => Math.abs(v - want[i]!) <= 3)
     ? true
@@ -124,6 +169,27 @@ const ALL = [
 ]
 
 for (const [name, launch, skip] of glEngines) {
+  describe.skipIf(skip)(`the GPU's blend modes in ${name}`, () => {
+    let browser: Browser
+    let page: Page
+
+    beforeAll(async () => {
+      browser = await launch()
+      page = await browser.newPage()
+      await page.setContent('<!doctype html><title>gpu blends</title>')
+      await page.addScriptTag({ content: code })
+    }, LAUNCH)
+    afterAll(async () => {
+      await browser?.close()
+    })
+
+    for (const mode of Object.keys(GPU_SPEC))
+      test(`${mode}: Pixi's factors, colour and alpha, over a half see-through backdrop`, async () => {
+        const got = await play(page, 'gpuMixed', mode, SOURCE, UNDER)
+        expect(near(got, gpuExpected(mode))).toBe(true)
+      })
+  })
+
   describe.skipIf(skip)(`advanced blend modes in ${name}`, () => {
     let browser: Browser
     let page: Page

@@ -78,19 +78,33 @@ export interface Placement {
 }
 
 /**
- * How a node mixes with what's below, as Pixi names them: `normal` lays
- * it over, `add` adds light, `multiply` darkens, `screen` lightens,
- * `erase` cuts its shape out; `inherit` takes its group's (in 3D, the
- * material's own). The rest are `AdvancedBlendMode`s.
+ * How a node mixes with what's below, as Pixi names them: `inherit`
+ * takes its group's (in 3D, the material's own); the `GpuBlendMode`s are
+ * the GPU's own mixing, the `AdvancedBlendMode`s need the backdrop.
  */
-export type BlendMode =
-  | 'inherit'
+export type BlendMode = 'inherit' | GpuBlendMode | AdvancedBlendMode
+
+/**
+ * A mix the GPU does by itself as each pixel lands, with Pixi's factors:
+ * `normal` lays it over, `add` adds light, `multiply` darkens, `screen`
+ * lightens, `erase` cuts its shape out, `none` replaces what is below,
+ * `min` and `max` keep the smaller or larger of the two in each channel,
+ * alpha included. The `-npm` ones are `normal`, `add` and `screen` for a
+ * colour whose alpha isn't premultiplied (a texture uploaded without
+ * premultiplying): they multiply it by its alpha as it lands.
+ */
+export type GpuBlendMode =
   | 'normal'
   | 'add'
   | 'multiply'
   | 'screen'
   | 'erase'
-  | AdvancedBlendMode
+  | 'none'
+  | 'min'
+  | 'max'
+  | 'normal-npm'
+  | 'add-npm'
+  | 'screen-npm'
 
 /**
  * A mix that needs what is already drawn below it (the backdrop): Pixi's

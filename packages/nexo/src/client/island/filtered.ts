@@ -103,10 +103,23 @@ export function plansDrawn(
 
 /** Whether the GPU can't mix `blend` alone: it needs the backdrop, in a pass of its own. */
 function isAdvanced(blend: Blend): blend is AdvancedBlendMode {
-  return !BASIC.includes(blend)
+  return !(blend in GPU)
 }
 
-const BASIC: readonly Blend[] = ['normal', 'add', 'multiply', 'screen', 'erase']
+/** Every mode the GPU mixes alone, checked complete by the compiler. */
+const GPU: Readonly<Record<BasicBlend, true>> = {
+  normal: true,
+  add: true,
+  multiply: true,
+  screen: true,
+  erase: true,
+  none: true,
+  min: true,
+  max: true,
+  'normal-npm': true,
+  'add-npm': true,
+  'screen-npm': true,
+}
 
 /** What drawing `node` through `filters` takes, or `null` when there is nothing to draw (or it was measured). */
 function jobOf(
@@ -296,7 +309,7 @@ function composite(
   view: Drawing,
   result: Target,
   job: Job,
-  blend: BasicBlend | 'none',
+  blend: BasicBlend,
 ): void {
   view.wanted = { blend, stencil: stencilNow(view) }
   const quad = { ...quadOver(job, result), tint: [1, 1, 1, 1] } as const

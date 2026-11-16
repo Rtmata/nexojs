@@ -1,9 +1,9 @@
 /** island's advanced blend modes drawn with cable over a known backdrop, pixels read back (y from the top). */
 import * as cable from '../cable/index'
-import { clear, framebuffer, texture } from '../cable/index'
+import { clear, framebuffer, readPixels, texture } from '../cable/index'
 import { filter } from '../glass/index'
 import { add } from '../line/index'
-import type { AdvancedBlendMode } from '../line/index'
+import type { AdvancedBlendMode, GpuBlendMode } from '../line/index'
 import { draw, fill, graphics, group, rect, renderer, sprite } from './index'
 
 const life = { signal: new AbortController().signal }
@@ -50,6 +50,15 @@ function image(
 }
 
 ;(window as any).blendModesTest = {
+  /** `rgba` (bytes, premultiplied on upload) in a GPU `mode` over `under` (0 to 1, straight) in a framebuffer: the pixel inside, premultiplied as stored. */
+  gpuMixed(mode: GpuBlendMode, rgba: number[], under: number[]) {
+    const { gpu, view } = start()
+    const target = framebuffer(gpu, { width: 20, height: 20 })
+    clear(gpu, under as [number, number, number, number], { target })
+    draw(view, square(gpu, rgba, { blendMode: mode }), { target })
+    const rect = { x: 10, y: 10, width: 1, height: 1 }
+    return [...readPixels(gpu, { target, rect })]
+  },
   /** `rgba` (bytes) in `mode` over the backdrop: inside it, and the backdrop beside it. */
   mixed(mode: AdvancedBlendMode, rgba: number[], antialias = false) {
     const { gpu, view } = start(20, 20, antialias)

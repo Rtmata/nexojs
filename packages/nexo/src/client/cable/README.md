@@ -77,7 +77,7 @@ cable imports no other module's code; it takes a few types from line (`FilterPla
 
 - `addQuad(batch, texture, { corners, uv, tint })` adds one quad. Corners are four points in surface pixels, y down, already transformed. When the batch is full, or out of texture units, it draws what it has first.
 - `addTriangles(batch, texture, { positions, uvs, tint })` adds loose triangles to the same batch, so shapes and sprites keep their order. `null` as the texture draws in the tint alone.
-- `flush(batch, { target, uniforms, blend, stencil, pixelGrid })` draws what was added and empties the batch. `blend` is `normal`, `add`, `multiply`, `screen`, `erase` or `none` (replace); `stencil` is `{ mode: 'increment' | 'decrement' | 'test', level }`; `pixelGrid` snaps every vertex to a grid.
+- `flush(batch, { target, uniforms, blend, stencil, pixelGrid })` draws what was added and empties the batch. `blend` is one of Pixi's GPU blends, with its factors: `normal`, `add`, `multiply`, `screen`, `erase`, `none` (replace), `min`, `max`, and `normal-npm`, `add-npm`, `screen-npm` for colours whose alpha isn't premultiplied; `stencil` is `{ mode: 'increment' | 'decrement' | 'test', level }`; `pixelGrid` snaps every vertex to a grid.
 - `fragment` is a batch's own fragment shader: cable writes the header and `sampleTexture(uv)`, you write uniforms and `main`. `SDF_FRAGMENT` is the one island's `bitmapText` uses.
 
 ## Particles

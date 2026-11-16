@@ -9,6 +9,7 @@ export type {
   FilterPlan,
   FilterUniform,
   Frame,
+  GpuBlendMode,
   Mask,
   Parent,
   Placement,
