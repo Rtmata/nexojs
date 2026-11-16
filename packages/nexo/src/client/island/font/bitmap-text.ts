@@ -64,17 +64,22 @@ export interface Placed {
   readonly uv: [number, number, number, number]
 }
 
-/** Every glyph's place, and the block's size, in the node's CSS pixels. */
+/**
+ * Every glyph's place, and the block's size, in the node's CSS pixels.
+ * Lines start below the top by the font's `lineHeight - base`, scaled,
+ * as Pixi places them; the block's height counts it.
+ */
 export function layoutBitmap(node: BitmapText): Layout {
   const { lines, widths, width, lineHeight, scale } = linesOf(node)
+  const below = (node.font.lineHeight - node.font.base) * scale
   const pen = (i: number): Pen => {
     const x = alignedX(node.align, widths[i]!, width)
-    return [x, i * lineHeight]
+    return [x, below + i * lineHeight]
   }
   const glyphs = lines.flatMap((line, i) =>
     placeLine(node, line, pen(i), scale),
   )
-  return { glyphs, width, height: lines.length * lineHeight }
+  return { glyphs, width, height: below + lines.length * lineHeight }
 }
 
 /** The lines, each one's width and the block's, the line height, the scale, and how wide a run is, in the node's pixels. */

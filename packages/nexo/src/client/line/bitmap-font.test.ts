@@ -40,6 +40,7 @@ const READ: BitmapFontSheet = {
   kernings: { AV: -2 },
   fontSize: 8,
   lineHeight: 10,
+  base: 8,
   distanceRange: null,
   fontFamily: 'Arcade Mono',
 }
@@ -54,6 +55,11 @@ test('the same font in its XML form reads the same', () => {
   expect(readBitmapFont(escaped, url).image).toBe(
     'http://museo.test/fonts/arcade/a&b.png',
   )
+})
+
+test('a file without base gives its line height: its lines are not moved, as Pixi', () => {
+  const noBase = TEXT.replace(' base=8', '')
+  expect(readBitmapFont(noBase, url).base).toBe(10)
 })
 
 test("a single-channel distance field gives its range; Windows' line ends read too", () => {

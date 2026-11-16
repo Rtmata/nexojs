@@ -21,6 +21,7 @@ const font = {
   },
   fontSize: 16,
   lineHeight: 20,
+  base: 20,
   distanceRange: 4,
   kernings: {},
   fontFamily: 'test',

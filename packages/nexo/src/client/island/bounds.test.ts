@@ -80,6 +80,7 @@ describe('island: what each node covers', () => {
       glyphs: { a: { rect: [0, 0, 10, 20], offset: [0, 0], advance: 10 } },
       fontSize: 20,
       lineHeight: 24,
+      base: 24,
       distanceRange: 3,
       kernings: {},
     } as unknown as BitmapFont

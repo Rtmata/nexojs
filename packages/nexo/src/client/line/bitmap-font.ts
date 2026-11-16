@@ -27,6 +27,13 @@ export interface BitmapFont {
   readonly fontSize: number
   readonly lineHeight: number
   /**
+   * From a line's top to its baseline, in the font's pixels, as BMFont's
+   * `base`. Lines are moved down by `lineHeight - base`, as Pixi places a
+   * font file's lines. A file without it, and a font island draws, give
+   * their `lineHeight`: lines not moved.
+   */
+  readonly base: number
+  /**
    * How many pixels of distance the picture holds on each side of an
    * edge: drawn sharp at any size. `null`: a picture of plain pixels (a
    * pixel font), drawn as it is, crisp at whole sizes.
@@ -79,12 +86,14 @@ export function readBitmapFont(text: string, url: string): BitmapFontSheet {
       kernings[pair] = n('amount')
     }
   }
+  const lineHeight = Number(common.lineHeight)
   return {
     image: new URL(page.file ?? '', url).href,
     glyphs,
     kernings,
     fontSize: Math.abs(Number(info.size)), // BMFont writes a negative size when it matched the character height
-    lineHeight: Number(common.lineHeight),
+    lineHeight,
+    base: common.base === undefined ? lineHeight : Number(common.base),
     distanceRange: distanceRangeOf(one('distanceField'), url),
     fontFamily: info.face ?? url,
   }

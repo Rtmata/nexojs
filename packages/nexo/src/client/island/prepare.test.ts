@@ -101,6 +101,7 @@ function fontOver(atlas: object): BitmapFont {
     glyphs: { a: { rect: [0, 0, 8, 8], offset: [0, 0], advance: 8 } },
     fontSize: 16,
     lineHeight: 16,
+    base: 16,
     distanceRange: 4,
     kernings: {},
     fontFamily: 'test',

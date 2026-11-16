@@ -69,6 +69,7 @@ const font: BitmapFont = {
   },
   fontSize: 20,
   lineHeight: 24,
+  base: 24,
   distanceRange: 3,
   kernings: {},
 }
@@ -95,6 +96,14 @@ test('bitmap text: wrapped at its width, each line aligned in the block', () => 
   expect(layout.height).toBe(48)
   expect(layout.glyphs[2]!.rect[0]).toBe(10 + 1) // 'b' on line 2, pushed right by 10, its offset 1
   expect(layout.glyphs[2]!.rect[1]).toBe(24 + 2)
+})
+
+test("bitmap text: a font's base above its line's bottom moves every line down by the difference, scaled, as Pixi; the block grows with it", () => {
+  const based = { ...font, base: 18 } // 6 font pixels above the line's bottom
+  const layout = layoutBitmap(bitmapText(based, 'a\nb', { fontSize: 40 }))
+  expect(layout.glyphs[0]!.rect[1]).toBe(12)
+  expect(layout.glyphs[1]!.rect[1]).toBe(12 + 48 + 4)
+  expect(layout.height).toBe(96 + 12)
 })
 
 test('bitmap text: a kerning pair moves the second character, scaled, and the width with it', () => {

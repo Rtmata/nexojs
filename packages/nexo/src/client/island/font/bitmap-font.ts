@@ -33,7 +33,13 @@ export function bitmapFont(options: BitmapFontOptions): BitmapFont {
   const { cells, lineHeight } = drawnCells(options, fontSize, padding)
   const { fontFamily, signal } = options
   const atlas = freedWith(packed(cells), signal)
-  const sizes = { fontSize, lineHeight, distanceRange: padding }
+  // its glyphs sit from the line's top already: base at the bottom moves no line
+  const sizes = {
+    fontSize,
+    lineHeight,
+    base: lineHeight,
+    distanceRange: padding,
+  }
   const glyphs = glyphsOf(cells)
   return { atlas, glyphs, kernings: {}, ...sizes, fontFamily, signal }
 }
