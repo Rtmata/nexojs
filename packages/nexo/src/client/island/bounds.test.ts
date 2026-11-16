@@ -6,7 +6,7 @@ import { boundsOf, localBoundsOf } from './bounds'
 import { toLocal } from './coordinates'
 import type { BitmapFont } from './font/bitmap-font'
 import { bitmapText } from './font/bitmap-text'
-import { circle, fill, graphics, rect } from './graphics'
+import { circle, fill, graphics, rect, stroke } from './graphics'
 import { group, sprite, type Node } from './nodes'
 import { addParticle, particles } from './particles'
 import { alongPath, triangles } from './triangles'
@@ -105,6 +105,13 @@ describe('island: what each node covers', () => {
     expect(alone(holed)).toEqual([0, 0, 10, 20])
     const soft = sprite(box, { mask: { node: lens, soft: true } })
     expect(alone(soft)).toEqual([5, 5, 5, 10])
+  })
+
+  test('a negative stroke width covers the band it draws, as the same width positive (Pixi shrinks its bounds instead)', () => {
+    const frame = graphics()
+    rect(frame, 10, 10, 40, 20)
+    stroke(frame, { fill: [1, 1, 1, 1], width: -4 })
+    expect(alone(frame)).toEqual([8, 8, 44, 24])
   })
 
   test('filters don’t grow it, however far they spread', () => {

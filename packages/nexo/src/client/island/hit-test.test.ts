@@ -7,7 +7,15 @@ import { hitPath } from '../line/hit'
 import { add } from '../line/tree'
 import type { QuadBackend } from './backend'
 import { toGlobal, toLocal } from './coordinates'
-import { circle, cut, fill, graphics, rect, stroke } from './graphics'
+import {
+  circle,
+  cut,
+  fill,
+  graphics,
+  rect,
+  roundRect,
+  stroke,
+} from './graphics'
 import { hitTest, mapPosition } from './hit-test'
 import { group, sprite, type Node } from './nodes'
 import { particles, addParticle } from './particles'
@@ -79,6 +87,26 @@ describe('island: what each node is hit by', () => {
       hits(ring, 70, 50),
       hits(ring, 75, 50),
     ]).toEqual([false, true, false])
+  })
+
+  test('a negative stroke width counts the band it draws, as the same width positive; a rounded rectangle’s stroke too', () => {
+    const ring = graphics()
+    circle(ring, 50, 50, 20)
+    stroke(ring, { fill: [1, 1, 1, 1], width: -4 })
+    expect([
+      hits(ring, 50, 50),
+      hits(ring, 70, 50),
+      hits(ring, 71.5, 50),
+      hits(ring, 75, 50),
+    ]).toEqual([false, true, true, false])
+    const card = graphics()
+    roundRect(card, 10, 10, 40, 40, 8)
+    stroke(card, { fill: [1, 1, 1, 1], width: -6 }) // Pixi's hit test finds nothing in a rounded rectangle's stroke
+    expect([
+      hits(card, 30, 30),
+      hits(card, 30, 10),
+      hits(card, 30, 7.5),
+    ]).toEqual([false, true, true])
   })
 
   test('a mesh: its triangles', () => {
