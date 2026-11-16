@@ -158,8 +158,9 @@ export interface Mask<N = Common> {
    * What a soft mask reads of its picture: `alpha` (the default);
    * `luminance`, how light it is, as CSS's `mask-mode: luminance`
    * (0.2126 red + 0.7152 green + 0.0722 blue, of the picture
-   * premultiplied, so a see-through part keeps less); or `red` alone.
-   * Only soft masks read it.
+   * premultiplied, so a see-through part keeps less); or `red`, times
+   * the alpha as Pixi's default mask reads it (a see-through red picture
+   * keeps its alpha squared). Only soft masks read it.
    */
   readonly channel?: 'alpha' | 'luminance' | 'red'
 }

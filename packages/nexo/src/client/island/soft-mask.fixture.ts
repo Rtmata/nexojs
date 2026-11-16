@@ -74,6 +74,13 @@ function leftHalf() {
     draw(view, red(gpu, { mask: { node, soft: true, channel, inverse } }))
     return reds(gpu.gl)
   },
+  /** Red through a soft mask of red, see-through on the left to opaque on the right, reading `channel`: the red kept every 5 pixels and at the right edge. */
+  seeThroughRed(channel: 'alpha' | 'red') {
+    const { gpu, view } = start()
+    const node = ramp(gpu, (x) => [255, 0, 0, x * 255])
+    draw(view, red(gpu, { mask: { node, soft: true, channel } }))
+    return [0, 5, 10, 15, 20, 25, 29].map((x) => pixel(gpu.gl, x, 5)[0])
+  },
   /** Red through one opaque colour `rgb` (0 to 255) as a soft mask reading `channel`: the red kept in the middle. */
   colourMask(rgb: number[], channel: 'luminance' | 'red') {
     const { gpu, view } = start()

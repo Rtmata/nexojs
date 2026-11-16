@@ -61,6 +61,13 @@ for (const [name, launch, skip] of glEngines) {
       expect(near(await play(page, 'ramp', 'red'), bytes(RAMP))).toBe(true)
     })
 
+    test("channel 'red' of a see-through red mask reads its red times its alpha, as Pixi's: the ramp squared", async () => {
+      const pixi = [0, 8, 30, 68, 121, 190, 255] // Pixi v8.23's sprite mask over the same ramp
+      expect(near(await play(page, 'seeThroughRed', 'red'), pixi)).toBe(true)
+      const alpha = await play(page, 'seeThroughRed', 'alpha') // the alpha alone, as before
+      expect(near(alpha, [0, 44, 88, 132, 176, 220, 255])).toBe(true)
+    })
+
     test("channel 'luminance' keeps as much as the mask is light: a grey by its brightness, a blue by its luminance where 'red' reads 0", async () => {
       const kept = (rgb: number[], channel: string) =>
         play(page, 'colourMask', rgb, channel)
