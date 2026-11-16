@@ -27,8 +27,8 @@ export function prepare(renderer: Renderer, node: Node): void {
   for (const item of workOf(renderer, node)) item()
 }
 
-/** `prepare` by parts: what `prepareInSteps` gives. */
-export interface PreparingSteps {
+/** `prepare` by parts: what `prepareInSteps` gives, its work listed when it is called (nothing is added to it later). */
+export interface PrepareQueue {
   /**
    * Makes the next items until about `ms` milliseconds have passed:
    * the clock is read between items, so one item may run past it. After
@@ -54,7 +54,7 @@ export interface PreparingSteps {
  *     draw(view, loadingScreen)
  *   }, { signal })
  */
-export function prepareInSteps(renderer: Renderer, node: Node): PreparingSteps {
+export function prepareInSteps(renderer: Renderer, node: Node): PrepareQueue {
   const { signal } = drawingOf(renderer)
   const work = workOf(renderer, node)
   let next = 0 // the first item not made yet

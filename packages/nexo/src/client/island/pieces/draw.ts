@@ -2,7 +2,7 @@
 export { draw } from '../draw'
 export { generateTexture } from '../generate'
 export { prepare, prepareInSteps } from '../prepare'
-export type { PreparingSteps } from '../prepare'
+export type { PrepareQueue } from '../prepare'
 export type { GeneratedTexture } from '../generate'
 export { renderer } from '../renderer'
 export type { Renderer, RendererOptions } from '../renderer'

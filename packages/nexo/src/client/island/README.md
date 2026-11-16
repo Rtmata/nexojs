@@ -117,7 +117,7 @@ ticker(() => draw(view, stage), { signal })
 
 - A cached node's own texture, particles' buffers and the targets filters draw into are still made on the first draw. Places, filters and blends are read when `prepare` is called.
 
-`prepareInSteps(view, node)` is `prepare` by parts, for a loading screen that keeps moving: the same work in the same order, made a little each time you call its `step({ ms })`, until about `ms` milliseconds have passed (the clock is read between items, so one item, a big text, may run past it). `done` says when all is made; `step` after that does nothing, and throws once the renderer has ended. It has no loop or timer of its own: call `step` from yours, in a worker too.
+`prepareInSteps(view, node)` is `prepare` by parts, for a loading screen that keeps moving: the same work in the same order, made a little each time you call its `step({ ms })`, until about `ms` milliseconds have passed (the clock is read between items, so one item, a big text, may run past it). Its work is listed when you call it, as a `PrepareQueue`: what you add to the scene afterwards isn't in it. `done` says when all is made; `step` after that does nothing, and throws once the renderer has ended. It has no loop or timer of its own: call `step` from yours, in a worker too.
 
 ```ts
 const job = prepareInSteps(view, levelTwo)
