@@ -1,5 +1,5 @@
 import { buffer, type Buffer } from './buffer'
-import type { Cable } from './cable'
+import { current, type Cable } from './cable'
 import { targetSize, type Framebuffer } from './framebuffer'
 import { program, type Program } from './program'
 import { render, type UniformValue } from './render'
@@ -84,6 +84,9 @@ export function pass(gpu: Cable, options: PassOptions): void {
  */
 export function drawPass(gpu: Cable, options: PassOptions): void {
   const shader = programFor(gpu, options)
+  // its uniforms are read below, to give it only the values and textures it
+  // has: one compiled while the context was lost has none until made again
+  current(gpu, shader)
   render(gpu, {
     program: shader,
     attributes: { aPosition: { buffer: quadOf(gpu), size: 2 } },

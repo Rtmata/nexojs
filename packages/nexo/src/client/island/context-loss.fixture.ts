@@ -4,7 +4,7 @@
  */
 import * as cable from '../cable/index'
 import { clear, readPixels, texture } from '../cable/index'
-import { filter } from '../glass/index'
+import { blur, filter } from '../glass/index'
 import { add } from '../line/index'
 import {
   addParticle,
@@ -44,6 +44,44 @@ const fired = (canvas: HTMLCanvasElement, type: string) =>
   )
 
 ;(window as any).contextLossTest = {
+  /**
+   * A page that loses its context while it loads: a blurred square drawn
+   * into a texture while the context is gone, again in onContextRestored
+   * (as a page remakes what only the GPU held), and a sprite of it as
+   * the soft mask of white. The middle of the white, once it is back.
+   */
+  async generatedWhileLost() {
+    const canvas = Object.assign(document.createElement('canvas'), {
+      width: 64,
+      height: 64,
+    })
+    const square = graphics({ filters: [blur({ strength: 4 })] })
+    rect(square, 16, 16, 32, 32)
+    fill(square, [1, 1, 1, 1])
+    const frame = { x: 0, y: 0, width: 64, height: 64 }
+    const focus = sprite({ width: 1, height: 1 }) // its texture is the spotlight, made below
+    const gpu = cable.cable(canvas, {
+      ...life,
+      onContextRestored: () => (focus.texture = spotlight()),
+    })
+    const view = renderer(gpu, { ...life, backend: cable })
+    const spotlight = () =>
+      generateTexture(view, square, { ...life, frame }).texture
+    const lose = gpu.gl.getExtension('WEBGL_lose_context')!
+    lose.loseContext()
+    await fired(canvas, 'webglcontextlost')
+    focus.texture = spotlight() // made while lost: its shaders compile only once the context is back
+    lose.restoreContext()
+    await fired(canvas, 'webglcontextrestored')
+    const white = sprite(solid(gpu, [255, 255, 255, 255]), {
+      width: 64,
+      height: 64,
+      mask: { node: focus, soft: true },
+    })
+    clear(gpu, [0, 0, 0, 1])
+    draw(view, white)
+    return [...readPixels(gpu, { rect: { x: 32, y: 32, width: 1, height: 1 } })]
+  },
   /** Sprites, text, a filter, a cached group, a gradient and particles, before and after; a generated texture after. */
   async scene() {
     const calls = { lost: 0, restored: 0 }

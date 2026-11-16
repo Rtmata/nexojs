@@ -40,5 +40,15 @@ for (const [name, launch, skip] of glEngines) {
       const start = logged.indexOf('lost: start')
       expect(logged.slice(start + 1, logged.indexOf('lost: end'))).toEqual([])
     })
+
+    test('a filter whose shaders were first made while the context was gone draws once it is back: a texture generated through it is right', async () => {
+      const logged: string[] = []
+      page.on('console', (message) => logged.push(message.text()))
+      const middle = await page.evaluate(() =>
+        (window as any).contextLossTest.generatedWhileLost(),
+      )
+      expect(middle).toEqual([255, 255, 255, 255])
+      expect(logged.filter((line) => /feedback/i.test(line))).toEqual([])
+    })
   })
 }
