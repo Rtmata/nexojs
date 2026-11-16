@@ -4,7 +4,15 @@ import {
   DEFAULT_CURVE_TOLERANCE,
   meshesOf,
 } from './vector/mesh'
-import { apply, IDENTITY, inverse, local, times, type Matrix } from './matrix'
+import {
+  apply,
+  IDENTITY,
+  inverse,
+  local,
+  scaleOf,
+  times,
+  type Matrix,
+} from './matrix'
 import type { Node } from './nodes'
 import { framingOf } from './pixel-perfect'
 import { drawingOf, drawScaleOf, type Renderer } from './renderer'
@@ -83,7 +91,7 @@ function containsPoint(
     case 'bitmapText':
       return inBox(boxOf(node.anchor, node.width, node.height), x, y)
     case 'graphics': {
-      const scale = Math.sqrt(Math.abs(determinant(probe.world))) * drawScale
+      const scale = scaleOf(probe.world) * drawScale
       const meshes = meshesOf(node, scale, tolerance)
       return meshes.some((mesh) => inTriangles(mesh.positions, x, y))
     }
@@ -103,10 +111,6 @@ function inBox(
   y: number,
 ): boolean {
   return x >= left && x <= right && y >= top && y <= bottom
-}
-
-function determinant([a, b, c, d]: Matrix): number {
-  return a * d - b * c
 }
 
 /** Whether (x, y) is in any of the triangles, three points each, edges included. */
