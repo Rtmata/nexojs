@@ -61,33 +61,44 @@ export function filtered(
   const filters = node.filters.filter((f) => f.enabled)
   if (filters.length === 0 && !isAdvanced(blend) && !soft)
     return inside(view, world, blend)
-  const job = jobOf(view, node, world, filters, inside)
+  const drawn = plansDrawn(view, filters, blend, soft !== null)
+  const job = jobOf(view, node, world, filters, drawn.filters, inside)
   if (!job) return
-  drawFiltered(view, job, inside, filters, blendOf(filters, blend), soft)
+  drawFiltered(view, job, inside, filters, drawn, soft)
+}
+
+/** The plans a node drawn apart runs through, in order, as `plansDrawn` gives them. */
+export interface PlansDrawn {
+  /** Each enabled filter's. */
+  readonly filters: FilterPlan[]
+  /** A soft mask's pass, after the filters. */
+  readonly mask: FilterPlan | null
+  /** The advanced blend mode's pass, last; with it, `blend` is that mode. */
+  readonly blend: FilterPlan | null
+  /** How the node mixes with what is below it: the last filter's blend, or the node's. */
+  readonly mixed: Blend
 }
 
 /**
- * What drawing `node` apart runs through, as `filtered` builds it: its
- * enabled filters' plans, a soft mask's pass, its advanced blend mode's
- * pass; none when it is drawn as it is. Without the values a draw fills
- * in (sizes, textures): what `prepare` compiles ahead.
+ * What drawing a node apart runs through: its enabled `filters`' plans,
+ * a soft mask's pass (`soft`), the advanced blend mode's pass, given the
+ * blend it is drawn with. Only the shaders: a draw adds the textures
+ * and values it fills in, `prepare` compiles them ahead.
  */
-export function plansDrawn(view: Drawing, node: Node): FilterPlan[] {
-  const filters = node.filters.filter((f) => f.enabled)
-  const own = node.blendMode === 'inherit' ? 'normal' : node.blendMode // inherited, it is a parent's basic blend: an advanced parent draws its children in normal
-  const blend = blendOf(filters, own)
-  const plans = plansOf(filters)
-  if (node.mask?.soft)
-    plans.push({
-      passes: [{ fragment: view.backend.MASK_FRAGMENT }],
-      padding: 0,
-    })
-  if (isAdvanced(blend))
-    plans.push({
-      passes: [{ fragment: view.backend.BLEND_FRAGMENTS[blend] }],
-      padding: 0,
-    })
-  return plans
+export function plansDrawn(
+  view: Drawing,
+  filters: readonly Filter[],
+  blend: Blend,
+  soft: boolean,
+): PlansDrawn {
+  const mixed = blendOf(filters, blend)
+  const only = (fragment: string) => ({ passes: [{ fragment }], padding: 0 })
+  return {
+    filters: plansOf(filters),
+    mask: soft ? only(view.backend.MASK_FRAGMENT) : null,
+    blend: isAdvanced(mixed) ? only(view.backend.BLEND_FRAGMENTS[mixed]) : null,
+    mixed,
+  }
 }
 
 /** Whether the GPU can't mix `blend` alone: it needs the backdrop, in a pass of its own. */
@@ -103,9 +114,9 @@ function jobOf(
   node: Node,
   world: Matrix,
   filters: readonly Filter[],
+  plans: readonly FilterPlan[],
   inside: Inside,
 ): Job | null {
-  const plans = plansOf(filters)
   const snapRoom = view.grid ? view.grid.size / 2 : 0 // a snapped vertex moves up to half a grid cell past what was measured
   const padding = paddingOf(plans, view.resolution) + snapRoom
   if (view.measuring) return measuredWith(view, world, inside, padding)
@@ -138,9 +149,10 @@ function drawFiltered(
   job: Job,
   inside: Inside,
   filters: readonly Filter[],
-  blend: Blend,
+  drawn: PlansDrawn,
   soft: SoftMask | null,
 ): void {
+  const blend = drawn.mixed
   const [backend, pool] = [view.backend, poolOf(view)]
   const where = backend.targetAntialias(
     view.gpu,
@@ -172,9 +184,8 @@ function drawFiltered(
   const plans = resolved(job, content.texture).map((plan, i) =>
     filters[i]!.backdrop ? withSamplers(plan, backdrop) : plan,
   )
-  if (soft && mask) {
+  if (soft && mask && drawn.mask) {
     // the mask's pass, after the node's own filters: the picture kept as much as the mask's says
-    const fragment = backend.MASK_FRAGMENT
     const samplers = { uMaskTexture: mask.texture }
     const uChannel = CHANNELS[soft.channel]
     if (uChannel === undefined)
@@ -182,13 +193,10 @@ function drawFiltered(
         `island: a soft mask's channel is ${soft.channel}; it's 'alpha', 'luminance' or 'red'`,
       )
     const uniforms = { uChannel, uInverse: soft.inverse ? 1 : 0 }
-    plans.push({ passes: [{ fragment, samplers, uniforms }], padding: 0 })
+    const passes = drawn.mask.passes.map((p) => ({ ...p, samplers, uniforms }))
+    plans.push({ ...drawn.mask, passes })
   }
-  if (isAdvanced(blend)) {
-    // the mode's own pass, last: the node's picture mixed with the backdrop
-    const fragment = backend.BLEND_FRAGMENTS[blend]
-    plans.push({ passes: [{ fragment, samplers: backdrop }], padding: 0 })
-  }
+  if (drawn.blend) plans.push(withSamplers(drawn.blend, backdrop)) // the mode's own pass, last: the node's picture mixed with the backdrop
   const { result, screened } = throughFilters(view, job, content, plans)
   if (back) backend.giveBack(pool, back)
   if (mask) backend.giveBack(pool, mask)

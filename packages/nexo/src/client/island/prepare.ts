@@ -50,7 +50,10 @@ export function prepare(renderer: Renderer, node: Node): void {
     // the shaders a node drawn apart runs through: compiling one is the longest stall of a first draw
     const compile = (inside: Node) => {
       if (!inside.visible) return
-      const plans = plansDrawn(view, inside)
+      const filters = inside.filters.filter((f) => f.enabled)
+      const own = inside.blendMode === 'inherit' ? 'normal' : inside.blendMode // inherited, it is a parent's basic blend: an advanced parent draws its children in normal
+      const drawn = plansDrawn(view, filters, own, inside.mask?.soft === true)
+      const plans = [drawn.filters, drawn.mask ?? [], drawn.blend ?? []].flat()
       if (plans.length > 0) real.prepareFilters(view.gpu, plans)
       if (inside.kind === 'group') inside.children.forEach(compile)
     }
