@@ -41,7 +41,7 @@ export interface SceneOptions<Gpu> {
   readonly signal: AbortSignal
   readonly cable: SceneCable<Gpu>
   readonly line: SceneLine
-  /** What `draw` clears with, any `ColorSource`: see-through by default, so `el`'s own background shows. */
+  /** What the canvas is cleared with, any `ColorSource`: when the scene is made, on each new size, and by `draw`. See-through by default, so `el`'s own background shows. */
   readonly background?: ColorSource
   /** Passed to `cable`: smooths the edges drawn straight to the canvas. */
   readonly antialias?: boolean
@@ -67,7 +67,9 @@ export interface Scene<Gpu> {
  * size: `height: 100vh` for the whole window), a context on it
  * (`cable.cable`), a renderer, the canvas's buffer and the renderer's
  * resolution kept at its size on screen (`cable.fitCanvas`), the root
- * group and pointer events for it (`line.events`). It starts no loop:
+ * group and pointer events for it (`line.events`). The canvas shows
+ * `background` from the start and after each new size, before any draw.
+ * It starts no loop:
  * `draw` clears with `background` and draws the stage, called last in
  * your own ticker, so what the frame changed shows in that frame. cable
  * and line come in as values: island imports neither.
@@ -95,6 +97,19 @@ export function scene<Gpu>(
   const gpu = cable.cable(canvas, context)
   const view = renderer(gpu, { signal, backend: cable })
   cable.fitCanvas(canvas, { signal, renderer: view })
+  {
+    // the background shows before the first draw (while pictures load), and
+    // again after a new size, which blanks the canvas until the next draw.
+    // Only the background: the stage is drawn by draw, in your frame. This
+    // observer is made after fitCanvas's, and observers answer in the order
+    // they were made, so the canvas has its new size when it is cleared
+    cable.clear(gpu, background)
+    const resized = new ResizeObserver(() => cable.clear(gpu, background))
+    resized.observe(canvas)
+    signal.addEventListener('abort', () => resized.disconnect(), {
+      once: true,
+    })
+  }
   const stage = group()
   line.events(canvas, stage, { signal, view: mapPosition(view), hitTest })
   const drawStage = () => {

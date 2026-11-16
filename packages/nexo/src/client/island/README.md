@@ -94,7 +94,7 @@ ticker(
 
 ### A scene in one call
 
-`scene(el, { cable, line, signal, background, antialias, onContextLost, onContextRestored })` writes the steps every page with a scene starts with: a canvas that fills `el`, a context, a renderer, the canvas kept at its size, the root group and its pointer events. cable and line come in as values, as `renderer`'s backend does: island imports neither. It starts no loop. It gives back what it made, as plain values: `{ canvas, gpu, view, stage, draw }`, where `draw()` clears the canvas with `background` and draws `stage`. Call it last in your own ticker, so what the frame changed shows in that frame.
+`scene(el, { cable, line, signal, background, antialias, onContextLost, onContextRestored })` writes the steps every page with a scene starts with: a canvas that fills `el`, a context, a renderer, the canvas kept at its size, the root group and its pointer events. cable and line come in as values, as `renderer`'s backend does: island imports neither. The canvas shows `background` as soon as it is made and again after each new size (a new size blanks a canvas), so it isn't empty while pictures load; only the background, the stage is drawn by `draw`. It starts no loop. It gives back what it made, as plain values: `{ canvas, gpu, view, stage, draw }`, where `draw()` clears the canvas with `background` and draws `stage`. Call it last in your own ticker, so what the frame changed shows in that frame.
 
 ```ts
 import * as cable from '@nexoamigos/nexo/cable'

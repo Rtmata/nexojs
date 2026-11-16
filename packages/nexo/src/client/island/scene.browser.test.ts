@@ -30,6 +30,16 @@ for (const [name, launch, skip] of glEngines) {
       expect(await play(page, 'idle')).toBe(0)
     })
 
+    test('before any draw the canvas shows the background, not the stage, when made and after a new size', async () => {
+      const shown = await play(page, 'beforeDraw')
+      const background = [0x10, 0x99, 0xbb, 255]
+      expect(shown).toEqual({
+        made: background,
+        width: Math.round(30 * (await page.evaluate(() => devicePixelRatio))),
+        farCorner: background,
+      })
+    })
+
     test('a canvas filling the element, its buffer and resolution at the density; draw clears with the background and shows a change made before it in the same frame', async () => {
       const shown = await play(page, 'shown')
       const density = shown.density

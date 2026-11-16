@@ -59,11 +59,57 @@ const drawn = (x: number) =>
 const frame = () => new Promise((next) => requestAnimationFrame(next))
 
 ;(window as any).sceneTest = {
-  /** Frames go by with no draw: nothing is cleared. */
+  /** Frames go by with no draw and no new size: nothing is cleared. */
   async idle() {
+    await frame() // the first size observed, and cleared for
+    const before = clears
     await frame()
     await frame()
-    return clears
+    return clears - before
+  },
+  /**
+   * A scene of its own with a red square in its stage, never drawn: its
+   * corner just after it is made, then, once its element grows, its new
+   * buffer's width and its far corner, read in an observer made after the
+   * scene's, so after its clear and before the page shows the frame.
+   */
+  beforeDraw() {
+    const own = new AbortController()
+    const box = Object.assign(document.createElement('div'), {
+      style:
+        'position: absolute; left: 0; top: 40px; width: 20px; height: 10px',
+    })
+    document.body.append(box)
+    const made = scene(box, {
+      cable,
+      line,
+      signal: own.signal,
+      background: '#1099bb',
+    })
+    const red = new ImageData(new Uint8ClampedArray([255, 0, 0, 255]), 1, 1)
+    add(made.stage, sprite(texture(made.gpu, red), { width: 50, height: 50 }), {
+      signal: own.signal,
+    })
+    const at = (x: number) => [
+      ...readPixels(made.gpu, { rect: { x, y: 0, width: 1, height: 1 } }),
+    ]
+    const made1 = at(0)
+    return new Promise((done) => {
+      let grown = false
+      const after = new ResizeObserver(() => {
+        if (!grown) {
+          grown = true // the first size, observed: now a new one
+          box.style.width = '30px'
+          return
+        }
+        const width = made.canvas.width
+        done({ made: made1, width, farCorner: at(width - 1) })
+        own.abort()
+        after.disconnect()
+        box.remove()
+      })
+      after.observe(made.canvas)
+    })
   },
   async shown() {
     await frame() // the size observed first
