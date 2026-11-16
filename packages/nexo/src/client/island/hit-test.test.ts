@@ -5,7 +5,7 @@
 import { describe, expect, test } from 'bun:test'
 import { hitPath } from '../line/hit'
 import { add } from '../line/tree'
-import type { PixelGrid, QuadBackend } from './backend'
+import type { Flush, PixelGrid, QuadBackend } from './backend'
 import { toGlobal, toLocal } from './coordinates'
 import {
   circle,
@@ -151,13 +151,18 @@ describe('island: what each node is hit by', () => {
 
 describe('island: hitTestOf, curves hit as a renderer draws them', () => {
   /**
-   * A renderer without a GPU on a 400 × 400 target that keeps every
-   * triangle corner a draw hands it (a quad as two triangles), in real
-   * pixels, and the grids its flushes snap them to.
+   * A renderer without a GPU on a 400 × 400 target that keeps, for each
+   * flush, every triangle corner a draw handed it (a quad as two
+   * triangles), in real pixels, the grid it snaps them to and its target.
    */
   function recording(options: object) {
-    const corners: number[] = []
-    const grids: (PixelGrid | undefined)[] = []
+    type Flushed = {
+      corners: number[]
+      grid: PixelGrid | undefined
+      target: { texture: { width: number; height: number } } | undefined
+    }
+    const flushes: Flushed[] = []
+    let corners: number[] = []
     const backend = {
       ...WITHOUT_GPU_FILTERS,
       batch: () => ({}),
@@ -167,13 +172,26 @@ describe('island: hitTestOf, curves hit as a renderer draws them', () => {
       },
       addTriangles: (_b: unknown, _t: unknown, t: { positions: number[] }) =>
         void corners.push(...t.positions),
-      flush: (_b: unknown, flush: { pixelGrid?: PixelGrid }) =>
-        void grids.push(flush.pixelGrid),
+      flush: (_b: unknown, flush: Flush) => {
+        const target = flush.target as Flushed['target']
+        flushes.push({ corners, grid: flush.pixelGrid, target })
+        corners = []
+      },
       targetSize: () => ({ width: 400, height: 400 }),
       SDF_FRAGMENT: '',
     } as unknown as QuadBackend<null>
     const view = renderer(null, { ...life, backend, ...options })
-    return { view, corners, grids }
+    return { view, flushes }
+  }
+
+  /** The corners as the GPU snaps them to `grid` (its shader's rounding). */
+  function snappedTo(corners: number[], grid: PixelGrid | undefined) {
+    if (!grid) return corners
+    const { size, origin } = grid
+    return corners.map((side, i) => {
+      const o = origin[i % 2]!
+      return Math.floor((side - o) / size + 0.5) * size + o
+    })
   }
 
   /** Whether (x, y) is in any of the triangles (three x, y pairs each), edges included. */
@@ -191,13 +209,14 @@ describe('island: hitTestOf, curves hit as a renderer draws them', () => {
   }
 
   test("a pointer just inside or outside a circle's drawn rim hits as its triangles show: the renderer's curveTolerance, at its resolution", () => {
-    const { view, corners } = recording({ resolution: 2, curveTolerance: 3 })
+    const { view, flushes } = recording({ resolution: 2, curveTolerance: 3 })
     const disc = graphics({ x: 60, y: 60, eventMode: 'static' })
     circle(disc, 0, 0, 40)
     fill(disc, [1, 0, 0, 1])
     const stage = group()
     stage.children.push(disc)
     draw(view, stage)
+    const corners = flushes.flatMap((flush) => flush.corners)
     const drawn = corners.map((side) => side / 2) // back to scene pixels
     // two neighbouring corners of the drawn rim: between them, the rim is a straight segment
     const rim = [
@@ -257,18 +276,16 @@ describe('island: hitTestOf, curves hit as a renderer draws them', () => {
       fill(disc, [1, 0, 0, 1])
       for (const node of [coin, disc]) {
         node.eventMode = 'static'
-        const { view, corners, grids } = recording(options)
+        const { view, flushes } = recording(options)
         const stage = group()
         stage.children.push(node)
         draw(view, stage)
-        // the corners where the GPU snaps them (its shader's rounding), back in scene pixels
-        const { size, origin } = grids[0]!
+        // the corners where the GPU snaps them, back in scene pixels
+        const [{ corners, grid }] = flushes as [(typeof flushes)[number]]
         const [k, x0, y0] = root
-        const drawn = corners.map((side, i) => {
-          const o = origin[i % 2]!
-          const snapped = Math.floor((side - o) / size + 0.5) * size + o
-          return (snapped - (i % 2 === 0 ? x0 : y0)) / k
-        })
+        const drawn = snappedTo(corners, grid).map(
+          (side, i) => (side - (i % 2 === 0 ? x0 : y0)) / k,
+        )
         // every point of a fine lattice around the node, none on a snapped edge: hit exactly where drawn
         const exact = hitTestOf(view)
         const [left, top] = node === coin ? [8, 18] : [32, 12]
@@ -281,6 +298,76 @@ describe('island: hitTestOf, curves hit as a renderer draws them', () => {
         expect(missed).toEqual([])
       }
     }
+  })
+
+  test('inside a cached node, a pointer hits as the drawn pixels show: shapes at the cache’s resolution, snapped to whole texture pixels, seen through its snapped quad; a cache inside another through both', () => {
+    const settings = [
+      { root: [2, 0, 0], options: { resolution: 2, roundPixels: true } },
+      {
+        root: [4, 20, 20], // a 90 × 90 reference on 400 × 400: zoom 4, its area at (20, 20); whole reference pixels
+        options: {
+          pixelPerfect: {
+            referenceResolution: [90, 90],
+            gridSnapping: 'pixelSnapping',
+          },
+        },
+      },
+    ] as const
+    for (const { root, options } of settings)
+      for (const nested of [false, true]) {
+        const coin = sprite(box, { x: 1.3, y: 2.6, scaleX: 1.07 })
+        const disc = graphics({ x: 18.35, y: 9.6 })
+        circle(disc, 0, 0, 6.3)
+        fill(disc, [1, 0, 0, 1])
+        const hud = group({
+          x: 10.3,
+          y: 20.7,
+          scaleX: 1.13,
+          cacheAsTexture: { resolution: 1.5 }, // coarser than the target: its own pixels show
+        })
+        hud.children.push(coin, disc)
+        for (const node of [coin, disc]) node.eventMode = 'static'
+        const stage = group()
+        if (!nested) stage.children.push(hud)
+        else {
+          // drawn into a cache at the resolution of where it shows, itself a little off the grid
+          const panel = group({ x: 0.45, y: -0.3, cacheAsTexture: {} })
+          panel.children.push(hud)
+          stage.children.push(panel)
+        }
+        const { view, flushes } = recording(options)
+        draw(view, stage)
+        // each texture and the target, with what went in, snapped as the GPU snaps it; the innermost first
+        const into = flushes
+          .filter((flush) => flush.corners.length)
+          .map((flush) => ({
+            ...flush,
+            corners: snappedTo(flush.corners, flush.grid),
+          }))
+        expect(into.length).toBe(nested ? 3 : 2)
+        const [k, x0, y0] = root
+        const drawnOn = (x: number, y: number) => {
+          let [px, py] = [x * k + x0, y * k + y0] // target pixels
+          for (let out = into.length - 1; out > 0; out--) {
+            // the quad drawn there shows the next texture in: a quad that isn't turned, its first triangle's corners span it
+            const [qx0, qy0, qx1, , , qy1] = into[out]!.corners
+            if (px < qx0! || px > qx1! || py < qy0! || py > qy1!) return false
+            const { width, height } = into[out - 1]!.target!.texture
+            px = ((px - qx0!) / (qx1! - qx0!)) * width // the texture pixel shown there
+            py = ((py - qy0!) / (qy1! - qy0!)) * height
+          }
+          return inTriangles(into[0]!.corners, px, py)
+        }
+        // every point of a fine lattice over the cache: a node is hit exactly where it is drawn
+        const exact = hitTestOf(view)
+        const missed: number[][] = []
+        for (let x = 9.05; x < 46; x += 0.2)
+          for (let y = 19.05; y < 42; y += 0.2) {
+            const hit = hitPath<Node>(stage, x, y, exact).path.at(-1)
+            if (!!hit !== drawnOn(x, y)) missed.push([x, y])
+          }
+        expect(missed).toEqual([])
+      }
   })
 })
 
