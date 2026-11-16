@@ -16,12 +16,14 @@ import {
   roundRect,
   stroke,
 } from './graphics'
-import { hitTest, mapPosition } from './hit-test'
+import { draw } from './draw'
+import { hitTest, hitTestOf, mapPosition } from './hit-test'
 import { group, sprite, type Node } from './nodes'
 import { particles, addParticle } from './particles'
 import { renderer } from './renderer'
 import { text } from './text'
 import { triangles } from './triangles'
+import { DEFAULT_CURVE_TOLERANCE } from './vector/mesh'
 import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
 
 const life = { signal: new AbortController().signal }
@@ -138,6 +140,78 @@ describe('island: what each node is hit by', () => {
     fill(lens, [1, 1, 1, 1])
     const card = sprite(box, { x: 100, mask: { node: lens } })
     expect([hits(card, 105, 5), hits(card, 100.5, 0.5)]).toEqual([true, false])
+  })
+})
+
+describe('island: hitTestOf, curves hit as a renderer draws them', () => {
+  /** A renderer without a GPU that keeps every triangle corner a draw hands it, in real pixels. */
+  function recording(options: { resolution: number; curveTolerance: number }) {
+    const corners: number[] = []
+    const backend = {
+      ...WITHOUT_GPU_FILTERS,
+      batch: () => ({}),
+      addQuad: () => {},
+      addTriangles: (_b: unknown, _t: unknown, t: { positions: number[] }) =>
+        void corners.push(...t.positions),
+      flush: () => {},
+      targetSize: () => ({ width: 400, height: 400 }),
+      SDF_FRAGMENT: '',
+    } as unknown as QuadBackend<null>
+    return { view: renderer(null, { ...life, backend, ...options }), corners }
+  }
+
+  /** Whether (x, y) is in any of the triangles (three x, y pairs each), edges included. */
+  function inTriangles(xy: number[], x: number, y: number): boolean {
+    for (let i = 0; i + 5 < xy.length; i += 6) {
+      const [ax, ay, bx, by, cx, cy] = xy.slice(i, i + 6) as number[]
+      const sides = [
+        (bx! - ax!) * (y - ay!) - (by! - ay!) * (x - ax!),
+        (cx! - bx!) * (y - by!) - (cy! - by!) * (x - bx!),
+        (ax! - cx!) * (y - cy!) - (ay! - cy!) * (x - cx!),
+      ]
+      if (sides.every((d) => d >= 0) || sides.every((d) => d <= 0)) return true
+    }
+    return false
+  }
+
+  test("a pointer just inside or outside a circle's drawn rim hits as its triangles show: the renderer's curveTolerance, at its resolution", () => {
+    const { view, corners } = recording({ resolution: 2, curveTolerance: 3 })
+    const disc = graphics({ x: 60, y: 60, eventMode: 'static' })
+    circle(disc, 0, 0, 40)
+    fill(disc, [1, 0, 0, 1])
+    const stage = group()
+    stage.children.push(disc)
+    draw(view, stage)
+    const drawn = corners.map((side) => side / 2) // back to scene pixels
+    // two neighbouring corners of the drawn rim: between them, the rim is a straight segment
+    const rim = [
+      ...new Set(
+        drawn
+          .flatMap((_, i) =>
+            i % 2 === 0 ? [[drawn[i]! - 60, drawn[i + 1]! - 60]] : [],
+          )
+          .filter(([dx, dy]) => Math.abs(Math.hypot(dx!, dy!) - 40) < 1e-6)
+          .map(([dx, dy]) => Math.atan2(dy!, dx!)),
+      ),
+    ].sort((a, b) => a - b)
+    const [a, b] = [rim[0]!, rim[1]!]
+    const segment = 40 * Math.cos((b - a) / 2) // how far its middle is from the centre
+    const at = (r: number): [number, number] => [
+      60 + r * Math.cos((a + b) / 2),
+      60 + r * Math.sin((a + b) / 2),
+    ]
+    const [inside, outside] = [at(segment - 0.05), at(segment + 0.05)]
+    expect([
+      inTriangles(drawn, ...inside),
+      inTriangles(drawn, ...outside),
+    ]).toEqual([true, false])
+    const hits = (test: typeof hitTest, [x, y]: [number, number]) =>
+      hitPath<Node>(stage, x, y, test).path.at(-1) === disc
+    const exact = hitTestOf(view)
+    expect([hits(exact, inside), hits(exact, outside)]).toEqual([true, false])
+    expect(hits(hitTest, outside)).toBe(true) // plain hitTest: 0.25 at scene size, rounder than what shows
+    view.curveTolerance = DEFAULT_CURVE_TOLERANCE // read on each test, as a draw reads it
+    expect(hits(exact, outside)).toBe(true)
   })
 })
 

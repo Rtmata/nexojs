@@ -51,7 +51,7 @@ export function forwardEvents(
  * `events` reads, and the cursor posted back. The scene code is the same
  * as on the page.
  *
- *   events(pointerMessages(self), stage, { signal, view: mapPosition(view), hitTest })
+ *   events(pointerMessages(self), stage, { signal, view: mapPosition(view), hitTest: hitTestOf(view) })
  */
 export function pointerMessages(scope: MessageEnd): PointerSource {
   return {

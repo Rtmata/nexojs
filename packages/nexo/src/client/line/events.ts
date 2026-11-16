@@ -211,7 +211,7 @@ export interface EventsOptions {
   readonly signal: AbortSignal
   /** From the canvas to the scene: island's `mapPosition(renderer)`. */
   readonly view: ViewMap
-  /** The module's hit test: island's `hitTest`. */
+  /** The module's hit test: island's `hitTestOf(renderer)`, or `hitTest` without one. */
   readonly hitTest: HitTest
   /** The frames `dynamic` nodes get their still-pointer moves on: `requestAnimationFrame` by default (line's ticker). */
   readonly frames?: FrameSource
@@ -223,10 +223,10 @@ export interface EventsOptions {
  * in each node's `listeners`. On the page `source` is the canvas; in a
  * worker it is `pointerMessages(self)`, with `forwardEvents` on the page.
  *
- *   import { hitTest, mapPosition } from '@nexoamigos/nexo/island'
+ *   import { hitTestOf, mapPosition } from '@nexoamigos/nexo/island'
  *   button.eventMode = 'static'
  *   on(button, 'pointertap', () => start(), { signal })
- *   events(canvas, stage, { signal, view: mapPosition(view), hitTest })
+ *   events(canvas, stage, { signal, view: mapPosition(view), hitTest: hitTestOf(view) })
  */
 export function events<N extends Common>(
   source: HTMLCanvasElement | PointerSource,

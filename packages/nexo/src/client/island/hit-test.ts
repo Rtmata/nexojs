@@ -1,9 +1,13 @@
 import type { HitTest } from '../line/hit'
-import { DEFAULT_CURVE_TOLERANCE, meshesOf } from './vector/mesh'
+import {
+  checkedCurveTolerance,
+  DEFAULT_CURVE_TOLERANCE,
+  meshesOf,
+} from './vector/mesh'
 import { apply, IDENTITY, inverse, local, times, type Matrix } from './matrix'
 import type { Node } from './nodes'
 import { framingOf } from './pixel-perfect'
-import { drawingOf, type Renderer } from './renderer'
+import { drawingOf, drawScaleOf, type Renderer } from './renderer'
 import { boxOf, sizeOf } from './shapes'
 import { flat } from './strip'
 
@@ -17,7 +21,10 @@ export interface Probe {
  * island's hit test, for line's `events`: sprites, tilings, nine-slices
  * and text by their rectangle around the anchor; graphics and meshes by
  * their triangles; groups and particles by nothing of their own (their
- * `hitArea`, when set, is tested instead, by `events`).
+ * `hitArea`, when set, is tested instead, by `events`). Curves are cut
+ * at each node's own `curveTolerance`, or else 0.25 at scene size: for
+ * scenes without a renderer. With one, `hitTestOf(view)` cuts them as it
+ * draws them.
  *
  *   events(canvas, stage, { signal, view: mapPosition(view), hitTest })
  */
@@ -28,11 +35,42 @@ export const hitTest: HitTest<Probe> = {
     world: times(probe.world, local(node as Node)),
   }),
   toPoint: (probe) => apply(inverse(probe.world), ...probe.global),
-  contains: (node, probe) => containsPoint(node as Node, probe),
+  contains: (node, probe) =>
+    containsPoint(node as Node, probe, 1, DEFAULT_CURVE_TOLERANCE),
 }
 
-/** Whether the probe is on the node's own shape: the point in its own space, its triangles at its size on screen. */
-function containsPoint(node: Node, probe: Probe): boolean {
+/**
+ * island's hit test for the scene `view` draws: `hitTest`, with curves
+ * cut as that renderer's draw cuts them (its `curveTolerance`, at its
+ * resolution or pixelPerfect zoom), so a pointer on a circle's rim hits
+ * exactly what shows. Both are read on each test, as a draw reads them.
+ *
+ *   events(canvas, stage, { signal, view: mapPosition(view), hitTest: hitTestOf(view) })
+ */
+export function hitTestOf(view: Renderer): HitTest<Probe> {
+  return {
+    ...hitTest,
+    contains: (node, probe) =>
+      containsPoint(
+        node as Node,
+        probe,
+        drawScaleOf(view),
+        checkedCurveTolerance(view.curveTolerance),
+      ),
+  }
+}
+
+/**
+ * Whether the probe is on the node's own shape: the point in its own
+ * space, its triangles at its size where they are cut (on screen times
+ * `drawScale`, real pixels per scene pixel), within `tolerance`.
+ */
+function containsPoint(
+  node: Node,
+  probe: Probe,
+  drawScale: number,
+  tolerance: number,
+): boolean {
   const [x, y] = hitTest.toPoint(probe)
   switch (node.kind) {
     case 'sprite':
@@ -45,9 +83,8 @@ function containsPoint(node: Node, probe: Probe): boolean {
     case 'bitmapText':
       return inBox(boxOf(node.anchor, node.width, node.height), x, y)
     case 'graphics': {
-      const scale = Math.sqrt(Math.abs(determinant(probe.world)))
-      // no renderer here: the node's own tolerance, or the default one
-      const meshes = meshesOf(node, scale, DEFAULT_CURVE_TOLERANCE)
+      const scale = Math.sqrt(Math.abs(determinant(probe.world))) * drawScale
+      const meshes = meshesOf(node, scale, tolerance)
       return meshes.some((mesh) => inTriangles(mesh.positions, x, y))
     }
     case 'triangles':

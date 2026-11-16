@@ -146,14 +146,18 @@ const second = await next
 
 ```ts
 import { events, on } from '@nexoamigos/nexo/line'
-import { hitTest, mapPosition } from '@nexoamigos/nexo/island'
+import { hitTestOf, mapPosition } from '@nexoamigos/nexo/island'
 
 const button = sprite(play, { eventMode: 'static', cursor: 'pointer' })
 on(button, 'pointertap', () => start(), { signal })
 on(stage, 'pointerdown', (event) => console.log(event.target), { signal })
 
 // one per canvas: the module's hit test and how the canvas maps to the scene, as values
-events(canvas, stage, { signal, view: mapPosition(view), hitTest })
+events(canvas, stage, {
+  signal,
+  view: mapPosition(view),
+  hitTest: hitTestOf(view),
+})
 ```
 
 - The event types: `pointerdown`, `pointerup`, `pointerupoutside`, `pointermove`, `pointerover`, `pointerout`, `pointerenter`, `pointerleave`, `pointertap`, their `mouse*`, `right*` and `touch*` twins, `click`, `tap`, `contextmenu`, `wheel`, the cancels (`pointercancel`, `touchcancel`), and the global moves (`globalpointermove`, `globalmousemove`, `globaltouchmove`) that every target gets wherever the pointer is.
@@ -184,7 +188,7 @@ forwardEvents(canvas, worker, { signal })
 events(pointerMessages(self), stage, {
   signal,
   view: mapPosition(view),
-  hitTest,
+  hitTest: hitTestOf(view),
 })
 ```
 

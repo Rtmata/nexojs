@@ -94,7 +94,7 @@ ticker(
 
 ### A scene in one call
 
-`scene(el, { cable, line, signal, background, antialias, onContextLost, onContextRestored })` writes the steps every page with a scene starts with: a canvas that fills `el`, a context, a renderer, the canvas kept at its size, the root group and its pointer events. cable and line come in as values, as `renderer`'s backend does: island imports neither. The canvas has its size as soon as it is made (so `screenOf(view)` is right at once) and shows `background` then and again after each new size or density (a new size blanks a canvas), cleared by `fitCanvas`'s `onResize`, so it isn't empty while pictures load; only the background, the stage is drawn by `draw`. It starts no loop. It gives back what it made, as plain values: `{ canvas, gpu, view, stage, draw }`, where `draw()` clears the canvas with `background` and draws `stage`. Call it last in your own ticker, so what the frame changed shows in that frame.
+`scene(el, { cable, line, signal, background, antialias, onContextLost, onContextRestored })` writes the steps every page with a scene starts with: a canvas that fills `el`, a context, a renderer, the canvas kept at its size, the root group and its pointer events, hit as the renderer draws (`hitTestOf(view)`). cable and line come in as values, as `renderer`'s backend does: island imports neither. The canvas has its size as soon as it is made (so `screenOf(view)` is right at once) and shows `background` then and again after each new size or density (a new size blanks a canvas), cleared by `fitCanvas`'s `onResize`, so it isn't empty while pictures load; only the background, the stage is drawn by `draw`. It starts no loop. It gives back what it made, as plain values: `{ canvas, gpu, view, stage, draw }`, where `draw()` clears the canvas with `background` and draws `stage`. Call it last in your own ticker, so what the frame changed shows in that frame.
 
 ```ts
 import * as cable from '@nexoamigos/nexo/cable'
@@ -128,7 +128,11 @@ const gpu = cable.cable(canvas, { signal })
 const view = renderer(gpu, { signal, backend: cable })
 cable.fitCanvas(canvas, { signal, renderer: view })
 const stage = group()
-line.events(canvas, stage, { signal, view: mapPosition(view), hitTest })
+line.events(canvas, stage, {
+  signal,
+  view: mapPosition(view),
+  hitTest: hitTestOf(view),
+})
 line.ticker(
   ({ dt }) => {
     ship.rotation += 0.002 * dt
@@ -278,7 +282,7 @@ fill(icon, 'gold')
 svg(logo, await (await fetch('/logo.svg')).text()) // on the page
 ```
 
-- Curves are cut into straight segments no farther than `curveTolerance` screen pixels from them: circles, ellipses, arcs, round corners and Bézier curves alike. 0.25 by default; smaller is rounder and costs more triangles (0.03 rounds a circle about as finely as Pixi does). Set it for the whole renderer, `renderer(gpu, { …, curveTolerance: 0.1 })` or later `view.curveTolerance = 0.1` (a plain field read on every draw, as `resolution`), or for one node, `graphics({ curveTolerance: 0.03 })` or `g.curveTolerance = 0.03`; a node's `null` (the default) takes the renderer's. A value of 0 or less, or not a number, throws. `boundsOf` and `localBoundsOf` take the node's own, or 0.25 at scene size; for the box of exactly what a renderer draws, pass it: `boundsOf(node, { root, view })`. The hit test has no renderer: it takes the node's own, or 0.25.
+- Curves are cut into straight segments no farther than `curveTolerance` screen pixels from them: circles, ellipses, arcs, round corners and Bézier curves alike. 0.25 by default; smaller is rounder and costs more triangles (0.03 rounds a circle about as finely as Pixi does). Set it for the whole renderer, `renderer(gpu, { …, curveTolerance: 0.1 })` or later `view.curveTolerance = 0.1` (a plain field read on every draw, as `resolution`), or for one node, `graphics({ curveTolerance: 0.03 })` or `g.curveTolerance = 0.03`; a node's `null` (the default) takes the renderer's. A value of 0 or less, or not a number, throws. `boundsOf` and `localBoundsOf` take the node's own, or 0.25 at scene size; for the box of exactly what a renderer draws, pass it: `boundsOf(node, { root, view })`. `hitTest` has no renderer: it takes the node's own, or 0.25; `hitTestOf(view)` cuts them as that renderer draws them.
 - Triangles are made again only when the node changed, when its `curveTolerance` or the renderer's does (going back finds the old ones), or when its scale on screen moves to another power of two (curves are flattened by their size on screen).
 
 ### Text
@@ -413,16 +417,21 @@ line's `events` runs pointer events; island gives it what only island knows, as 
 
 ```ts
 import { events, on } from '@nexoamigos/nexo/line'
-import { hitTest, mapPosition } from '@nexoamigos/nexo/island'
+import { hitTestOf, mapPosition } from '@nexoamigos/nexo/island'
 
 const card = sprite(cardTexture, { eventMode: 'static', cursor: 'grab' })
 on(card, 'pointertap', (event) => console.log(event.getLocalPosition(card)), {
   signal,
 })
-events(canvas, stage, { signal, view: mapPosition(view), hitTest })
+events(canvas, stage, {
+  signal,
+  view: mapPosition(view),
+  hitTest: hitTestOf(view),
+})
 ```
 
-- `hitTest` tests a point: sprites, tilings, nine-slices, `text` and `bitmapText` by their rectangle around the anchor; graphics and meshes by their triangles (holes stay holes; a stroke is hit on its line); groups and particles by nothing of their own: give them a `hitArea` to make them a target.
+- `hitTestOf(view)` tests a point: sprites, tilings, nine-slices, `text` and `bitmapText` by their rectangle around the anchor; graphics and meshes by their triangles (holes stay holes; a stroke is hit on its line); groups and particles by nothing of their own: give them a `hitArea` to make them a target.
+- `hitTestOf(view)` cuts curves as `view` draws them: its `curveTolerance` (a node's own wins), at its `resolution` or `pixelPerfect` zoom, both read on each test as a draw reads them, so a pointer on a circle's rim hits exactly what shows. Without a renderer (tests, a scene not drawn), `hitTest` is the same test with curves cut at each node's own `curveTolerance`, or 0.25 at scene size. `scene` passes `hitTestOf(view)`.
 - `mapPosition(renderer)` maps a canvas point to the scene: CSS pixels to the canvas's own, then through the renderer's `resolution`, or its `pixelPerfect` zoom, centring and stretch. It reads the renderer on each event, so a resize is followed.
 - `toLocal(node, point, { root })` and `toGlobal(node, point, { root })` move a point between the scene and a node's own space. Nodes are plain data and don't know their parent, so the root they are under is given. With `from`, `toLocal(hand, point, { root, from: card })` takes a point in `card`'s own space to `hand`'s.
 - In a worker, the same `events` call takes `pointerMessages(self)` instead of the canvas, with `forwardEvents` on the page (see line).

@@ -3,7 +3,7 @@ import type { EventsOptions } from '../line/events'
 import type { ColorSource } from '../line/nodes'
 import type { QuadBackend } from './backend'
 import { draw } from './draw'
-import { hitTest, mapPosition } from './hit-test'
+import { hitTestOf, mapPosition } from './hit-test'
 import { group, type Group } from './nodes'
 import { renderer, type Renderer } from './renderer'
 
@@ -108,6 +108,7 @@ export function scene<Gpu>(
   const onResize = () => cable.clear(gpu, background)
   cable.fitCanvas(canvas, { signal, renderer: view, onResize })
   const stage = group()
+  const hitTest = hitTestOf(view) // curves hit as this renderer draws them
   line.events(canvas, stage, { signal, view: mapPosition(view), hitTest })
   const drawStage = () => {
     cable.clear(gpu, background)
