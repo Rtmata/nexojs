@@ -8,8 +8,12 @@ import { cornersOf } from './shapes'
 
 /**
  * What the node covers on the target (its `filterArea`, or what it
- * draws, measured), grown by `padding` real pixels, clipped to the target
- * when asked; `null` when nothing is left.
+ * draws, measured), clipped to the target when asked, then grown by
+ * `padding` real pixels; `null` when nothing is left.
+ *
+ * The padding comes after the clip so it reaches past the target's edge
+ * too: a blur by the edge reads what lies past it, as anywhere else,
+ * instead of the edge's last row stretched by the sampler.
  */
 export function areaOf(
   view: Drawing,
@@ -21,8 +25,7 @@ export function areaOf(
   const box = node.filterArea
     ? boxOfRect(node.filterArea, world)
     : measured(view, world, inside)
-  const padded = grown(box, padding)
-  return wholePixels(clip ? clipped(view, padded) : padded)
+  return wholePixels(grown(clip ? clipped(view, box) : box, padding))
 }
 
 /** Grows `box` by `by` on every side, and gives it back. */

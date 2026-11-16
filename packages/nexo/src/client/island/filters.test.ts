@@ -45,10 +45,17 @@ test('a filtered sprite is drawn into a target its size plus padding, then back 
   expect(quads.at(-1)!.corners).toEqual([16, 26, 34, 26, 34, 44, 16, 44])
 })
 
+test('at the target’s edge, the padding still reaches past it: the filter has the same room as anywhere else', () => {
+  const { view, lent, quads } = recording()
+  draw(view, sprite(box, { filters: [filter({ ...shader, padding: 4 })] }))
+  expect(lent[0]).toEqual({ width: 18, height: 18 }) // as at x 20, y 30: a blur here reads what is past the edge, not the edge row again
+  expect(quads.at(-1)!.corners).toEqual([-4, -4, 14, -4, 14, 14, -4, 14])
+})
+
 test('the scene in CSS pixels: targets and padding in real ones', () => {
   const { view, lent } = recording(2)
   draw(view, sprite(box, { filters: [filter({ ...shader, padding: 1 })] }))
-  expect(lent[0]).toEqual({ width: 22, height: 22 })
+  expect(lent[0]).toEqual({ width: 24, height: 24 })
 })
 
 test('a disabled filter draws the node as it is: nothing lent', () => {

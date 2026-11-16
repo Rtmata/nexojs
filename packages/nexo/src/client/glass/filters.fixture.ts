@@ -101,7 +101,7 @@ const testCard = (gpu: any) =>
   })
 
 ;(window as any).glassTest = {
-  /** A white square's left edge, blurred: a pixel 1 and one 4 outside it. */
+  /** A white square's left edge, blurred: a pixel 1 and one 6 outside it. */
   blurred(strength: number) {
     const { gpu, view } = start()
     draw(
@@ -114,7 +114,7 @@ const testCard = (gpu: any) =>
         filters: [blur({ strength })],
       }),
     )
-    return [pixel(gpu.gl, 9, 15)[0], pixel(gpu.gl, 6, 15)[0]]
+    return [pixel(gpu.gl, 9, 15)[0], pixel(gpu.gl, 4, 15)[0]]
   },
   /** Pure red through a colour matrix helper. */
   matrixed(helper: 'grayscale' | 'negative') {
