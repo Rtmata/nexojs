@@ -150,7 +150,7 @@ line.ticker(
 
 ### Textures made from nodes
 
-`generateTexture(view, node, { signal, resolution, frame, antialias, clearColor })` draws a node once into a texture of its own: a star drawn with graphics once and used by a thousand particles, a thumbnail of a screen. `frame` is line's `Rect` in the node's own space, by default what it covers (`localBoundsOf(node)`); the node's own place, turn and scale are left out, and the frame's corner is the texture's. `resolution` is the renderer's by default, `clearColor` see-through, and it is antialiased as the surface is unless `antialias` says. What comes back is the backend's framebuffer, typed as `GeneratedTexture` (cable's framebuffer as it is, WebGL's types and cable's field names, its picture in `.texture`, so `readPixels` takes it with no cast), stored top row first so it is upright as a sprite, and freed when `signal` aborts.
+`generateTexture(view, node, { signal, resolution, frame, antialias, clearColor })` draws a node once into a texture of its own: a star drawn with graphics once and used by a thousand particles, a thumbnail of a screen. `frame` is line's `Rect` in the node's own space, by default what it covers (`localBoundsOf(node)`, its curves measured as they are drawn into the texture: at its `resolution`, the renderer's `curveTolerance`); the node's own place, turn and scale are left out, and the frame's corner is the texture's. `resolution` is the renderer's by default, `clearColor` see-through, and it is antialiased as the surface is unless `antialias` says. What comes back is the backend's framebuffer, typed as `GeneratedTexture` (cable's framebuffer as it is, WebGL's types and cable's field names, its picture in `.texture`, so `readPixels` takes it with no cast), stored top row first so it is upright as a sprite, and freed when `signal` aborts.
 
 ```ts
 const star = generateTexture(view, starShape, { signal, resolution: 2 })
@@ -213,7 +213,7 @@ updateCacheTexture(hud) // drawn again on the next draw
 hud.cacheAsTexture = null // drawn as it is from now on
 ```
 
-- The texture holds what the node covers in its own space (`localBoundsOf`), at `resolution` real pixels per scene pixel (the draw's by default), antialiased as the surface unless `antialias` says, read `linear` unless `scaleMode` says. It is stored top row first, freed when the renderer's signal aborts or the cache is turned off; while its size holds, it is drawn over again in place.
+- The texture holds what the node covers in its own space (`localBoundsOf`, its curves measured as they are drawn into it: at its resolution, the renderer's `curveTolerance`), at `resolution` real pixels per scene pixel (the draw's by default), antialiased as the surface unless `antialias` says, read `linear` unless `scaleMode` says. It is stored top row first, freed when the renderer's signal aborts or the cache is turned off; while its size holds, it is drawn over again in place.
 - The tree doesn't change: events reach the nodes inside as before, and `boundsOf` measures them.
 - As a mask's shape, a cached node counts by what is in it, not by its texture's rectangle.
 - With `roundPixels` or pixel snapping, what is drawn into the texture snaps to its whole pixels, and the quad to the draw's grid.

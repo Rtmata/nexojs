@@ -4,13 +4,14 @@ import { filter } from '../glass/filter'
 import { add } from '../line/tree'
 import type { QuadBackend } from './backend'
 import { draw } from './draw'
+import { circle, fill, graphics } from './graphics'
 import { group, sprite, updateCacheTexture } from './nodes'
 import { renderer } from './renderer'
 import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
 
 const box = { width: 10, height: 10 }
 
-/** A renderer that keeps the framebuffers made, and each quad with its texture, target and tint. */
+/** A renderer that keeps the framebuffers made, each quad with its texture, target and tint, and every triangle corner. */
 function recording(resolution = 1) {
   const life = new AbortController()
   const made: { texture: object; given: { signal: AbortSignal } }[] = []
@@ -21,6 +22,7 @@ function recording(resolution = 1) {
     tint: number[]
   }[] = []
   const pending: Omit<(typeof quads)[number], 'target'>[] = []
+  const triangles: number[] = []
   const backend = {
     ...WITHOUT_GPU_FILTERS,
     batch: () => ({}),
@@ -29,7 +31,8 @@ function recording(resolution = 1) {
       texture: unknown,
       quad: { corners: number[]; tint: number[] },
     ) => void pending.push({ texture, corners: quad.corners, tint: quad.tint }),
-    addTriangles: () => {},
+    addTriangles: (_b: unknown, _t: unknown, t: { positions: number[] }) =>
+      void triangles.push(...t.positions),
     flush: (_b: unknown, options: { target?: unknown }) =>
       void quads.push(
         ...pending.splice(0).map((q) => ({ ...q, target: options.target })),
@@ -48,7 +51,7 @@ function recording(resolution = 1) {
     },
   } as unknown as QuadBackend<null>
   const view = renderer(null, { signal: life.signal, backend, resolution })
-  return { view, made, quads, life }
+  return { view, made, quads, life, triangles }
 }
 
 /** Two sprites side by side in a group at (40, 0): 20 × 10 together. */
@@ -126,6 +129,25 @@ test("the renderer's curveTolerance changed draws it again: its curves are cut a
   view.curveTolerance = 0.03
   draw(view, node)
   expect(quads).toHaveLength(3) // its two sprites into the texture, then the cache
+})
+
+test("a curved node's texture is the box of its triangles as drawn into it: the renderer's curveTolerance, at the cache's resolution", () => {
+  const { view, made, triangles } = recording(2)
+  view.curveTolerance = 3
+  const node = group({ cacheAsTexture: {} })
+  const disc = graphics({ rotation: 0.3 }) // turned: its corners don't sit on the box's sides
+  circle(disc, 0, 0, 40)
+  fill(disc, [1, 0, 0, 1])
+  add(node, disc, { signal: new AbortController().signal })
+  draw(view, node)
+  const xs = triangles.filter((_, i) => i % 2 === 0)
+  const ys = triangles.filter((_, i) => i % 2 === 1)
+  expect(Math.min(...xs)).toBeCloseTo(0, 9) // the drawn edge on the texture's, not inside it
+  expect(Math.min(...ys)).toBeCloseTo(0, 9)
+  expect(made[0]!.texture).toEqual({
+    width: Math.ceil(Math.max(...xs) - 1e-9),
+    height: Math.ceil(Math.max(...ys) - 1e-9),
+  })
 })
 
 test('cacheAsTexture back to null frees it on the next draw, and the node is drawn as it is', () => {

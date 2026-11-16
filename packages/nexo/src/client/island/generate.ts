@@ -1,8 +1,8 @@
 import { straight } from '../color/css'
 import type { ColorSource, Rect } from '../line/nodes'
-import { localBoundsOf } from './bounds'
+import { boundsAsDrawn } from './bounds'
 import { drawFramed } from './draw'
-import { inverse, local, times, type Matrix } from './matrix'
+import { IDENTITY, inverse, local, times, type Matrix } from './matrix'
 import type { Node } from './nodes'
 import { checkedCurveTolerance } from './vector/mesh'
 import { checkedResolution, drawingOf, type Renderer } from './renderer'
@@ -30,16 +30,16 @@ export interface GeneratedTexture {
 
 /**
  * `node` drawn once into a texture of its own, as Pixi's
- * `generateTexture`: `frame` (in the node's own space; what it covers,
- * `localBoundsOf`, by default) at `resolution` real pixels per scene
- * pixel (the renderer's by default), over `clearColor` (see-through by
- * default), antialiased as the surface is unless `antialias` says. The
- * node's own place, turn and scale are left out: its top-left corner is
- * the frame's. Its top row is stored first, so it is upright as a
- * sprite. What it returns is the backend's framebuffer (`.texture` is
- * the picture), freed when `signal` aborts. Only the GPU holds its
- * pixels: after a lost context comes back it is empty, so make it again
- * in cable's `onContextRestored`.
+ * `generateTexture`: `frame` (in the node's own space; by default what
+ * it covers, its curves measured as they are drawn into the texture) at
+ * `resolution` real pixels per scene pixel (the renderer's by default),
+ * over `clearColor` (see-through by default), antialiased as the surface
+ * is unless `antialias` says. The node's own place, turn and scale are
+ * left out: its top-left corner is the frame's. Its top row is stored
+ * first, so it is upright as a sprite. What it returns is the backend's
+ * framebuffer (`.texture` is the picture), freed when `signal` aborts.
+ * Only the GPU holds its pixels: after a lost context comes back it is
+ * empty, so make it again in cable's `onContextRestored`.
  *
  *   const star = generateTexture(view, starShape, { signal, resolution: 2 })
  *   const field = particles(star.texture, { capacity: 1000 })
@@ -57,8 +57,10 @@ export function generateTexture(
 ): GeneratedTexture {
   const view = drawingOf(renderer)
   view.curveTolerance = checkedCurveTolerance(renderer.curveTolerance) // read now, as a draw does: it may have changed
-  const frame = options.frame ?? localBoundsOf(node)
   const r = checkedResolution(options.resolution ?? renderer.resolution)
+  // by default its curves as they are drawn into it: at its resolution, the renderer's tolerance
+  const asDrawn = { scale: r, tolerance: view.curveTolerance }
+  const frame = options.frame ?? boundsAsDrawn(node, IDENTITY, asDrawn)
   const width = Math.ceil(frame.width * r)
   const height = Math.ceil(frame.height * r)
   if (width <= 0 || height <= 0)

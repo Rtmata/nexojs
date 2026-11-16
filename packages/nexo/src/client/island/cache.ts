@@ -1,7 +1,7 @@
 import type { Rect } from '../line/nodes'
 import type { BasicBlend, Target } from './filtered'
-import { localBoundsOf } from './bounds'
-import type { Matrix } from './matrix'
+import { boundsAsDrawn } from './bounds'
+import { IDENTITY, type Matrix } from './matrix'
 import type { Node } from './nodes'
 import {
   batchFor,
@@ -52,7 +52,8 @@ export function drawCached(
   const key = `${node.cacheVersion} ${r} ${curves} ${antialias} ${scaleMode} ${restores}`
   let cached = view.caches.get(node)
   if (cached?.key !== key) {
-    const frame = localBoundsOf(node)
+    // its curves as they are drawn into it: at its resolution, the renderer's tolerance
+    const frame = boundsAsDrawn(node, IDENTITY, { scale: r, tolerance: curves })
     const width = Math.ceil(frame.width * r)
     const height = Math.ceil(frame.height * r)
     if (width <= 0 || height <= 0) {

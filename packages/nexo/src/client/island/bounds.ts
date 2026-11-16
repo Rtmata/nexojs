@@ -65,13 +65,28 @@ export function localBoundsOf(
 /**
  * What `node` covers through `world`, in scene pixels. Without a
  * renderer, curves are cut at scene size by the default tolerance; with
- * one, they are measured in the pixels its draw cuts them in, at its
- * tolerance, and the box is brought back to scene pixels.
+ * one, as its draw cuts them.
  */
 function measured(node: Node, world: Matrix, view: Renderer | undefined): Rect {
   if (!view) return rectOf(boundsThrough(node, world, DEFAULT_CURVE_TOLERANCE))
-  const k = drawScaleOf(view)
+  const scale = drawScaleOf(view)
   const tolerance = checkedCurveTolerance(view.curveTolerance)
+  return boundsAsDrawn(node, world, { scale, tolerance })
+}
+
+/**
+ * What `node` covers through `world`, in scene pixels, its curves cut as
+ * a draw at `scale` real pixels per scene pixel cuts them, `tolerance`
+ * real pixels from the curve at most: measured in those pixels, then
+ * brought back. A renderer's draw, or a texture drawn at its own
+ * resolution (a cache, `generateTexture`).
+ */
+export function boundsAsDrawn(
+  node: Node,
+  world: Matrix,
+  options: { readonly scale: number; readonly tolerance: number },
+): Rect {
+  const { scale: k, tolerance } = options
   const drawn = boundsThrough(node, times([k, 0, 0, k, 0, 0], world), tolerance)
   return rectOf(drawn.map((side) => side / k) as Box)
 }

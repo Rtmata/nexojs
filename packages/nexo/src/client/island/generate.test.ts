@@ -4,6 +4,7 @@ import type { readPixels } from '../cable/framebuffer'
 import { add } from '../line/tree'
 import type { QuadBackend } from './backend'
 import { generateTexture } from './generate'
+import { circle, fill, graphics } from './graphics'
 import { group, sprite } from './nodes'
 import { renderer } from './renderer'
 import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
@@ -11,18 +12,20 @@ import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
 const life = { signal: new AbortController().signal }
 const box = { width: 10, height: 20 }
 
-/** A renderer that keeps the targets it was asked for, the clears and each quad's corners. */
+/** A renderer that keeps the targets it was asked for, the clears, each quad's corners and every triangle corner. */
 function recording(options: { resolution?: number; antialias?: boolean } = {}) {
   const made: any[] = []
   const clears: unknown[] = []
   const resolved: unknown[] = []
   const corners: number[][] = []
+  const triangles: number[] = []
   const backend = {
     ...WITHOUT_GPU_FILTERS,
     batch: () => ({}),
     addQuad: (_b: unknown, _t: unknown, quad: { corners: number[] }) =>
       void corners.push(quad.corners),
-    addTriangles: () => {},
+    addTriangles: (_b: unknown, _t: unknown, t: { positions: number[] }) =>
+      void triangles.push(...t.positions),
     flush: () => {},
     texture: () => box,
     upload: () => {},
@@ -42,7 +45,7 @@ function recording(options: { resolution?: number; antialias?: boolean } = {}) {
     backend,
     resolution: options.resolution ?? 1,
   })
-  return { view, made, clears, resolved, corners }
+  return { view, made, clears, resolved, corners, triangles }
 }
 
 /** A sprite at (5, 5) in a group moved, turned and scaled: none of the group's own place is in the picture. */
@@ -68,6 +71,25 @@ test('by default the frame is what the node covers in its own space, from its co
   expect(corners[0]!.map((v) => Math.round(v * 1e6) / 1e6 + 0)).toEqual([
     0, 0, 20, 0, 20, 40, 0, 40,
   ])
+})
+
+test("by default a curved node's frame is the box of its triangles as drawn into the texture: the renderer's curveTolerance, at the texture's resolution", () => {
+  const { view, made, triangles } = recording({ resolution: 2 })
+  view.curveTolerance = 3
+  const shape = group()
+  const disc = graphics({ rotation: 0.3 }) // turned: its corners don't sit on the box's sides
+  circle(disc, 0, 0, 40)
+  fill(disc, [1, 0, 0, 1])
+  add(shape, disc, life)
+  generateTexture(view, shape, { ...life, resolution: 3 }) // its own, not the renderer's
+  const xs = triangles.filter((_, i) => i % 2 === 0)
+  const ys = triangles.filter((_, i) => i % 2 === 1)
+  expect(Math.min(...xs)).toBeCloseTo(0, 9) // the drawn edge on the texture's, not inside it
+  expect(Math.min(...ys)).toBeCloseTo(0, 9)
+  expect(made[0].texture).toEqual({
+    width: Math.ceil(Math.max(...xs) - 1e-9),
+    height: Math.ceil(Math.max(...ys) - 1e-9),
+  })
 })
 
 test('a frame given is drawn instead, at the resolution given, over the clear colour given', () => {
