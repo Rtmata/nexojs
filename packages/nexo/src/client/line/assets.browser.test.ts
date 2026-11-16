@@ -121,7 +121,8 @@ for (const [name, launch, skip] of glEngines) {
           [0, 0, 255, 255],
           [0, 0, 255, 255],
         ],
-        widthOnly: [4, 2], // its shape kept
+        widthOnly: [4, 2], // its shape kept, where Pixi's loadSvg keeps its own height: 4 × 1
+        heightOnly: [6, 3],
         both: [4, 4],
         roundedUp: [3, 2], // 1.25 × 2 = 2.5 → 3
       })
@@ -134,11 +135,14 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
-    test('a picture of pixels is resized to the size asked; another size is another bitmap in the cache', async () => {
+    test('a picture of pixels is resized to the size asked, keeping its shape when one side is asked; another size is another bitmap in the cache', async () => {
       expect(await play(page, 'pngSized')).toEqual({
         size: [4, 2],
         own: [2, 1],
         apart: true,
+        widthOnly: [4, 2],
+        heightOnly: [6, 3],
+        both: [4, 4],
       })
     })
 

@@ -65,6 +65,7 @@ const message = (p: Promise<unknown>) =>
     const own = await loadImage('/two.svg', life)
     const sharp = await loadImage('/two.svg', { ...life, resolution: 4 })
     const widthOnly = await loadImage('/two.svg', { ...life, width: 4 })
+    const heightOnly = await loadImage('/two.svg', { ...life, height: 3 })
     const both = await loadImage('/two.svg', { ...life, width: 4, height: 4 })
     const odd = await loadImage('/two.svg', { ...life, resolution: 1.25 })
     return {
@@ -72,6 +73,7 @@ const message = (p: Promise<unknown>) =>
       resolution: sizeOf(sharp),
       row: rowOf(sharp, 2, [2, 3, 4, 5]),
       widthOnly: sizeOf(widthOnly),
+      heightOnly: sizeOf(heightOnly),
       both: sizeOf(both),
       roundedUp: sizeOf(odd),
     }
@@ -90,7 +92,17 @@ const message = (p: Promise<unknown>) =>
     const cache = assets(life)
     const big = await loadImage('/strip.png', { ...life, cache, resolution: 2 })
     const own = await loadImage('/strip.png', { ...life, cache })
-    return { size: sizeOf(big), own: sizeOf(own), apart: big !== own }
+    const widthOnly = await loadImage('/strip.png', { ...life, width: 4 })
+    const heightOnly = await loadImage('/strip.png', { ...life, height: 3 })
+    const both = await loadImage('/strip.png', { ...life, width: 4, height: 4 })
+    return {
+      size: sizeOf(big),
+      own: sizeOf(own),
+      apart: big !== own,
+      widthOnly: sizeOf(widthOnly),
+      heightOnly: sizeOf(heightOnly),
+      both: sizeOf(both),
+    }
   },
   badSize: () =>
     message(
