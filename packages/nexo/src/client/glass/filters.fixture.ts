@@ -4,6 +4,7 @@ import { clear, texture } from '../cable/index'
 import { draw, group, renderer, sprite } from '../island/index'
 import { add } from '../line/index'
 import {
+  alpha,
   blur,
   colorMatrix,
   crt,
@@ -11,6 +12,7 @@ import {
   grayscale,
   negative,
   noise,
+  pixelate,
   sepia,
   tint,
 } from './index'
@@ -115,6 +117,38 @@ const testCard = (gpu: any) =>
       }),
     )
     return [pixel(gpu.gl, 9, 15)[0], pixel(gpu.gl, 4, 15)[0]]
+  },
+  /**
+   * A ramp past the left edge, pixelated (or a white square, blurred), drawn
+   * alone and inside a parent whose filter changes nothing but has
+   * `padding`: how many pixels of the two pictures differ.
+   */
+  nested(kind: 'pixelate' | 'blur', padding: number) {
+    const { gpu, view } = start(64, 64)
+    const [picture, filter] =
+      kind === 'pixelate'
+        ? [ramp(gpu, 'x'), pixelate({ size: 8 })] // each block takes the colour at its corner: a moved block shows
+        : [solid(gpu, [255, 255, 255]), blur({ strength: 4 })]
+    const square = () =>
+      sprite(picture, { x: -7, y: 5, width: 30, height: 30, filters: [filter] })
+    const read = () => {
+      const out = new Uint8Array(64 * 64 * 4)
+      gpu.gl.readPixels(0, 0, 64, 64, gpu.gl.RGBA, gpu.gl.UNSIGNED_BYTE, out)
+      return out
+    }
+    draw(view, square())
+    const alone = read()
+    clear(gpu, [0, 0, 0, 1])
+    const nothing = alpha({ alpha: 1 })
+    nothing.padding = padding
+    const parent = group({ filters: [nothing] })
+    add(parent, square(), life)
+    draw(view, parent)
+    const inside = read()
+    let differ = 0
+    for (let i = 0; i < alone.length; i += 4)
+      if (alone[i] !== inside[i]) differ++
+    return differ
   },
   /** Pure red through a colour matrix helper. */
   matrixed(helper: 'grayscale' | 'negative') {

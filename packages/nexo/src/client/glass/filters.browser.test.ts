@@ -43,6 +43,14 @@ for (const [name, launch, skip] of glEngines) {
       expect(strongNext).toBeGreaterThan(0)
     })
 
+    test("a parent's filter that changes nothing leaves a pixelated child as it is alone: the blocks start where the screen's area does", async () => {
+      expect(await play(page, 'nested', 'pixelate', 3)).toBe(0)
+    })
+
+    test("a parent's filter with no padding of its own still holds its child's whole blur", async () => {
+      expect(await play(page, 'nested', 'blur', 0)).toBe(0)
+    })
+
     test('grayscale turns pure red into equal red, green and blue', async () => {
       const [r, g, b, a] = await play(page, 'matrixed', 'grayscale')
       expect([g, b, a]).toEqual([r, r, 255])

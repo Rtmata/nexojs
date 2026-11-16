@@ -3,15 +3,15 @@ import type { QuadBackend } from './backend'
 import type { Matrix } from './matrix'
 import type { Node } from './nodes'
 import type { Box, Drawing } from './renderer'
-import type { Inside, Target } from './filtered'
+import type { Inside } from './filtered'
 import { cornersOf } from './shapes'
 
 /**
  * What the node covers on the target (its `filterArea`, or what it
- * draws, measured), clipped to the target when asked, then grown by
+ * draws, measured), clipped to the draw's viewport when asked, then grown by
  * `padding` real pixels; `null` when nothing is left.
  *
- * The padding comes after the clip so it reaches past the target's edge
+ * The padding comes after the clip so it reaches past the viewport's edge
  * too: a blur by the edge reads what lies past it, as anywhere else,
  * instead of the edge's last row stretched by the sampler.
  */
@@ -80,13 +80,12 @@ export function boxOfRect(rect: readonly number[], world: Matrix): Box {
 }
 
 function clipped(view: Drawing, box: Box): Box {
-  const target = view.target as Target | undefined
-  const { width, height } = view.backend.targetSize(view.gpu, target)
+  const [left, top, right, bottom] = view.viewport
   return [
-    Math.max(box[0], 0),
-    Math.max(box[1], 0),
-    Math.min(box[2], width),
-    Math.min(box[3], height),
+    Math.max(box[0], left),
+    Math.max(box[1], top),
+    Math.min(box[2], right),
+    Math.min(box[3], bottom),
   ]
 }
 

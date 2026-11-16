@@ -18,7 +18,13 @@ import {
 } from './filter-plan'
 import type { Matrix } from './matrix'
 import type { BlendMode, Node } from './nodes'
-import { batchFor, drawActive, stencilNow, type Drawing } from './renderer'
+import {
+  batchFor,
+  drawActive,
+  stencilNow,
+  type Box,
+  type Drawing,
+} from './renderer'
 
 type Blend = Exclude<BlendMode, 'inherit'>
 
@@ -174,12 +180,14 @@ function drawFiltered(
   const room = { size: job.size, antialias: antialiasOf(filters, where) }
   const content = drawnInto(view, room, (lent) => {
     if (view.grid) view.grid = gridIn(view.grid, job, lent)
+    view.viewport = viewportIn(view.viewport, job, lent)
     inside(view, placed(job, lent), 'normal')
   })
   // the soft mask's node, drawn the same way over the same area: its picture lines up with the node's, its edges as smooth
   const mask = soft
     ? drawnInto(view, room, (lent) => {
         if (view.grid) view.grid = gridIn(view.grid, job, lent)
+        view.viewport = viewportIn(view.viewport, job, lent)
         soft.draw(view, placed(job, lent), 'normal')
       })
     : null
@@ -255,7 +263,7 @@ function drawnInto(
   draw: (lent: Target) => void,
 ): Target {
   drawActive(view)
-  const { target, level, inverted, grid } = view
+  const { target, level, inverted, grid, viewport } = view
   const { size, antialias } = room
   const content = view.backend.borrow(poolOf(view), size, { antialias })
   view.backend.clear(view.gpu, [0, 0, 0, 0], { target: content })
@@ -263,7 +271,7 @@ function drawnInto(
   draw(content)
   drawActive(view)
   if (antialias) view.backend.resolveSamples(view.gpu, content)
-  Object.assign(view, { target, level, inverted, grid, active: null })
+  Object.assign(view, { target, level, inverted, grid, viewport, active: null })
   return content
 }
 
@@ -349,6 +357,19 @@ function gridIn(grid: PixelGrid, job: Job, lent: Target): PixelGrid {
   const fromTop = lent.texture.height - job.size.height
   const [gx, gy] = grid.origin
   return { size: grid.size * k, origin: [(gx - x) * k, (gy - y) * k + fromTop] }
+}
+
+/** The draw's viewport as the lent target sees it: moved and scaled as `placed` moves the node. */
+function viewportIn(viewport: Box, job: Job, lent: Target): Box {
+  const [k, { x, y }] = [job.scale, job.area]
+  const fromTop = lent.texture.height - job.size.height
+  const [left, top, right, bottom] = viewport
+  return [
+    (left - x) * k,
+    (top - y) * k + fromTop,
+    (right - x) * k,
+    (bottom - y) * k + fromTop,
+  ]
 }
 
 /** Where filters and pixel-perfect drawing borrow their targets, made when first needed. */

@@ -49,6 +49,14 @@ export interface Drawing {
   active: BatchKind | null
   /** Where the draw under way goes. */
   target: unknown
+  /**
+   * The draw's whole target, `[left, top, right, bottom]` in the pixels
+   * of the target drawn into now: inside a filter's lent target, moved
+   * and scaled as the node is. A filter's area is clipped to it, so a
+   * nested one is clipped where it would be alone, not to its parent's
+   * lent target (as Pixi clips to the root viewport).
+   */
+  viewport: Box
   /** How the leaves about to be drawn mix and mask; a change draws the batch first. */
   wanted: DrawState
   /** How what the active batch holds will be drawn. */
@@ -140,6 +148,7 @@ function nothingYet() {
     caches: new Map<Node, Cached>(),
     gradients: new Map<string, unknown>(),
     ...{ active, target: undefined, wanted: plain(), held: plain() },
+    viewport: [0, 0, 0, 0] as Box, // each draw sets it
     ...{ level: 0, inverted: 0, uncullable: 0, masking: undefined },
     ...{ measuring: null as Box | null, pool: undefined as unknown },
     grid: undefined as PixelGrid | undefined,

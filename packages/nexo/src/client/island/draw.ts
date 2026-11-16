@@ -4,6 +4,7 @@ import {
   drawActive,
   drawingOf,
   stencilNow,
+  type Box,
   type Drawing,
   type Renderer,
 } from './renderer'
@@ -111,7 +112,9 @@ export function drawFramed(
     const reference = { size: scale, origin: [x, y] as const } // whole reference pixels, from the scene's corner
     const whole = { size: 1, origin: [0, 0] as const } // whole target pixels
     const grid = snapping ? reference : view.roundPixels ? whole : undefined
-    Object.assign(view, { target, resolution: scale, grid })
+    const { width, height } = view.backend.targetSize(view.gpu, target)
+    const viewport: Box = [0, 0, width, height]
+    Object.assign(view, { target, resolution: scale, grid, viewport })
   }
   if (layer === undefined) visit(view, node, parent, WHITE, 'normal')
   else drawLayer(view, node, parent, layer)
