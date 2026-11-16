@@ -26,9 +26,9 @@ export interface Animation {
   readonly frames: readonly Frame[]
   /** Frames per second. */
   fps: number
-  /** Starts again at the end; else it stays on the last frame. */
+  /** Starts again at the end; else it stays on the last frame (on the first before its start). */
   loop: boolean
-  /** Ms since it started. */
+  /** Ms since it started; negative before it, wrapping round a looping one. */
   time: number
 }
 
@@ -65,9 +65,16 @@ export function advance(target: Animation, dt: number): void {
   show(target)
 }
 
+/**
+ * Shows the frame its time falls on. Before the start (a negative time,
+ * played backwards past it) a looping one wraps round from its end, and
+ * one that stops stays on its first frame, as it stays on its last.
+ */
 function show(target: Animation): void {
   const step = Math.floor((target.time * target.fps) / 1000)
-  const last = target.frames.length - 1
-  const at = target.loop ? step % target.frames.length : Math.min(step, last)
+  const count = target.frames.length
+  const at = target.loop
+    ? ((step % count) + count) % count
+    : Math.min(Math.max(step, 0), count - 1)
   target.sprite.frame = target.frames[at]!
 }

@@ -61,6 +61,21 @@ test('an animation shows the frame its time falls on; it loops, or stays at the 
   expect(hero.frame).toEqual(frames[3])
 })
 
+test('before its start (a negative time), a looping animation wraps round from its end; one that stops stays on its first frame', () => {
+  const frames = grid(sheet, { width: 16, height: 16 }).slice(0, 4)
+  const hero = sprite(sheet)
+  const looping = animation(hero, frames, { fps: 10 })
+  advance(looping, -50) // half a frame before the start: the last frame
+  expect(hero.frame).toEqual(frames[3])
+  advance(looping, -400) // four and a half frames before: round once, the last again
+  expect(hero.frame).toEqual(frames[3])
+  advance(looping, -100)
+  expect(hero.frame).toEqual(frames[2])
+  const once = animation(hero, frames, { fps: 10, loop: false })
+  advance(once, -250)
+  expect(hero.frame).toEqual(frames[0])
+})
+
 test('an animation without frames is refused', () => {
   expect(() => animation(sprite(sheet), [], { fps: 8 })).toThrow(
     'island: an animation needs at least one frame',
