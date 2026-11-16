@@ -1,7 +1,7 @@
 import type { Flush, PixelGrid, QuadBackend, StencilStep } from './backend'
 import type { Cached } from './cache'
 import type { Node } from './nodes'
-import type { PixelPerfect } from './pixel-perfect'
+import { framingOf, type PixelPerfect } from './pixel-perfect'
 import { checkedCurveTolerance, DEFAULT_CURVE_TOLERANCE } from './vector/mesh'
 
 /** The batches a scene draws with: plain textures, and signed-distance text. */
@@ -223,6 +223,13 @@ export function checkedResolution(resolution: number): number {
   throw new RangeError(
     `island: resolution is ${resolution}; it's a number above 0, such as devicePixelRatio`,
   )
+}
+
+/** Real pixels per scene pixel a draw on the surface uses: pixelPerfect's zoom, or else the renderer's `resolution`. */
+export function drawScaleOf(view: Renderer): number {
+  const { pixelPerfect, backend, gpu } = drawingOf(view)
+  if (!pixelPerfect) return checkedResolution(view.resolution)
+  return framingOf(pixelPerfect, backend.targetSize(gpu)).scale
 }
 
 /** pixelPerfect's reference resolution is whole pixels above 0, and the zoom is its own: no `resolution` beside it. */

@@ -278,7 +278,7 @@ fill(icon, 'gold')
 svg(logo, await (await fetch('/logo.svg')).text()) // on the page
 ```
 
-- Curves are cut into straight segments no farther than `curveTolerance` screen pixels from them: circles, ellipses, arcs, round corners and Bézier curves alike. 0.25 by default; smaller is rounder and costs more triangles (0.03 rounds a circle about as finely as Pixi does). Set it for the whole renderer, `renderer(gpu, { …, curveTolerance: 0.1 })` or later `view.curveTolerance = 0.1` (a plain field read on every draw, as `resolution`), or for one node, `graphics({ curveTolerance: 0.03 })` or `g.curveTolerance = 0.03`; a node's `null` (the default) takes the renderer's. A value of 0 or less, or not a number, throws. `boundsOf` and the hit test have no renderer: they take the node's own, or 0.25.
+- Curves are cut into straight segments no farther than `curveTolerance` screen pixels from them: circles, ellipses, arcs, round corners and Bézier curves alike. 0.25 by default; smaller is rounder and costs more triangles (0.03 rounds a circle about as finely as Pixi does). Set it for the whole renderer, `renderer(gpu, { …, curveTolerance: 0.1 })` or later `view.curveTolerance = 0.1` (a plain field read on every draw, as `resolution`), or for one node, `graphics({ curveTolerance: 0.03 })` or `g.curveTolerance = 0.03`; a node's `null` (the default) takes the renderer's. A value of 0 or less, or not a number, throws. `boundsOf` and `localBoundsOf` take the node's own, or 0.25 at scene size; for the box of exactly what a renderer draws, pass it: `boundsOf(node, { root, view })`. The hit test has no renderer: it takes the node's own, or 0.25.
 - Triangles are made again only when the node changed, when its `curveTolerance` or the renderer's does (going back finds the old ones), or when its scale on screen moves to another power of two (curves are flattened by their size on screen).
 
 ### Text
@@ -349,7 +349,7 @@ These are line's shared fields; island draws them.
 
 ## Bounds
 
-`boundsOf(node, { root })` is the rectangle a node and everything in it cover in the scene, its sides along the scene's axes, as line's `Rect` (`{ x, y, width, height }`). `localBoundsOf(node)` is the same in the node's own space, before its own place, turn and scale. Both read the nodes alone, with no renderer: they work in tests, in game logic and before the first draw.
+`boundsOf(node, { root })` is the rectangle a node and everything in it cover in the scene, its sides along the scene's axes, as line's `Rect` (`{ x, y, width, height }`). `localBoundsOf(node)` is the same in the node's own space, before its own place, turn and scale. Both read the nodes alone, with no renderer: they work in tests, in game logic and before the first draw. Given the renderer, `boundsOf(node, { root, view })` and `localBoundsOf(node, { view })` cut curves as its draw does (its `curveTolerance`, at its resolution), so the box is the drawn outline's exactly.
 
 ```ts
 import { boundsOf, localBoundsOf } from '@nexoamigos/nexo/island'

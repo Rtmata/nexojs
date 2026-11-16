@@ -3,11 +3,16 @@ import { pathTo } from './coordinates'
 import { layoutBitmap } from './font/bitmap-text'
 import { IDENTITY, local, moved, scaleOf, times, type Matrix } from './matrix'
 import type { Node } from './nodes'
+import { drawScaleOf, type Renderer } from './renderer'
 import { particleCorners } from './particles-draw'
 import { boxOf, cornersOf, sizeOf } from './shapes'
 import { flat } from './strip'
 import { textSize } from './text'
-import { DEFAULT_CURVE_TOLERANCE, meshesOf } from './vector/mesh'
+import {
+  checkedCurveTolerance,
+  DEFAULT_CURVE_TOLERANCE,
+  meshesOf,
+} from './vector/mesh'
 
 /**
  * The rectangle `node` and everything in it cover in the scene (the space
@@ -17,14 +22,19 @@ import { DEFAULT_CURVE_TOLERANCE, meshesOf } from './vector/mesh'
  * mask cuts what it covers to the mask's own; filters don't grow it.
  * Nothing covered is `{ x: 0, y: 0, width: 0, height: 0 }`.
  * No renderer needed: it reads the nodes, so it works in tests and game
- * logic as well as before a draw; curves are measured at each node's own
- * `curveTolerance`, or else the default one (a renderer's may differ by
- * a fraction of a pixel).
+ * logic as well as before a draw. Curves are cut at each node's own
+ * `curveTolerance`, or else 0.25 at scene size; with `view`, as that
+ * renderer's draw cuts them (its `curveTolerance`, at its resolution),
+ * so the box is the drawn outline's to the last fraction of a pixel.
  *
  *   const box = boundsOf(enemies, { root: stage })
  *   camera.x = -(box.x + box.width / 2)
+ *   const exact = boundsOf(enemies, { root: stage, view })
  */
-export function boundsOf(node: Node, options: { readonly root: Node }): Rect {
+export function boundsOf(
+  node: Node,
+  options: { readonly root: Node; readonly view?: Renderer },
+): Rect {
   const path = pathTo(options.root, node)
   if (!path)
     throw new Error(
@@ -34,19 +44,36 @@ export function boundsOf(node: Node, options: { readonly root: Node }): Rect {
     .slice(0, -1)
     .reduce((world, step) => times(world, local(step)), IDENTITY)
   // the node asked for counts even hidden: only hidden nodes inside it are skipped
-  const world = times(parent, local(node))
-  return rectOf(boundsThrough(node, world, DEFAULT_CURVE_TOLERANCE))
+  return measured(node, times(parent, local(node)), options.view)
 }
 
 /**
  * The rectangle `node` and everything in it cover in its own space,
  * before its own place, turn and scale: what `boundsOf` measures,
- * without the node's transform. Measured even when hidden itself.
+ * without the node's transform. Measured even when hidden itself; with
+ * `view`, its curves are cut as that renderer's draw cuts them.
  *
  *   const { width, height } = localBoundsOf(panel)
  */
-export function localBoundsOf(node: Node): Rect {
-  return rectOf(boundsThrough(node, IDENTITY, DEFAULT_CURVE_TOLERANCE))
+export function localBoundsOf(
+  node: Node,
+  options: { readonly view?: Renderer } = {},
+): Rect {
+  return measured(node, IDENTITY, options.view)
+}
+
+/**
+ * What `node` covers through `world`, in scene pixels. Without a
+ * renderer, curves are cut at scene size by the default tolerance; with
+ * one, they are measured in the pixels its draw cuts them in, at its
+ * tolerance, and the box is brought back to scene pixels.
+ */
+function measured(node: Node, world: Matrix, view: Renderer | undefined): Rect {
+  if (!view) return rectOf(boundsThrough(node, world, DEFAULT_CURVE_TOLERANCE))
+  const k = drawScaleOf(view)
+  const tolerance = checkedCurveTolerance(view.curveTolerance)
+  const drawn = boundsThrough(node, times([k, 0, 0, k, 0, 0], world), tolerance)
+  return rectOf(drawn.map((side) => side / k) as Box)
 }
 
 /** `[left, top, right, bottom]`; while nothing is in it, left is past right. */

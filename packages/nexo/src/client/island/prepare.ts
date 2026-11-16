@@ -3,13 +3,7 @@ import { WHITE } from './tint'
 import { plansDrawn } from './filtered'
 import { local, times, type Matrix } from './matrix'
 import type { BlendMode, Node } from './nodes'
-import { framingOf } from './pixel-perfect'
-import {
-  checkedResolution,
-  drawingOf,
-  type Drawing,
-  type Renderer,
-} from './renderer'
+import { drawScaleOf, drawingOf, type Drawing, type Renderer } from './renderer'
 import { checkedCurveTolerance } from './vector/mesh'
 
 /**
@@ -96,9 +90,7 @@ type Blend = Exclude<BlendMode, 'inherit'>
 function workOf(renderer: Renderer, node: Node): (() => void)[] {
   const view = drawingOf(renderer)
   const real = view.backend
-  const k = view.pixelPerfect
-    ? framingOf(view.pixelPerfect, real.targetSize(view.gpu)).scale
-    : checkedResolution(renderer.resolution) // the scale a draw would use: text and curves are made at the size they are drawn
+  const k = drawScaleOf(renderer) // the scale a draw would use: text and curves are made at the size they are drawn
   const probe: Drawing = {
     ...view, // its batches and what it made are the renderer's own: a draw finds them
     backend: {

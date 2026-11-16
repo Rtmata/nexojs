@@ -9,6 +9,10 @@ import { bitmapText } from './font/bitmap-text'
 import { circle, fill, graphics, rect, stroke } from './graphics'
 import { group, sprite, type Node } from './nodes'
 import { addParticle, particles } from './particles'
+import type { QuadBackend } from './backend'
+import { draw } from './draw'
+import { renderer } from './renderer'
+import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
 import { alongPath, triangles } from './triangles'
 
 const life = { signal: new AbortController().signal }
@@ -149,6 +153,64 @@ describe('island: boundsOf and localBoundsOf', () => {
     expect(() => boundsOf(sprite(box), { root: group() })).toThrow(
       "island: boundsOf takes a node under root; this one isn't there (add it, or pass the root it is under)",
     )
+  })
+})
+
+describe("island: bounds as a renderer's draw cuts curves", () => {
+  /** A renderer without a GPU that keeps every triangle corner a draw hands it, in real pixels. */
+  function recording(options: { resolution: number; curveTolerance: number }) {
+    const corners: number[] = []
+    const backend = {
+      ...WITHOUT_GPU_FILTERS,
+      batch: () => ({}),
+      addQuad: () => {},
+      addTriangles: (_b: unknown, _t: unknown, t: { positions: number[] }) =>
+        void corners.push(...t.positions),
+      flush: () => {},
+      targetSize: () => ({ width: 400, height: 400 }),
+      SDF_FRAGMENT: '',
+    } as unknown as QuadBackend<null>
+    return { view: renderer(null, { ...life, backend, ...options }), corners }
+  }
+
+  /** `[left, top, right, bottom]` of x, y pairs. */
+  const extent = (xy: number[]) => {
+    const [xs, ys] = [
+      xy.filter((_, i) => i % 2 === 0),
+      xy.filter((_, i) => i % 2 === 1),
+    ]
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]
+  }
+
+  test('with view, boundsOf is the box of the outline that renderer draws: its curveTolerance, at its resolution', () => {
+    const { view, corners } = recording({ resolution: 2, curveTolerance: 3 })
+    const stage = group()
+    const disc = graphics({ x: 60, y: 60, rotation: 0.3 }) // turned: its corners don't sit on the box's sides
+    circle(disc, 0, 0, 40)
+    fill(disc, 0xff0000)
+    add(stage, disc, life)
+    draw(view, stage)
+    const drawn = extent(corners).map((side) => side / 2) // back to scene pixels
+    const { x, y, width, height } = boundsOf(disc, { root: stage, view })
+    const exact = [x, y, x + width, y + height]
+    exact.forEach((side, i) => expect(side).toBeCloseTo(drawn[i]!, 9))
+    const loose = near(boundsOf(disc, { root: stage })) // without view: 0.25 at scene size, rounder
+    expect(loose).not.toEqual(near({ x, y, width, height }))
+  })
+
+  test('with view, localBoundsOf cuts curves at the same tolerance', () => {
+    const { view } = recording({ resolution: 1, curveTolerance: 3 })
+    const disc = graphics({ x: 60, y: 60 })
+    circle(disc, 0, 0, 40)
+    fill(disc, 0xff0000)
+    const stage = group()
+    add(stage, disc, life)
+    const local = localBoundsOf(disc, { view })
+    const placed = boundsOf(disc, { root: stage, view })
+    expect(near(local)).toEqual(
+      near({ ...placed, x: placed.x - 60, y: placed.y - 60 }),
+    )
+    expect(near(local)).not.toEqual(near(localBoundsOf(disc)))
   })
 })
 
