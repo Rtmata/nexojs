@@ -12,7 +12,7 @@
  *   NEXO_BENCH_GPU=nvidia DISPLAY=:1 bun packages/nexo/src/client/island/scene.bench.ts
  */
 import { chromium } from 'playwright'
-import { benchGpu, benchLaunch } from './bench-gpu'
+import { benchGpu, benchLaunch } from '../../../../../scripts/bench-gpu'
 
 const entry = new URL('./scene.bench.fixture.ts', import.meta.url).pathname
 const built = await Bun.build({ entrypoints: [entry], format: 'iife' })
