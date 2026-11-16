@@ -22,7 +22,7 @@ import { apply, type Matrix } from './matrix'
 import { pathCommands } from './svg-path'
 import { contains } from './vector/mesh'
 import { flatten, type Command } from './vector/path'
-import { strokeTriangles } from './vector/stroke'
+import { strokeTriangles, type Cap, type Join } from './vector/stroke'
 
 /** What an element and the groups around it say about how it is painted. */
 interface Look {
@@ -35,13 +35,15 @@ interface Look {
   readonly fillRule: string
   readonly strokeLinecap: string
   readonly strokeLinejoin: string
+  readonly strokeMiterlimit: number
 }
 
-/** SVG's own: a black fill, no stroke, 1 wide, nonzero, butt ends, mitred corners. */
+/** SVG's own: a black fill, no stroke, 1 wide, nonzero, butt ends, mitred corners up to 4 widths long. */
 const SVG_LOOK: Look = {
   fillRule: 'nonzero',
   strokeLinecap: 'butt',
   strokeLinejoin: 'miter',
+  strokeMiterlimit: 4,
   fill: 'black',
   stroke: 'none',
   strokeWidth: 1,
@@ -49,6 +51,9 @@ const SVG_LOOK: Look = {
   strokeOpacity: 1,
   opacity: 1,
 }
+
+const CAPS: readonly Cap[] = ['butt', 'round', 'square']
+const JOINS: readonly Join[] = ['miter', 'round', 'bevel']
 
 /** What draws nothing by itself: gradients are read through the `url(#…)` that names them. */
 const QUIET = new Set([
@@ -65,8 +70,8 @@ const QUIET = new Set([
 /**
  * An SVG file's shapes written and painted into `g`: `path`, `rect`,
  * `circle`, `ellipse`, `line`, `polygon` and `polyline`, inside `svg`
- * and `g`, with their fill, stroke, stroke width and opacities, and the
- * linear and radial gradients they name. A path's subpaths that lie
+ * and `g`, with their fill, stroke, stroke width, ends, corners and
+ * miter limit, opacities, and the linear and radial gradients they name. A path's subpaths that lie
  * inside another are its holes. Its `viewBox` is fitted into its
  * `width` and `height` as a browser fits it (`preserveAspectRatio`
  * included), with no clipping: shapes reaching past it are reported.
@@ -74,8 +79,7 @@ const QUIET = new Set([
  * a worker it throws, and `svgPath` reads a path's `d` there. What it can't draw (text, an image, a
  * `transform`) is reported and skipped; what it draws otherwise than
  * the file says (a `rect`'s `ry`, a hole `nonzero` would fill, a
- * stroke's `stroke-linecap` or `stroke-linejoin` other than `butt` and
- * `miter`) is reported too.
+ * `stroke-linejoin` of `arcs` or `miter-clip`) is reported too.
  *
  *   svg(logo, await (await fetch('/logo.svg')).text())
  */
@@ -171,18 +175,31 @@ export function svg(g: Graphics, text: string): void {
     }
     const stroked = paintOf(look.stroke, look.strokeOpacity * look.opacity)
     const width = look.strokeWidth * Math.sqrt(Math.abs(sx * sy)) // an uneven stretch: the width scaled by the area's root
+    // its ends and corners as stroke draws them; a value it has no word for is reported and drawn as SVG's default
+    const cap = CAPS.find((c) => c === look.strokeLinecap)
+    const join = JOINS.find((j) => j === look.strokeLinejoin)
+    const miterLimit = look.strokeMiterlimit
+    const line = {
+      width,
+      cap: cap ?? 'butt',
+      join: join ?? 'miter',
+      miterLimit: miterLimit >= 1 ? miterLimit : 4,
+    }
     if (stroked !== null) {
-      // ends and corners are drawn as SVG's defaults: another value would draw differently, unsaid
-      if (look.strokeLinecap !== 'butt')
+      if (!cap)
         report(
-          `a <${name}>'s stroke-linecap is ${look.strokeLinecap}, which isn't read; its ends are drawn butt`,
+          `a <${name}>'s stroke-linecap is ${look.strokeLinecap}; it's butt, round or square: its ends are drawn butt`,
         )
-      if (look.strokeLinejoin !== 'miter')
+      if (!join)
         report(
-          `a <${name}>'s stroke-linejoin is ${look.strokeLinejoin}, which isn't read; its corners are drawn miter`,
+          `a <${name}>'s stroke-linejoin is ${look.strokeLinejoin}, which isn't drawn; its corners are drawn miter`,
+        )
+      if (!(miterLimit >= 1))
+        report(
+          `a <${name}>'s stroke-miterlimit is ${look.strokeMiterlimit}; it's a number from 1: its corners are drawn with 4`,
         )
       write(g, ...shape.flat())
-      stroke(g, { width, fill: stroked })
+      stroke(g, { ...line, fill: stroked })
     }
     if (viewport && (filled !== null || stroked !== null)) {
       // what it covers (its stroke's own triangles, if stroked) against the viewport
@@ -191,7 +208,7 @@ export function svg(g: Graphics, text: string): void {
         ({ points, closed }) =>
           stroked === null
             ? points
-            : [...points, ...strokeTriangles(points, closed, { width }, 0.5)],
+            : [...points, ...strokeTriangles(points, closed, line, 0.5)],
       )
       for (let i = 0; i < covered.length; i += 2) {
         const [x, y] = [covered[i]!, covered[i + 1]!]
@@ -294,6 +311,7 @@ function lookOf(element: Element, outer: Look): Look {
     fillRule: valueOf(element, 'fill-rule') ?? outer.fillRule,
     strokeLinecap: valueOf(element, 'stroke-linecap') ?? outer.strokeLinecap,
     strokeLinejoin: valueOf(element, 'stroke-linejoin') ?? outer.strokeLinejoin,
+    strokeMiterlimit: number('stroke-miterlimit', outer.strokeMiterlimit),
   }
 }
 

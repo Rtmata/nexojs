@@ -225,13 +225,44 @@ const red = [1, 0, 0, 1] as const
     }
   },
   /**
+   * Strokes' ends, corners and miter limit as the file sets them, from
+   * a group too: a square end reaches past the line; SVG's own when
+   * unset (butt, miter, 4); a join stroke can't draw reported.
+   */
+  svgStrokeEnds() {
+    const { gpu, view } = start()
+    const reported: string[] = []
+    const original = window.reportError
+    window.reportError = (error) => reported.push((error as Error).message)
+    const g = graphics()
+    svg(
+      g,
+      `<svg xmlns="http://www.w3.org/2000/svg">
+        <g stroke-linecap="square" stroke-linejoin="round" stroke-miterlimit="2">
+          <line x1="4" y1="10" x2="16" y2="10" stroke="red" stroke-width="4"/>
+        </g>
+        <polyline points="0 0 4 0 4 4" fill="none" stroke="red"/>
+        <polyline points="0 0 4 0 4 4" fill="none" stroke="red" stroke-linejoin="arcs"/>
+      </svg>`,
+    )
+    window.reportError = original
+    draw(view, g)
+    const styles = g.drawn.flatMap((d) =>
+      d.kind === 'stroke' ? [d.style] : [],
+    )
+    return {
+      styles,
+      squareEnd: pixel(gpu.gl, 3, 10),
+      past: pixel(gpu.gl, 1, 10),
+      reported,
+    }
+  },
+  /**
    * viewBoxes fitted as a browser fits them: stretched to twice, and
    * centred in a wider viewport; an even-odd path with a hole that winds
    * as its outline, and a rect whose corners differ, reported; a circle
    * past its file's edge reported once (a stroke on the edge, half
-   * outside, too: one report for the file); a stroke's cap and join
-   * other than butt and miter reported, inherited too, and not on a
-   * shape with no stroke.
+   * outside, too: one report for the file).
    */
   svgViewBox() {
     const { gpu, view } = start()
@@ -263,16 +294,6 @@ const red = [1, 0, 0, 1] as const
       `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="8">
         <rect width="10" height="8" fill="none" stroke="red" stroke-width="2"/>
         <circle cx="9" cy="4" r="3"/>
-      </svg>`,
-    )
-    svg(
-      graphics(),
-      `<svg xmlns="http://www.w3.org/2000/svg">
-        <g stroke-linecap="round">
-          <polyline points="0 0 4 0 4 4" fill="none" stroke="red" stroke-linejoin="bevel"/>
-        </g>
-        <line x1="0" y1="0" x2="4" y2="0" stroke="red" stroke-linecap="butt" stroke-linejoin="miter"/>
-        <rect width="4" height="4" stroke-linecap="square"/>
       </svg>`,
     )
     window.reportError = original
