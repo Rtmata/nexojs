@@ -131,9 +131,9 @@ function release(gl: WebGL2RenderingContext): void {
  * drawings (island's `cacheAsTexture`) keeps the count it was drawn at,
  * and draws again when it changes.
  *
- *   const key = `${node.cacheVersion} ${contextRestores(gpu)}`
+ *   const key = `${node.cacheVersion} ${contextRestoresOf(gpu)}`
  */
-export function contextRestores(gpu: Cable): number {
+export function contextRestoresOf(gpu: Cable): number {
   return restores.get(gpu.gl) ?? 0
 }
 
@@ -164,7 +164,7 @@ export function keep(
     readonly signal: AbortSignal | undefined
   },
 ): void {
-  kept.set(resource, { made: contextRestores(gpu), remake: parts.remake })
+  kept.set(resource, { made: contextRestoresOf(gpu), remake: parts.remake })
   const life = parts.signal
     ? AbortSignal.any([gpu.signal, parts.signal])
     : gpu.signal // whichever ends first: explicit, never a destructor
@@ -178,7 +178,7 @@ export function keep(
 /** Whether `resource`'s GL objects are from before the context last came back: its next use remakes them. */
 export function stale(gpu: Cable, resource: object): boolean {
   const entry = kept.get(resource)
-  return entry !== undefined && entry.made !== contextRestores(gpu)
+  return entry !== undefined && entry.made !== contextRestoresOf(gpu)
 }
 
 /**
@@ -189,6 +189,6 @@ export function stale(gpu: Cable, resource: object): boolean {
 export function current(gpu: Cable, resource: object): void {
   if (!stale(gpu, resource)) return
   const entry = kept.get(resource)!
-  entry.made = contextRestores(gpu)
+  entry.made = contextRestoresOf(gpu)
   entry.remake()
 }

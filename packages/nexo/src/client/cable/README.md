@@ -145,13 +145,13 @@ const gpu = cable.cable(canvas, {
 - **While it is lost**, every cable call draws nothing and none throws or logs, so the frame loop goes on as it was: `clear`, `render`, `flush` (which still empties the batch), `drawParticles`, `pass`, `copyToTexture` and `upload` do nothing, `readPixels` gives zeros. What is made meanwhile (a text's texture, a batch) is made when the context is back.
 - **When it is back**, everything cable made comes back on its next use, from what cable kept, as Pixi does: a texture is uploaded again from its source (the image, `ImageBitmap`, canvas, video or pixels it was made from, or the last one `upload` gave it), a program compiled again from its shaders, a buffer copied again from its `data`, a batch and particles' buffers made again (the first `drawParticles` after copies every column). The context's state (premultiplied uploads, blending) is set again.
 - **What doesn't come back:** what was drawn into a framebuffer, since only the GPU had it. A framebuffer comes back empty, the right size. island draws its own caches again by itself (`cacheAsTexture`); what you drew yourself (a `generateTexture`, a framebuffer you filled) you draw again in `onContextRestored`. A source you closed after making the texture (`bitmap.close()`, a `VideoFrame`'s `close()`) can't be uploaded again: keep it open while the texture lives.
-- `contextRestores(gpu)` says how many times the context came back: a cache of drawings keeps the count it was drawn at, and draws again when it changes.
+- `contextRestoresOf(gpu)` says how many times the context came back: a cache of drawings keeps the count it was drawn at, and draws again when it changes.
 - What you make with `gpu.gl` yourself is yours to make again in `onContextRestored`.
 
 ## Known limits
 
 - WebGL2 only. There is no Canvas 2D fallback and no WebGPU backend yet; WebGPU is planned when Linux and WebKitGTK ship it by default.
-- Provisional names, not yet approved: the `antialias` option of `framebuffer` and `borrow`, `ParticleColumn`, and `contextRestores`.
+- Provisional names, not yet approved: the `antialias` option of `framebuffer` and `borrow`, and `ParticleColumn`.
 - `uFilterInput` is read at `vTextureCoord`, so it is meant to be the size of the pass's input: island always lends them so; calling `applyFilters` yourself with an `input` of another size than the pool lends makes later passes read it misplaced.
 
 ## Coming from Pixi and RetroArch

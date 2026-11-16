@@ -17,7 +17,7 @@ export const WITHOUT_GPU_FILTERS = {
     texture: { ...size },
   }),
   resolveSamples: () => {},
-  contextRestores: () => 0,
+  contextRestoresOf: () => 0,
   targetAntialias: () => false,
   clear: () => {},
   targetSize: () => ({ width: 100, height: 100 }),

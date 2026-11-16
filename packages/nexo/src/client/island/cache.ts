@@ -45,7 +45,7 @@ export function drawCached(
   const r = checkedResolution(settings.resolution ?? view.resolution)
   const antialias = settings.antialias ?? backend.targetAntialias(gpu)
   const scaleMode = settings.scaleMode ?? 'linear'
-  const restores = backend.contextRestores(gpu)
+  const restores = backend.contextRestoresOf(gpu)
   const key = `${node.cacheVersion} ${r} ${antialias} ${scaleMode} ${restores}`
   let cached = view.caches.get(node)
   if (cached?.key !== key) {

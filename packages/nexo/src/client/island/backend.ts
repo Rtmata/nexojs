@@ -82,7 +82,7 @@ export interface QuadBackend<
    * drawn into a target is gone after each: a cached texture drawn at
    * another count is drawn again.
    */
-  contextRestores(gpu: Gpu): number
+  contextRestoresOf(gpu: Gpu): number
   /** Whether `target`, or the surface, is antialiased: what filters that `inherit` follow. */
   targetAntialias(gpu: Gpu, target?: Target): boolean
   /** Smooths what was drawn into an antialiased target into its texture. */
