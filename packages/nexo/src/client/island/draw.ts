@@ -19,7 +19,7 @@ import { drawBitmapText, drawText } from './text-draw'
 import { drawParticles } from './particles-draw'
 import { local, moved, scaleOf, times, type Matrix } from './matrix'
 import type { Graphics } from './graphics'
-import { gradientPicture, type Paint } from './fills'
+import { gradientPicture, innerCircleOf, type Paint } from './fills'
 import { straight } from '../color/css'
 import type { BlendMode, Mask, Node } from './nodes'
 import { checkedCurveTolerance, meshesOf, type Mesh } from './vector/mesh'
@@ -426,9 +426,13 @@ function recordingOf(
 
 /**
  * What a fill reads besides its colour: a gradient's picture, painted
- * once per renderer for each set of values (frozen, a gradient can't go
- * stale, and equal ones share it; freed with the renderer), or a
- * pattern's or texture fill's texture; `null` for a colour alone.
+ * once per renderer for each look (frozen, a gradient can't go stale;
+ * freed with the renderer), or a pattern's or texture fill's texture;
+ * `null` for a colour alone. A gradient's look is only what its picture
+ * is painted and read from: its stops, a linear one's wrap, where a
+ * radial one's inner circle sits in its outer one. Where it is placed
+ * isn't, so a gradient made anew each frame to move, turn or grow keeps
+ * one picture.
  */
 function pictureOf(view: Drawing, paint: Paint | null): unknown {
   if (!paint) return null
@@ -437,11 +441,15 @@ function pictureOf(view: Drawing, paint: Paint | null): unknown {
   let key = view.made.get(paint) as string | undefined
   if (key === undefined) {
     // each colour as its numbers: 'red' and '#f00' are one gradient
-    const colorStops = paint.colorStops.map(({ offset, color }) => ({
+    const stops = paint.colorStops.map(({ offset, color }) => [
       offset,
-      color: straight(color, 'island'),
-    }))
-    key = JSON.stringify({ ...paint, colorStops })
+      ...straight(color, 'island'),
+    ])
+    const look =
+      paint.kind === 'linearGradient'
+        ? ['linear', paint.wrapMode, stops]
+        : ['radial', ...innerCircleOf(paint), stops]
+    key = JSON.stringify(look)
     view.made.set(paint, key)
   }
   let picture = view.gradients.get(key)

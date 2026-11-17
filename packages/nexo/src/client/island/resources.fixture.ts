@@ -5,17 +5,20 @@ import { add } from '../line/index'
 import {
   addParticle,
   draw,
+  erase,
   fill,
   graphics,
   group,
   linearGradient,
   particles,
+  radialGradient,
   rect,
   release,
   renderer,
   resourcesOf,
   sprite,
   text,
+  type FillStyle,
 } from './index'
 
 const life = { signal: new AbortController().signal }
@@ -162,5 +165,108 @@ function scene(gpu: cable.Cable) {
     const differ = first.filter((byte, i) => byte !== again[i]).length
     const painted = new Set(first.join().match(/\d+,\d+,\d+,\d+/g)).size
     return { drawn, freed, redrawn: resourcesOf(view), differ, painted }
+  },
+  /**
+   * One rectangle filled with a new gradient each frame, ten frames for
+   * each way it changes: the gradient pictures the renderer holds after
+   * each. A moved, turned or grown gradient looks the same inside, so it
+   * makes no new picture; new colours or a new wrap do.
+   */
+  gradients() {
+    const { gpu, view, end } = start()
+    const shape = graphics()
+    const frames = (each: (frame: number) => FillStyle) => {
+      for (let frame = 0; frame < 10; frame++) {
+        erase(shape)
+        rect(shape, 0, 0, 64, 64)
+        fill(shape, each(frame))
+        cable.clear(gpu, [0, 0, 0, 1])
+        draw(view, shape)
+      }
+      return resourcesOf(view).gradients
+    }
+    const colorStops = [
+      { offset: 0, color: 'white' },
+      { offset: 0.4, color: 'orange' },
+      { offset: 1, color: 'black' },
+    ]
+    const turn = (angle: number, scale: number, x: number, y: number) => {
+      const [cos, sin] = [scale * Math.cos(angle), scale * Math.sin(angle)]
+      return [cos, sin, -sin, cos, x, y] as const
+    }
+    const spotlight = (frame: number, scale: number) =>
+      radialGradient({
+        center: [20 + frame * 3.7, 30],
+        innerRadius: 4 * scale,
+        outerCenter: [20 + frame * 3.7, 30],
+        outerRadius: 24 * scale,
+        colorStops,
+        textureSpace: 'global',
+      })
+    const counts = {
+      moved: frames((frame) => spotlight(frame, 1)),
+      grown: frames((frame) => spotlight(frame, 1 + frame * 0.37)),
+      // its focus off the centre, both moved by numbers that aren't round
+      focalMoved: frames((frame) =>
+        radialGradient({
+          center: [0.3 + frame * 0.1, 0.4],
+          innerRadius: 0.05,
+          outerCenter: [0.45 + frame * 0.1, 0.5],
+          outerRadius: 0.4,
+          colorStops,
+        }),
+      ),
+      focalTurnedAndGrown: frames((frame) =>
+        radialGradient({
+          center: [0.3, 0.4],
+          innerRadius: 0.05,
+          outerCenter: [0.45, 0.5],
+          outerRadius: 0.4,
+          colorStops,
+          matrix: turn(frame * 0.3, 1 + frame * 0.2, frame * 0.01, 0),
+        }),
+      ),
+      linearMovedAndTurned: frames((frame) =>
+        linearGradient({
+          start: [frame * 0.13, 0],
+          end: [1 + frame * 0.13, frame * 0.21],
+          colorStops,
+          matrix: turn(frame * 0.4, 1, 0, frame * 0.05),
+        }),
+      ),
+      // the same colours written another way, along another line
+      linearSameLook: frames((frame) =>
+        linearGradient({
+          start: [0, frame],
+          end: [5, frame],
+          colorStops: [
+            { offset: 0, color: '#fff' },
+            { offset: 0.4, color: 0xffa500 },
+            { offset: 1, color: 'rgb(0 0 0)' },
+          ],
+        }),
+      ),
+      linearOtherStops: frames(() =>
+        linearGradient({
+          start: [0, 0],
+          end: [1, 0],
+          colorStops: [
+            { offset: 0, color: 'white' },
+            { offset: 0.6, color: 'orange' },
+            { offset: 1, color: 'black' },
+          ],
+        }),
+      ),
+      linearRepeated: frames(() =>
+        linearGradient({
+          start: [0, 0],
+          end: [1, 0],
+          colorStops,
+          wrapMode: 'repeat',
+        }),
+      ),
+    }
+    end.abort()
+    return counts
   },
 }

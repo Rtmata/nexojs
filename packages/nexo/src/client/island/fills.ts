@@ -107,8 +107,9 @@ export type Paint =
  * (`local`, the default) or in the node's pixels (`global`). The
  * stripes stay square to the line in its own space: a stretch or a
  * slant leans them with it. Frozen: changing it throws, so a renderer
- * can keep the picture it paints of it. Make it once and reuse it: each
- * new one is a picture a renderer keeps until it ends.
+ * can keep the picture it paints of it. A new one each frame to move it
+ * costs no new picture; each new set of stops is one a renderer keeps
+ * until it ends.
  *
  *   const sky = linearGradient({ start: [0, 0], end: [0, 1], colorStops: [{ offset: 0, color: 'navy' }, { offset: 1, color: 'orange' }] })
  *   rect(g, 0, 0, 800, 300); fill(g, sky)
@@ -264,6 +265,30 @@ function frozenStops(
 /** A gradient's picture: 256 pixels along a linear one, 256 × 256 over a radial one's outer circle's square. */
 export const GRADIENT_SIZE = 256
 
+/**
+ * Where a radial gradient's inner circle is painted in its picture, whose
+ * square its outer circle fills: `[x, y, radius]` in the picture's pixels.
+ * With the outer circle's colours, it is all the picture depends on: a
+ * gradient moved, turned or grown paints the same one. Rounded to 1/64 of
+ * a pixel, finer than a 256-pixel picture shows, so the same circle moved
+ * by numbers that aren't round lands on the same values.
+ */
+export function innerCircleOf(
+  gradient: RadialGradient,
+): readonly [number, number, number] {
+  // the outer circle's square, from the gradient's space onto the picture
+  const { center, innerRadius, outerCenter, outerRadius } = gradient
+  const scale = GRADIENT_SIZE / (2 * outerRadius)
+  const sixtyFourths = (x: number) => Math.round(x * 64) / 64
+  const at = (x: number, origin: number) =>
+    sixtyFourths((x - origin + outerRadius) * scale)
+  return [
+    at(center[0], outerCenter[0]),
+    at(center[1], outerCenter[1]),
+    sixtyFourths(innerRadius * scale),
+  ]
+}
+
 /** A gradient painted on a small canvas, in a worker too (as text is): the picture its fills read. */
 export function gradientPicture(
   gradient: LinearGradient | RadialGradient,
@@ -274,17 +299,14 @@ export function gradientPicture(
   let painted: CanvasGradient
   if (linear) painted = ctx.createLinearGradient(0, 0, side, 0)
   else {
-    // the outer circle's square, from the gradient's space onto the canvas
-    const { center, innerRadius, outerCenter, outerRadius } = gradient
-    const scale = side / (2 * outerRadius)
-    const at = (x: number, origin: number) => (x - origin + outerRadius) * scale
+    const [x, y, radius] = innerCircleOf(gradient)
     painted = ctx.createRadialGradient(
-      at(center[0], outerCenter[0]),
-      at(center[1], outerCenter[1]),
-      innerRadius * scale,
+      x,
+      y,
+      radius,
       side / 2,
       side / 2,
-      outerRadius * scale,
+      side / 2,
     )
   }
   for (const { offset, color } of gradient.colorStops)

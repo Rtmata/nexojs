@@ -63,5 +63,19 @@ for (const [name, launch, skip] of glEngines) {
       expect(read.painted).toBeGreaterThan(4)
       expect(read.differ).toBe(0)
     })
+
+    test('a gradient moved, turned or grown keeps its picture; one with other colours or another wrap gets its own', async () => {
+      // the gradient pictures held after each ten frames of new gradients
+      expect(await play(page, 'gradients')).toEqual({
+        moved: 1,
+        grown: 1,
+        focalMoved: 2,
+        focalTurnedAndGrown: 2,
+        linearMovedAndTurned: 3,
+        linearSameLook: 3,
+        linearOtherStops: 4,
+        linearRepeated: 5,
+      })
+    })
   })
 }

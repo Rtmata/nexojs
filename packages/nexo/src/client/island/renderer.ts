@@ -51,9 +51,10 @@ export interface Drawing {
    */
   readonly made: WeakMap<object, unknown>
   /**
-   * Painted gradients, by their values (a gradient's JSON): equal ones
-   * share a texture. Kept until the renderer ends, as each one's values
-   * may come again.
+   * Painted gradients, by their look (what the picture is painted
+   * from, as JSON): gradients that look alike inside share a texture,
+   * wherever each is placed. Kept until the renderer ends, as a look may
+   * come again.
    */
   readonly gradients: Map<string, unknown>
   /**
