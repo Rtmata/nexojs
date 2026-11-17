@@ -234,6 +234,62 @@ const red = [1, 0, 0, 1] as const
     }
   },
   /**
+   * A gradient over its shape's box (objectBoundingBox) on a path of two
+   * squares apart, stroked above and filled below: it spans the whole
+   * path, from the left square's left to the right one's right, as a
+   * browser paints it, not each square on its own.
+   */
+  svgBoxGradient() {
+    const { gpu, view } = start()
+    const g = graphics()
+    svg(
+      g,
+      `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">
+        <defs>
+          <linearGradient id="fade">
+            <stop offset="0" stop-color="red"/>
+            <stop offset="1" stop-color="blue"/>
+          </linearGradient>
+        </defs>
+        <path d="M1 1h4v4h-4z M15 1h4v4h-4z" fill="none" stroke="url(#fade)" stroke-width="2"/>
+        <path d="M0 10h4v4h-4z M16 10h4v4h-4z" fill="url(#fade)"/>
+      </svg>`,
+    )
+    draw(view, g)
+    const at = (x: number, y: number) => pixel(gpu.gl, x, y)
+    // how each is placed: a diagonal over two bars 20 × 10 apart, a radial on a circle's stroke, and one on an oval's
+    const reported: string[] = []
+    const original = window.reportError
+    window.reportError = (error) => reported.push((error as Error).message)
+    const placed = graphics()
+    svg(
+      placed,
+      `<svg xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="diagonal" x2="1" y2="1">
+            <stop offset="0" stop-color="red"/>
+          </linearGradient>
+          <radialGradient id="glow">
+            <stop offset="0" stop-color="red"/>
+          </radialGradient>
+        </defs>
+        <path d="M0 0h4v10h-4z M16 0h4v10h-4z" fill="url(#diagonal)"/>
+        <circle cx="5" cy="5" r="5" fill="none" stroke="url(#glow)"/>
+        <ellipse cx="10" cy="5" rx="10" ry="5" fill="none" stroke="url(#glow)"/>
+      </svg>`,
+    )
+    window.reportError = original
+    const paints = placed.drawn.map(({ paint }) => paint)
+    return {
+      paints,
+      reported,
+      strokeLeft: at(5, 3),
+      strokeRight: at(15, 3),
+      fillLeft: at(1, 12),
+      fillRight: at(18, 12),
+    }
+  },
+  /**
    * Strokes' ends, corners and miter limit as the file sets them, from
    * a group too: a square end reaches past the line; SVG's own when
    * unset (butt, miter, 4); a join stroke can't draw reported.

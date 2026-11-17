@@ -96,11 +96,12 @@ export function svg(g: Graphics, text: string): void {
     throw new Error("island: svg: the text isn't an SVG file the page can read")
   const { view, viewport } = viewOf(root)
   let past = false // whether a shape reaches past the viewport, which a browser clips
-  const gradients = new Map<string, FillStyle | null>() // by id, opacity and the matrix it goes through: each made once
+  const gradients = new Map<string, FillStyle | null>() // by id, opacity, the matrix it goes through and the box it spans: each made once
   const paintOf = (
     paint: string,
     opacity: number,
     matrix: Matrix,
+    whole: Command[][] | null,
   ): FillStyle | null => {
     if (paint === 'none') return null
     const named = /^url\(\s*#([^)]+?)\s*\)/.exec(paint)
@@ -109,9 +110,10 @@ export function svg(g: Graphics, text: string): void {
       const [r, g, b, a] = straight(paint, 'island')
       return [r, g, b, a * opacity]
     }
-    const key = `${named[1]} ${opacity} ${matrix.join(' ')}`
+    const box = whole && boxOf(whole)
+    const key = `${named[1]} ${opacity} ${matrix.join(' ')} ${box?.join(' ')}`
     if (!gradients.has(key))
-      gradients.set(key, gradientOf(file, named[1]!, opacity, matrix))
+      gradients.set(key, gradientOf(file, named[1]!, opacity, matrix, box))
     return gradients.get(key)!
   }
   const visit = (element: Element, outer: Look, around: Matrix) => {
@@ -147,12 +149,22 @@ export function svg(g: Graphics, text: string): void {
     const read = shapeOf(element)
     if (!read) return report(`<${name}> isn't read; it is skipped`)
     const shape = read.map((commands) => placed(commands, matrix))
+    const parts = name === 'line' ? [] : nested(shape)
+    // a gradient over the box spans the whole element: one filled outline's own box is that box already
     const filled =
       name === 'line'
         ? null
-        : paintOf(look.fill, look.fillOpacity * look.opacity, matrix)
+        : paintOf(
+            look.fill,
+            look.fillOpacity * look.opacity,
+            matrix,
+            parts.length > 1 ? shape : null,
+          )
     if (filled !== null) {
-      const parts = nested(shape)
+      if (onEachBox(filled) && parts.length > 1)
+        report(
+          `a <${name}>'s radial gradient spans its box, which isn't square, and its shapes lie apart: it spans each one's own box`,
+        )
       if (look.fillRule !== 'evenodd' && parts.some((part) => part.sameWay))
         report(
           `a <${name}>'s fill-rule is nonzero and a hole winds the way its outline does, which nonzero fills; it is drawn as a hole (even-odd)`,
@@ -171,6 +183,7 @@ export function svg(g: Graphics, text: string): void {
       look.stroke,
       look.strokeOpacity * look.opacity,
       matrix,
+      shape,
     )
     const width = look.strokeWidth * scaleOf(matrix) // an uneven stretch or a slant: the width scaled by the area's root
     // its ends and corners as stroke draws them; a value it has no word for is reported and drawn as SVG's default
@@ -184,6 +197,10 @@ export function svg(g: Graphics, text: string): void {
       miterLimit: miterLimit >= 1 ? miterLimit : 4,
     }
     if (stroked !== null) {
+      if (onEachBox(stroked))
+        report(
+          `a <${name}>'s radial gradient spans its box, which isn't square, on a stroke: it spans each shape's own box grown by the stroke's width`,
+        )
       if (!cap)
         report(
           `a <${name}>'s stroke-linecap is ${look.strokeLinecap}; it's butt, round or square: its ends are drawn butt`,
@@ -557,6 +574,33 @@ function nested(
   )
 }
 
+/** How far inside a curve's own box the box of its cut corners may be, in pixels: a hundredth. */
+const BOX_TOLERANCE = 0.01
+
+/** The box around every point of an element's subpaths, `[left, top, width, height]`: its geometry, without a stroke. */
+function boxOf(shape: Command[][]): [number, number, number, number] {
+  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity]
+  for (const { points } of flatten(shape.flat(), BOX_TOLERANCE))
+    for (let i = 0; i < points.length; i += 2) {
+      left = Math.min(left, points[i]!)
+      right = Math.max(right, points[i]!)
+      top = Math.min(top, points[i + 1]!)
+      bottom = Math.max(bottom, points[i + 1]!)
+    }
+  return [left, top, right - left, bottom - top]
+}
+
+/** Whether a paint is a gradient over each shape's own box: what a radial one over a box that isn't square is drawn as. */
+function onEachBox(paint: FillStyle | null): boolean {
+  return (
+    typeof paint === 'object' &&
+    paint !== null &&
+    'kind' in paint &&
+    paint.kind === 'radialGradient' &&
+    paint.textureSpace === 'local'
+  )
+}
+
 /** A number, or a percentage as a fraction. */
 function amount(value: string | null, otherwise: number): number {
   if (value === null) return otherwise
@@ -567,15 +611,21 @@ function amount(value: string | null, otherwise: number): number {
 /**
  * The gradient an `id` names, at `opacity`, on a shape drawn through
  * `matrix`: its own stops, or those of the gradient its `href` names.
+ * One over the box (objectBoundingBox) spans `box`, the whole element's
+ * as drawn (`[left, top, width, height]`, all its subpaths, without its
+ * stroke's width, as a browser's), or with `null` each shape's own box,
+ * when that is the element's (one filled outline).
  * What island can't paint as SVG would (a `gradientTransform`, a radial
  * one that repeats, a radial one in the file's units under a matrix that
- * isn't a turn and an even scale) is reported and the paint skipped.
+ * isn't a turn and an even scale, one over a box with no width or no
+ * height) is reported and the paint skipped.
  */
 function gradientOf(
   file: Document,
   id: string,
   opacity: number,
   matrix: Matrix,
+  box: readonly [number, number, number, number] | null,
 ): FillStyle | null {
   const element = file.getElementById(id)
   const name = element?.localName
@@ -625,12 +675,17 @@ function gradientOf(
   })
   // in the file's units (userSpaceOnUse), its points go through the matrix as the shapes do
   const global = element.getAttribute('gradientUnits') === 'userSpaceOnUse'
-  const textureSpace = global ? 'global' : 'local'
   const [a, b, c, d] = matrix
   // a turn and an even scale (a flip too) keep circles round and right angles right
   const even =
     Math.abs(a * a + b * b - (c * c + d * d)) <= 1e-9 * (a * a + b * b) &&
     Math.abs(a * c + b * d) <= 1e-9 * (a * a + b * b)
+  if (!global && box && (box[2] === 0 || box[3] === 0)) {
+    report(
+      `the gradient #${id} spans its shape's box, which has no width or no height: a browser paints nothing with it; it is skipped`,
+    )
+    return null
+  }
   if (!global && !(b === 0 && c === 0 && a > 0 && d > 0))
     report(
       `the gradient #${id} spans its shape's box, and the shape is turned, slanted or flipped: it spans the box of the shape as drawn`,
@@ -639,19 +694,43 @@ function gradientOf(
     report(
       `the gradient #${id} in the file's units is stretched unevenly or slanted: its ends are placed, its stripes stay square to the line between them`,
     )
+  const [left, top, width, height] = box ?? [0, 0, 1, 1]
+  // square within what cutting the curves can miss of the box (a circle's top may fall between two corners)
+  const square = Math.abs(width - height) <= 2 * BOX_TOLERANCE
+  // each shape's own box (local): when it is the element's, or for a radial one over a box that isn't square, whose circles are ellipses
+  const local =
+    !global && (box === null || (name === 'radialGradient' && !square))
+  // its points in the node's pixels: from the file's units through the matrix, or from the box's 0 to 1 across it
+  const point = (x: number, y: number) =>
+    (global
+      ? apply(matrix, x, y)
+      : local
+        ? [x, y]
+        : [left + x * width, top + y * height]) as [number, number]
+  const length = (r: number) =>
+    global ? r * scaleOf(matrix) : local ? r : (r * (width + height)) / 2
+  const textureSpace = local ? 'local' : 'global'
   const at = (name: string, otherwise: number) =>
     amount(element.getAttribute(name), otherwise)
-  const point = (x: number, y: number) =>
-    (global ? apply(matrix, x, y) : [x, y]) as [number, number]
-  const length = (r: number) => (global ? r * scaleOf(matrix) : r)
-  if (name === 'linearGradient')
-    return linearGradient({
-      start: point(at('x1', 0), at('y1', 0)),
-      end: point(at('x2', 1), at('y2', 0)),
-      colorStops,
-      textureSpace,
-      wrapMode,
-    })
+  if (name === 'linearGradient') {
+    const [x1, y1, x2, y2] = [
+      at('x1', 0),
+      at('y1', 0),
+      at('x2', 1),
+      at('y2', 0),
+    ]
+    const start = point(x1, y1)
+    let end = point(x2, y2)
+    // a line of no length is left as it is, for linearGradient to refuse
+    if (!global && !local && (x1 !== x2 || y1 !== y2)) {
+      // a box that isn't square stretches the stripes with it: they stay square to the line in the box's 0 to 1, not in pixels
+      const [dx, dy] = [x2 - x1, y2 - y1]
+      const [nx, ny] = [dx / width, dy / height]
+      const k = (dx * dx + dy * dy) / (nx * nx + ny * ny)
+      end = [start[0] + nx * k, start[1] + ny * k]
+    }
+    return linearGradient({ start, end, colorStops, textureSpace, wrapMode })
+  }
   if (global && !even) {
     report(
       `the radial gradient #${id} in the file's units, stretched unevenly or slanted, isn't read; it is skipped`,

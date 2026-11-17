@@ -95,6 +95,28 @@ for (const [name, launch, skip] of glEngines) {
       ])
     })
 
+    test("svg: a gradient over its shape's box spans the whole path, stroked or filled, as a browser paints it", async () => {
+      const got = await play(page, 'svgBoxGradient')
+      // across 1 to 19 (the stroke's geometry, not its band), and 0 to 20
+      for (const left of [got.strokeLeft, got.fillLeft])
+        expect(left[0]).toBeGreaterThan(left[2]! + 100)
+      for (const right of [got.strokeRight, got.fillRight])
+        expect(right[2]).toBeGreaterThan(right[0]! + 100)
+      // corner to corner of 20 × 10, both bars: the stripes stay square to the line in the box's 0 to 1, so (20, 10) is its end
+      const { start, end } = got.paints[0]
+      expect([...start, ...end].map((n: number) => +n.toFixed(9))).toEqual([
+        0, 0, 8, 16,
+      ])
+      const glow = got.paints[2]
+      expect(glow.textureSpace).toBe('global')
+      for (const n of [...glow.center, glow.outerRadius])
+        expect(n).toBeCloseTo(5, 2)
+      expect(got.paints[3]).toMatchObject({ textureSpace: 'local' })
+      expect(got.reported).toEqual([
+        "island: svg: a <ellipse>'s radial gradient spans its box, which isn't square, on a stroke: it spans each shape's own box grown by the stroke's width",
+      ])
+    })
+
     test("svg strokes with the file's linecap, linejoin and miterlimit, SVG's own when unset; a join it can't draw is reported", async () => {
       expect(await play(page, 'svgStrokeEnds')).toEqual({
         styles: [
