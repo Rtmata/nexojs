@@ -16,7 +16,7 @@ export function upload(
   source: TextureSource,
 ): void {
   ensureSize(texture, source)
-  gpu.textureSources.set(texture, source)
+  gpu.kept.textureSources.set(texture, source)
   const { gl } = gpu
   if (gl.isContextLost()) return
   current(gpu, texture)

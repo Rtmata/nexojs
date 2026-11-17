@@ -201,15 +201,16 @@ async function twoGpus() {
   }
   const [a, b] = [make(), make()]
   const [drawnA] = [a.shown(), b.shown()]
-  const [programA] = a.gpu.passPrograms.values()
-  const [programB] = b.gpu.passPrograms.values()
+  const [ofA, ofB] = [a.gpu.kept, b.gpu.kept]
+  const [programA] = ofA.passPrograms.values()
+  const [programB] = ofB.passPrograms.values()
   const apart = {
     programs: programA !== undefined && programA !== programB,
-    quads: a.gpu.passQuad !== null && a.gpu.passQuad !== b.gpu.passQuad,
+    quads: ofA.passQuad !== null && ofA.passQuad !== ofB.passQuad,
     sources:
-      a.gpu.textureSources.get(a.image) === blue &&
-      !b.gpu.textureSources.has(a.image),
-    kept: a.gpu.kept.has(a.image) && !b.gpu.kept.has(a.image),
+      ofA.textureSources.get(a.image) === blue &&
+      !ofB.textureSources.has(a.image),
+    remakes: ofA.remakes.has(a.image) && !ofB.remakes.has(a.image),
   }
   const lose = a.gpu.gl.getExtension('WEBGL_lose_context')!
   lose.loseContext()
@@ -217,6 +218,7 @@ async function twoGpus() {
   lose.restoreContext()
   await fired(a.canvas, 'webglcontextrestored')
   return {
+    fields: Object.keys(a.gpu),
     apart,
     restores: [contextRestoresOf(a.gpu), contextRestoresOf(b.gpu)],
     drawnA,

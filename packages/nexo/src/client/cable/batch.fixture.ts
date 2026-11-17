@@ -287,13 +287,13 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
     const other = cable(document.createElement('canvas'), {
       signal: previous.signal,
     })
-    const before = gpu.recordingParts
+    const before = gpu.kept.recordingParts
     const [first, second, elsewhere] = [
       recording(gpu),
       recording(gpu),
       recording(other),
     ]
-    const parts = gpu.recordingParts!
+    const parts = gpu.kept.recordingParts!
     return {
       before,
       onGpu: first.program === parts.program && first.white === parts.white,
@@ -301,7 +301,7 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
       apart:
         elsewhere.program !== parts.program &&
         elsewhere.white !== parts.white &&
-        elsewhere.program === other.recordingParts!.program,
+        elsewhere.program === other.kept.recordingParts!.program,
     }
   },
   /** A recording replayed on a context other than the one it was recorded on throws, saying so. */

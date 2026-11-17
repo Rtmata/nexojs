@@ -39,10 +39,11 @@ for (const [name, launch, skip] of glEngines) {
       await browser?.close()
     })
 
-    test("two gpus share nothing: each keeps its own pass programs, pass square, textures' sources, kept resources and restores; a pass draws the same after a restore", async () => {
+    test("two gpus share nothing: all a gpu keeps for its context is one field of it, with its own pass programs, pass square, textures' sources, remakes and restores; a pass draws the same after a restore", async () => {
       const read = await play(page, 'twoGpus')
       expect(read).toEqual({
-        apart: { programs: true, quads: true, sources: true, kept: true },
+        fields: ['gl', 'surface', 'signal', 'kept'],
+        apart: { programs: true, quads: true, sources: true, remakes: true },
         restores: [1, 0],
         drawnA: [255, 255, 0, 255],
         afterA: [255, 255, 0, 255],

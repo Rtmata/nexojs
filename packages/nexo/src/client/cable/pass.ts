@@ -155,8 +155,8 @@ export function programFor(
   const { vertex = VERTEX, fragment } = shaders
   const key = `${vertex}\n--\n${fragment}`
   const source = { vertex: withHeader(vertex), fragment: withHeader(fragment) }
-  const made = gpu.passPrograms.get(key) ?? program(gpu, source)
-  gpu.passPrograms.set(key, made)
+  const made = gpu.kept.passPrograms.get(key) ?? program(gpu, source)
+  gpu.kept.passPrograms.set(key, made)
   return made
 }
 
@@ -179,6 +179,6 @@ void main() {
 
 function quadOf(gpu: Cable): Buffer {
   const square = new Float32Array([0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1])
-  gpu.passQuad ??= buffer(gpu, square)
-  return gpu.passQuad
+  gpu.kept.passQuad ??= buffer(gpu, square)
+  return gpu.kept.passQuad
 }

@@ -86,7 +86,7 @@ export function madeTexture(
   }
   const fill = () => {
     // the pixels it keeps, read as asked
-    const kept = gpu.textureSources.get(made) ?? source
+    const kept = gpu.kept.textureSources.get(made) ?? source
     upload(gl, made.handle, kept)
     sampling(gl, { ...options, wrapS, wrapT })
     if (mipmaps && isSource(kept)) gl.generateMipmap(gl.TEXTURE_2D)

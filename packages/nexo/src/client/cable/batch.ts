@@ -105,11 +105,11 @@ export function recording(
   options: { readonly signal?: AbortSignal } = {},
 ): Recording {
   // one program and white pixel for all of this gpu's recordings, made on its first: freed with it, made again after a lost context as all cable keeps
-  gpu.recordingParts ??= {
+  gpu.kept.recordingParts ??= {
     program: program(gpu, shaders(UNITS)),
     white: whitePixel(gpu),
   }
-  const { program: shader, white } = gpu.recordingParts
+  const { program: shader, white } = gpu.kept.recordingParts
   const parts = buffers(gpu, shader, 0) // empty: `seal` fills them
   const recorded: Recorded = {
     start: { indices: 0, vertices: 0 },
