@@ -11,6 +11,19 @@ const code = await built.outputs[0]!.text()
 const play = (page: Page, name: string) =>
   page.evaluate((name) => (window as any).cableTest[name](), name)
 
+test('cable keeps nothing per context in module scope: every table lives on its gpu', async () => {
+  const tables = /^(export )?(const|let|var) \w+ = new (Weak)?Map\b/
+  const files = new Bun.Glob('*.ts').scan(import.meta.dir)
+  const found: string[] = []
+  for await (const file of files) {
+    if (file.includes('.test.') || file.includes('.fixture.')) continue
+    const source = await Bun.file(`${import.meta.dir}/${file}`).text()
+    for (const line of source.split('\n'))
+      if (tables.test(line)) found.push(`${file}: ${line}`)
+  }
+  expect(found).toEqual([])
+})
+
 for (const [name, launch, skip] of glEngines) {
   describe.skipIf(skip)(`cable in ${name}`, () => {
     let browser: Browser
@@ -24,6 +37,17 @@ for (const [name, launch, skip] of glEngines) {
     }, LAUNCH)
     afterAll(async () => {
       await browser?.close()
+    })
+
+    test("two gpus share nothing: each keeps its own pass programs, pass square, textures' sources, kept resources and restores; a pass draws the same after a restore", async () => {
+      const read = await play(page, 'twoGpus')
+      expect(read).toEqual({
+        apart: { programs: true, quads: true, sources: true, kept: true },
+        restores: [1, 0],
+        drawnA: [255, 255, 0, 255],
+        afterA: [255, 255, 0, 255],
+        afterB: [255, 255, 0, 255],
+      })
     })
 
     test('clear fills the surface with one colour', async () => {

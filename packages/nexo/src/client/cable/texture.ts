@@ -86,7 +86,7 @@ export function madeTexture(
   }
   const fill = () => {
     // the pixels it keeps, read as asked
-    const kept = sources.get(made) ?? source
+    const kept = gpu.textureSources.get(made) ?? source
     upload(gl, made.handle, kept)
     sampling(gl, { ...options, wrapS, wrapT })
     if (mipmaps && isSource(kept)) gl.generateMipmap(gl.TEXTURE_2D)
@@ -102,12 +102,6 @@ export function madeTexture(
   })
   return made
 }
-
-/**
- * What each texture shows, when `upload` gave it new pixels since it was
- * made: what it is uploaded from again after a lost context.
- */
-export const sources = new WeakMap<Texture, TextureSource>()
 
 /** The pixels, or room for `width × height` of them when there are none yet. */
 function upload(

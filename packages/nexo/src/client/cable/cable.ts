@@ -1,5 +1,6 @@
+import type { Buffer } from './buffer'
 import type { Program } from './program'
-import type { Texture } from './texture'
+import type { Texture, TextureSource } from './texture'
 
 /** What `cable` draws into: a page's `<canvas>`, or an `OffscreenCanvas` (also in a worker). */
 export type Surface = HTMLCanvasElement | OffscreenCanvas
@@ -26,7 +27,8 @@ export interface CableOptions {
 /**
  * A WebGL2 context and what was made with it, ended by one signal.
  * Plain data: `gl` is the platform's own context, for whatever cable
- * doesn't wrap.
+ * doesn't wrap. Everything cable keeps for one context is here, so two
+ * contexts share nothing and all of it goes with the gpu.
  */
 export interface Cable {
   readonly gl: WebGL2RenderingContext
@@ -34,6 +36,22 @@ export interface Cable {
   readonly signal: AbortSignal
   /** What this context's recordings share, made on its first `recording`; `null` before. */
   recordingParts: RecordingParts | null
+  /** How many times the context came back after a loss: 0 until the first (`contextRestoresOf`). */
+  contextRestores: number
+  /** Every resource made with it that is not freed yet, by the object you hold: how to make it again after a loss. */
+  readonly kept: WeakMap<object, Kept>
+  /** The programs passes draw with, by their shaders: each compiled on its first pass. */
+  readonly passPrograms: Map<string, Program>
+  /** The square passes draw, two triangles from 0 to 1, made on the first pass; `null` before. */
+  passQuad: Buffer | null
+  /** What each texture shows when `upload` gave it new pixels since it was made: what it is uploaded from again after a loss. */
+  readonly textureSources: WeakMap<Texture, TextureSource>
+}
+
+/** How a resource's GL objects are made again, and at which restore they last were. */
+export interface Kept {
+  made: number
+  readonly remake: () => void
 }
 
 /** One program and one white pixel for every recording on a context, not one each. */
@@ -88,7 +106,11 @@ export function cable(surface: Surface, options: CableOptions): Cable {
   const { signal } = options
   const gl = contextOf(surface, options)
   setUp(gl)
-  restores.set(gl, 0)
+  const gpu: Cable = {
+    ...{ gl, surface, signal, recordingParts: null, contextRestores: 0 },
+    ...{ kept: new WeakMap(), passPrograms: new Map(), passQuad: null },
+    textureSources: new WeakMap(),
+  }
   {
     // a lost context comes back only if the loss is cancelled; what was made is remade on its next use (`current`)
     const lost = (event: Event) => {
@@ -96,7 +118,7 @@ export function cable(surface: Surface, options: CableOptions): Cable {
       options.onContextLost?.()
     }
     const restored = () => {
-      restores.set(gl, restores.get(gl)! + 1)
+      gpu.contextRestores++
       setUp(gl) // a restored context starts from WebGL's defaults
       options.onContextRestored?.()
     }
@@ -104,7 +126,7 @@ export function cable(surface: Surface, options: CableOptions): Cable {
     surface.addEventListener('webglcontextrestored', restored, { signal })
   }
   signal.addEventListener('abort', () => release(gl), { once: true })
-  return { gl, surface, signal, recordingParts: null }
+  return gpu
 }
 
 function contextOf(
@@ -145,20 +167,8 @@ function release(gl: WebGL2RenderingContext): void {
  *   const key = `${node.cacheVersion} ${contextRestoresOf(gpu)}`
  */
 export function contextRestoresOf(gpu: Cable): number {
-  return restores.get(gpu.gl) ?? 0
+  return gpu.contextRestores
 }
-
-/** Each context's restores so far, by its `gl`. */
-const restores = new WeakMap<WebGL2RenderingContext, number>()
-
-/** How a resource's GL objects are made again, and at which restore they last were. */
-interface Kept {
-  made: number
-  readonly remake: () => void
-}
-
-/** Every resource made with cable that is not freed yet, by the object you hold. */
-const kept = new WeakMap<object, Kept>()
 
 /**
  * Keeps `resource` (its GL objects just made) for a lost context:
@@ -177,13 +187,13 @@ export function keep(
     readonly signal: AbortSignal | undefined
   },
 ): void {
-  kept.set(resource, { made: contextRestoresOf(gpu), remake: parts.remake })
+  gpu.kept.set(resource, { made: gpu.contextRestores, remake: parts.remake })
   const life = parts.signal
     ? AbortSignal.any([gpu.signal, parts.signal])
     : gpu.signal // whichever ends first: explicit, never a destructor
   const free = () => {
     const gone = stale(gpu, resource) // asked before it is forgotten
-    kept.delete(resource)
+    gpu.kept.delete(resource)
     if (!gone) parts.free()
   }
   life.addEventListener('abort', free, { once: true })
@@ -191,8 +201,8 @@ export function keep(
 
 /** Whether `resource`'s GL objects are from before the context last came back: its next use remakes them. */
 export function stale(gpu: Cable, resource: object): boolean {
-  const entry = kept.get(resource)
-  return entry !== undefined && entry.made !== contextRestoresOf(gpu)
+  const entry = gpu.kept.get(resource)
+  return entry !== undefined && entry.made !== gpu.contextRestores
 }
 
 /**
@@ -202,7 +212,7 @@ export function stale(gpu: Cable, resource: object): boolean {
  */
 export function current(gpu: Cable, resource: object): void {
   if (!stale(gpu, resource)) return
-  const entry = kept.get(resource)!
-  entry.made = contextRestoresOf(gpu)
+  const entry = gpu.kept.get(resource)!
+  entry.made = gpu.contextRestores
   entry.remake()
 }

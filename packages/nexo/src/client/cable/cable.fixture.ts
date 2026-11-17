@@ -6,11 +6,14 @@ import {
   buffer,
   cable,
   clear,
+  contextRestoresOf,
   framebuffer,
+  pass,
   program,
   readPixels,
   render,
   texture,
+  upload,
   type Surface,
 } from './index'
 
@@ -165,7 +168,65 @@ async function freedAfterLoss() {
   return { remade, remadeFreed: !gpu.gl.isTexture(drawn.handle) }
 }
 
+/** A pass's shader that paints its input's opposite colour. */
+const INVERT = `in vec2 vTextureCoord;
+uniform sampler2D uTexture;
+out vec4 finalColor;
+void main() {
+  vec4 c = texture(uTexture, vTextureCoord);
+  finalColor = vec4(c.a - c.rgb, c.a);
+}`
+
+/**
+ * Two gpus, each with a texture given new pixels and a pass drawn from
+ * it; then the first one's context lost and given back, and its pass
+ * drawn again. What each gpu keeps is its own.
+ */
+async function twoGpus() {
+  const blue = new ImageData(new Uint8ClampedArray([0, 0, 255, 255]), 1, 1)
+  const make = () => {
+    const canvas = Object.assign(document.createElement('canvas'), {
+      width: 1,
+      height: 1,
+    })
+    const gpu = cable(canvas, { signal: new AbortController().signal })
+    const image = texture(gpu, { width: 1, height: 1 })
+    upload(gpu, image, blue)
+    const shown = () => {
+      clear(gpu, [0, 0, 0, 1])
+      pass(gpu, { fragment: INVERT, input: image })
+      return [...readPixels(gpu)]
+    }
+    return { canvas, gpu, image, shown }
+  }
+  const [a, b] = [make(), make()]
+  const [drawnA] = [a.shown(), b.shown()]
+  const [programA] = a.gpu.passPrograms.values()
+  const [programB] = b.gpu.passPrograms.values()
+  const apart = {
+    programs: programA !== undefined && programA !== programB,
+    quads: a.gpu.passQuad !== null && a.gpu.passQuad !== b.gpu.passQuad,
+    sources:
+      a.gpu.textureSources.get(a.image) === blue &&
+      !b.gpu.textureSources.has(a.image),
+    kept: a.gpu.kept.has(a.image) && !b.gpu.kept.has(a.image),
+  }
+  const lose = a.gpu.gl.getExtension('WEBGL_lose_context')!
+  lose.loseContext()
+  await fired(a.canvas, 'webglcontextlost')
+  lose.restoreContext()
+  await fired(a.canvas, 'webglcontextrestored')
+  return {
+    apart,
+    restores: [contextRestoresOf(a.gpu), contextRestoresOf(b.gpu)],
+    drawnA,
+    afterA: a.shown(),
+    afterB: b.shown(),
+  }
+}
+
 const scenarios = {
+  twoGpus,
   lostAndBack: () => {
     const canvas = document.createElement('canvas')
     Object.assign(canvas, { width: 4, height: 4 })

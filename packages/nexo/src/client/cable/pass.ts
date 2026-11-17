@@ -143,9 +143,6 @@ function samplersOf(
 
 const RESERVED = new Set(['uTexture', 'uFilterInput', 'uBackTexture'])
 
-/** Each context's compiled passes, by their shaders. */
-const programs = new WeakMap<Cable, Map<string, Program>>()
-
 /**
  * The program a pass with these shaders draws with, compiled the first
  * time it is asked for on `gpu` and kept: Pixi's filter vertex when
@@ -156,12 +153,10 @@ export function programFor(
   shaders: { readonly vertex?: string; readonly fragment: string },
 ): Program {
   const { vertex = VERTEX, fragment } = shaders
-  const known = programs.get(gpu) ?? new Map<string, Program>()
-  programs.set(gpu, known)
   const key = `${vertex}\n--\n${fragment}`
   const source = { vertex: withHeader(vertex), fragment: withHeader(fragment) }
-  const made = known.get(key) ?? program(gpu, source)
-  known.set(key, made)
+  const made = gpu.passPrograms.get(key) ?? program(gpu, source)
+  gpu.passPrograms.set(key, made)
   return made
 }
 
@@ -182,12 +177,8 @@ void main() {
   vTextureCoord = aPosition * (uOutputFrame.zw * uInputSize.zw);
 }`
 
-/** Each context's square, two triangles from 0 to 1. */
-const quads = new WeakMap<Cable, Buffer>()
-
 function quadOf(gpu: Cable): Buffer {
   const square = new Float32Array([0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1])
-  const made = quads.get(gpu) ?? buffer(gpu, square)
-  quads.set(gpu, made)
-  return made
+  gpu.passQuad ??= buffer(gpu, square)
+  return gpu.passQuad
 }

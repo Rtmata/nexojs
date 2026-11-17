@@ -1,5 +1,5 @@
 import { current, type Cable } from './cable'
-import { sizeOf, sources, type Texture, type TextureSource } from './texture'
+import { sizeOf, type Texture, type TextureSource } from './texture'
 
 /**
  * New pixels for a texture that exists: a video's current frame, a canvas
@@ -16,7 +16,7 @@ export function upload(
   source: TextureSource,
 ): void {
   ensureSize(texture, source)
-  sources.set(texture, source)
+  gpu.textureSources.set(texture, source)
   const { gl } = gpu
   if (gl.isContextLost()) return
   current(gpu, texture)

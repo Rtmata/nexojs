@@ -19,12 +19,6 @@ const blended = (row: number[]) =>
   row.flatMap((red, x) => (red >= 51 && red <= 204 ? [x] : []))
 const touching = (xs: number[]) => xs.some((x, i) => xs[i + 1] === x + 1)
 
-test("batch keeps nothing in module scope: what a context's recordings share lives on its gpu", async () => {
-  const source = await Bun.file(new URL('./batch.ts', import.meta.url)).text()
-  const tables = /^(const|let|var) \w+ = new (Weak)?(Map|Set)\b/
-  expect(source.split('\n').filter((line) => tables.test(line))).toEqual([])
-})
-
 for (const [name, launch, skip] of glEngines) {
   describe.skipIf(skip)(`batches in ${name}`, () => {
     let browser: Browser
