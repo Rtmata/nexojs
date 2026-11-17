@@ -7,6 +7,7 @@
  *
  *   NEXO_BENCH_GPU=nvidia DISPLAY=:1 bun packages/nexo/src/client/island/scene.bench.ts
  */
+import { availableParallelism, loadavg } from 'node:os'
 import type { LaunchOptions, Page } from 'playwright'
 
 const asked = process.env.NEXO_BENCH_GPU
@@ -20,8 +21,18 @@ if (asked !== undefined && asked !== 'nvidia')
  * ANGLE over EGL is the one path found to reach the card from
  * Playwright's Chromium, the blocklist would refuse the card, and the
  * two variables point EGL at NVIDIA's driver.
+ *
+ * In a window, Chromium composites on the CPU: on a laptop whose screen
+ * the other GPU drives (PRIME offload), NVIDIA's EGL has no config for
+ * the window ("No suitable EGL configs found"), and GLX's visual is
+ * refused too. So every frame reads WebGL's buffer back (about 1.3 ms)
+ * and waits for the GPU, and whatever else runs shows in the frame times:
+ * a busy machine is refused. Headless composites on the GPU, but its
+ * frames then stop waiting for the GPU at all.
  */
 export function benchLaunch(): LaunchOptions {
+  const busy = tooBusy({ load: loadavg()[0]!, cores: availableParallelism() })
+  if (busy) throw new Error(busy)
   if (asked !== 'nvidia') return { headless: false }
   return {
     headless: false,
@@ -53,4 +64,18 @@ export async function benchGpu(page: Page): Promise<string> {
       `bench: NEXO_BENCH_GPU=nvidia, but the browser draws with "${name}"; check the NVIDIA driver and that DISPLAY and XAUTHORITY reach the X server`,
     )
   return name
+}
+
+/**
+ * Why the machine is too busy to measure on, or `null` when it is quiet
+ * enough: more than a quarter of the cores already running (the load
+ * average over the last minute), and the bench's own browser shares them.
+ */
+export function tooBusy(machine: {
+  readonly load: number
+  readonly cores: number
+}): string | null {
+  const most = machine.cores / 4
+  if (machine.load <= most) return null
+  return `bench: the machine is busy (load average ${machine.load.toFixed(2)} over the last minute, more than a quarter of its ${machine.cores} cores): what else runs would show in the frame times; close it and try again`
 }
