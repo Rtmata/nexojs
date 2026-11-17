@@ -137,6 +137,33 @@ test('a pattern is one texture pixel per node pixel; a texture fill is placed by
   expect(placed.slice(0, 6)).toEqual([0, 0, 1, 0, 1, 1])
 })
 
+test("a pattern is global by default and placed by its matrix, local over the shape's box, as Pixi's FillPattern", () => {
+  const tile: PatternTexture = {
+    width: 10,
+    height: 5,
+    wrapS: 'repeat',
+    wrapT: 'repeat',
+  }
+  const plain = pattern(tile, { repetition: 'repeat' })
+  expect([plain.textureSpace, plain.matrix]).toEqual([
+    'global',
+    [1, 0, 0, 1, 0, 0],
+  ])
+  const matrix: [number, number, number, number, number, number] = [
+    2, 0, 0, 2, 10, 30,
+  ]
+  const placed = pattern(tile, { repetition: 'repeat', matrix })
+  matrix[0] = 5 // the caller's array is copied
+  expect(() => ((placed.matrix as any)[0] = 1)).toThrow(TypeError)
+  expect(uvsOf(box, placed).slice(0, 6)).toEqual([0, 0, 1, 0, 1, 1])
+  const local = pattern(tile, {
+    repetition: 'repeat',
+    textureSpace: 'local',
+    matrix: [0.5, 0, 0, 1, 0, 0], // half the box across: twice over it
+  })
+  expect(uvsOf(box, local)).toEqual([0, 0, 2, 0, 2, 1, 0, 0, 2, 1, 0, 1])
+})
+
 test("a local texture fill stretches over the shape's box, its matrix in the box's 0 to 1, as Pixi's", () => {
   const texture = { width: 10, height: 5 }
   const stretched = uvsOf(box, {

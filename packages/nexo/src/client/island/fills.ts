@@ -50,11 +50,16 @@ export interface PatternTexture extends TextureLike {
   readonly wrapT: string
 }
 
-/** A texture repeated over a shape, one texture pixel per node pixel, as plain data that can't change. */
+/**
+ * A texture repeated over a shape, placed by `matrix` in `textureSpace`
+ * as a texture fill is, as plain data that can't change.
+ */
 export interface Pattern {
   readonly kind: 'pattern'
   readonly texture: PatternTexture
   readonly repetition: Repetition
+  readonly matrix: Matrix
+  readonly textureSpace: TextureSpace
 }
 
 /**
@@ -171,22 +176,35 @@ const WRAPS: Record<Repetition, readonly [string, string]> = {
  * A texture repeated over a shape, for `fill` and `stroke`. The texture
  * must have been made to wrap as `repetition` says (with cable: `wrapS`
  * across, `wrapT` down): island reads a texture as it was made, and
- * says so when the two differ. Frozen, as a gradient.
+ * says so when the two differ. `textureSpace` is `global` by default, as
+ * Pixi's `FillPattern`: one texture pixel per node pixel; `matrix` places
+ * it as a texture fill's does (Pixi's `setTransform`, given here once).
+ * Frozen, as a gradient.
  *
  *   const stripes = cable.texture(gpu, image, { wrapS: 'repeat' })
  *   roundRect(g, 0, 0, 120, 12, 6); fill(g, pattern(stripes, { repetition: 'repeat-x' }))
  */
 export function pattern(
   texture: PatternTexture,
-  options: { readonly repetition: Repetition },
+  options: {
+    readonly repetition: Repetition
+    readonly matrix?: Matrix
+    readonly textureSpace?: TextureSpace
+  },
 ): Pattern {
-  const { repetition } = options
+  const { repetition, matrix = IDENTITY, textureSpace = 'global' } = options
   const [s, t] = WRAPS[repetition]
   if (texture.wrapS !== s || texture.wrapT !== t)
     throw new Error(
       `island: pattern: '${repetition}' needs a texture made with wrapS: '${s}' and wrapT: '${t}'; this one has '${texture.wrapS}' and '${texture.wrapT}'`,
     )
-  return Object.freeze({ kind: 'pattern', texture, repetition })
+  return Object.freeze({
+    kind: 'pattern',
+    texture,
+    repetition,
+    matrix: Object.freeze([...matrix] as const),
+    textureSpace,
+  })
 }
 
 /** The stops copied and frozen, each offset checked: a gradient can't change after it's made. */
@@ -247,9 +265,8 @@ export function gradientPicture(
  * Where each point of a shape's triangles (`[x0, y0, …]` in the node's
  * pixels) reads its paint's picture, 0 to 1. A linear gradient's picture
  * is one row along it; a radial one's covers its outer circle's square; a
- * pattern is one texture pixel per node pixel. A `local` gradient or
- * texture spans `box` (`[left, top, width, height]`), or the triangles'
- * own box without one.
+ * pattern or texture is placed by its matrix. A `local` paint spans `box`
+ * (`[left, top, width, height]`), or the triangles' own box without one.
  */
 export function uvsOf(
   positions: readonly number[],
@@ -258,7 +275,7 @@ export function uvsOf(
 ): number[] {
   const uvs = new Array<number>(positions.length)
   // the paint's space: the shape's box as 0 to 1 (local), or the node's pixels as they are
-  const local = paint.kind !== 'pattern' && paint.textureSpace === 'local'
+  const local = paint.textureSpace === 'local'
   let [left, top, width, height] = [0, 0, 1, 1]
   if (local && box) [left, top, width, height] = box
   else if (local) {
@@ -270,11 +287,12 @@ export function uvsOf(
     height = Math.max(...ys) - top || 1
   }
   // a texture's matrix places it in that space: going back finds where in the texture
-  const back = paint.kind === 'texture' ? inverse(paint.matrix) : IDENTITY
+  const textured = paint.kind === 'pattern' || paint.kind === 'texture'
+  const back = textured ? inverse(paint.matrix) : IDENTITY
   for (let i = 0; i < positions.length; i += 2) {
     const x = (positions[i]! - left) / width
     const y = (positions[i + 1]! - top) / height
-    if (paint.kind === 'pattern' || paint.kind === 'texture') {
+    if (textured) {
       // a local texture's space is already 0 to 1 over it; a global one's is its pixels
       const [u, v] = apply(back, x, y)
       const [across, down] = local
