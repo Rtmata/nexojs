@@ -84,6 +84,38 @@ for (const [name, launch, skip] of glEngines) {
       expect(linear.length).toBeGreaterThan(sharp.length)
     })
 
+    test('quads and triangles recorded, then replayed under a matrix and a tint, draw the same pixels as batched where they land', async () => {
+      const { differ, painted } = await play(page, 'recordedAsBatched')
+      expect(painted).toBeGreaterThan(100)
+      expect(differ).toBe(0)
+    })
+
+    test('a recording starts another draw call for a 17th texture and past 16 384 quads; each replay draws them all', async () => {
+      expect(await play(page, 'recordedCalls')).toEqual({
+        byTextures: 2,
+        bySize: 4,
+      })
+    })
+
+    test('a recording refuses additions once sealed, a second seal, and a replay before its seal', async () => {
+      expect(await play(page, 'recordedMistakes')).toEqual({
+        notSealed: "cable: replay: this recording isn't sealed; seal it first",
+        added:
+          'cable: this recording is sealed; record another one for other triangles',
+        twice:
+          'cable: this recording is sealed; record another one for other triangles',
+      })
+    })
+
+    test('a recording draws nothing while the context is lost, throws once it is back, and a new one draws', async () => {
+      expect(await play(page, 'recordedLost')).toEqual({
+        whileLost: 'nothing',
+        after:
+          'cable: replay: this recording was sealed before the context was lost, and it keeps no copy to make again; record it again',
+        drawn: [255, 0, 0, 255],
+      })
+    })
+
     test('4 000 quads in four textures are one draw call', async () => {
       expect(await play(page, 'picture')).toBe(1)
       const picture = process.env.BATCH_PICTURE // a path, to look at the picture

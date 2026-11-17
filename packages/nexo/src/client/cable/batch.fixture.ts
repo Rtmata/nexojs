@@ -1,10 +1,15 @@
 /** cable's batches on a test page: draws counted, pixels read back. */
 import {
   addQuad,
+  addTriangles,
   batch,
   cable,
   clear,
   flush,
+  readPixels,
+  recording,
+  replay,
+  seal,
   texture,
   type Cable,
   type ScaleMode,
@@ -160,6 +165,152 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
       { length: Math.ceil(width) },
       (_, x) => pixel(gpu.gl, x, 0, 2)[0],
     )
+  },
+  /**
+   * The same quads and triangles batched where they land, and recorded
+   * where they start then replayed under a matrix (a turn, a scale, a
+   * move) and a tint: the same pixels, on a 32 × 32 canvas, read whole.
+   */
+  recordedAsBatched() {
+    const gpu = start(32, 32)
+    const strip = texture(
+      gpu,
+      new ImageData(
+        new Uint8ClampedArray([255, 0, 0, 255, 0, 0, 255, 255]),
+        2,
+        1,
+      ),
+    )
+    const matrix = [0, 1.5, -1.5, 0, 30, 2] as const // a quarter turn, half again as large, moved
+    const tint = [0.5, 0.25, 0.5, 0.5] as const
+    const at = (x: number, y: number) => [
+      matrix[0] * x + matrix[2] * y + matrix[4],
+      matrix[1] * x + matrix[3] * y + matrix[5],
+    ]
+    const moved = (points: number[]) =>
+      points.flatMap((_, i) => (i % 2 ? [] : at(points[i]!, points[i + 1]!)))
+    const quad = { corners: square(1, 1, 10), uv: [0, 0, 1, 1] }
+    const shape = {
+      positions: [12, 2, 18, 2, 12, 14],
+      tint: [0, 0.5, 0, 0.5] as const,
+    }
+    const times = (a: readonly number[]) =>
+      a.map((c, i) => c * tint[i]!) as unknown as [
+        number,
+        number,
+        number,
+        number,
+      ]
+    // batched, where they land
+    clear(gpu, [0, 0, 0, 1])
+    const sprites = batch(gpu, { capacity: 4 })
+    addQuad(sprites, strip, { ...quad, corners: moved(quad.corners), tint })
+    addTriangles(sprites, null, {
+      positions: moved(shape.positions),
+      tint: times(shape.tint),
+    })
+    flush(sprites)
+    const batched = [...readPixels(gpu)]
+    // recorded where they start, replayed
+    clear(gpu, [0, 0, 0, 1])
+    const kept = recording(gpu)
+    addQuad(kept, strip, quad)
+    addTriangles(kept, null, shape)
+    seal(kept)
+    replay(gpu, kept, { matrix, tint })
+    const replayed = [...readPixels(gpu)]
+    return {
+      differ: batched.filter((byte, i) => byte !== replayed[i]).length,
+      painted: batched.filter((byte, i) => i % 4 === 0 && byte > 0).length,
+    }
+  },
+  /**
+   * A recording's draw calls: one for 16 textures, another for a 17th;
+   * one for 16 384 quads, another past them. Each replay draws them all,
+   * and draws again as often as asked.
+   */
+  recordedCalls() {
+    const gpu = start()
+    const draws = counted(gpu)
+    const textures = recording(gpu)
+    for (let i = 0; i <= 16; i++)
+      addQuad(textures, solid(gpu, [i, 0, 0, 255]), {
+        corners: square(0, 0, 1),
+      })
+    seal(textures)
+    replay(gpu, textures)
+    const byTextures = draws.calls
+    const red = solid(gpu, [255, 0, 0, 255])
+    const many = recording(gpu)
+    for (let i = 0; i < 16_385; i++)
+      addQuad(many, red, { corners: square(0, 0, 1) })
+    seal(many)
+    replay(gpu, many)
+    replay(gpu, many)
+    return { byTextures, bySize: draws.calls - byTextures }
+  },
+  /** Adding to a sealed recording, sealing it twice and replaying one not sealed throw, each saying so. */
+  recordedMistakes() {
+    const gpu = start()
+    const red = solid(gpu, [255, 0, 0, 255])
+    const thrown = (run: () => void) => {
+      try {
+        run()
+        return 'nothing'
+      } catch (error) {
+        return (error as Error).message
+      }
+    }
+    const open = recording(gpu)
+    const notSealed = thrown(() => replay(gpu, open))
+    const done = recording(gpu)
+    seal(done)
+    return {
+      notSealed,
+      added: thrown(() => addQuad(done, red, { corners: square(0, 0, 1) })),
+      twice: thrown(() => seal(done)),
+    }
+  },
+  /**
+   * A recording while the context is lost: replaying it draws nothing and
+   * throws nothing; once the context is back it throws, saying to record
+   * it again, and a new one draws.
+   */
+  async recordedLost() {
+    const gpu = start()
+    const fired = (type: string) =>
+      new Promise((done) =>
+        gpu.surface.addEventListener(type, () => setTimeout(done), {
+          once: true,
+        }),
+      )
+    const shape = { positions: [0, 0, 8, 0, 0, 8], tint: [1, 0, 0, 1] as const }
+    const before = recording(gpu)
+    addTriangles(before, null, shape)
+    seal(before)
+    const lose = gpu.gl.getExtension('WEBGL_lose_context')!
+    lose.loseContext()
+    await fired('webglcontextlost')
+    let whileLost = 'nothing'
+    try {
+      replay(gpu, before)
+    } catch (error) {
+      whileLost = (error as Error).message
+    }
+    lose.restoreContext()
+    await fired('webglcontextrestored')
+    let after = 'nothing'
+    try {
+      replay(gpu, before)
+    } catch (error) {
+      after = (error as Error).message
+    }
+    clear(gpu, [0, 0, 0, 1])
+    const again = recording(gpu)
+    addTriangles(again, null, shape)
+    seal(again)
+    replay(gpu, again)
+    return { whileLost, after, drawn: pixel(gpu.gl, 1, 1, 8) }
   },
   /** For the eye: 4 000 quads of four colours over a 400×300 canvas, one draw call. */
   picture() {
