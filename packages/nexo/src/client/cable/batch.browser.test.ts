@@ -94,6 +94,7 @@ for (const [name, launch, skip] of glEngines) {
       expect(await play(page, 'recordedCalls')).toEqual({
         byTextures: 2,
         bySize: 4,
+        recorded: [2, 2],
       })
     })
 

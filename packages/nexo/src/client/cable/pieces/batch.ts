@@ -14,6 +14,7 @@ export type {
   FlushOptions,
   PixelGrid,
   QuadOptions,
+  Recorded,
   Recording,
   ReplayOptions,
   TrianglesOptions,

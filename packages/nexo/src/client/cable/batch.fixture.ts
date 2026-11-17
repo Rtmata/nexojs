@@ -12,6 +12,7 @@ import {
   seal,
   texture,
   type Cable,
+  type Recorded,
   type ScaleMode,
   type Texture,
 } from './index'
@@ -247,7 +248,12 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
     seal(many)
     replay(gpu, many)
     replay(gpu, many)
-    return { byTextures, bySize: draws.calls - byTextures }
+    const calls = ({ draws }: Recorded) => draws.length
+    return {
+      byTextures,
+      bySize: draws.calls - byTextures,
+      recorded: [calls(textures.recorded), calls(many.recorded)],
+    }
   },
   /** Adding to a sealed recording, sealing it twice and replaying one not sealed throw, each saying so. */
   recordedMistakes() {
