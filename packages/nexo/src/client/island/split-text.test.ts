@@ -26,7 +26,7 @@ const font = {
   kernings: {},
   fontFamily: 'test',
   signal: life.signal,
-  PLACEHOLDER_origin: 'drawn',
+  origin: 'drawn',
 } as unknown as BitmapFont
 
 /** Every glyph quad a draw hands the backend, its corners rounded. */

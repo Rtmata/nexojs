@@ -106,7 +106,7 @@ function fontOver(atlas: object): BitmapFont {
     kernings: {},
     fontFamily: 'test',
     signal: life.signal,
-    PLACEHOLDER_origin: 'drawn',
+    origin: 'drawn',
   } as unknown as BitmapFont
 }
 

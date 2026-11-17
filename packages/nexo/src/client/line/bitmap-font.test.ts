@@ -43,7 +43,7 @@ const READ: BitmapFontSheet = {
   base: 8,
   distanceRange: null,
   fontFamily: 'Arcade Mono',
-  PLACEHOLDER_origin: 'file',
+  origin: 'file',
 }
 
 test('a .fnt in its text form: characters, kerning pairs, the picture against the file, plain pixels', () => {

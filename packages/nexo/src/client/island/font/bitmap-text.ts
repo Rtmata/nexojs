@@ -78,7 +78,7 @@ export function layoutBitmap(node: BitmapText): Layout {
   const { lines, widths, width, lineHeight, scale } = linesOf(node)
   const { font } = node
   const below = (font.lineHeight - font.base) * scale
-  const centring = node.lineHeight || font.PLACEHOLDER_origin === 'file'
+  const centring = node.lineHeight || font.origin === 'file'
   const centred = centring ? (lineHeight - font.fontSize * scale) / 2 : 0
   const shift = centred >= below ? centred : 0
   const pen = (i: number): Pen => {

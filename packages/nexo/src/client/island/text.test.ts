@@ -72,7 +72,7 @@ const font: BitmapFont = {
   base: 24,
   distanceRange: 3,
   kernings: {},
-  PLACEHOLDER_origin: 'drawn',
+  origin: 'drawn',
 }
 
 test('bitmap text: glyphs placed by advance and offset, scaled to its size; an unknown character reported once and skipped', () => {
@@ -127,7 +127,7 @@ test('bitmap text: a line height above the font size centres the glyphs in it, a
 
 test("bitmap text: a font file's own line height centres its glyphs too, as Pixi; a font island draws keeps them on the line's top", () => {
   // 24 over 20 is 2 font pixels each side, 4 at this size, more than a base at the line's bottom moves them
-  const file = { ...font, PLACEHOLDER_origin: 'file' } as const
+  const file = { ...font, origin: 'file' } as const
   const filed = layoutBitmap(bitmapText(file, 'a\nb', { fontSize: 40 }))
   expect(filed.glyphs[0]!.rect[1]).toBe(4)
   expect(filed.glyphs[1]!.rect[1]).toBe(4 + 48 + 4)

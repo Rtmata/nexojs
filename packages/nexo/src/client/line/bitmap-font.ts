@@ -43,9 +43,8 @@ export interface BitmapFont {
    * Where the font came from: `file`, read from a `.fnt` (`loadBitmapFont`);
    * `drawn`, drawn by island's `bitmapFont`. Pixi centres a file's glyphs
    * in its own line height, which a drawn font's isn't made for.
-   * PLACEHOLDER name, to be chosen.
    */
-  readonly PLACEHOLDER_origin: 'file' | 'drawn'
+  readonly origin: 'file' | 'drawn'
   /** The font's name, to name it in messages. */
   readonly fontFamily: string
   /** Ends the font: the textures made from its picture are freed. */
@@ -103,7 +102,7 @@ export function readBitmapFont(text: string, url: string): BitmapFontSheet {
     base: common.base === undefined ? lineHeight : Number(common.base),
     distanceRange: distanceRangeOf(one('distanceField'), url),
     fontFamily: info.face ?? url,
-    PLACEHOLDER_origin: 'file',
+    origin: 'file',
   }
 }
 
