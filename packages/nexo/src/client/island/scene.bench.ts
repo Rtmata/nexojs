@@ -5,7 +5,9 @@
  * time goes), a level of 300 texts, 50 graphics, 20 bitmap texts and
  * three filters (prepare, and prepareInSteps in 8 ms steps, against
  * the first draw), and 1000 graphics
- * drawing the same tree (against one texture of it). Each case runs
+ * drawing the same tree (against one texture of it), and 1000 squares
+ * filled with linear or radial gradients, still or made anew each frame
+ * (the frame's time and the gradient pictures held). Each case runs
  * several times on a fixed seed: the median of the runs, and their
  * lowest and highest. Not a test: run it by hand.
  *
@@ -138,4 +140,22 @@ await whereTimeGoes('graphics forest', () =>
 )
 const triangulated = await repeat(RUNS, () => bench('triangulate'))
 console.log(`triangulating 1000 trees alone ${runs(triangulated)}`)
+
+console.log('\nGradients, 1000 rounded squares, each filled with one')
+console.log(
+  'kind    animated  median frame          p95 frame             held at the end',
+)
+for (const kind of ['linear', 'radial'] as const)
+  for (const animated of [false, true]) {
+    const all = await repeat(RUNS, () =>
+      bench('gradients', FRAMES, kind, animated),
+    )
+    const { gradients, recordings, textures } = all[0]!.held
+    console.log(
+      `${kind.padEnd(6)}  ${(animated ? 'yes' : 'no').padEnd(8)}  ${runs(all.map((r) => r.steady.median))}   ${runs(all.map((r) => r.steady.p95))}   gradients ${gradients}, recordings ${recordings}, textures ${textures}`,
+    )
+  }
+await whereTimeGoes('radial gradients made anew each frame', () =>
+  bench('gradients', FRAMES, 'radial', true),
+)
 await browser.close()

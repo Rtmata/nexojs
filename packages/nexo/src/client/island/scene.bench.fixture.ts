@@ -1,4 +1,4 @@
-/** The scene benchmark's page: a scrolling world, a level prepared, a forest of equal shapes. */
+/** The scene benchmark's page: a scrolling world, a level prepared, a forest of equal shapes, a field of gradients. */
 import * as cable from '../cable/index'
 import { clear, texture } from '../cable/index'
 import { blur, dropShadow, glow } from '../glass/index'
@@ -11,6 +11,7 @@ import {
   circle,
   closePath,
   draw,
+  erase,
   fill,
   generateTexture,
   graphics,
@@ -21,11 +22,14 @@ import {
   prepare,
   prepareInSteps,
   quadraticTo,
+  radialGradient,
   renderer,
+  resourcesOf,
   roundRect,
   sprite,
   stroke,
   text,
+  type FillStyle,
   type Graphics,
 } from './index'
 import { DEFAULT_CURVE_TOLERANCE, meshesOf } from './vector/mesh'
@@ -278,5 +282,78 @@ function tree(g: Graphics) {
     const before = performance.now()
     for (const g of trees) meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)
     return performance.now() - before
+  },
+
+  /**
+   * 1000 rounded squares in an 800 × 600 canvas, each filled with a
+   * gradient, for `frames` animation frames. `animated`: each frame,
+   * every square is filled anew with a gradient moved and grown (a radial
+   * one's centre moves and its circles grow and shrink; a linear one's
+   * line slides and turns), as a game animates a gradient today;
+   * otherwise one gradient for all, filled once. Times in ms, and what
+   * the renderer holds at the end.
+   */
+  async gradients(
+    frames: number,
+    kind: 'linear' | 'radial',
+    animated: boolean,
+  ) {
+    const { gpu, view, life, end } = start()
+    const colorStops = [
+      { offset: 0, color: 'gold' },
+      { offset: 0.5, color: 'crimson' },
+      { offset: 1, color: 'midnightblue' },
+    ]
+    const gradientAt = (time: number): FillStyle => {
+      const [x, grow] = [
+        0.5 + 0.3 * Math.sin(time),
+        1 + 0.5 * Math.sin(time * 1.3),
+      ]
+      return kind === 'radial'
+        ? radialGradient({
+            center: [x, 0.5],
+            innerRadius: 0.05 * grow,
+            outerCenter: [x, 0.5],
+            outerRadius: 0.5 * grow,
+            colorStops,
+          })
+        : linearGradient({
+            start: [x - 0.5, 0],
+            end: [x + 0.5, 0.3 * Math.cos(time)],
+            colorStops,
+          })
+    }
+    const square = (g: Graphics, paint: FillStyle) => {
+      roundRect(g, -8, -8, 16, 16, 4)
+      fill(g, paint)
+    }
+    const field = group()
+    const shapes: Graphics[] = []
+    for (let i = 0; i < 1000; i++) {
+      const g = graphics({
+        x: 10 + (i % 40) * 20,
+        y: 12 + Math.floor(i / 40) * 24,
+      })
+      square(g, gradientAt(0))
+      add(field, g, life)
+      shapes.push(g)
+    }
+    const drawn: number[] = []
+    for (let frame = 0; frame < frames; frame++) {
+      await new Promise(requestAnimationFrame)
+      const start = performance.now()
+      if (animated)
+        for (let i = 0; i < shapes.length; i++) {
+          // each square a step apart, so no two in a row look alike
+          erase(shapes[i]!)
+          square(shapes[i]!, gradientAt(frame * 0.05 + i * 0.01))
+        }
+      clear(gpu, [0, 0, 0, 1])
+      draw(view, field)
+      drawn.push(performance.now() - start)
+    }
+    const held = resourcesOf(view)
+    end()
+    return { firstDraw: drawn[0]!, steady: spread(drawn.slice(10)), held }
   },
 }
