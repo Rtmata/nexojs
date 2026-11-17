@@ -590,15 +590,19 @@ function amount(value: string | null, otherwise: number): number {
 
 /**
  * The gradient an `id` names, at `opacity`, on a shape drawn through
- * `matrix`: its own stops, or those of the gradient its `href` names.
- * Its points are placed as SVG places them, all in one matrix: through
+ * `matrix`. What it leaves out it takes from the gradient its `href`
+ * names, and so on down, as SVG says: its stops, units, transform and
+ * spread from any gradient, its line or circles only from one of its
+ * own kind. Its points are placed as SVG places them, all in one matrix: through
  * its `gradientTransform`, then over `box` (objectBoundingBox, the
  * default: the whole element's box in its own units, `[left, top,
  * width, height]`, all its subpaths, without its stroke's width, as a
  * browser's) or not (userSpaceOnUse), then through the shape's `matrix`.
- * No stops paint nothing, as SVG says. What island can't paint as SVG
- * would (a radial one that repeats, one over a box with no width or no
- * height, one squashed flat) is reported and the paint skipped.
+ * No stops paint nothing, and a line of no length or a radius of 0 the
+ * last stop's colour, as SVG says. What island can't paint as SVG would
+ * (a radial one that repeats, one whose focal circle reaches outside its
+ * circle, one over a box with no width or no height, one squashed flat)
+ * is reported and the paint skipped.
  */
 function gradientOf(
   file: Document,
@@ -615,7 +619,28 @@ function gradientOf(
     )
     return null
   }
-  const spread = element.getAttribute('spreadMethod') ?? 'pad'
+  // the gradient and those its href names, in order, each once: what one leaves out, the next one says
+  const chain: Element[] = []
+  for (let at: Element | null = element; at && !chain.includes(at);) {
+    chain.push(at)
+    const href: string | null =
+      at.getAttribute('href') ?? at.getAttribute('xlink:href')
+    const named: Element | null = href?.startsWith('#')
+      ? file.getElementById(href.slice(1))
+      : null
+    const gradient: boolean =
+      named?.localName === 'linearGradient' ||
+      named?.localName === 'radialGradient'
+    at = gradient ? named : null
+  }
+  const anyKind = (attribute: string) =>
+    chain.find((e) => e.hasAttribute(attribute))?.getAttribute(attribute) ??
+    null
+  const ownKind = (attribute: string) =>
+    chain
+      .find((e) => e.localName === name && e.hasAttribute(attribute))
+      ?.getAttribute(attribute) ?? null
+  const spread = anyKind('spreadMethod') ?? 'pad'
   const wrapMode = (
     { pad: 'clamp', repeat: 'repeat', reflect: 'mirror' } as const
   )[spread as 'pad']
@@ -625,13 +650,8 @@ function gradientOf(
     )
     return null
   }
-  // the stops are its own, or those of the gradient it names
-  let holder: Element | null = element
-  while (holder && !holder.querySelector('stop')) {
-    const href: string | null =
-      holder.getAttribute('href') ?? holder.getAttribute('xlink:href')
-    holder = href?.startsWith('#') ? file.getElementById(href.slice(1)) : null
-  }
+  // the stops are those of the first gradient down the chain that has any
+  const holder = chain.find((e) => e.querySelector('stop'))
   const colorStops: ColorStop[] = [
     ...(holder?.querySelectorAll('stop') ?? []),
   ].map((stop) => {
@@ -648,11 +668,11 @@ function gradientOf(
     return { offset, color }
   })
   if (colorStops.length === 0) return null // no stops paint nothing, as SVG says: as 'none'
-  const at = (name: string, otherwise: number) =>
-    amount(element.getAttribute(name), otherwise)
+  const at = (attribute: string, otherwise: number) =>
+    amount(ownKind(attribute), otherwise)
   // where its points go: through its own transform, over the box (objectBoundingBox) or in the file's units (userSpaceOnUse), then as the shape goes
   let placing = matrix
-  if (element.getAttribute('gradientUnits') !== 'userSpaceOnUse') {
+  if (anyKind('gradientUnits') !== 'userSpaceOnUse') {
     const [left, top, width, height] = box
     if (width === 0 || height === 0) {
       report(
@@ -662,7 +682,7 @@ function gradientOf(
     }
     placing = times(placing, [width, 0, 0, height, left, top])
   }
-  const written = element.getAttribute('gradientTransform')
+  const written = anyKind('gradientTransform')
   if (written !== null) {
     const own = transformOf(written)
     if (own === null)
@@ -699,12 +719,22 @@ function gradientOf(
       ...placed,
     })
   }
-  const [cx, cy] = [at('cx', 0.5), at('cy', 0.5)]
+  const [cx, cy, r] = [at('cx', 0.5), at('cy', 0.5), at('r', 0.5)]
+  // a circle of no size paints the last stop's colour, as SVG says
+  if (r === 0) return colorStops[colorStops.length - 1]!.color
+  const [fx, fy, fr] = [at('fx', cx), at('fy', cy), at('fr', 0)]
+  if (Math.hypot(fx - cx, fy - cy) + fr > r) {
+    // SVG 2 paints a cone touching both circles, as a canvas does; island's pictures cover the outer circle only
+    report(
+      `the radial gradient #${id}'s focal circle reaches outside its circle, where SVG paints a cone island doesn't draw; it is skipped`,
+    )
+    return null
+  }
   return radialGradient({
-    center: [at('fx', cx), at('fy', cy)],
-    innerRadius: at('fr', 0),
+    center: [fx, fy],
+    innerRadius: fr,
     outerCenter: [cx, cy],
-    outerRadius: at('r', 0.5),
+    outerRadius: r,
     ...placed,
   })
 }

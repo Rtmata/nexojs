@@ -50,6 +50,40 @@ function pixel(gl: WebGL2RenderingContext, x: number, y: number, height = 20) {
 
 const red = [1, 0, 0, 1] as const
 
+/**
+ * A 60 × 60 svg file drawn by svg and by the browser, over the same
+ * black: how far apart the two pictures are, channel by channel, and
+ * what svg reported.
+ */
+async function asBrowser(file: string) {
+  const { gpu, view } = start(60)
+  const reported: string[] = []
+  const original = window.reportError
+  window.reportError = (error) => reported.push((error as Error).message)
+  const g = graphics()
+  svg(g, file)
+  window.reportError = original
+  draw(view, g)
+  const drawn = cable.readPixels(gpu)
+  // the browser's own picture of the file, over the same black
+  const image = new Image()
+  image.src = URL.createObjectURL(new Blob([file], { type: 'image/svg+xml' }))
+  await image.decode()
+  const canvas = document.createElement('canvas')
+  Object.assign(canvas, { width: 60, height: 60 })
+  const ctx = canvas.getContext('2d')!
+  ctx.fillRect(0, 0, 60, 60)
+  ctx.drawImage(image, 0, 0)
+  const browser = ctx.getImageData(0, 0, 60, 60).data
+  let [most, sum] = [0, 0]
+  for (let i = 0; i < drawn.length; i++) {
+    const apart = Math.abs(drawn[i]! - browser[i]!)
+    most = Math.max(most, apart)
+    sum += apart
+  }
+  return { most, mean: sum / drawn.length, reported }
+}
+
 ;(window as any).graphicsTest = {
   filledRect() {
     const { gpu, view } = start()
@@ -349,32 +383,69 @@ const red = [1, 0, 0, 1] as const
       <rect y="20" width="60" height="20" fill="url(#turned)"/>
       <rect y="40" width="60" height="20" fill="url(#wide)"/>
     </svg>`
-    const { gpu, view } = start(60)
+    return asBrowser(file)
+  },
+  /**
+   * Gradients that say part of what they are through `href`, and a radial
+   * one of radius 0, drawn by svg and by the browser from the same file
+   * on 60 × 60: how far apart the two pictures are, channel by channel.
+   * A linear one takes its units, line, transform and spread from the one
+   * it names; a radial one takes its units, transform and circles from
+   * another radial one, its stops from a third; a radial one that names a
+   * linear one takes its units; a radius of 0 paints the last stop's
+   * colour.
+   */
+  async svgGradientsInherited() {
+    const file = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="60" height="60">
+      <defs>
+        <linearGradient id="stops">
+          <stop offset="0" stop-color="yellow"/>
+          <stop offset="1" stop-color="teal"/>
+        </linearGradient>
+        <linearGradient id="line" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="20" y2="0" spreadMethod="reflect" gradientTransform="rotate(30 30 7)" href="#stops"/>
+        <linearGradient id="lineAgain" xlink:href="#line"/>
+        <radialGradient id="circles" gradientUnits="userSpaceOnUse" cx="30" cy="22" r="8" fx="26" gradientTransform="translate(30 22) scale(3 1) translate(-30 -22)" href="#stops"/>
+        <radialGradient id="glow" href="#circles"/>
+        <linearGradient id="units" gradientUnits="userSpaceOnUse"/>
+        <radialGradient id="unitsOnly" href="#units" cx="30" cy="37" r="10">
+          <stop offset="0" stop-color="white"/>
+          <stop offset="1" stop-color="purple"/>
+        </radialGradient>
+        <radialGradient id="none" r="0">
+          <stop offset="0" stop-color="white"/>
+          <stop offset="1" stop-color="red"/>
+        </radialGradient>
+      </defs>
+      <rect width="60" height="15" fill="url(#lineAgain)"/>
+      <rect y="15" width="60" height="15" fill="url(#glow)"/>
+      <rect x="20" y="30" width="20" height="15" fill="url(#unitsOnly)"/>
+      <rect y="45" width="60" height="15" fill="url(#none)"/>
+    </svg>`
+    return asBrowser(file)
+  },
+  /** A radial gradient whose focal point lies outside its circle: reported and skipped, and svg goes on. */
+  svgFocalOutside() {
+    const { view } = start()
     const reported: string[] = []
     const original = window.reportError
     window.reportError = (error) => reported.push((error as Error).message)
     const g = graphics()
-    svg(g, file)
+    svg(
+      g,
+      `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
+        <defs>
+          <radialGradient id="far" fx="1.2">
+            <stop offset="0" stop-color="red"/>
+            <stop offset="1" stop-color="blue"/>
+          </radialGradient>
+        </defs>
+        <rect width="10" height="10" fill="url(#far)"/>
+        <rect width="10" height="10" fill="lime"/>
+      </svg>`,
+    )
     window.reportError = original
     draw(view, g)
-    const drawn = cable.readPixels(gpu)
-    // the browser's own picture of the file, over the same black
-    const image = new Image()
-    image.src = URL.createObjectURL(new Blob([file], { type: 'image/svg+xml' }))
-    await image.decode()
-    const canvas = document.createElement('canvas')
-    Object.assign(canvas, { width: 60, height: 60 })
-    const ctx = canvas.getContext('2d')!
-    ctx.fillRect(0, 0, 60, 60)
-    ctx.drawImage(image, 0, 0)
-    const browser = ctx.getImageData(0, 0, 60, 60).data
-    let [most, sum] = [0, 0]
-    for (let i = 0; i < drawn.length; i++) {
-      const apart = Math.abs(drawn[i]! - browser[i]!)
-      most = Math.max(most, apart)
-      sum += apart
-    }
-    return { most, mean: sum / drawn.length, reported }
+    return { reported, shapes: g.drawn.length }
   },
   /** A gradient with no stops paints nothing, as SVG says: fill and stroke, unreported. */
   svgNoStops() {

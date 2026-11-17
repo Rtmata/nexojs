@@ -141,6 +141,21 @@ for (const [name, launch, skip] of glEngines) {
       expect(reported).toEqual([])
     })
 
+    test('svg reads what a gradient leaves out from the one its href names, as SVG says, and paints a radial one of radius 0 in its last stop', async () => {
+      const { most, reported } = await play(page, 'svgGradientsInherited')
+      expect(reported).toEqual([])
+      expect(most).toBeLessThanOrEqual(2) // every channel of every pixel: rounding apart
+    })
+
+    test('svg reports a radial gradient whose focal point lies outside its circle, and goes on without its paint', async () => {
+      expect(await play(page, 'svgFocalOutside')).toEqual({
+        reported: [
+          "island: svg: the radial gradient #far's focal circle reaches outside its circle, where SVG paints a cone island doesn't draw; it is skipped",
+        ],
+        shapes: 1,
+      })
+    })
+
     test('svg paints nothing with a gradient that has no stops, as SVG says', async () => {
       expect(await play(page, 'svgNoStops')).toEqual({
         drawn: 0,
