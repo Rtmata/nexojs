@@ -106,6 +106,24 @@ test("bitmap text: a font's base above its line's bottom moves every line down b
   expect(layout.height).toBe(96 + 12)
 })
 
+test('bitmap text: a line height above the font size centres the glyphs in it, as Pixi, once that is more than the base moves them', () => {
+  const tall = layoutBitmap(
+    bitmapText(font, 'a\nb', { fontSize: 40, lineHeight: 80 }),
+  )
+  // (80 / 2 - 20) / 2 = 10 font pixels, 20 at this size; the block doesn't grow
+  expect(tall.glyphs[0]!.rect[1]).toBe(20)
+  expect(tall.glyphs[1]!.rect[1]).toBe(20 + 80 + 4)
+  expect(tall.height).toBe(160)
+  // a base 12 font pixels up moves the lines more than 10 would: they stay where the base puts them
+  const based = layoutBitmap(
+    bitmapText({ ...font, base: 12 }, 'a', { fontSize: 40, lineHeight: 80 }),
+  )
+  expect(based.glyphs[0]!.rect[1]).toBe(24)
+  // without a line height of its own, the font's places it
+  const own = layoutBitmap(bitmapText(font, 'a', { fontSize: 40 }))
+  expect(own.glyphs[0]!.rect[1]).toBe(0)
+})
+
 test('bitmap text: a kerning pair moves the second character, scaled, and the width with it', () => {
   const kerned = { ...font, kernings: { ab: -4, ba: 2 } }
   const layout = layoutBitmap(bitmapText(kerned, 'aba', { fontSize: 40 }))
