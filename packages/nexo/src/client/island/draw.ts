@@ -1,6 +1,7 @@
 import {
   batchFor,
   checkedResolution,
+  counted,
   drawActive,
   drawingOf,
   stencilNow,
@@ -410,6 +411,7 @@ function recordingOf(
     // each mesh in its own colour; the node's tint and place are given at each replay
     const signal = AbortSignal.any([view.signal, kept.life.signal])
     recorded = backend.recording(gpu, { signal })
+    counted(view, 'recordings', signal)
     for (const { positions, color, paint, uvs } of meshes)
       backend.addTriangles(recorded, pictureOf(view, paint), {
         positions,
@@ -447,6 +449,7 @@ function pictureOf(view: Drawing, paint: Paint | null): unknown {
     const wrap = paint.kind === 'linearGradient' ? paint.wrapMode : 'clamp'
     const options = { scaleMode: 'linear', wrap, signal: view.signal } as const
     picture = view.backend.texture(view.gpu, gradientPicture(paint), options)
+    counted(view, 'gradients', view.signal)
     view.gradients.set(key, picture)
   }
   return picture

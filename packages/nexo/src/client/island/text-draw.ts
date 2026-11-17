@@ -1,7 +1,7 @@
 import type { BitmapText } from './font/bitmap-text'
 import { layoutBitmap, type Placed } from './font/bitmap-text'
 import type { Matrix } from './matrix'
-import { batchFor, type Drawing } from './renderer'
+import { batchFor, counted, type Drawing } from './renderer'
 import { premultiplied } from '../color/css'
 import { boxOf, cornersOf } from './shapes'
 import { paintText, type Text } from './text'
@@ -69,6 +69,7 @@ function fresh(
     scaleMode: 'linear',
     signal,
   })
+  counted(view, 'textures', signal)
   view.made.set(node, { key: next.key, size: next.size, texture, life })
   return texture
 }
@@ -115,6 +116,7 @@ function madeAtlas(view: Drawing, node: BitmapText): unknown {
   const scaleMode = node.font.distanceRange === null ? 'nearest' : 'linear'
   const options = { scaleMode, signal: life } as const
   const made = view.backend.texture(view.gpu, node.font.atlas, options)
+  counted(view, 'textures', life)
   view.made.set(node.font, made)
   return made
 }

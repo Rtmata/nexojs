@@ -4,7 +4,7 @@ import {
   type ParticleProperties,
   type Particles,
 } from './particles'
-import { batchFor, drawActive, type Drawing } from './renderer'
+import { batchFor, counted, drawActive, type Drawing } from './renderer'
 import { premultipliedTint, type Tint } from './tint'
 
 /**
@@ -41,6 +41,7 @@ export function drawParticles(
     const { capacity } = node
     const options = { capacity, signal: view.signal }
     const buffers = view.backend.particleBuffers(view.gpu, options)
+    counted(view, 'particleBuffers', view.signal)
     made = { buffers, staticVersion: -1 } // nothing copied yet
     view.made.set(node, made)
   }

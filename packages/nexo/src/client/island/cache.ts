@@ -6,6 +6,7 @@ import type { Node } from './nodes'
 import {
   batchFor,
   checkedResolution,
+  counted,
   drawActive,
   stencilNow,
   type Box,
@@ -71,6 +72,7 @@ export function drawCached(
       const size = { width, height }
       const options = { antialias, scaleMode, topRowFirst: true, signal }
       const target = backend.framebuffer(gpu, size, options)
+      counted(view, 'framebuffers', signal)
       cached = { target, key, shape, frame, resolution: r, life }
       view.caches.set(node, cached)
     }

@@ -88,6 +88,25 @@ export interface Drawing {
   measuring: Box | null
   /** Where filters borrow their targets, made when first needed. */
   pool: unknown
+  /** How many of each resource it holds now: one more as each is made, one less as its signal frees it. */
+  readonly counts: Resources
+}
+
+/**
+ * What a renderer holds on the GPU now, made by itself for the nodes it
+ * drew (see `resourcesOf`).
+ */
+export interface Resources {
+  /** Texts painted by the browser, and bitmap fonts' atlases. */
+  textures: number
+  /** Graphics kept on the GPU (`batchMode`), one for each size drawn. */
+  recordings: number
+  /** The textures of nodes with `cacheAsTexture`. */
+  framebuffers: number
+  /** Particle containers' buffers, one set per container. */
+  particleBuffers: number
+  /** Painted gradients, one for equal ones. */
+  gradients: number
 }
 
 /** Surface pixels a node covers: `[left, top, right, bottom]`. */
@@ -177,7 +196,33 @@ function nothingYet() {
     grid: undefined as PixelGrid | undefined,
     resolution: 1, // each draw sets it
     curveTolerance: DEFAULT_CURVE_TOLERANCE, // each draw sets it
+    counts: {
+      ...{ textures: 0, recordings: 0, framebuffers: 0 },
+      ...{ particleBuffers: 0, gradients: 0 },
+    },
   }
+}
+
+/**
+ * How many of each resource `view` holds on the GPU now: what it made
+ * for the nodes it drew, until each is freed (by `release`, a change
+ * that makes another, or the renderer's end). A scene that keeps
+ * dropping nodes it drew and growing here holds what it no longer shows.
+ *
+ *   resourcesOf(view) // { textures: 3, recordings: 1, framebuffers: 0, particleBuffers: 0, gradients: 2 }
+ */
+export function resourcesOf(view: Renderer): Resources {
+  return { ...drawingOf(view).counts }
+}
+
+/** Counts one more `kind` in `view`, until `signal`, the one it was made with, frees it. */
+export function counted(
+  view: Drawing,
+  kind: keyof Resources,
+  signal: AbortSignal,
+): void {
+  view.counts[kind]++
+  signal.addEventListener('abort', () => view.counts[kind]--, { once: true })
 }
 
 /** The batch of `kind`, after drawing the one in use if it's another kind. */
