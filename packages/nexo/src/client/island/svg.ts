@@ -719,10 +719,11 @@ function gradientOf(
       at('x2', 1),
       at('y2', 0),
     ]
+    // a line of no length paints the last stop's colour, as SVG says
+    if (x1 === x2 && y1 === y2) return colorStops[colorStops.length - 1]!.color
     const start = point(x1, y1)
     let end = point(x2, y2)
-    // a line of no length is left as it is, for linearGradient to refuse
-    if (!global && !local && (x1 !== x2 || y1 !== y2)) {
+    if (!global && !local) {
       // a box that isn't square stretches the stripes with it: they stay square to the line in the box's 0 to 1, not in pixels
       const [dx, dy] = [x2 - x1, y2 - y1]
       const [nx, ny] = [dx / width, dy / height]

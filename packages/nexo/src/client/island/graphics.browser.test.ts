@@ -117,6 +117,16 @@ for (const [name, launch, skip] of glEngines) {
       ])
     })
 
+    test("svg paints a linear gradient whose line has no length with its last stop's colour, as SVG says", async () => {
+      const got = await play(page, 'svgZeroLengthGradient')
+      expect(got.drawn).toEqual([
+        { color: [0, 0, 0.5, 0.5], paint: null }, // premultiplied
+        { color: [0, 1, 0, 1], paint: null },
+      ])
+      expect(Math.abs(got.box[2] - 128)).toBeLessThanOrEqual(1) // half a blue over black, rounded either way
+      expect(got.file).toEqual([0, 255, 0, 255])
+    })
+
     test("svg strokes with the file's linecap, linejoin and miterlimit, SVG's own when unset; a join it can't draw is reported", async () => {
       expect(await play(page, 'svgStrokeEnds')).toEqual({
         styles: [

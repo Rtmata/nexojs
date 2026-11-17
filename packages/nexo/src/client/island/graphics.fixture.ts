@@ -290,6 +290,38 @@ const red = [1, 0, 0, 1] as const
     }
   },
   /**
+   * A linear gradient whose line has no length, over the box and in the
+   * file's units: painted with its last stop's colour, as SVG says.
+   */
+  svgZeroLengthGradient() {
+    const { gpu, view } = start()
+    const g = graphics()
+    svg(
+      g,
+      `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">
+        <defs>
+          <linearGradient id="dot" x2="0">
+            <stop offset="0" stop-color="red"/>
+            <stop offset="1" stop-color="blue" stop-opacity="0.5"/>
+          </linearGradient>
+          <linearGradient id="spot" gradientUnits="userSpaceOnUse" x1="3" y1="3" x2="3" y2="3">
+            <stop offset="0" stop-color="red"/>
+            <stop offset="1" stop-color="lime"/>
+          </linearGradient>
+        </defs>
+        <rect width="20" height="10" fill="url(#dot)"/>
+        <rect y="10" width="20" height="10" fill="url(#spot)"/>
+      </svg>`,
+    )
+    draw(view, g)
+    const at = (x: number, y: number) => pixel(gpu.gl, x, y)
+    return {
+      drawn: g.drawn.map(({ color, paint }) => ({ color: [...color], paint })),
+      box: at(10, 5),
+      file: at(10, 15),
+    }
+  },
+  /**
    * Strokes' ends, corners and miter limit as the file sets them, from
    * a group too: a square end reaches past the line; SVG's own when
    * unset (butt, miter, 4); a join stroke can't draw reported.
