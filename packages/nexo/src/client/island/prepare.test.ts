@@ -22,8 +22,9 @@ function recording(signal = life.signal) {
     batches: [] as (string | undefined)[],
     textures: [] as unknown[],
     shaders: [] as string[],
+    recordings: 0,
   }
-  const drawn = { quads: 0, flushes: 0 }
+  const drawn = { quads: 0, flushes: 0, replays: 0 }
   const backend = {
     ...WITHOUT_GPU_FILTERS,
     batch: (_gpu: unknown, options: { fragment?: string }) => (
@@ -33,6 +34,8 @@ function recording(signal = life.signal) {
     addQuad: () => void drawn.quads++,
     addTriangles: () => void drawn.quads++,
     flush: () => void drawn.flushes++,
+    recording: () => (made.recordings++, {}),
+    replay: () => void drawn.replays++,
     texture: (_gpu: unknown, source: unknown) => (
       made.textures.push(source),
       box
@@ -58,7 +61,7 @@ test('prepare makes the batches a draw would use, and draws nothing', () => {
   add(stage, sprite(box), life)
   prepare(view, stage)
   expect(made.batches).toEqual(['plain'])
-  expect(drawn).toEqual({ quads: 0, flushes: 0 })
+  expect(drawn).toEqual({ quads: 0, flushes: 0, replays: 0 })
   draw(view, stage)
   expect(made.batches).toHaveLength(1) // the draw uses what prepare made
 })
@@ -84,6 +87,19 @@ test("prepare cuts curves at the renderer's curveTolerance as it is when prepare
   expect(counted.cuts).toBe(1)
   draw(view, g)
   expect(counted.cuts).toBe(1) // the draw found prepare's triangles
+})
+
+test('prepare records a graphics kept on the GPU at the size a draw draws it, drawing nothing: the draw after only replays it', () => {
+  const { view, made, drawn } = recording()
+  const kept = graphics({ batchMode: 'no-batch', scaleX: 3, scaleY: 3 })
+  circle(kept, 10, 10, 8)
+  fill(kept, [1, 0, 0, 1])
+  prepare(view, kept)
+  expect(made.recordings).toBe(1) // its triangles added to it, not to a batch
+  expect([drawn.flushes, drawn.replays]).toEqual([0, 0])
+  draw(view, kept)
+  expect(made.recordings).toBe(1)
+  expect(drawn.replays).toBe(1)
 })
 
 test('what is off the target now is prepared too, culled or not', () => {

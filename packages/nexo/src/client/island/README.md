@@ -177,7 +177,7 @@ const png = await canvas.convertToBlob({ type: 'image/png' })
 
 ### Preparing a scene
 
-`prepare(view, node)` makes now what the first draw of `node` would make: text textures, bitmap fonts' atlases, graphics' triangles and gradients, the batches and their shaders, and the shaders of filters, soft masks and advanced blend modes, so that draw doesn't stall its frame. It walks everything under the node, whatever its `alpha` or `visible` say (a level fading in from alpha 0 is prepared too), masks' nodes and every layer included, and draws nothing; nothing is culled, since what is off the screen now may come in next. It runs to the end in one call: use it on a loading screen.
+`prepare(view, node)` makes now what the first draw of `node` would make: text textures, bitmap fonts' atlases, graphics' triangles and gradients (and the recording of one kept on the GPU, `batchMode`), the batches and their shaders, and the shaders of filters, soft masks and advanced blend modes, so that draw doesn't stall its frame. It walks everything under the node, whatever its `alpha` or `visible` say (a level fading in from alpha 0 is prepared too), masks' nodes and every layer included, and draws nothing; nothing is culled, since what is off the screen now may come in next. It runs to the end in one call: use it on a loading screen.
 
 ```ts
 prepare(view, levelTwo) // on the loading screen

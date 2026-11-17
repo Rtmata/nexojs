@@ -361,6 +361,21 @@ function keptOnGpu(node: Graphics, meshes: readonly Mesh[]): boolean {
   return points >= KEPT_POINTS
 }
 
+/**
+ * What `prepare` makes of a graphics node besides its triangles: when
+ * it is kept on the GPU, its recording at the size `world` draws it, its
+ * curves within `tolerance`, so its first draw only replays it.
+ */
+export function prepareKept(
+  view: Drawing,
+  node: Graphics,
+  world: Matrix,
+  tolerance: number,
+): void {
+  const meshes = meshesOf(node, scaleOf(world), tolerance)
+  if (keptOnGpu(node, meshes)) recordingOf(view, node, meshes)
+}
+
 /** A node's recordings in one renderer: for which version and restore of the context, by the triangles they hold, and their life. */
 interface Kept {
   readonly version: number

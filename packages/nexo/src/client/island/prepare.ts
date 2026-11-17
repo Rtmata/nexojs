@@ -1,4 +1,4 @@
-import { DRAWERS } from './draw'
+import { DRAWERS, prepareKept } from './draw'
 import { WHITE } from './tint'
 import { plansDrawn } from './filtered'
 import { local, times, type Matrix } from './matrix'
@@ -136,7 +136,12 @@ function workOf(renderer: Renderer, node: Node): (() => void)[] {
       const inside = plans.length > 0 ? 'normal' : blend // drawn apart, its children are drawn in normal into its picture
       for (const child of at.children)
         walk(child, world, child.layer === null ? inside : own, own, shape)
-    } else work.push(() => DRAWERS[at.kind](probe, at as never, world, WHITE)) // opaque: one that fades in later is made now
+    } else {
+      work.push(() => DRAWERS[at.kind](probe, at as never, world, WHITE)) // opaque: one that fades in later is made now
+      const curves = probe.curveTolerance
+      if (at.kind === 'graphics')
+        work.push(() => prepareKept(view, at, world, curves)) // by the renderer itself, not the probe: its recording is copied to the GPU now
+    }
     if (mask?.soft) walk(mask.node, world, 'normal', 'normal', false)
     if (plans.length > 0) work.push(() => real.prepareFilters(view.gpu, plans)) // compiling one is the longest stall of a first draw
   }
