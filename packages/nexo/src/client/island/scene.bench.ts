@@ -7,7 +7,9 @@
  * the first draw), and 1000 graphics
  * drawing the same tree (against one texture of it), and 1000 squares
  * filled with linear or radial gradients, still or made anew each frame
- * (the frame's time and the gradient pictures held). Each case runs
+ * (the frame's time and the gradient pictures held). Each frame's
+ * time is the CPU's, and beside it the GPU's own for the same work
+ * (a timer query; where the browser has none, it says so). Each case runs
  * several times on a fixed seed: the median of the runs, and their
  * lowest and highest. Not a test: run it by hand.
  *
@@ -77,6 +79,12 @@ async function whereTimeGoes(label: string, run: () => Promise<unknown>) {
       console.log(`  ${((100 * n) / total).toFixed(1).padStart(5)} %  ${name}`)
   }
 }
+/** The GPU's median per frame over the runs as `runs` prints the CPU's, or why a run has none. */
+const gpuRuns = (all: ({ median: number } | string)[]) => {
+  const missing = all.find((gpu) => typeof gpu === 'string')
+  if (missing !== undefined) return `GPU: ${missing}`
+  return runs(all.map((gpu) => (gpu as { median: number }).median))
+}
 const repeat = async <T>(times: number, run: () => Promise<T>) => {
   const all: T[] = []
   for (let i = 0; i < times; i++) all.push(await run())
@@ -89,14 +97,16 @@ console.log(
 )
 
 console.log('Scrolling world, 10 000 tiles in one moving group, draw per frame')
-console.log('culling  backend   median frame          p95 frame')
+console.log(
+  'culling  backend   median frame          p95 frame             GPU median frame',
+)
 for (const culled of [false, true])
   for (const backend of ['cable', 'island'] as const) {
     const all = await repeat(RUNS, () =>
       bench('scroll', FRAMES, culled, backend),
     )
     console.log(
-      `${(culled ? 'on' : 'off').padEnd(7)}  ${backend.padEnd(7)}  ${runs(all.map((r) => r.median))}   ${runs(all.map((r) => r.p95))}`,
+      `${(culled ? 'on' : 'off').padEnd(7)}  ${backend.padEnd(7)}  ${runs(all.map((r) => r.median))}   ${runs(all.map((r) => r.p95))}   ${gpuRuns(all.map((r) => r.gpu))}`,
     )
   }
 await whereTimeGoes('culling off, cable', () =>
@@ -134,6 +144,7 @@ for (const as of ['graphics', 'texture'] as const) {
     console.log(`texture: generateTexture ${runs(all.map((r) => r.makeMs))}`)
   console.log(`${as}: first draw     ${runs(all.map((r) => r.firstDraw))}`)
   console.log(`${as}: steady draw    ${runs(all.map((r) => r.steady.median))}`)
+  console.log(`${as}: GPU per frame  ${gpuRuns(all.map((r) => r.gpu))}`)
 }
 await whereTimeGoes('graphics forest', () =>
   bench('forest', FRAMES, 'graphics'),
@@ -143,7 +154,7 @@ console.log(`triangulating 1000 trees alone ${runs(triangulated)}`)
 
 console.log('\nGradients, 1000 rounded squares, each filled with one')
 console.log(
-  'kind    animated  median frame          p95 frame             held at the end',
+  'kind    animated  median frame          p95 frame             GPU median frame      held at the end',
 )
 for (const kind of ['linear', 'radial'] as const)
   for (const animated of [false, true]) {
@@ -152,7 +163,7 @@ for (const kind of ['linear', 'radial'] as const)
     )
     const { gradients, recordings, textures } = all[0]!.held
     console.log(
-      `${kind.padEnd(6)}  ${(animated ? 'yes' : 'no').padEnd(8)}  ${runs(all.map((r) => r.steady.median))}   ${runs(all.map((r) => r.steady.p95))}   gradients ${gradients}, recordings ${recordings}, textures ${textures}`,
+      `${kind.padEnd(6)}  ${(animated ? 'yes' : 'no').padEnd(8)}  ${runs(all.map((r) => r.steady.median))}   ${runs(all.map((r) => r.steady.p95))}   ${gpuRuns(all.map((r) => r.gpu))}   gradients ${gradients}, recordings ${recordings}, textures ${textures}`,
     )
   }
 await whereTimeGoes('radial gradients made anew each frame', () =>

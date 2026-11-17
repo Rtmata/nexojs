@@ -70,6 +70,52 @@ function start(backend: 'cable' | 'island' = 'cable') {
   return { gpu, view, life, end: () => controller.abort() }
 }
 
+/**
+ * The GPU's own time for the work sent between `begin` and `end`, once a
+ * frame, through EXT_disjoint_timer_query_webgl2: the CPU's clock only
+ * sees WebGL hand its work over. Read once all are done, before the
+ * context ends. Where there is no extension, or the GPU's clock jumped
+ * while measuring (a disjoint: another program, a change of power), it
+ * says so instead of counting zeros.
+ */
+function gpuClock(gl: WebGL2RenderingContext) {
+  const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2')
+  if (timer) gl.getParameter(timer.GPU_DISJOINT_EXT) // a jump before the first frame isn't this run's
+  const queries: WebGLQuery[] = []
+  return {
+    begin() {
+      if (!timer) return
+      const query = gl.createQuery()!
+      gl.beginQuery(timer.TIME_ELAPSED_EXT, query)
+      queries.push(query)
+    },
+    end() {
+      if (timer) gl.endQuery(timer.TIME_ELAPSED_EXT)
+    },
+    /** Each frame's GPU time in ms, or why there is none. */
+    async read(): Promise<number[] | string> {
+      if (!timer) return 'no EXT_disjoint_timer_query_webgl2 here'
+      const last = queries.at(-1)!
+      for (let frame = 0; ; frame++) {
+        if (gl.getQueryParameter(last, gl.QUERY_RESULT_AVAILABLE)) break
+        if (frame === 120) return 'the GPU gave no time within 120 frames'
+        await new Promise(requestAnimationFrame)
+      }
+      if (gl.getParameter(timer.GPU_DISJOINT_EXT))
+        return "the GPU's clock jumped while measuring (disjoint): run again"
+      const ms = queries.map(
+        (q) => gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6,
+      )
+      for (const q of queries) gl.deleteQuery(q)
+      return ms
+    },
+  }
+}
+
+/** Median and 95th percentile of each frame's GPU ms past the first `warm`, or why there are none. */
+const gpuSpread = (ms: number[] | string, warm: number) =>
+  typeof ms === 'string' ? ms : spread(ms.slice(warm))
+
 /** A tree: three circles of leaves over a trunk, filled. */
 function tree(g: Graphics) {
   poly(g, [-2, 0, 2, 0, 3, 9, -3, 9])
@@ -117,17 +163,22 @@ function tree(g: Graphics) {
         add(world, tile, life)
       }
     const drawn: number[] = []
+    const clock = gpuClock(gpu.gl)
     for (let frame = 0; frame < frames; frame++) {
       await new Promise(requestAnimationFrame)
       world.x = -((frame * 7) % (3200 - WIDTH))
       world.y = -((frame * 5) % (3200 - HEIGHT))
       const start = performance.now()
+      clock.begin()
       clear(gpu, [0, 0, 0, 1])
       draw(view, world)
+      clock.end()
       drawn.push(performance.now() - start)
     }
+    const gpuMs = await clock.read()
     end()
-    return spread(drawn.slice(10)) // the first frames compile and warm up
+    // the first frames compile and warm up
+    return { ...spread(drawn.slice(10)), gpu: gpuSpread(gpuMs, 10) }
   },
 
   /**
@@ -261,15 +312,24 @@ function tree(g: Graphics) {
       }
     }
     const drawn: number[] = []
+    const clock = gpuClock(gpu.gl)
     for (let frame = 0; frame < frames; frame++) {
       await new Promise(requestAnimationFrame)
       const start = performance.now()
+      clock.begin()
       clear(gpu, [0, 0, 0, 1])
       draw(view, woods)
+      clock.end()
       drawn.push(performance.now() - start)
     }
+    const gpuMs = await clock.read()
     end()
-    return { makeMs, firstDraw: drawn[0]!, steady: spread(drawn.slice(10)) }
+    return {
+      makeMs,
+      firstDraw: drawn[0]!,
+      steady: spread(drawn.slice(10)),
+      gpu: gpuSpread(gpuMs, 10),
+    }
   },
 
   /** Triangulating alone, no draw: 1000 new trees. */
@@ -339,9 +399,11 @@ function tree(g: Graphics) {
       shapes.push(g)
     }
     const drawn: number[] = []
+    const clock = gpuClock(gpu.gl)
     for (let frame = 0; frame < frames; frame++) {
       await new Promise(requestAnimationFrame)
       const start = performance.now()
+      clock.begin()
       if (animated)
         for (let i = 0; i < shapes.length; i++) {
           // each square a step apart, so no two in a row look alike
@@ -350,10 +412,17 @@ function tree(g: Graphics) {
         }
       clear(gpu, [0, 0, 0, 1])
       draw(view, field)
+      clock.end()
       drawn.push(performance.now() - start)
     }
     const held = resourcesOf(view)
+    const gpuMs = await clock.read()
     end()
-    return { firstDraw: drawn[0]!, steady: spread(drawn.slice(10)), held }
+    return {
+      firstDraw: drawn[0]!,
+      steady: spread(drawn.slice(10)),
+      gpu: gpuSpread(gpuMs, 10),
+      held,
+    }
   },
 }
