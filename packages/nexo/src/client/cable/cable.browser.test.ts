@@ -159,5 +159,14 @@ for (const [name, launch, skip] of glEngines) {
         textureDeleted: true,
       })
     })
+
+    test('cable given a signal that had already aborted throws, saying so, with its reason as the cause, and leaves the canvas without a context', async () => {
+      expect(await play(page, 'startedWithAbortedSignal')).toEqual({
+        message:
+          'cable: its signal had already aborted, so nothing would ever release the context; start it with a signal that is still running',
+        causeIsReason: true,
+        canvasUntouched: true,
+      })
+    })
   })
 }

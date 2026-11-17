@@ -97,9 +97,18 @@ export interface Kept {
  * is asked back: until it comes, cable draws nothing and nothing throws;
  * then everything made with it is made again on its next use, from what
  * it kept, but what was drawn into a framebuffer, which comes back empty.
+ *
+ * Given a signal that had already aborted, it throws, saying so, before
+ * asking the surface for a context: that abort would never fire again.
  */
 export function cable(surface: Surface, options: CableOptions): Cable {
   const { signal } = options
+  // an abort that already happened never fires again, so a context made now would never be released: refuse before making one, and the canvas stays free for a later cable
+  if (signal.aborted)
+    throw new Error(
+      'cable: its signal had already aborted, so nothing would ever release the context; start it with a signal that is still running',
+      { cause: signal.reason },
+    )
   const gl = contextOf(surface, options)
   setUp(gl)
   const kept: Kept = {

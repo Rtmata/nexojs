@@ -380,6 +380,28 @@ const scenarios = {
         madeTextures.length === 1 && !gl.isTexture(madeTextures[0]!),
     }
   },
+  /**
+   * cable given a signal that had already aborted: it throws, with the
+   * signal's reason as the cause, before asking the canvas for a context,
+   * so the canvas is left as it was (it still gives another kind).
+   */
+  startedWithAbortedSignal() {
+    const canvas = document.createElement('canvas')
+    const reason = new Error('the scene closed')
+    let cause: unknown
+    let message = 'no error'
+    try {
+      cable(canvas, { signal: AbortSignal.abort(reason) })
+    } catch (error) {
+      message = (error as Error).message
+      cause = (error as Error).cause
+    }
+    return {
+      message,
+      causeIsReason: cause === reason,
+      canvasUntouched: canvas.getContext('2d') !== null,
+    }
+  },
 }
 
 function caught(fn: () => unknown): string {
