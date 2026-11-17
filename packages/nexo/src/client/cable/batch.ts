@@ -225,12 +225,18 @@ function addChunk(
 ): void {
   roomFor(target, count, count)
   const slot = slotOf(target, texture)
-  const span = [first * 2, (first + count) * 2] as const
-  const points = triangles.positions.slice(...span)
-  const uvs = triangles.uvs?.slice(...span) ?? new Array(count * 2).fill(0)
-  const base = put(target, points, uvs, triangles.tint ?? WHITE, slot)
-  for (let i = 0; i < count; i++)
+  const { positions, uvs } = triangles
+  const tint = triangles.tint ?? WHITE
+  const base = target.vertices
+  // read in place, not sliced into arrays: a shape's every point passes here every frame (measured: the copies were most of a large SVG's frame)
+  for (let i = 0; i < count; i++) {
+    const p = (first + i) * 2
+    const u = uvs ? uvs[p]! : 0
+    const v = uvs ? uvs[p + 1]! : 0
+    vertex(target, base + i, positions[p]!, positions[p + 1]!, u, v, tint, slot)
     target.indexData[target.indices + i] = base + i
+  }
+  target.vertices += count
   target.indices += count
 }
 
@@ -290,33 +296,6 @@ function slotOf(target: Batch, texture: Texture): number {
   if (known >= 0) return known
   if (target.textures.length === target.units) flush(target)
   return target.textures.push(texture) - 1
-}
-
-/** Writes the points' vertices after the last ones; returns the first one's number. */
-function put(
-  target: Batch,
-  positions: readonly number[],
-  uvs: readonly number[],
-  tint: Color,
-  slot: number,
-): number {
-  const base = target.vertices
-  const count = positions.length / 2
-  for (let i = 0; i < count; i++) {
-    const [p, q] = [i * 2, i * 2 + 1]
-    vertex(
-      target,
-      base + i,
-      positions[p]!,
-      positions[q]!,
-      uvs[p]!,
-      uvs[q]!,
-      tint,
-      slot,
-    )
-  }
-  target.vertices += count
-  return base
 }
 
 function upload(gl: WebGL2RenderingContext, source: Batch): void {
