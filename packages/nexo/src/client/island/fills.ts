@@ -10,8 +10,9 @@ export interface ColorStop {
 
 /**
  * Where a gradient's points, or a texture fill's matrix, are: `local`, 0
- * to 1 over the box of the shape it fills (`[0, 0]` its top left, `[1,
- * 1]` its bottom right); `global`, in the graphics node's own pixels.
+ * to 1 over the box of each shape it fills on its own (`[0, 0]` its top
+ * left, `[1, 1]` its bottom right); `global`, in the graphics node's own
+ * pixels.
  */
 export type TextureSpace = 'local' | 'global'
 
@@ -266,26 +267,19 @@ export function gradientPicture(
  * pixels) reads its paint's picture, 0 to 1. A linear gradient's picture
  * is one row along it; a radial one's covers its outer circle's square; a
  * pattern or texture is placed by its matrix. A `local` paint spans `box`
- * (`[left, top, width, height]`), or the triangles' own box without one.
+ * (`[left, top, width, height]`), the shape's.
  */
 export function uvsOf(
   positions: readonly number[],
   paint: Paint,
-  box?: readonly [number, number, number, number],
+  box: readonly [number, number, number, number],
 ): number[] {
   const uvs = new Array<number>(positions.length)
   // the paint's space: the shape's box as 0 to 1 (local), or the node's pixels as they are
   const local = paint.textureSpace === 'local'
-  let [left, top, width, height] = [0, 0, 1, 1]
-  if (local && box) [left, top, width, height] = box
-  else if (local) {
-    const [xs, ys] = [[] as number[], [] as number[]]
-    for (let i = 0; i < positions.length; i += 2)
-      (xs.push(positions[i]!), ys.push(positions[i + 1]!))
-    ;[left, top] = [Math.min(...xs), Math.min(...ys)]
-    width = Math.max(...xs) - left || 1 // a flat shape has no area to paint
-    height = Math.max(...ys) - top || 1
-  }
+  const [left, top] = local ? box : [0, 0]
+  const width = local ? box[2] || 1 : 1 // a flat shape has no area to paint
+  const height = local ? box[3] || 1 : 1
   // a texture's matrix places it in that space: going back finds where in the texture
   const textured = paint.kind === 'pattern' || paint.kind === 'texture'
   const back = textured ? inverse(paint.matrix) : IDENTITY

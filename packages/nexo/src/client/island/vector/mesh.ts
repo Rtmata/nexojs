@@ -65,29 +65,38 @@ export function meshesOf(
  * A fill's or a stroke's triangles, and where they read their paint. A
  * stroke is as Pixi v8.23 draws one: its width taken without its sign
  * (Pixi's line builder puts a negative half-width on the other side of
- * the path, the same band), and a `local` gradient or texture spans the
- * path's box
- * grown by the width on every side, sign included, so a negative width
- * shrinks it and, past half the shape, turns the gradient around.
+ * the path, the same band). A `local` gradient or texture spans the box
+ * of each shape of the path on its own (each run from a move, or a
+ * `rect`, `circle`…), as Pixi's: for a stroke, that box grown by the
+ * width on every side, sign included, so a negative width shrinks it
+ * and, past half the shape, turns the gradient around.
  */
 function meshOf(drawn: Drawn, tolerance: number): Mesh {
   const contours = flatten(drawn.path, tolerance)
-  const shape =
-    drawn.kind === 'stroke'
-      ? (c: Contour) =>
-          strokeTriangles(c.points, c.closed, banded(drawn.style), tolerance)
-      : (c: Contour) =>
-          fillTriangles(c.points, holesIn(c, holesOf(drawn, tolerance)))
-  const positions = contours.flatMap(shape)
+  const holes = drawn.kind === 'fill' ? holesOf(drawn, tolerance) : []
   const { color, paint } = drawn
-  let uvs: number[] | null = null
-  if (paint && drawn.kind === 'stroke') {
-    const [left, top, width, height] = boxOf(contours)
-    const w = drawn.style.width
-    const grown = [left - w, top - w, width + 2 * w, height + 2 * w] as const
-    uvs = uvsOf(positions, paint, grown)
-  } else if (paint) uvs = uvsOf(positions, paint)
-  return { color, paint, positions, uvs }
+  const positions: number[] = []
+  const uvs: number[] = []
+  for (const contour of contours) {
+    const own =
+      drawn.kind === 'stroke'
+        ? strokeTriangles(
+            contour.points,
+            contour.closed,
+            banded(drawn.style),
+            tolerance,
+          )
+        : fillTriangles(contour.points, holesIn(contour, holes))
+    for (const p of own) positions.push(p)
+    if (paint) {
+      // this shape's own box: its paint is laid over it alone
+      const [left, top, width, height] = boxOf([contour])
+      const w = drawn.kind === 'stroke' ? drawn.style.width : 0
+      const box = [left - w, top - w, width + 2 * w, height + 2 * w] as const
+      for (const uv of uvsOf(own, paint, box)) uvs.push(uv)
+    }
+  }
+  return { color, paint, positions, uvs: paint ? uvs : null }
 }
 
 /** The style with its width's sign dropped: the band it covers either way. */

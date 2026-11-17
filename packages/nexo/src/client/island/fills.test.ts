@@ -83,12 +83,13 @@ test("a pattern's texture must wrap as its repetition says, each axis", () => {
   )
 })
 
-/** A 20 × 10 rectangle at 10, 30, as two triangles. */
+/** A 20 × 10 rectangle at 10, 30, as two triangles, and its box. */
 const box = [10, 30, 30, 30, 30, 40, 10, 30, 30, 40, 10, 40]
+const around = [10, 30, 20, 10] as const
 
 test('a linear gradient in local space runs over the shape box; in global space, over the node pixels', () => {
   const across = { start: [0, 0], end: [1, 0], colorStops: stops } as const
-  const local = uvsOf(box, linearGradient(across))
+  const local = uvsOf(box, linearGradient(across), around)
   expect(local.filter((_, i) => i % 2 === 0)).toEqual([0, 1, 1, 0, 1, 0])
   expect(local.filter((_, i) => i % 2 === 1)).toEqual([
     0.5, 0.5, 0.5, 0.5, 0.5, 0.5,
@@ -96,11 +97,13 @@ test('a linear gradient in local space runs over the shape box; in global space,
   const global = uvsOf(
     box,
     linearGradient({ ...across, end: [40, 0], textureSpace: 'global' }),
+    around,
   )
   expect(global.slice(0, 4)).toEqual([0.25, 0.5, 0.75, 0.5])
   const diagonal = uvsOf(
     box,
     linearGradient({ start: [0, 0], end: [1, 1], colorStops: stops }),
+    around,
   )
   expect(diagonal.slice(0, 6)).toEqual([0, 0.5, 0.5, 0.5, 1, 0.5]) // halfway at the top right
 })
@@ -115,6 +118,7 @@ test("a radial gradient's picture covers its outer circle's square", () => {
       outerRadius: 0.25,
       colorStops: stops,
     }),
+    around,
   )
   expect(uvs.slice(0, 6)).toEqual([-0.5, -0.5, 1.5, -0.5, 1.5, 1.5])
 })
@@ -126,14 +130,18 @@ test('a pattern is one texture pixel per node pixel; a texture fill is placed by
     wrapS: 'repeat',
     wrapT: 'repeat',
   }
-  const tiled = uvsOf(box, pattern(tile, { repetition: 'repeat' }))
+  const tiled = uvsOf(box, pattern(tile, { repetition: 'repeat' }), around)
   expect(tiled.slice(0, 4)).toEqual([1, 6, 3, 6])
-  const placed = uvsOf(box, {
-    kind: 'texture',
-    texture: tile,
-    matrix: [2, 0, 0, 2, 10, 30], // twice its size, its corner on the box's
-    textureSpace: 'global',
-  })
+  const placed = uvsOf(
+    box,
+    {
+      kind: 'texture',
+      texture: tile,
+      matrix: [2, 0, 0, 2, 10, 30], // twice its size, its corner on the box's
+      textureSpace: 'global',
+    },
+    around,
+  )
   expect(placed.slice(0, 6)).toEqual([0, 0, 1, 0, 1, 1])
 })
 
@@ -155,34 +163,44 @@ test("a pattern is global by default and placed by its matrix, local over the sh
   const placed = pattern(tile, { repetition: 'repeat', matrix })
   matrix[0] = 5 // the caller's array is copied
   expect(() => ((placed.matrix as any)[0] = 1)).toThrow(TypeError)
-  expect(uvsOf(box, placed).slice(0, 6)).toEqual([0, 0, 1, 0, 1, 1])
+  expect(uvsOf(box, placed, around).slice(0, 6)).toEqual([0, 0, 1, 0, 1, 1])
   const local = pattern(tile, {
     repetition: 'repeat',
     textureSpace: 'local',
     matrix: [0.5, 0, 0, 1, 0, 0], // half the box across: twice over it
   })
-  expect(uvsOf(box, local)).toEqual([0, 0, 2, 0, 2, 1, 0, 0, 2, 1, 0, 1])
+  expect(uvsOf(box, local, around)).toEqual([
+    0, 0, 2, 0, 2, 1, 0, 0, 2, 1, 0, 1,
+  ])
 })
 
 test("a local texture fill stretches over the shape's box, its matrix in the box's 0 to 1, as Pixi's", () => {
   const texture = { width: 10, height: 5 }
-  const stretched = uvsOf(box, {
-    kind: 'texture',
-    texture,
-    matrix: [1, 0, 0, 1, 0, 0],
-    textureSpace: 'local',
-  })
+  const stretched = uvsOf(
+    box,
+    {
+      kind: 'texture',
+      texture,
+      matrix: [1, 0, 0, 1, 0, 0],
+      textureSpace: 'local',
+    },
+    around,
+  )
   expect(stretched).toEqual([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1])
-  const halfAcross = uvsOf(box, {
-    kind: 'texture',
-    texture,
-    matrix: [0.5, 0, 0, 1, 0, 0], // the texture across half the box: twice over it
-    textureSpace: 'local',
-  })
+  const halfAcross = uvsOf(
+    box,
+    {
+      kind: 'texture',
+      texture,
+      matrix: [0.5, 0, 0, 1, 0, 0], // the texture across half the box: twice over it
+      textureSpace: 'local',
+    },
+    around,
+  )
   expect(halfAcross.filter((_, i) => i % 2 === 0)).toEqual([0, 2, 2, 0, 2, 0])
 })
 
-test("a texture fill is local by default; a stroke's spans the path's box grown by its width, as Pixi's", () => {
+test("a texture fill is local by default; a stroke's spans the shape's box grown by its width, as Pixi's", () => {
   const texture = { width: 10, height: 10 }
   const g = graphics()
   rect(g, 0, 0, 10, 10)
@@ -195,6 +213,31 @@ test("a texture fill is local by default; a stroke's spans the path's box grown 
   // the band runs from -1 to 11; the box it reads, from -2 to 12
   expect(Math.min(...stroked!.uvs!)).toBeCloseTo(1 / 14, 9)
   expect(Math.max(...stroked!.uvs!)).toBeCloseTo(13 / 14, 9)
+})
+
+test("a path of two shapes lays a local paint over each one's own box, as Pixi's, fill and stroke", () => {
+  const sky = linearGradient({ start: [0, 0], end: [1, 0], colorStops: stops })
+  const g = graphics()
+  rect(g, 0, 0, 10, 10)
+  rect(g, 100, 0, 30, 10)
+  fill(g, sky)
+  stroke(g, { width: 2, fill: sky })
+  const [filled, stroked] = meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)
+  // each rectangle's triangles: six points, the gradient across it from 0 to 1
+  const across = (uvs: number[], from: number, to: number) =>
+    uvs.slice(from * 2, to * 2).filter((_, i) => i % 2 === 0)
+  for (const [from, to] of [
+    [0, 6],
+    [6, 12],
+  ] as const) {
+    expect(Math.min(...across(filled!.uvs!, from, to))).toBe(0)
+    expect(Math.max(...across(filled!.uvs!, from, to))).toBe(1)
+  }
+  // the second band runs from 99 to 131, its box from 98 to 132
+  const half = stroked!.positions.length / 4
+  const second = across(stroked!.uvs!, half, half * 2)
+  expect(Math.min(...second)).toBeCloseTo(1 / 34, 9)
+  expect(Math.max(...second)).toBeCloseTo(33 / 34, 9)
 })
 
 test('fill and stroke keep a gradient as it is over white, a texture fill copied, a colour with no paint', () => {

@@ -316,7 +316,7 @@ test('a negative stroke width covers the band its size does, as Pixi draws it', 
   expect(xs(negative)).toEqual(xs(wide)) // -10, 10, 90, 110
 })
 
-test("a stroke's local gradient spans the path's box grown by the width on every side, sign included, as Pixi's", () => {
+test("a stroke's local gradient spans the shape's box grown by the width on every side, sign included, as Pixi's", () => {
   // 20: the box is -20 to 120, so the outer edge at -10 reads 10 / 140
   expect(alongX(gradientStroke(20)).get(-10)).toBeCloseTo(10 / 140, 9)
   // -20: the box shrinks to 20 to 80, so -10 reads (-10 - 20) / 60, before the gradient's start
