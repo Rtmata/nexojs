@@ -111,7 +111,7 @@ for (const [name, launch, skip] of glEngines) {
       expect(await play(page, 'recordedLost')).toEqual({
         whileLost: 'nothing',
         after:
-          'cable: replay: this recording was sealed before the context was lost, and it keeps no copy to make again; record it again',
+          'cable: this recording was made before the context was lost, and it keeps no copy to make again; record it again',
         drawn: [255, 0, 0, 255],
       })
     })

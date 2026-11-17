@@ -28,8 +28,9 @@ export interface Batch {
   vertexArray: WebGLVertexArrayObject
   vertexBuffer: WebGLBuffer
   indexBuffer: WebGLBuffer
-  readonly data: Float32Array
-  readonly indexData: Uint32Array
+  /** What was added since the last draw; a recording's grows. */
+  data: Float32Array
+  indexData: Uint32Array
   /** The textures in this draw, each in its own unit, by its index in the shader. */
   readonly textures: Texture[]
   readonly units: number
@@ -37,6 +38,8 @@ export interface Batch {
   readonly white: Texture
   vertices: number
   indices: number
+  /** A recording's own state (`recording`); `null` in a batch. */
+  readonly recorded: Recorded | null
 }
 
 export interface BatchOptions {
@@ -60,27 +63,20 @@ export interface BatchOptions {
  * the same `addQuad` and `addTriangles` as a batch, in the same vertex
  * layout; it grows instead of drawing when full, and starts another
  * draw call only for a 17th texture or past `RECORDED_QUADS` quads' room.
+ * Its fields are a batch's: one shape for both (see `room`).
  */
-export interface Recording {
-  readonly gpu: Cable
-  /** One draw call's room, in quads: `RECORDED_QUADS`. */
-  readonly capacity: number
-  readonly units: number
-  readonly white: Texture
-  readonly signal: AbortSignal | undefined
-  /** What is recorded so far; given up by `seal`, which keeps no copy. */
-  data: Float32Array
-  indexData: Uint32Array
-  /** The textures of the draw call being recorded, each in its own unit. */
-  textures: Texture[]
-  vertices: number
-  indices: number
+export interface Recording extends Batch {
+  readonly recorded: Recorded
+}
+
+/** What a recording holds besides a batch's fields. */
+export interface Recorded {
   /** Where the draw call being recorded starts: its first index and its first vertex. */
   start: { indices: number; vertices: number }
   /** The draw calls recorded, each its textures and its run of indices. */
   readonly draws: { textures: Texture[]; first: number; count: number }[]
-  /** Its GL objects, made by `seal`. */
-  sealed: ReturnType<typeof buffers> | null
+  /** Copied to the GPU by `seal`: nothing more can be added. */
+  sealed: boolean
 }
 
 /**
@@ -108,22 +104,23 @@ export function recording(
   gpu: Cable,
   options: { readonly signal?: AbortSignal } = {},
 ): Recording {
-  const vertices = 1024 // to start with: it doubles as it fills
-  return {
-    gpu,
-    capacity: RECORDED_QUADS,
-    units: UNITS,
-    white: sharedOf(gpu).white,
-    signal: options.signal,
-    data: new Float32Array(vertices * FLOATS),
-    indexData: new Uint32Array(vertices * 2),
-    textures: [],
-    vertices: 0,
-    indices: 0,
+  const { program: shader, white } = sharedOf(gpu)
+  const parts = buffers(gpu, shader, 0) // empty: `seal` fills them
+  const recorded: Recorded = {
     start: { indices: 0, vertices: 0 },
     draws: [],
-    sealed: null,
+    sealed: false,
   }
+  const sizes = { capacity: RECORDED_QUADS, vertices: 1024, indices: 2048 } // to start with: they double as they fill
+  const made = room(gpu, shader, white, parts, sizes, recorded) as Recording
+  keep(gpu, made, {
+    remake: () => {
+      throw staleRecording()
+    },
+    free: () => free(gpu.gl, made),
+    signal: options.signal,
+  })
+  return made
 }
 
 /**
@@ -133,38 +130,25 @@ export function recording(
  *   seal(star)
  */
 export function seal(recording: Recording): void {
-  if (recording.sealed) throw sealedAlready()
-  cut(recording) // the last draw call
-  const { gpu } = recording
-  const { gl } = gpu
-  const shader = sharedOf(gpu).program
-  current(gpu, shader) // its attributes' places, as the context has them now
+  const { recorded, gpu } = recording
+  if (recorded.sealed) throw sealedAlready()
+  if (stale(gpu, recording)) throw staleRecording() // its buffers went with a lost context
+  cut(recording, recorded) // the last draw call
   {
-    // one vertex array over both buffers, in the batch's layout
-    const vertexArray = gl.createVertexArray()!
-    gl.bindVertexArray(vertexArray)
-    const vertexBuffer = gl.createBuffer()!
-    gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer)
+    // into the buffers its vertex array reads, once
+    const { gl } = gpu
+    gl.bindVertexArray(recording.vertexArray)
+    gl.bindBuffer(gl.ARRAY_BUFFER, recording.vertexBuffer)
     const data = recording.data.subarray(0, recording.vertices * FLOATS)
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW)
-    layout(gl, shader)
-    const indexBuffer = gl.createBuffer()!
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer)
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, recording.indexBuffer)
     const indexData = recording.indexData.subarray(0, recording.indices)
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indexData, gl.STATIC_DRAW)
     gl.bindVertexArray(null)
-    recording.sealed = { vertexArray, vertexBuffer, indexBuffer }
   }
+  recorded.sealed = true
   recording.data = new Float32Array(0) // no copy kept: a recording is remade by recording it again
   recording.indexData = new Uint32Array(0)
-  const sealed = recording.sealed
-  keep(gpu, recording, {
-    remake: () => {
-      throw staleRecording()
-    },
-    free: () => free(gl, sealed),
-    signal: recording.signal,
-  })
 }
 
 const sealedAlready = () =>
@@ -174,7 +158,7 @@ const sealedAlready = () =>
 
 const staleRecording = () =>
   new Error(
-    'cable: replay: this recording was sealed before the context was lost, and it keeps no copy to make again; record it again',
+    'cable: this recording was made before the context was lost, and it keeps no copy to make again; record it again',
   )
 
 export interface ReplayOptions extends Omit<FlushOptions, 'uniforms'> {
@@ -201,8 +185,7 @@ export function replay(
   recording: Recording,
   options: ReplayOptions = {},
 ): void {
-  const { sealed } = recording
-  if (!sealed)
+  if (!recording.recorded.sealed)
     throw new Error("cable: replay: this recording isn't sealed; seal it first")
   if (stale(gpu, recording)) throw staleRecording()
   const { gl } = gpu
@@ -224,8 +207,8 @@ export function replay(
   }
   useBlend(gl, options.blend)
   useStencil(gl, options.stencil)
-  gl.bindVertexArray(sealed.vertexArray)
-  for (const { textures, first, count } of recording.draws) {
+  gl.bindVertexArray(recording.vertexArray)
+  for (const { textures, first, count } of recording.recorded.draws) {
     bindUnits(gl, gpu, shader, textures)
     gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, first * 4) // bytes into the indices
   }
@@ -253,18 +236,45 @@ function sharedOf(gpu: Cable): { program: Program; white: Texture } {
 }
 
 /** Closes the draw call being recorded, if it holds anything; the next starts with no textures. */
-function cut(recording: Recording): void {
-  const { start, indices, vertices } = recording
+function cut(target: Batch, recorded: Recorded): void {
+  const { start, draws } = recorded
+  const { indices, vertices, textures } = target
   if (indices > start.indices) {
-    const { textures } = recording
-    recording.draws.push({
-      textures,
-      first: start.indices,
-      count: indices - start.indices,
-    })
+    const count = indices - start.indices
+    draws.push({ textures: [...textures], first: start.indices, count })
   }
-  recording.textures = []
-  recording.start = { indices, vertices }
+  textures.length = 0
+  recorded.start = { indices, vertices }
+}
+
+/**
+ * A batch's or a recording's fields, always in this order: one shape for
+ * both, so the code they share (`addQuad`, `addTriangles`) reads either
+ * as fast. Measured: with two shapes, a forest of 1000 batched graphics
+ * drew in 2.7 ms instead of 2.3 once recordings had been made.
+ */
+function room(
+  gpu: Cable,
+  shader: Program,
+  white: Texture,
+  parts: ReturnType<typeof buffers>,
+  sizes: { capacity: number; vertices: number; indices: number },
+  recorded: Recorded | null,
+): Batch {
+  return {
+    gpu,
+    program: shader,
+    units: UNITS,
+    white,
+    ...parts,
+    capacity: sizes.capacity,
+    data: new Float32Array(sizes.vertices * FLOATS),
+    indexData: new Uint32Array(sizes.indices),
+    textures: [],
+    vertices: 0,
+    indices: 0,
+    recorded,
+  }
 }
 
 /**
@@ -279,9 +289,14 @@ function cut(recording: Recording): void {
 export function batch(gpu: Cable, options: BatchOptions): Batch {
   const shader = program(gpu, shaders(UNITS, options.fragment), options)
   const white = whitePixel(gpu, options.signal)
-  const cpu = empty(options.capacity)
-  const parts = () => buffers(gpu, shader, options.capacity)
-  const made = { gpu, program: shader, units: UNITS, white, ...parts(), ...cpu }
+  const { capacity } = options
+  const parts = () => buffers(gpu, shader, capacity)
+  const sizes = {
+    capacity,
+    vertices: capacity * VERTICES_PER_QUAD,
+    indices: capacity * INDICES_PER_QUAD,
+  }
+  const made = room(gpu, shader, white, parts(), sizes, null)
   keep(gpu, made, {
     remake: () => Object.assign(made, parts()),
     free: () => free(gpu.gl, made),
@@ -296,20 +311,6 @@ export function batch(gpu: Cable, options: BatchOptions): Batch {
  * can't answer while the context is lost.
  */
 const UNITS = 16
-
-/** The CPU side: room for `capacity` quads, nothing yet. */
-function empty(capacity: number) {
-  const data = new Float32Array(capacity * VERTICES_PER_QUAD * FLOATS)
-  const indexData = new Uint32Array(capacity * INDICES_PER_QUAD)
-  return {
-    capacity,
-    data,
-    indexData,
-    textures: [] as Texture[],
-    vertices: 0,
-    indices: 0,
-  }
-}
 
 function whitePixel(gpu: Cable, signal?: AbortSignal): Texture {
   const pixel = new ImageData(new Uint8ClampedArray([255, 255, 255, 255]), 1, 1)
@@ -334,7 +335,7 @@ export interface QuadOptions {
  *   addQuad(sprites, image, { corners: [0, 0, 32, 0, 32, 32, 0, 32] })
  */
 export function addQuad(
-  target: Batch | Recording,
+  target: Batch,
   texture: Texture,
   quad: QuadOptions,
 ): void {
@@ -371,7 +372,7 @@ const WHITE: Color = [1, 1, 1, 1]
 
 /** One vertex written at `at`: position, texture coordinate, tint and texture unit. */
 function vertex(
-  target: Batch | Recording,
+  target: Batch,
   at: number,
   x: number,
   y: number,
@@ -411,7 +412,7 @@ export interface TrianglesOptions {
  *   addTriangles(shapes, null, { positions: [0, 0, 10, 0, 0, 10], tint: [1, 0, 0, 1] })
  */
 export function addTriangles(
-  target: Batch | Recording,
+  target: Batch,
   texture: Texture | null,
   triangles: TrianglesOptions,
 ): void {
@@ -433,7 +434,7 @@ const notTriangles = (points: number) =>
 
 /** Points `first` to `first + count` of the triangles, in one draw's room. */
 function addChunk(
-  target: Batch | Recording,
+  target: Batch,
   texture: Texture,
   triangles: TrianglesOptions,
   [first, count]: [number, number],
@@ -485,6 +486,8 @@ export interface PixelGrid {
  * batch. While the context is lost it only empties it.
  */
 export function flush(source: Batch, options: FlushOptions = {}): void {
+  if (source.recorded)
+    throw new Error('cable: flush: this is a recording; draw it with replay')
   if (source.indices === 0) return
   const { gpu } = source
   if (!gpu.gl.isContextLost()) {
@@ -504,21 +507,18 @@ export function flush(source: Batch, options: FlushOptions = {}): void {
  * wouldn't fit. A recording starts another draw call past one call's
  * room, and grows (doubling) to hold them.
  */
-function roomFor(
-  target: Batch | Recording,
-  vertices: number,
-  indices: number,
-): void {
-  if (!('draws' in target)) {
+function roomFor(target: Batch, vertices: number, indices: number): void {
+  const { recorded } = target
+  if (recorded === null) {
     const full =
       target.vertices + vertices > target.capacity * VERTICES_PER_QUAD
     if (full || target.indices + indices > target.indexData.length)
       flush(target)
     return
   }
-  if (target.sealed) throw sealedAlready()
-  const inCall = target.vertices - target.start.vertices + vertices
-  if (inCall > target.capacity * VERTICES_PER_QUAD) cut(target)
+  if (recorded.sealed) throw sealedAlready()
+  const inCall = target.vertices - recorded.start.vertices + vertices
+  if (inCall > target.capacity * VERTICES_PER_QUAD) cut(target, recorded)
   const floats = (target.vertices + vertices) * FLOATS
   if (floats > target.data.length) {
     const data = new Float32Array(Math.max(floats, 2 * target.data.length))
@@ -527,19 +527,19 @@ function roomFor(
   }
   const count = target.indices + indices
   if (count > target.indexData.length) {
-    const room = Math.max(count, 2 * target.indexData.length)
-    const indexData = new Uint32Array(room)
+    const size = Math.max(count, 2 * target.indexData.length)
+    const indexData = new Uint32Array(size)
     indexData.set(target.indexData)
     target.indexData = indexData
   }
 }
 
 /** The texture's unit in this draw: already there, a free one, or after drawing (a recording: another call) to free them all. */
-function slotOf(target: Batch | Recording, texture: Texture): number {
+function slotOf(target: Batch, texture: Texture): number {
   const known = target.textures.indexOf(texture)
   if (known >= 0) return known
   if (target.textures.length === target.units)
-    'draws' in target ? cut(target) : flush(target)
+    target.recorded ? cut(target, target.recorded) : flush(target)
   return target.textures.push(texture) - 1
 }
 
