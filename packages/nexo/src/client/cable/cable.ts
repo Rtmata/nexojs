@@ -1,3 +1,6 @@
+import type { Program } from './program'
+import type { Texture } from './texture'
+
 /** What `cable` draws into: a page's `<canvas>`, or an `OffscreenCanvas` (also in a worker). */
 export type Surface = HTMLCanvasElement | OffscreenCanvas
 
@@ -29,6 +32,14 @@ export interface Cable {
   readonly gl: WebGL2RenderingContext
   readonly surface: Surface
   readonly signal: AbortSignal
+  /** What this context's recordings share, made on its first `recording`; `null` before. */
+  recordingParts: RecordingParts | null
+}
+
+/** One program and one white pixel for every recording on a context, not one each. */
+export interface RecordingParts {
+  readonly program: Program
+  readonly white: Texture
 }
 
 /**
@@ -93,7 +104,7 @@ export function cable(surface: Surface, options: CableOptions): Cable {
     surface.addEventListener('webglcontextrestored', restored, { signal })
   }
   signal.addEventListener('abort', () => release(gl), { once: true })
-  return { gl, surface, signal }
+  return { gl, surface, signal, recordingParts: null }
 }
 
 function contextOf(

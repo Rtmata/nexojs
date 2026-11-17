@@ -19,6 +19,12 @@ const blended = (row: number[]) =>
   row.flatMap((red, x) => (red >= 51 && red <= 204 ? [x] : []))
 const touching = (xs: number[]) => xs.some((x, i) => xs[i + 1] === x + 1)
 
+test("batch keeps nothing in module scope: what a context's recordings share lives on its gpu", async () => {
+  const source = await Bun.file(new URL('./batch.ts', import.meta.url)).text()
+  const tables = /^(const|let|var) \w+ = new (Weak)?(Map|Set)\b/
+  expect(source.split('\n').filter((line) => tables.test(line))).toEqual([])
+})
+
 for (const [name, launch, skip] of glEngines) {
   describe.skipIf(skip)(`batches in ${name}`, () => {
     let browser: Browser
@@ -105,6 +111,15 @@ for (const [name, launch, skip] of glEngines) {
           'cable: this recording is sealed; record another one for other triangles',
         twice:
           'cable: this recording is sealed; record another one for other triangles',
+      })
+    })
+
+    test("recordings share their gpu's program and white pixel, kept on the gpu, made on its first recording; another gpu's are its own", async () => {
+      expect(await play(page, 'recordingParts')).toEqual({
+        before: null,
+        onGpu: true,
+        shared: true,
+        apart: true,
       })
     })
 

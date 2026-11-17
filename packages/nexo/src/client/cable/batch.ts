@@ -104,7 +104,12 @@ export function recording(
   gpu: Cable,
   options: { readonly signal?: AbortSignal } = {},
 ): Recording {
-  const { program: shader, white } = sharedOf(gpu)
+  // one program and white pixel for all of this gpu's recordings, made on its first: freed with it, made again after a lost context as all cable keeps
+  gpu.recordingParts ??= {
+    program: program(gpu, shaders(UNITS)),
+    white: whitePixel(gpu),
+  }
+  const { program: shader, white } = gpu.recordingParts
   const parts = buffers(gpu, shader, 0) // empty: `seal` fills them
   const recorded: Recorded = {
     start: { indices: 0, vertices: 0 },
@@ -196,7 +201,7 @@ export function replay(
   if (stale(gpu, recording)) throw staleRecording()
   const { gl } = gpu
   if (gl.isContextLost()) return
-  const shader = sharedOf(gpu).program
+  const shader = recording.program // its gpu's, shared by all its recordings
   aim(gpu, options.target)
   current(gpu, shader)
   gl.useProgram(shader.handle)
@@ -220,25 +225,6 @@ export function replay(
   }
   gl.bindVertexArray(null)
   resetState(gl)
-}
-
-/**
- * What every recording on a context draws with: the batch's shaders and
- * a white pixel. Module state by context, made on its first recording:
- * one program for every recording, not one each. Freed with the context.
- */
-const shared = new WeakMap<
-  WebGL2RenderingContext,
-  { program: Program; white: Texture }
->()
-
-function sharedOf(gpu: Cable): { program: Program; white: Texture } {
-  let made = shared.get(gpu.gl)
-  if (!made) {
-    made = { program: program(gpu, shaders(UNITS)), white: whitePixel(gpu) }
-    shared.set(gpu.gl, made)
-  }
-  return made
 }
 
 /** Closes the draw call being recorded, if it holds anything; the next starts with no textures. */

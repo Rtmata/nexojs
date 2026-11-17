@@ -277,6 +277,33 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
       twice: thrown(() => seal(done)),
     }
   },
+  /**
+   * Two gpus' recordings: those on one share its program and white
+   * pixel, kept on that gpu, made on its first recording; the other's
+   * are its own.
+   */
+  recordingParts() {
+    const gpu = start()
+    const other = cable(document.createElement('canvas'), {
+      signal: previous.signal,
+    })
+    const before = gpu.recordingParts
+    const [first, second, elsewhere] = [
+      recording(gpu),
+      recording(gpu),
+      recording(other),
+    ]
+    const parts = gpu.recordingParts!
+    return {
+      before,
+      onGpu: first.program === parts.program && first.white === parts.white,
+      shared: second.program === parts.program && second.white === parts.white,
+      apart:
+        elsewhere.program !== parts.program &&
+        elsewhere.white !== parts.white &&
+        elsewhere.program === other.recordingParts!.program,
+    }
+  },
   /** A recording replayed on a context other than the one it was recorded on throws, saying so. */
   recordedElsewhere() {
     const gpu = start()
