@@ -127,6 +127,15 @@ for (const [name, launch, skip] of glEngines) {
       expect(got.file).toEqual([0, 255, 0, 255])
     })
 
+    test('svg paints nothing with a gradient that has no stops, as SVG says', async () => {
+      expect(await play(page, 'svgNoStops')).toEqual({
+        drawn: 0,
+        top: [0, 0, 0, 255],
+        bottom: [0, 0, 0, 255],
+        reported: [],
+      })
+    })
+
     test("svg strokes with the file's linecap, linejoin and miterlimit, SVG's own when unset; a join it can't draw is reported", async () => {
       expect(await play(page, 'svgStrokeEnds')).toEqual({
         styles: [

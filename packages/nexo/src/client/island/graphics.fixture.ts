@@ -322,6 +322,34 @@ const red = [1, 0, 0, 1] as const
       file: at(10, 15),
     }
   },
+  /** A gradient with no stops paints nothing, as SVG says: fill and stroke, unreported. */
+  svgNoStops() {
+    const { gpu, view } = start()
+    const reported: string[] = []
+    const original = window.reportError
+    window.reportError = (error) => reported.push((error as Error).message)
+    const g = graphics()
+    svg(
+      g,
+      `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">
+        <defs>
+          <linearGradient id="empty"/>
+          <radialGradient id="hollow" gradientUnits="userSpaceOnUse"></radialGradient>
+        </defs>
+        <rect width="20" height="10" fill="url(#empty)"/>
+        <rect y="10" width="20" height="10" fill="url(#hollow)" stroke="url(#empty)"/>
+      </svg>`,
+    )
+    window.reportError = original
+    draw(view, g)
+    const at = (x: number, y: number) => pixel(gpu.gl, x, y)
+    return {
+      drawn: g.drawn.length,
+      top: at(10, 5),
+      bottom: at(10, 15),
+      reported,
+    }
+  },
   /**
    * Strokes' ends, corners and miter limit as the file sets them, from
    * a group too: a square end reaches past the line; SVG's own when

@@ -673,6 +673,7 @@ function gradientOf(
     const color: ColorSource = [r, g, b, alpha]
     return { offset, color }
   })
+  if (colorStops.length === 0) return null // no stops paint nothing, as SVG says: as 'none'
   // in the file's units (userSpaceOnUse), its points go through the matrix as the shapes do
   const global = element.getAttribute('gradientUnits') === 'userSpaceOnUse'
   const [a, b, c, d] = matrix
