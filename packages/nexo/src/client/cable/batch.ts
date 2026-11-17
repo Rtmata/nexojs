@@ -176,7 +176,9 @@ export interface ReplayOptions extends Omit<FlushOptions, 'uniforms'> {
  * Draws a sealed recording, into the surface or `target`, moved by
  * `matrix` and multiplied by `tint` on the GPU: nothing is copied. Its
  * draw calls are its own: draw what a batch holds before, so the order
- * holds. While the context is lost it draws nothing.
+ * holds. While the context is lost it draws nothing. `gpu` comes
+ * first, as in cable's other draws (`clear`, `render`), and is the one
+ * it was recorded on: another throws.
  *
  *   replay(gpu, star, { matrix: [1, 0, 0, 1, 40, 30], tint: [0.5, 0.5, 0.5, 0.5] })
  */
@@ -187,6 +189,10 @@ export function replay(
 ): void {
   if (!recording.recorded.sealed)
     throw new Error("cable: replay: this recording isn't sealed; seal it first")
+  if (recording.gpu !== gpu)
+    throw new Error(
+      "cable: replay: this recording was made on another gpu, whose buffers this one can't read; replay it there, or record it on this one",
+    )
   if (stale(gpu, recording)) throw staleRecording()
   const { gl } = gpu
   if (gl.isContextLost()) return

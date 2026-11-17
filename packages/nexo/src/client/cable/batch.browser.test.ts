@@ -108,6 +108,12 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
+    test('a recording replayed on another gpu throws, saying so', async () => {
+      expect(await play(page, 'recordedElsewhere')).toBe(
+        "cable: replay: this recording was made on another gpu, whose buffers this one can't read; replay it there, or record it on this one",
+      )
+    })
+
     test('a recording draws nothing while the context is lost, throws once it is back, and a new one draws', async () => {
       expect(await play(page, 'recordedLost')).toEqual({
         whileLost: 'nothing',

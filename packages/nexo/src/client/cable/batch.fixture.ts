@@ -277,6 +277,21 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
       twice: thrown(() => seal(done)),
     }
   },
+  /** A recording replayed on a context other than the one it was recorded on throws, saying so. */
+  recordedElsewhere() {
+    const gpu = start()
+    const canvas = document.createElement('canvas')
+    const other = cable(canvas, { signal: previous.signal })
+    const kept = recording(gpu)
+    addTriangles(kept, null, { positions: [0, 0, 8, 0, 0, 8] })
+    seal(kept)
+    try {
+      replay(other, kept)
+      return 'nothing'
+    } catch (error) {
+      return (error as Error).message
+    }
+  },
   /**
    * A recording while the context is lost: replaying it draws nothing and
    * throws nothing; once the context is back it throws, saying to record
