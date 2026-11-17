@@ -25,9 +25,9 @@ export const backInOut: Easing = inOut(backInBy(PULL * IN_OUT_PULL))
  * Penner's 1.70158 (bigger pulls further; the in-out one 1.525 times
  * that, as Penner's). gsap's `back.out(1.7)` is its `backOut` at 1.7.
  *
- *   const { backOut } = PLACEHOLDER_back(1.7)
+ *   const { backOut } = backWith(1.7)
  */
-export function PLACEHOLDER_back(overshoot = PULL): {
+export function backWith(overshoot = PULL): {
   backIn: Easing
   backOut: Easing
   backInOut: Easing

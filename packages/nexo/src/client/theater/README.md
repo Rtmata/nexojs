@@ -73,7 +73,7 @@ Every piece takes a `signal`: aborting it stops what the piece started. Nothing 
 
 ## Curves: easings and springs
 
-- `easing` takes any CSS easing (`'ease-out'`, `cubic-bezier(…)`, `steps(…)`, `linear(…)`) or a function `t → t`. The families `backIn`/`backOut`/`backInOut`, `bounce…`, `circ…`, `cubic…`, `elastic…`, `expo…`, `quad…`, `quart…`, `quint…`, `sine…` are Robert Penner's; `PLACEHOLDER_back(overshoot)` gives the three back ones pulling back by an overshoot of your own (1.70158 by default, gsap's `back.out(1.7)` is its `backOut` at 1.7); `out(fn)` and `inOut(fn)` build the other forms of your own. A function easing is sampled into CSS `linear()` for WAAPI.
+- `easing` takes any CSS easing (`'ease-out'`, `cubic-bezier(…)`, `steps(…)`, `linear(…)`) or a function `t → t`. The families `backIn`/`backOut`/`backInOut`, `bounce…`, `circ…`, `cubic…`, `elastic…`, `expo…`, `quad…`, `quart…`, `quint…`, `sine…` are Robert Penner's; `backWith(overshoot)` gives the three back ones pulling back by an overshoot of your own (1.70158 by default, gsap's `back.out(1.7)` is its `backOut` at 1.7); `out(fn)` and `inOut(fn)` build the other forms of your own. A function easing is sampled into CSS `linear()` for WAAPI.
 - `spring` is either how it looks, `{ duration, bounce }` (500 ms and no bounce by default), or how it's built, `{ stiffness, damping, mass }`. Both run the same oscillator, and its duration is computed.
 - `inertia` (on values; elements get it through `drag`) is a fling from a `velocity`, with `power`, `timeConstant`, `bounds` that spring back at the `edge`, and `snap` points.
 
