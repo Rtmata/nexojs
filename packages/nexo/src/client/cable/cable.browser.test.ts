@@ -149,5 +149,15 @@ for (const [name, launch, skip] of glEngines) {
     test('a resource is freed by its own signal, while the context lives', async () => {
       expect(await play(page, 'freed')).toEqual([true, false])
     })
+
+    test('a resource made with a signal that had already aborted throws, saying so, and what it made on the GPU is deleted at once', async () => {
+      const message =
+        "cable: this was made with a signal that had already aborted (its own, or its gpu's), so nothing would ever free it; make it with a signal that is still running"
+      expect(await play(page, 'madeWithAbortedSignal')).toEqual({
+        thrown: { buffer: message, texture: message },
+        bufferDeleted: true,
+        textureDeleted: true,
+      })
+    })
   })
 }

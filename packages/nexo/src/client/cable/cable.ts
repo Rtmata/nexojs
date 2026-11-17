@@ -176,7 +176,9 @@ export function contextRestoresOf(gpu: Cable): number {
  * use after the context comes back (`current`). `free` deletes them when
  * the context ends or `signal` aborts; nothing remakes them after. Stale
  * ones are not deleted: they went with the lost context, and the new one
- * refuses them with a warning.
+ * refuses them with a warning. A signal that had already aborted would
+ * never fire: they are deleted at once, and it throws, as line's loaders
+ * do with what they made for a signal that aborted.
  */
 export function keep(
   gpu: Cable,
@@ -187,13 +189,20 @@ export function keep(
     readonly signal: AbortSignal | undefined
   },
 ): void {
+  const life = parts.signal
+    ? AbortSignal.any([gpu.signal, parts.signal])
+    : gpu.signal // whichever ends first: explicit, never a destructor
+  if (life.aborted) {
+    parts.free()
+    throw new Error(
+      "cable: this was made with a signal that had already aborted (its own, or its gpu's), so nothing would ever free it; make it with a signal that is still running",
+      { cause: life.reason },
+    )
+  }
   gpu.kept.remakes.set(resource, {
     made: gpu.kept.contextRestores,
     remake: parts.remake,
   })
-  const life = parts.signal
-    ? AbortSignal.any([gpu.signal, parts.signal])
-    : gpu.signal // whichever ends first: explicit, never a destructor
   const free = () => {
     const gone = stale(gpu, resource) // asked before it is forgotten
     gpu.kept.remakes.delete(resource)

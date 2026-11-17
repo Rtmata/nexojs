@@ -346,6 +346,40 @@ const scenarios = {
     own.abort()
     return [before, gpu.gl.isProgram(shader.handle)]
   },
+  /**
+   * A buffer and a texture made with a signal that had already aborted:
+   * each throws, and what it had made on the GPU is deleted at once (the
+   * abort it would wait for has already happened).
+   */
+  madeWithAbortedSignal() {
+    const gpu = start()
+    const { gl } = gpu
+    const made: WebGLBuffer[] = []
+    const createBuffer = gl.createBuffer.bind(gl)
+    gl.createBuffer = () => {
+      const handle = createBuffer()
+      made.push(handle)
+      return handle
+    }
+    const madeTextures: WebGLTexture[] = []
+    const createTexture = gl.createTexture.bind(gl)
+    gl.createTexture = () => {
+      const handle = createTexture()
+      madeTextures.push(handle)
+      return handle
+    }
+    const signal = AbortSignal.abort()
+    const thrown = {
+      buffer: caught(() => buffer(gpu, new Float32Array([0, 0]), { signal })),
+      texture: caught(() => texture(gpu, { width: 1, height: 1 }, { signal })),
+    }
+    return {
+      thrown,
+      bufferDeleted: made.length === 1 && !gl.isBuffer(made[0]!),
+      textureDeleted:
+        madeTextures.length === 1 && !gl.isTexture(madeTextures[0]!),
+    }
+  },
 }
 
 function caught(fn: () => unknown): string {
