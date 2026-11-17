@@ -63,6 +63,45 @@ const square = (x: number, y: number, s: number) => [
   y + s,
 ]
 
+/** Two texels, red then blue, read between them: a gradient's strip at its smallest. */
+function redToBlue(gpu: Cable): Texture {
+  const data = new Uint8ClampedArray([255, 0, 0, 255, 0, 0, 255, 255])
+  return texture(gpu, new ImageData(data, 2, 1))
+}
+
+/** The red and blue `redToBlue` gives at u, 0 to 1: red up to its texel's centre, blue past the other's, mixed between. */
+function stripAt(u: number): [number, number] {
+  const blue = Math.min(1, Math.max(0, 2 * u - 0.5))
+  return [255 * (1 - blue), 255 * blue]
+}
+
+/**
+ * Canvas 2D's radial gradient at point p, from the circle (x0, y0, r0)
+ * to (x1, y1, r1), in doubles: the largest ω whose circle, centre
+ * c0 + ω·(c1 − c0) and radius r0 + ω·(r1 − r0) above 0, passes through
+ * p; `null` for none, where it paints nothing.
+ */
+function canvasT(
+  [px, py]: [number, number],
+  [x0, y0, r0, x1, y1, r1]: [number, number, number, number, number, number],
+): number | null {
+  // |p − c(ω)|² = r(ω)²: a·ω² − 2b·ω + c = 0
+  const [cx, cy, dr] = [x1 - x0, y1 - y0, r1 - r0]
+  const [qx, qy] = [px - x0, py - y0]
+  const a = cx * cx + cy * cy - dr * dr
+  const b = qx * cx + qy * cy + r0 * dr
+  const c = qx * qx + qy * qy - r0 * r0
+  const roots =
+    a === 0
+      ? [c / (2 * b)]
+      : b * b - a * c < 0
+        ? []
+        : [1, -1]
+            .map((sign) => (b + sign * Math.sqrt(b * b - a * c)) / a)
+            .sort((m, n) => n - m)
+  return roots.find((w) => Number.isFinite(w) && r0 + w * dr > 0) ?? null
+}
+
 const scenarios = {
   /** 1000 quads of one texture: one draw call, and the corner is where it was put (y down). */
   oneCall() {
@@ -359,6 +398,149 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
     seal(again)
     replay(gpu, again)
     return { whileLost, after, drawn: pixel(gpu.gl, 1, 1, 8) }
+  },
+  /**
+   * A row of 16 pixels over a 2-texel strip, red to blue, read as a
+   * linear gradient from t = −1 to t = 2 with `spread`: each pixel's red
+   * and blue, and what the strip gives at the t it should read.
+   */
+  linearGradient(spread: 'clamp' | 'repeat' | 'mirror') {
+    const gpu = start(16, 1)
+    const shapes = batch(gpu, { capacity: 2 })
+    clear(gpu, [0, 1, 0, 1])
+    addTriangles(shapes, redToBlue(gpu), {
+      positions: [0, 0, 16, 0, 16, 1, 0, 0, 16, 1, 0, 1],
+      uvs: [-1, 0, 2, 0, 2, 0, -1, 0, 2, 0, -1, 0],
+      gradient: { kind: 'linear', spread },
+    })
+    flush(shapes)
+    const drawn = [...readPixels(gpu)]
+    return Array.from({ length: 16 }, (_, x) => {
+      const t = -1 + (3 * (x + 0.5)) / 16
+      const read =
+        spread === 'clamp'
+          ? Math.min(1, Math.max(0, t))
+          : spread === 'repeat'
+            ? t - Math.floor(t)
+            : 1 - Math.abs((((t % 2) + 2) % 2) - 1)
+      return {
+        drawn: [drawn[x * 4]!, drawn[x * 4 + 2]!],
+        expected: stripAt(read),
+      }
+    })
+  },
+  /**
+   * A 32 × 32 canvas under a radial gradient over the red-to-blue strip,
+   * from the circle (x0, y0, r0) to (x1, y1, r1) in pixels, over green:
+   * each pixel's red, green and blue, and what Canvas 2D's definition
+   * gives there, worked out here in doubles (green where it paints nothing).
+   */
+  radialGradient(circles: [number, number, number, number, number, number]) {
+    const [x0, y0, r0, x1, y1, r1] = circles
+    const gpu = start(32, 32)
+    const shapes = batch(gpu, { capacity: 2 })
+    clear(gpu, [0, 1, 0, 1])
+    // the space where the start centre is (0, 0) and the end's (1, 0), or one centre, as addTriangles reads it
+    const apart = Math.hypot(x1 - x0, y1 - y0)
+    const scale = 1 / (apart || Math.max(r0, r1))
+    const [cos, sin] = apart ? [(x1 - x0) / apart, (y1 - y0) / apart] : [1, 0]
+    const space = (x: number, y: number) => [
+      ((x - x0) * cos + (y - y0) * sin) * scale,
+      (-(x - x0) * sin + (y - y0) * cos) * scale,
+    ]
+    const corners = [0, 0, 32, 0, 32, 32, 0, 0, 32, 32, 0, 32]
+    addTriangles(shapes, redToBlue(gpu), {
+      positions: corners,
+      uvs: corners.flatMap((_, i) =>
+        i % 2 ? [] : space(corners[i]!, corners[i + 1]!),
+      ),
+      gradient: {
+        kind: 'radial',
+        spread: 'clamp',
+        d: apart ? 1 : 0,
+        r0: r0 * scale,
+        dr: (r1 - r0) * scale,
+      },
+    })
+    flush(shapes)
+    const drawn = [...readPixels(gpu)]
+    const pixels = []
+    for (let y = 0; y < 32; y++)
+      for (let x = 0; x < 32; x++) {
+        const at = (y * 32 + x) * 4
+        const t = canvasT([x + 0.5, y + 0.5], circles)
+        pixels.push({
+          drawn: [drawn[at]!, drawn[at + 1]!, drawn[at + 2]!],
+          expected:
+            t === null
+              ? [0, 255, 0]
+              : [
+                  stripAt(Math.min(1, Math.max(0, t)))[0]!,
+                  0,
+                  stripAt(Math.min(1, Math.max(0, t)))[1]!,
+                ],
+        })
+      }
+    return pixels
+  },
+  /**
+   * A texture read as a picture and as a gradient takes two units; two
+   * radial gradients whose radii differ past what the GPU's floats hold
+   * share one; another spread takes another.
+   */
+  gradientUnits() {
+    const gpu = start()
+    const shapes = batch(gpu, { capacity: 10 })
+    const strip = redToBlue(gpu)
+    const triangle = { positions: [0, 0, 1, 0, 0, 1] }
+    const radial = (r0: number, spread: 'clamp' | 'mirror') => ({
+      ...triangle,
+      gradient: { kind: 'radial', spread, d: 1, r0, dr: 0.5 } as const,
+    })
+    addTriangles(shapes, strip, triangle)
+    addTriangles(shapes, strip, radial(0.1, 'clamp'))
+    addTriangles(shapes, strip, radial(0.1 + 1e-12, 'clamp'))
+    addTriangles(shapes, strip, radial(0.1, 'mirror'))
+    return shapes.textures.length
+  },
+  /** A radial gradient recorded and replayed draws what it draws batched: each draw call keeps how its units are read. */
+  recordedGradient() {
+    const gpu = start(16, 16)
+    const strip = redToBlue(gpu)
+    const shape = {
+      positions: [0, 0, 16, 0, 16, 16, 0, 0, 16, 16, 0, 16],
+      uvs: [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1],
+      gradient: { kind: 'radial', spread: 'repeat', d: 0, r0: 0, dr: 0.5 },
+    } as const
+    clear(gpu, [0, 1, 0, 1])
+    const shapes = batch(gpu, { capacity: 4 })
+    addTriangles(shapes, strip, shape)
+    flush(shapes)
+    const batched = [...readPixels(gpu)]
+    clear(gpu, [0, 1, 0, 1])
+    const kept = recording(gpu)
+    addTriangles(kept, strip, shape)
+    seal(kept)
+    replay(gpu, kept)
+    const replayed = [...readPixels(gpu)]
+    return {
+      differ: batched.filter((byte, i) => byte !== replayed[i]).length,
+      colours: new Set(batched.filter((_, i) => i % 4 === 2)).size,
+    }
+  },
+  /** A radial gradient whose r0 is below 0, or not a number, throws, saying so. */
+  gradientMistake() {
+    const gpu = start()
+    const shapes = batch(gpu, { capacity: 2 })
+    try {
+      addTriangles(shapes, null, {
+        positions: [0, 0, 1, 0, 0, 1],
+        gradient: { kind: 'radial', spread: 'clamp', d: 1, r0: -1, dr: 1 },
+      })
+      return 'nothing'
+    } catch (error) {
+      return (error as Error).message
+    }
   },
   /** For the eye: 4 000 quads of four colours over a 400×300 canvas, one draw call. */
   picture() {

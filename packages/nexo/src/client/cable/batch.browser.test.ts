@@ -132,6 +132,57 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
+    for (const spread of ['clamp', 'repeat', 'mirror'])
+      test(`a linear gradient reads its strip at each pixel's t, ${spread} past its ends`, async () => {
+        const row: { drawn: number[]; expected: number[] }[] = await play(
+          page,
+          'linearGradient',
+          spread,
+        )
+        for (const { drawn, expected } of row)
+          drawn.forEach((c, i) =>
+            expect(Math.abs(c - expected[i]!)).toBeLessThanOrEqual(2),
+          )
+      })
+
+    for (const [what, circles] of [
+      ['one centre', [16, 16, 2, 16, 16, 14]],
+      ['the start circle inside the end one, apart', [12, 14, 3, 16, 16, 12]],
+      [
+        'the start circle touching the end one from inside',
+        [6, 16, 0, 16, 16, 10],
+      ],
+      ['a cone, the start circle outside the end one', [4, 16, 6, 22, 16, 3]],
+      ['a cone, the start circle larger', [16, 16, 12, 20, 16, 4]],
+    ] as const)
+      test(`a radial gradient, ${what}: each pixel at Canvas 2D's t, and nothing where it paints none`, async () => {
+        const pixels: { drawn: number[]; expected: number[] }[] = await play(
+          page,
+          'radialGradient',
+          circles,
+        )
+        const off = pixels.filter(({ drawn, expected }) =>
+          drawn.some((c, i) => Math.abs(c - expected[i]!) > 3),
+        )
+        expect(off).toEqual([])
+      })
+
+    test('a texture read as a picture and as a gradient takes two units; radii equal as the GPU reads them share one; another spread takes another', async () => {
+      expect(await play(page, 'gradientUnits')).toBe(3)
+    })
+
+    test('a radial gradient recorded and replayed draws what it draws batched', async () => {
+      const { differ, colours } = await play(page, 'recordedGradient')
+      expect(colours).toBeGreaterThan(10)
+      expect(differ).toBe(0)
+    })
+
+    test("a radial gradient's r0 below 0 throws, saying so", async () => {
+      expect(await play(page, 'gradientMistake')).toBe(
+        "cable: addTriangles: a radial gradient's r0 is -1 and its dr 1; r0 is a radius, 0 or more, and dr a number",
+      )
+    })
+
     test('4 000 quads in four textures are one draw call', async () => {
       expect(await play(page, 'picture')).toBe(1)
       const picture = process.env.BATCH_PICTURE // a path, to look at the picture

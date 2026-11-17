@@ -33,6 +33,12 @@ export interface Batch {
   indexData: Uint32Array
   /** The textures in this draw, each in its own unit, by its index in the shader. */
   readonly textures: Texture[]
+  /**
+   * How each unit's texture is read: as a picture (`null`), or as a
+   * gradient's colours (see `addTriangles`). A texture read two ways
+   * takes two units.
+   */
+  readonly gradients: (Gradient | null)[]
   readonly units: number
   /** A 1×1 white texture: what `addTriangles` draws with when given no texture. */
   readonly white: Texture
@@ -73,8 +79,13 @@ export interface Recording extends Batch {
 export interface Recorded {
   /** Where the draw call being recorded starts: its first index and its first vertex. */
   start: { indices: number; vertices: number }
-  /** The draw calls recorded, each its textures and its run of indices. */
-  readonly draws: { textures: Texture[]; first: number; count: number }[]
+  /** The draw calls recorded, each its textures, how each is read, and its run of indices. */
+  readonly draws: {
+    textures: Texture[]
+    gradients: (Gradient | null)[]
+    first: number
+    count: number
+  }[]
   /** Copied to the GPU by `seal`: nothing more can be added. */
   sealed: boolean
 }
@@ -219,8 +230,9 @@ export function replay(
   useBlend(gl, options.blend)
   useStencil(gl, options.stencil)
   gl.bindVertexArray(recording.vertexArray)
-  for (const { textures, first, count } of recording.recorded.draws) {
-    bindUnits(gl, gpu, shader, textures)
+  for (const { textures, gradients, first, count } of recording.recorded
+    .draws) {
+    bindUnits(gl, gpu, shader, textures, gradients)
     gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, first * 4) // bytes into the indices
   }
   gl.bindVertexArray(null)
@@ -230,12 +242,19 @@ export function replay(
 /** Closes the draw call being recorded, if it holds anything; the next starts with no textures. */
 function cut(target: Batch, recorded: Recorded): void {
   const { start, draws } = recorded
-  const { indices, vertices, textures } = target
+  const { indices, vertices, textures, gradients } = target
   if (indices > start.indices) {
     const count = indices - start.indices
-    draws.push({ textures: [...textures], first: start.indices, count })
+    const first = start.indices
+    draws.push({
+      textures: [...textures],
+      gradients: [...gradients],
+      first,
+      count,
+    })
   }
   textures.length = 0
+  gradients.length = 0
   recorded.start = { indices, vertices }
 }
 
@@ -263,6 +282,7 @@ function room(
     data: new Float32Array(sizes.vertices * FLOATS),
     indexData: new Uint32Array(sizes.indices),
     textures: [],
+    gradients: [],
     vertices: 0,
     indices: 0,
     recorded,
@@ -332,7 +352,7 @@ export function addQuad(
   quad: QuadOptions,
 ): void {
   roomFor(target, VERTICES_PER_QUAD, INDICES_PER_QUAD)
-  const slot = slotOf(target, texture)
+  const slot = slotOf(target, texture, null)
   const uv = quad.uv ?? WHOLE
   const [u0, v0, u1, v1] = [uv[0]!, uv[1]!, uv[2]!, uv[3]!]
   const c = quad.corners
@@ -390,11 +410,39 @@ function vertex(
 export interface TrianglesOptions {
   /** `[x0, y0, x1, y1, …]` in surface pixels (y down); every three points one triangle. */
   readonly positions: readonly number[]
-  /** One `[u, v]` per point, 0 to 1: `[0, 0]` for all by default. */
+  /** One `[u, v]` per point, 0 to 1 (or where in the gradient, with `gradient`): `[0, 0]` for all by default. */
   readonly uvs?: readonly number[]
   /** Multiplies the texture, premultiplied as every colour: white by default. */
   readonly tint?: Color
+  /**
+   * The texture is a gradient's colours, a strip from its start (left)
+   * to its end (right), and each pixel works out where along it it is
+   * from its `uvs`, as Canvas 2D does. `linear`: `u` is how far along.
+   * `radial`: (u, v) is a point in the space where the start circle's
+   * centre is (0, 0) with radius `r0`, and the end circle's is (1, 0)
+   * (`d: 1`) or (0, 0) too (`d: 0`), with radius `r0 + dr`; a pixel
+   * takes the largest t whose circle, centre (d·t, 0) and radius
+   * r0 + t·dr above 0, passes through it, and none paints nothing (a
+   * cone's outside). Past the start and the end, `spread`: `clamp` keeps
+   * the end colours, `repeat` starts again, `mirror` goes back. None by
+   * default: the texture is a picture.
+   */
+  readonly gradient?:
+    | { readonly kind: 'linear'; readonly spread: Spread }
+    | {
+        readonly kind: 'radial'
+        readonly spread: Spread
+        readonly d: 0 | 1
+        readonly r0: number
+        readonly dr: number
+      }
 }
+
+/** What a gradient does past its start and end. */
+type Spread = 'clamp' | 'repeat' | 'mirror'
+
+/** How a unit's texture is read as a gradient's colours. */
+type Gradient = NonNullable<TrianglesOptions['gradient']>
 
 /**
  * Adds loose triangles to the same batch as the quads, so shapes and
@@ -412,6 +460,14 @@ export function addTriangles(
   if (points % 3 !== 0) throw notTriangles(points)
   const step = Math.floor((target.capacity * VERTICES_PER_QUAD) / 3) * 3 // the most points one draw holds
   const picture = texture ?? target.white
+  const { gradient } = triangles
+  if (gradient?.kind === 'radial') {
+    const { r0, dr } = gradient
+    if (!(r0 >= 0 && Number.isFinite(r0) && Number.isFinite(dr)))
+      throw new Error(
+        `cable: addTriangles: a radial gradient's r0 is ${r0} and its dr ${dr}; r0 is a radius, 0 or more, and dr a number`,
+      )
+  }
   for (let first = 0; first < points; first += step)
     addChunk(target, picture, triangles, [
       first,
@@ -432,7 +488,7 @@ function addChunk(
   [first, count]: [number, number],
 ): void {
   roomFor(target, count, count)
-  const slot = slotOf(target, texture)
+  const slot = slotOf(target, texture, triangles.gradient ?? null)
   const { positions, uvs } = triangles
   const tint = triangles.tint ?? WHITE
   const base = target.vertices
@@ -492,6 +548,7 @@ export function flush(source: Batch, options: FlushOptions = {}): void {
   }
   Object.assign(source, { vertices: 0, indices: 0 })
   source.textures.length = 0
+  source.gradients.length = 0
 }
 
 /**
@@ -526,13 +583,41 @@ function roomFor(target: Batch, vertices: number, indices: number): void {
   }
 }
 
-/** The texture's unit in this draw: already there, a free one, or after drawing (a recording: another call) to free them all. */
-function slotOf(target: Batch, texture: Texture): number {
-  const known = target.textures.indexOf(texture)
-  if (known >= 0) return known
-  if (target.textures.length === target.units)
+/**
+ * The unit of the texture read this way in this draw: already there, a
+ * free one, or after drawing (a recording: another call) to free them all.
+ */
+function slotOf(
+  target: Batch,
+  texture: Texture,
+  gradient: Gradient | null,
+): number {
+  const { textures, gradients } = target
+  // its radii as the GPU reads them, 32-bit floats: two gradients worked out apart (one per shape) share a unit when they differ only past that
+  const kept: Gradient | null =
+    gradient?.kind === 'radial'
+      ? {
+          ...gradient,
+          r0: Math.fround(gradient.r0),
+          dr: Math.fround(gradient.dr),
+        }
+      : gradient
+  // plain comparisons, not a helper: every quad passes here
+  for (let unit = 0; unit < textures.length; unit++) {
+    if (textures[unit] !== texture) continue
+    const there = gradients[unit]!
+    if (there === kept) return unit // both null: a picture
+    if (!there || !kept) continue
+    if (there.kind !== kept.kind || there.spread !== kept.spread) continue
+    if (there.kind === 'linear') return unit
+    if (kept.kind !== 'radial') continue
+    if (there.d === kept.d && there.r0 === kept.r0 && there.dr === kept.dr)
+      return unit
+  }
+  if (textures.length === target.units)
     target.recorded ? cut(target, target.recorded) : flush(target)
-  return target.textures.push(texture) - 1
+  gradients.push(kept)
+  return textures.push(texture) - 1
 }
 
 function upload(gl: WebGL2RenderingContext, source: Batch): void {
@@ -560,7 +645,7 @@ function draw(
     if (tint) gl.uniform4fv(tint.location, WHITE)
   }
   setUniformValues(gl, shader, options.uniforms ?? {})
-  bindUnits(gl, source.gpu, shader, source.textures)
+  bindUnits(gl, source.gpu, shader, source.textures, source.gradients)
   drawWith(gl, source, options)
 }
 
@@ -601,6 +686,7 @@ function bindUnits(
   gpu: Cable,
   shader: Program,
   textures: readonly Texture[],
+  gradients: readonly (Gradient | null)[],
 ): void {
   textures.forEach((texture, unit) => {
     gl.activeTexture(gl.TEXTURE0 + unit)
@@ -615,7 +701,21 @@ function bindUnits(
     textures[i]?.scaleMode === 'sharp' ? 1 : 0,
   )
   gl.uniform1iv(shader.uniforms.get('u_sharp')!.location, sharp)
+  // how each unit is read, as the shader's u_paint: kind 0 a picture, 1 linear, 2 radial with its centres apart (d 1), 3 with one centre (d 0); then the spread, r0 and dr
+  const paint = new Float32Array(UNITS * 4)
+  gradients.forEach((gradient, unit) => {
+    if (!gradient) return
+    const kind = gradient.kind === 'linear' ? 1 : 3 - gradient.d
+    const spread = SPREADS.indexOf(gradient.spread)
+    const [r0, dr] =
+      gradient.kind === 'radial' ? [gradient.r0, gradient.dr] : [0, 0]
+    paint.set([kind, spread, r0, dr], unit * 4)
+  })
+  gl.uniform4fv(shader.uniforms.get('u_paint')!.location, paint)
 }
+
+/** Each spread as the shader's number for it. */
+const SPREADS: readonly Spread[] = ['clamp', 'repeat', 'mirror']
 
 /** The vertex array: where each attribute is in a vertex, and the index buffer. */
 function buffers(gpu: Cable, shader: Program, capacity: number) {
@@ -723,8 +823,11 @@ void main() {
  * Everything before a fragment's own part: inputs, output, and the
  * texture read. The uv is high precision: in medium (half floats, as
  * WebKit keeps them) its derivative is too coarse to tell 3 pixels per
- * texel from 2.9. A `sharp` texture's unit (`u_sharp`) reads it where
- * sharp-bilinear says, with its size from `textureSize`.
+ * texel from 2.9, and a gradient's place in it too coarse for 1024
+ * colours. A `sharp` texture's unit (`u_sharp`) reads it where
+ * sharp-bilinear says, with its size from `textureSize`. A gradient's
+ * unit (`u_paint`, see `addTriangles`) reads its strip at the t the
+ * pixel's uv gives, worked out in `GRADIENT_T`.
  */
 function fragmentHeader(units: number): string {
   const pick = Array.from(
@@ -734,6 +837,7 @@ function fragmentHeader(units: number): string {
   ).join('\n  ')
   return HEADER.replaceAll('UNITS', String(units))
     .replace('SHARP_UV', SHARP_UV)
+    .replace('GRADIENT_T', GRADIENT_T)
     .replace('PICK', pick)
 }
 
@@ -741,14 +845,66 @@ const HEADER = `#version 300 es
 precision mediump float;
 uniform sampler2D u_textures[UNITS];
 uniform bool u_sharp[UNITS];
+uniform highp vec4 u_paint[UNITS];
 in highp vec2 v_uv;
 in vec4 v_tint;
 flat in int v_texture;
 out vec4 color;
 SHARP_UV
+GRADIENT_T
 vec4 sampleTexture(highp vec2 uv) {
   highp vec2 uvPerPixel = fwidth(uv); // before the branch: see SHARP_UV
+  highp vec4 paint = u_paint[v_texture];
+  if (paint.x > 0.0) {
+    highp float t;
+    if (!gradientT(uv, paint, t)) return vec4(0.0);
+    uv = vec2(t, 0.5);
+  }
   PICK
   return vec4(0.0);
+}
+`
+
+/**
+ * Where along a unit's gradient (`paint`: kind, spread, r0, dr, as
+ * `bindUnits` writes it) the point p is, its spread applied: false where
+ * it paints nothing. Radial as Canvas 2D's: the t of the largest circle,
+ * centre (d·t, 0) and radius r0 + t·dr above 0, through p; it solves
+ * a·t² − 2b·t + c = 0, whose roots are (b ± √(b² − a·c)) / a, written so
+ * neither loses its digits to a subtraction (q / a and c / q, q = b ±
+ * √… with b's sign). With the centres apart, an a within 1e-6 of 0 (a
+ * circle touching the other from inside, give or take the floats) leaves
+ * one root, c / 2b. With one centre, a is −dr²: small but exact for
+ * nearly equal circles, which the two roots handle; 0 only for equal
+ * ones, which paint nothing (b is 0 too), as Canvas 2D says.
+ */
+const GRADIENT_T = `bool gradientT(highp vec2 p, highp vec4 paint, out highp float t) {
+  t = p.x;
+  if (paint.x > 1.5) {
+    highp float d = paint.x < 2.5 ? 1.0 : 0.0;
+    highp float r0 = paint.z;
+    highp float dr = paint.w;
+    highp float a = d - dr * dr;
+    highp float b = p.x * d + r0 * dr;
+    highp float c = dot(p, p) - r0 * r0;
+    if (a == 0.0 || (d == 1.0 && abs(a) < 1e-6)) {
+      if (b == 0.0) return false;
+      t = c / (2.0 * b);
+      if (r0 + t * dr <= 0.0) return false;
+    } else {
+      highp float disc = b * b - a * c;
+      if (disc < 0.0) return false;
+      highp float q = b + (b < 0.0 ? -sqrt(disc) : sqrt(disc));
+      highp float one = q / a;
+      highp float other = q == 0.0 ? one : c / q;
+      t = max(one, other);
+      if (r0 + t * dr <= 0.0) t = min(one, other);
+      if (r0 + t * dr <= 0.0) return false;
+    }
+  }
+  if (paint.y < 0.5) t = clamp(t, 0.0, 1.0);
+  else if (paint.y < 1.5) t = fract(t);
+  else t = 1.0 - abs(mod(t, 2.0) - 1.0);
+  return true;
 }
 `
