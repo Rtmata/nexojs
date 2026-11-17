@@ -83,6 +83,7 @@ describe('island: what each node covers', () => {
       base: 24,
       distanceRange: 3,
       kernings: {},
+      PLACEHOLDER_origin: 'drawn',
     } as unknown as BitmapFont
     expect(alone(bitmapText(font, 'aaa', { x: 5 }))).toEqual([5, 0, 30, 24])
   })

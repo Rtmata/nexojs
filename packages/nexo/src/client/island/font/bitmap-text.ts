@@ -67,18 +67,19 @@ export interface Placed {
 /**
  * Every glyph's place, and the block's size, in the node's CSS pixels.
  * Lines start below the top by the font's `lineHeight - base`, scaled,
- * as Pixi places them; the block's height counts it. A `lineHeight` of
- * the node's own centres the glyphs in it, as Pixi does, when that moves
- * them further than the base does: by half of what it has over the
- * font's size, kept out of the block's height.
+ * as Pixi places them; the block's height counts it. The line height,
+ * the node's own or a font file's, centres the glyphs in it, as Pixi
+ * does, when that moves them further than the base does: by half of
+ * what it has over the font's size, kept out of the block's height. A
+ * font island draws has a line height of its own only to reach its
+ * glyphs, drawn from its top: Pixi doesn't centre in it either.
  */
 export function layoutBitmap(node: BitmapText): Layout {
   const { lines, widths, width, lineHeight, scale } = linesOf(node)
   const { font } = node
   const below = (font.lineHeight - font.base) * scale
-  const centred = node.lineHeight
-    ? (node.lineHeight - font.fontSize * scale) / 2
-    : 0
+  const centring = node.lineHeight || font.PLACEHOLDER_origin === 'file'
+  const centred = centring ? (lineHeight - font.fontSize * scale) / 2 : 0
   const shift = centred >= below ? centred : 0
   const pen = (i: number): Pen => {
     const x = alignedX(node.align, widths[i]!, width)

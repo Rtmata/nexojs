@@ -72,6 +72,7 @@ const font: BitmapFont = {
   base: 24,
   distanceRange: 3,
   kernings: {},
+  PLACEHOLDER_origin: 'drawn',
 }
 
 test('bitmap text: glyphs placed by advance and offset, scaled to its size; an unknown character reported once and skipped', () => {
@@ -122,6 +123,23 @@ test('bitmap text: a line height above the font size centres the glyphs in it, a
   // without a line height of its own, the font's places it
   const own = layoutBitmap(bitmapText(font, 'a', { fontSize: 40 }))
   expect(own.glyphs[0]!.rect[1]).toBe(0)
+})
+
+test("bitmap text: a font file's own line height centres its glyphs too, as Pixi; a font island draws keeps them on the line's top", () => {
+  // 24 over 20 is 2 font pixels each side, 4 at this size, more than a base at the line's bottom moves them
+  const file = { ...font, PLACEHOLDER_origin: 'file' } as const
+  const filed = layoutBitmap(bitmapText(file, 'a\nb', { fontSize: 40 }))
+  expect(filed.glyphs[0]!.rect[1]).toBe(4)
+  expect(filed.glyphs[1]!.rect[1]).toBe(4 + 48 + 4)
+  expect(filed.height).toBe(96)
+  // a base 3 font pixels up moves the lines more than 2 would: they stay where the base puts them
+  const based = layoutBitmap(
+    bitmapText({ ...file, base: 21 }, 'a', { fontSize: 40 }),
+  )
+  expect(based.glyphs[0]!.rect[1]).toBe(6)
+  // island draws its glyphs from the line's top in a line as tall as they reach: nothing to centre
+  const drawn = layoutBitmap(bitmapText(font, 'a', { fontSize: 40 }))
+  expect(drawn.glyphs[0]!.rect[1]).toBe(0)
 })
 
 test('bitmap text: a kerning pair moves the second character, scaled, and the width with it', () => {

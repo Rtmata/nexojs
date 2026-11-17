@@ -39,6 +39,7 @@ export function bitmapFont(options: BitmapFontOptions): BitmapFont {
     lineHeight,
     base: lineHeight,
     distanceRange: padding,
+    PLACEHOLDER_origin: 'drawn' as const,
   }
   const glyphs = glyphsOf(cells)
   return { atlas, glyphs, kernings: {}, ...sizes, fontFamily, signal }
