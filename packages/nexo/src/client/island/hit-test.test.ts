@@ -409,6 +409,33 @@ describe('island: hitTestOf, a cached node in a mask', () => {
   test('a soft mask draws its picture as any node, its caches used: the pointer is tested in them', () => {
     expect(maskedByCache(true)).toBe(false)
   })
+
+  test('a mask that is also a child of the node it masks: drawn in its place with its cache, a mask without', () => {
+    const lens = graphics({ eventMode: 'static' })
+    circle(lens, 50, 50, 50)
+    fill(lens, [1, 1, 1, 1])
+    const shade = group({ cacheAsTexture: { resolution: 0.05 } })
+    shade.children.push(lens)
+    const picture = sprite({ width: 100, height: 100 }, { eventMode: 'static' })
+    const card = group()
+    card.children.push(picture, shade)
+    card.mask = { node: shade }
+    const stage = group()
+    stage.children.push(card)
+    const view = renderer(null, {
+      ...life,
+      backend: {
+        ...WITHOUT_GPU_FILTERS,
+        targetSize: () => ({ width: 400, height: 400 }),
+      } as unknown as QuadBackend<null>,
+    })
+    // inside the drawn circle, outside the cached one: the mask keeps the picture, the lens in its cache misses
+    const angle = Math.PI / 7
+    const [x, y] = [50 + 47 * Math.cos(angle), 50 + 47 * Math.sin(angle)]
+    expect(hitPath<Node>(stage, x, y, hitTestOf(view)).path.at(-1)).toBe(
+      picture,
+    )
+  })
 })
 
 describe('island: toLocal and toGlobal', () => {

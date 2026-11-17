@@ -40,6 +40,7 @@ function box(name: string, fields: Partial<Box> = {}): Box {
 const boxes: HitTest<readonly [number, number]> = {
   fromPointer: (x, y) => [x, y],
   toLocal: (node, [x, y]) => [x - node.x, y - node.y],
+  toMask: (node, [x, y]) => [x - node.mask!.node.x, y - node.mask!.node.y],
   contains: (node, [x, y]) => {
     const b = (node as Box).box
     return !!b && x >= b[0] && x < b[2] && y >= b[1] && y < b[3]

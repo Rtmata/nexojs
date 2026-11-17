@@ -12,6 +12,13 @@ export interface HitTest<Probe = any> {
   fromPointer(x: number, y: number): Probe
   /** A probe in the space `node` sits in, carried into `node`'s own space. */
   toLocal(node: Common, probe: Probe): Probe
+  /**
+   * A probe in `node`'s own space, carried into the own space of
+   * `node`'s mask's node, to test it as a mask: apart from `toLocal`
+   * because a mask may be drawn otherwise than in its own place (island's
+   * stencil masks skip `cacheAsTexture`), and the same node may be both.
+   */
+  toMask(node: Common, probe: Probe): Probe
   /** Whether the probe, in `node`'s own space, is on `node`'s own shape (not its children's). */
   contains(node: Common, probe: Probe): boolean
   /** The probe as a point in the space it is in: what `hitArea` and `getLocalPosition` read. */
@@ -128,7 +135,7 @@ function prunedByShape(node: Common, probe: unknown, test: HitTest): boolean {
     return true
   const mask = node.mask
   if (!mask) return false
-  const covered = covers(mask.node, test.toLocal(mask.node, probe), test)
+  const covered = covers(mask.node, test.toMask(node, probe), test)
   return covered === !!mask.inverse
 }
 

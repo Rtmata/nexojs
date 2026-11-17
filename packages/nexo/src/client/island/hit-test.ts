@@ -34,8 +34,6 @@ export interface Probe {
   readonly world: Matrix
   /** The nearest node with `cacheAsTexture` the probe is in (itself included), or null outside every cache: what it holds is drawn into its texture, so `hitTestOf` tests it there. */
   readonly cache: ProbeCache | null
-  /** The node whose own space it is in; null above the root. */
-  readonly node: Node | null
   /** Inside a stencil mask (one not `soft`), which draws what it holds as it is: a node's `cacheAsTexture` there isn't used, so it isn't here either. */
   readonly masking: boolean
 }
@@ -67,25 +65,12 @@ export const hitTest: HitTest<Probe> = {
     global: [x, y],
     world: IDENTITY,
     cache: null,
-    node: null,
     masking: false,
   }),
-  toLocal: (node, probe) => {
-    const own = local(node as Node)
-    const world = times(probe.world, own)
-    const around = probe.cache
-    const inside = around && { ...around, world: times(around.world, own) }
-    // line carries the probe into a mask's node from the node it masks
-    const mask = probe.node?.mask
-    const entering = mask?.node === node && !mask.soft
-    const masking = probe.masking || entering
-    const here = { global: probe.global, world, node: node as Node, masking }
-    if (!(node as Node).cacheAsTexture || masking)
-      return { ...here, cache: inside }
-    // a cache of its own: what is under it is drawn into its texture, placed where its quad shows
-    const placed = inside ? inside.world : world
-    const cache = { node: node as Node, placed, world: IDENTITY, outer: around }
-    return { ...here, cache }
+  toLocal: (node, probe) => into(node as Node, probe, probe.masking),
+  toMask: (node, probe) => {
+    const mask = (node as Node).mask!
+    return into(mask.node, probe, probe.masking || !mask.soft)
   },
   toPoint: (probe) => apply(inverse(probe.world), ...probe.global),
   contains: (node, probe) =>
@@ -93,6 +78,20 @@ export const hitTest: HitTest<Probe> = {
       grid: undefined,
       tolerance: DEFAULT_CURVE_TOLERANCE,
     }),
+}
+
+/** The probe carried into `node`'s own space, `masking` when it enters or is in a stencil mask. */
+function into(node: Node, probe: Probe, masking: boolean): Probe {
+  const own = local(node)
+  const world = times(probe.world, own)
+  const around = probe.cache
+  const inside = around && { ...around, world: times(around.world, own) }
+  const here = { global: probe.global, world, masking }
+  if (!node.cacheAsTexture || masking) return { ...here, cache: inside }
+  // a cache of its own: what is under it is drawn into its texture, placed where its quad shows
+  const placed = inside ? inside.world : world
+  const cache = { node, placed, world: IDENTITY, outer: around }
+  return { ...here, cache }
 }
 
 /**
