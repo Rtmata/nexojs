@@ -25,6 +25,7 @@ import {
   stroke,
   svg,
 } from './index'
+import { blur } from '../glass/index'
 import { add } from '../line/index'
 import type { ColorSource } from '../line/nodes'
 
@@ -457,6 +458,155 @@ const red = [1, 0, 0, 1] as const
       gradientStart: at(0, 18), // the gradient moved with its rect: red at its left, blue at its right
       gradientEnd: at(3, 18),
       reported,
+    }
+  },
+  /**
+   * The same scene drawn with every graphics batched, then kept on the
+   * GPU: sprites under and over the shapes, a gradient, a stroke, a
+   * turned, scaled, tinted and faded parent, a shape mask, an `add` blend
+   * a cached group and a blur filter, on 64 × 64 antialiased. The pixels that differ,
+   * and how many recordings each made.
+   */
+  keptAsBatched() {
+    const canvas = document.createElement('canvas')
+    Object.assign(canvas, { width: 64, height: 64 })
+    const gpu = cable.cable(canvas, { ...life, antialias: true })
+    let recordings = 0
+    const backend = {
+      ...cable,
+      recording: (...args: Parameters<typeof cable.recording>) => (
+        recordings++,
+        cable.recording(...args)
+      ),
+    }
+    const view = renderer(gpu, { ...life, backend })
+    const blue = texture(
+      gpu,
+      new ImageData(new Uint8ClampedArray([0, 0, 255, 255]), 1, 1),
+    )
+    const scene = (batchMode: 'batch' | 'no-batch') => {
+      const stage = group()
+      add(stage, sprite(blue, { x: 4, y: 4, width: 24, height: 24 }), life)
+      const turned = group({
+        x: 32,
+        y: 30,
+        rotation: 0.4,
+        scaleX: 1.3,
+        scaleY: 0.9,
+        alpha: 0.8,
+        tint: 0xffcc88,
+      })
+      const shapes = graphics({ batchMode })
+      circle(shapes, 0, 0, 14)
+      fill(
+        shapes,
+        radialGradient({
+          center: [0.5, 0.5],
+          innerRadius: 0,
+          outerCenter: [0.5, 0.5],
+          outerRadius: 0.5,
+          colorStops: [
+            { offset: 0, color: 'white' },
+            { offset: 1, color: 'teal' },
+          ],
+        }),
+      )
+      stroke(shapes, { width: 3, fill: 'orange' })
+      roundRect(shapes, -20, 8, 16, 10, 3)
+      fill(shapes, [1, 0, 0, 0.6])
+      add(turned, shapes, life)
+      add(stage, turned, life)
+      const hole = graphics({ batchMode })
+      circle(hole, 48, 48, 10)
+      fill(hole, 'white')
+      const masked = graphics({ batchMode, mask: { node: hole } })
+      rect(masked, 36, 36, 26, 26)
+      fill(masked, 'lime')
+      add(stage, masked, life)
+      const added = graphics({ batchMode, blendMode: 'add' })
+      ellipse(added, 14, 50, 12, 6)
+      fill(added, [0.4, 0.1, 0.6, 1])
+      add(stage, added, life)
+      const cached = group({ cacheAsTexture: {} })
+      const inCache = graphics({ batchMode, x: 50, y: 6 })
+      poly(inCache, [0, 0, 10, 2, 6, 12])
+      fill(inCache, 'yellow')
+      add(cached, inCache, life)
+      add(stage, cached, life)
+      const blurred = graphics({ batchMode, filters: [blur({ strength: 2 })] })
+      rect(blurred, 4, 36, 10, 6)
+      fill(blurred, 'magenta')
+      add(stage, blurred, life)
+      add(stage, sprite(blue, { x: 20, y: 26, width: 8, height: 8 }), life) // over the shapes
+      clear(gpu, [0, 0, 0, 1])
+      draw(view, stage)
+      return [...cable.readPixels(gpu)]
+    }
+    const batched = scene('batch')
+    const batchedRecordings = recordings
+    const kept = scene('no-batch')
+    return {
+      differ: batched.filter((byte, i) => byte !== kept[i]).length,
+      painted: new Set(batched.join().match(/\d+,\d+,\d+,\d+/g)).size,
+      batchedRecordings,
+      keptRecordings: recordings,
+    }
+  },
+  /**
+   * Which graphics each batchMode keeps on the GPU, counted by the
+   * recordings made: `auto` a large circle and not a small one, `batch`
+   * neither, `no-batch` both. Then one kept circle: drawn again, at
+   * another size, back at the first, and changed.
+   */
+  keptByMode() {
+    const { gpu } = start(40)
+    let recordings = 0
+    const backend = {
+      ...cable,
+      recording: (...args: Parameters<typeof cable.recording>) => (
+        recordings++,
+        cable.recording(...args)
+      ),
+    }
+    const view = renderer(gpu, { ...life, backend })
+    const made = (batchMode: 'auto' | 'batch' | 'no-batch') => {
+      const before = recordings
+      for (const large of [false, true]) {
+        const g = graphics({ batchMode, curveTolerance: large ? 0.01 : 2 })
+        circle(g, 20, 20, 18)
+        fill(g, red)
+        draw(view, g)
+      }
+      return recordings - before
+    }
+    const modes = {
+      auto: made('auto'),
+      batch: made('batch'),
+      noBatch: made('no-batch'),
+    }
+    const g = graphics({ batchMode: 'no-batch' })
+    rect(g, 0, 0, 10, 10)
+    fill(g, red)
+    const counted = (scale: number) => {
+      g.scaleX = g.scaleY = scale
+      clear(gpu, [0, 0, 0, 1])
+      draw(view, g)
+      return recordings
+    }
+    const first = counted(1)
+    const again = counted(1) - first
+    const larger = counted(3) - first
+    const back = counted(1) - first
+    rect(g, 20, 20, 10, 10)
+    fill(g, 0x0000ff)
+    const changed = counted(1) - first
+    return {
+      modes,
+      again,
+      larger,
+      back,
+      changed,
+      newShape: pixel(gpu.gl, 25, 25, 40),
     }
   },
   /** For the eye: shapes, a donut, the three joins and caps, curves; antialias on. */

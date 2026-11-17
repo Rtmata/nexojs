@@ -18,10 +18,10 @@ import { drawBitmapText, drawText } from './text-draw'
 import { drawParticles } from './particles-draw'
 import { local, moved, scaleOf, times, type Matrix } from './matrix'
 import type { Graphics } from './graphics'
-import { gradientPicture } from './fills'
+import { gradientPicture, type Paint } from './fills'
 import { straight } from '../color/css'
 import type { BlendMode, Mask, Node } from './nodes'
-import { checkedCurveTolerance, meshesOf } from './vector/mesh'
+import { checkedCurveTolerance, meshesOf, type Mesh } from './vector/mesh'
 import { cornersOf, piecesOf, type Leaf } from './shapes'
 import { flat } from './strip'
 import { premultipliedTint, tintOf, WHITE, type Tint } from './tint'
@@ -307,7 +307,12 @@ function drawLeaf(view: Drawing, node: Leaf, world: Matrix, tint: Tint): void {
   }
 }
 
-/** Each fill and stroke as triangles in its colour times the tint, over its paint's picture if it has one, moved to the surface. */
+/**
+ * Each fill and stroke as triangles in its colour times the tint, over
+ * its paint's picture if it has one. Batched, they are moved to the
+ * surface here, every draw; kept (`batchMode`), they were recorded once
+ * on the GPU, and are drawn from there under the node's matrix and tint.
+ */
 function drawGraphics(
   view: Drawing,
   node: Graphics,
@@ -317,43 +322,119 @@ function drawGraphics(
   if (tint[3] <= 0) return
   const meshes = meshesOf(node, scaleOf(world), view.curveTolerance)
   const shade = premultipliedTint(tint)
+  // a measure, or prepare, only needs the triangles where they land: those are batched
+  if (!view.measuring && keptOnGpu(node, meshes)) {
+    const recorded = recordingOf(view, node, meshes)
+    drawActive(view) // what is batched before draws first
+    view.active = null
+    const { blend, stencil } = view.wanted
+    view.backend.replay(view.gpu, recorded, {
+      ...{ target: view.target, blend, stencil, pixelGrid: view.grid },
+      matrix: world,
+      tint: shade,
+    })
+    return
+  }
   for (const { positions, color, paint, uvs } of meshes) {
     const colour = color.map((c, i) => c * shade[i]!) as unknown as Tint // both premultiplied: their product is too
-    let picture: unknown = null
-    if (paint?.kind === 'linearGradient' || paint?.kind === 'radialGradient') {
-      // painted once per renderer for each set of values: frozen, a gradient can't go stale, and equal ones share it; freed with the renderer
-      let key = view.made.get(paint) as string | undefined
-      if (key === undefined) {
-        // each colour as its numbers: 'red' and '#f00' are one gradient
-        const colorStops = paint.colorStops.map(({ offset, color }) => ({
-          offset,
-          color: straight(color, 'island'),
-        }))
-        key = JSON.stringify({ ...paint, colorStops })
-        view.made.set(paint, key)
-      }
-      picture = view.gradients.get(key)
-      if (!picture) {
-        const wrap = paint.kind === 'linearGradient' ? paint.wrapMode : 'clamp'
-        const options = {
-          scaleMode: 'linear',
-          wrap,
-          signal: view.signal,
-        } as const
-        picture = view.backend.texture(
-          view.gpu,
-          gradientPicture(paint),
-          options,
-        )
-        view.gradients.set(key, picture)
-      }
-    } else if (paint) picture = paint.texture
-    view.backend.addTriangles(batchFor(view, 'plain'), picture, {
+    view.backend.addTriangles(batchFor(view, 'plain'), pictureOf(view, paint), {
       positions: moved(positions, world),
       ...(uvs && { uvs }),
       tint: colour,
     })
   }
+}
+
+/**
+ * Points from which `auto` keeps a graphics node on the GPU: below,
+ * moving its points into the batch costs less than a draw call of its
+ * own. Measured: 500 shapes of n points turning, batched or kept, cost
+ * the same at about 210 points (2.2 ms a frame, NVIDIA RTX 2050);
+ * Pixi's is 200.
+ */
+const KEPT_POINTS = 210
+
+function keptOnGpu(node: Graphics, meshes: readonly Mesh[]): boolean {
+  if (node.batchMode !== 'auto') return node.batchMode === 'no-batch'
+  let points = 0
+  for (const { positions } of meshes) points += positions.length / 2
+  return points >= KEPT_POINTS
+}
+
+/** A node's recordings in one renderer: for which version and restore of the context, by the triangles they hold, and their life. */
+interface Kept {
+  readonly version: number
+  readonly restores: number
+  readonly byMeshes: Map<readonly Mesh[], unknown>
+  readonly life: AbortController
+}
+
+/**
+ * The node's triangles for this size and curve tolerance (`meshes`, made
+ * once for each by `meshesOf`), recorded on the GPU: made on their first
+ * draw, kept while the node is unchanged and the context isn't lost.
+ * Every size drawn is kept; a change frees them all.
+ */
+function recordingOf(
+  view: Drawing,
+  node: Graphics,
+  meshes: readonly Mesh[],
+): unknown {
+  const { backend, gpu } = view
+  const restores = backend.contextRestoresOf(gpu)
+  let kept = view.made.get(node) as Kept | undefined
+  if (kept?.version !== node.version || kept.restores !== restores) {
+    // another shape, or a context that came back without them: start over, the old ones freed
+    kept?.life.abort()
+    const life = new AbortController()
+    kept = { version: node.version, restores, byMeshes: new Map(), life }
+    view.made.set(node, kept)
+  }
+  let recorded = kept.byMeshes.get(meshes)
+  if (recorded === undefined) {
+    // each mesh in its own colour; the node's tint and place are given at each replay
+    const signal = AbortSignal.any([view.signal, kept.life.signal])
+    recorded = backend.recording(gpu, { signal })
+    for (const { positions, color, paint, uvs } of meshes)
+      backend.addTriangles(recorded, pictureOf(view, paint), {
+        positions,
+        ...(uvs && { uvs }),
+        tint: color,
+      })
+    backend.seal(recorded)
+    kept.byMeshes.set(meshes, recorded)
+  }
+  return recorded
+}
+
+/**
+ * What a fill reads besides its colour: a gradient's picture, painted
+ * once per renderer for each set of values (frozen, a gradient can't go
+ * stale, and equal ones share it; freed with the renderer), or a
+ * pattern's or texture fill's texture; `null` for a colour alone.
+ */
+function pictureOf(view: Drawing, paint: Paint | null): unknown {
+  if (!paint) return null
+  if (paint.kind !== 'linearGradient' && paint.kind !== 'radialGradient')
+    return paint.texture
+  let key = view.made.get(paint) as string | undefined
+  if (key === undefined) {
+    // each colour as its numbers: 'red' and '#f00' are one gradient
+    const colorStops = paint.colorStops.map(({ offset, color }) => ({
+      offset,
+      color: straight(color, 'island'),
+    }))
+    key = JSON.stringify({ ...paint, colorStops })
+    view.made.set(paint, key)
+  }
+  let picture = view.gradients.get(key)
+  if (!picture) {
+    const wrap = paint.kind === 'linearGradient' ? paint.wrapMode : 'clamp'
+    const options = { scaleMode: 'linear', wrap, signal: view.signal } as const
+    picture = view.backend.texture(view.gpu, gradientPicture(paint), options)
+    view.gradients.set(key, picture)
+  }
+  return picture
 }
 
 /** Textured triangles (a mesh, a bendable, a path strip), moved to the surface. */

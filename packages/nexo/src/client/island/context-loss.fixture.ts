@@ -82,7 +82,7 @@ const fired = (canvas: HTMLCanvasElement, type: string) =>
     draw(view, white)
     return [...readPixels(gpu, { rect: { x: 32, y: 32, width: 1, height: 1 } })]
   },
-  /** Sprites, text, a filter, a cached group, a gradient and particles, before and after; a generated texture after. */
+  /** Sprites, text, a filter, a cached group, a gradient, a graphics kept on the GPU and particles, before and after; a generated texture after. */
   async scene() {
     const calls = { lost: 0, restored: 0 }
     const canvas = Object.assign(document.createElement('canvas'), {
@@ -130,6 +130,10 @@ const fired = (canvas: HTMLCanvasElement, type: string) =>
         }),
       )
       add(stage, shade, life)
+      const kept = graphics({ x: 46, y: 46, batchMode: 'no-batch' }) // on the GPU, recorded again once the context is back
+      rect(kept, 0, 0, 12, 12)
+      fill(kept, 'orange')
+      add(stage, kept, life)
       const sparks = particles(red, { capacity: 2, y: 48 })
       addParticle(sparks, { x: 0, y: 0, scaleX: 8, scaleY: 8 })
       addParticle(sparks, { x: 12, y: 4, scaleX: 8, scaleY: 8 })

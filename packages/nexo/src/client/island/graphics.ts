@@ -48,6 +48,18 @@ export interface Graphics extends Common {
    * renderer's `curveTolerance`. A change makes its triangles again.
    */
   curveTolerance: number | null
+  /**
+   * How its triangles reach the GPU, with Pixi's names: `batch`, moved
+   * into the shared batch on every draw, with the sprites and shapes
+   * around it (one draw call for many small shapes); `no-batch`, copied
+   * to the GPU once for each size it is drawn at and drawn from there
+   * under its matrix and tint (a draw call of its own, but no copying
+   * per frame); `auto`, the default, keeps it on the GPU when it has
+   * 210 points or more (its triangles' corners, every fill and stroke
+   * counted), where moving them each frame costs more than a draw call
+   * of its own.
+   */
+  batchMode: 'auto' | 'batch' | 'no-batch'
 }
 
 /**
@@ -58,11 +70,12 @@ export interface Graphics extends Common {
  *   fill(g, 0x457b9d)
  */
 export function graphics(
-  fields: Partial<Common & Pick<Graphics, 'curveTolerance'>> = {},
+  fields: Partial<Common & Pick<Graphics, 'curveTolerance' | 'batchMode'>> = {},
 ): Graphics {
   return {
     ...COMMON(),
     curveTolerance: null,
+    batchMode: 'auto',
     ...fields,
     kind: 'graphics',
     path: [],

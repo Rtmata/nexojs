@@ -176,6 +176,27 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
+    test('graphics kept on the GPU draw the same pixels as batched: tint, alpha, a turned parent, a gradient, a mask, a blend, a cache, a filter, and sprites before and after', async () => {
+      const got = await play(page, 'keptAsBatched')
+      expect(got.painted).toBeGreaterThan(20)
+      expect(got).toMatchObject({
+        differ: 0,
+        batchedRecordings: 0,
+        keptRecordings: 6, // the turned shapes, the mask's shape, the masked one, the blended, cached and blurred ones
+      })
+    })
+
+    test('batchMode: auto keeps a large shape on the GPU and not a small one; batch and no-batch decide alone; a kept shape is recorded once per size, and again when it changes', async () => {
+      expect(await play(page, 'keptByMode')).toEqual({
+        modes: { auto: 1, batch: 0, noBatch: 2 },
+        again: 0,
+        larger: 1,
+        back: 1,
+        changed: 2,
+        newShape: [0, 0, 255, 255],
+      })
+    })
+
     test('the graphics picture draws', async () => {
       expect(await play(page, 'picture')).toBe(true)
       const picture = process.env.GRAPHICS_PICTURE // a path, to look at the picture

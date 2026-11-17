@@ -39,6 +39,17 @@ export interface QuadBackend<
    * framebuffer); `blend`: how it mixes; `stencil`: its part in a mask.
    */
   flush(batch: Batch, options?: Flush): void
+  /**
+   * Room to record triangles once and keep them on the GPU: filled with
+   * `addTriangles` as a batch is, then `seal`ed, then drawn with `replay`
+   * as often as asked. Freed with `signal`; after the GPU's context
+   * comes back (`contextRestoresOf` counts it) it is recorded again.
+   */
+  recording(gpu: Gpu, options: { signal?: AbortSignal }): any
+  /** Copies a recording to the GPU, once. */
+  seal(recording: any): void
+  /** Draws a sealed recording as a flush would, its points moved by `matrix` and its tints multiplied by `tint` (premultiplied). */
+  replay(gpu: Gpu, recording: any, options?: Replay): void
   /** A texture from pixels the browser drew (text, a font atlas, a gradient); `wrap`: how it is read past its edges. */
   texture(
     gpu: Gpu,
@@ -188,6 +199,13 @@ export interface Flush {
   readonly stencil?: StencilStep
   /** A grid every vertex snaps to, in target pixels (y down): for `roundPixels` and pixel snapping. */
   readonly pixelGrid?: PixelGrid
+}
+
+/** How a recording is drawn: as a flush, under the node's matrix to target pixels and its tint. */
+export interface Replay extends Flush {
+  /** `[a, b, c, d, tx, ty]`, as island's matrices. */
+  readonly matrix?: readonly [number, number, number, number, number, number]
+  readonly tint?: readonly [number, number, number, number]
 }
 
 /** A grid's cell side and one of its corners, in target pixels. */

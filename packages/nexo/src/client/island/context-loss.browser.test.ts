@@ -23,7 +23,7 @@ for (const [name, launch, skip] of glEngines) {
       await browser?.close()
     })
 
-    test('a scene of sprites, text, a filter, a cached group, a gradient and particles draws the same after the context comes back; nothing throws or logs while it is gone', async () => {
+    test('a scene of sprites, text, a filter, a cached group, a gradient, a graphics kept on the GPU and particles draws the same after the context comes back; nothing throws or logs while it is gone', async () => {
       const logged: string[] = []
       page.on('console', (message) => logged.push(message.text()))
       const read = await page.evaluate(() =>
