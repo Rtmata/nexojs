@@ -205,6 +205,26 @@ test('a curve gets more segments the bigger it shows on screen', () => {
   expect(big).toBeGreaterThan(small)
 })
 
+test('a curve strays from its shape on screen by no more than the tolerance, at any scale', () => {
+  const g = graphics()
+  circle(g, 0, 0, 100)
+  fill(g, red)
+  // the widest step between the rim's points: the chord there strays most, by r (1 - cos(step / 2))
+  const strayOnScreen = (scale: number) => {
+    const { positions } = meshesOf(g, scale, DEFAULT_CURVE_TOLERANCE)[0]!
+    const angles = [] as number[]
+    for (let i = 0; i < positions.length; i += 2)
+      angles.push(Math.atan2(positions[i + 1]!, positions[i]!))
+    const around = [...new Set(angles)].sort((a, b) => a - b)
+    const steps = around.map(
+      (a, i) => (around[i + 1] ?? around[0]! + 2 * Math.PI) - a,
+    )
+    return scale * 100 * (1 - Math.cos(Math.max(...steps) / 2))
+  }
+  for (const scale of [0.7, 1, 1.4, 2.7, 5.5])
+    expect(strayOnScreen(scale)).toBeLessThanOrEqual(DEFAULT_CURVE_TOLERANCE)
+})
+
 test('flatten: a lineTo with no point before starts there; close ends the run', () => {
   const [contour] = flatten(
     [{ op: 'line', x: 5, y: 5 }, { op: 'line', x: 10, y: 5 }, { op: 'close' }],

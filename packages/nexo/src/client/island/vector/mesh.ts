@@ -47,7 +47,8 @@ export function meshesOf(
   tolerance: number,
 ): Mesh[] {
   const onScreen = checkedCurveTolerance(g.curveTolerance ?? tolerance)
-  const bucket = 2 ** Math.round(Math.log2(Math.max(scale, 1e-6)))
+  // the next doubling up, never down: a node shown between two strays at most the tolerance, not √2 times it
+  const bucket = 2 ** Math.ceil(Math.log2(Math.max(scale, 1e-6)))
   const own = onScreen / bucket // the same in the node's own pixels: equal ones make equal triangles
   let known = made.get(g)
   if (known?.version !== g.version) {
