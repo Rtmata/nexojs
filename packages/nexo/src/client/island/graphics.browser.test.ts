@@ -102,19 +102,27 @@ for (const [name, launch, skip] of glEngines) {
         expect(left[0]).toBeGreaterThan(left[2]! + 100)
       for (const right of [got.strokeRight, got.fillRight])
         expect(right[2]).toBeGreaterThan(right[0]! + 100)
-      // corner to corner of 20 × 10, both bars: the stripes stay square to the line in the box's 0 to 1, so (20, 10) is its end
-      const { start, end } = got.paints[0]
-      expect([...start, ...end].map((n: number) => +n.toFixed(9))).toEqual([
-        0, 0, 8, 16,
+      // corner to corner of 20 × 10, both bars: the box's 0 to 1 laid over it, so the stripes stay square to the line in the box's 0 to 1
+      expect(got.paints[0]).toMatchObject({
+        start: [0, 0],
+        end: [1, 1],
+        matrix: [20, 0, 0, 10, 0, 0],
+        textureSpace: 'global',
+      })
+      // a circle's box is square; an oval's is not, and its circles are ellipses over it (within the hundredth of a pixel its curves are cut to)
+      expect(got.paints[2]).toMatchObject({
+        center: [0.5, 0.5],
+        outerRadius: 0.5,
+        textureSpace: 'global',
+      })
+      const [circle, oval] = [got.paints[2].matrix, got.paints[3].matrix]
+      expect(circle.map((n: number) => +n.toFixed(1))).toEqual([
+        10, 0, 0, 10, 0, 0,
       ])
-      const glow = got.paints[2]
-      expect(glow.textureSpace).toBe('global')
-      for (const n of [...glow.center, glow.outerRadius])
-        expect(n).toBeCloseTo(5, 2)
-      expect(got.paints[3]).toMatchObject({ textureSpace: 'local' })
-      expect(got.reported).toEqual([
-        "island: svg: a <ellipse>'s radial gradient spans its box, which isn't square, on a stroke: it spans each shape's own box grown by the stroke's width",
+      expect(oval.map((n: number) => +n.toFixed(1))).toEqual([
+        20, 0, 0, 10, 0, 0,
       ])
+      expect(got.reported).toEqual([])
     })
 
     test("svg paints a linear gradient whose line has no length with its last stop's colour, as SVG says", async () => {
@@ -125,6 +133,12 @@ for (const [name, launch, skip] of glEngines) {
       ])
       expect(Math.abs(got.box[2] - 128)).toBeLessThanOrEqual(1) // half a blue over black, rounded either way
       expect(got.file).toEqual([0, 255, 0, 255])
+    })
+
+    test("svg places gradients as the browser does: over a box that isn't square, through a gradientTransform, in the file's units stretched", async () => {
+      const { most, reported } = await play(page, 'svgGradientsAsBrowser')
+      expect(most).toBeLessThanOrEqual(2) // every channel of every pixel: rounding apart, as measured (1)
+      expect(reported).toEqual([])
     })
 
     test('svg paints nothing with a gradient that has no stops, as SVG says', async () => {
@@ -163,7 +177,7 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
-    test('svg applies transforms down the tree and with the viewBox; one that is no transform list is reported and left out, as a browser does', async () => {
+    test('svg applies transforms down the tree, with the viewBox and to gradients; one that is no transform list is reported and left out, as a browser does', async () => {
       const got = await play(page, 'svgTransforms')
       expect(got.gradientStart[0]).toBeGreaterThan(200)
       expect(got.gradientEnd[2]).toBeGreaterThan(200)
@@ -178,8 +192,6 @@ for (const [name, launch, skip] of glEngines) {
         gradientStart: expect.any(Array),
         gradientEnd: expect.any(Array),
         reported: [
-          "island: svg: the radial gradient #glow in the file's units, stretched unevenly or slanted, isn't read; it is skipped",
-          "island: svg: the gradient #box spans its shape's box, and the shape is turned, slanted or flipped: it spans the box of the shape as drawn",
           `island: svg: <rect>'s transform "rotate(45deg)" isn't a transform list; it is drawn without it, as a browser does`,
         ],
       })

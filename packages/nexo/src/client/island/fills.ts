@@ -9,10 +9,9 @@ export interface ColorStop {
 }
 
 /**
- * Where a gradient's points, or a texture fill's matrix, are: `local`, 0
- * to 1 over the box of each shape it fills on its own (`[0, 0]` its top
- * left, `[1, 1]` its bottom right); `global`, in the graphics node's own
- * pixels.
+ * Where a paint's `matrix` places it: `local`, 0 to 1 over the box of
+ * each shape it fills on its own (`[0, 0]` its top left, `[1, 1]` its
+ * bottom right); `global`, in the graphics node's own pixels.
  */
 export type TextureSpace = 'local' | 'global'
 
@@ -23,6 +22,8 @@ export interface LinearGradient {
   readonly end: readonly [number, number]
   readonly colorStops: readonly ColorStop[]
   readonly textureSpace: TextureSpace
+  /** Places the gradient's space (where `start` and `end` are) in `textureSpace`, as a pattern's matrix. */
+  readonly matrix: Matrix
   /** Past its start and end: `clamp` keeps the end colours, `repeat` starts again, `mirror` goes back. */
   readonly wrapMode: 'clamp' | 'repeat' | 'mirror'
 }
@@ -36,6 +37,8 @@ export interface RadialGradient {
   readonly outerRadius: number
   readonly colorStops: readonly ColorStop[]
   readonly textureSpace: TextureSpace
+  /** Places the gradient's space (where its circles are) in `textureSpace`: an uneven scale makes them ellipses. */
+  readonly matrix: Matrix
 }
 
 /**
@@ -97,9 +100,15 @@ export type Paint =
 
 /**
  * A gradient along the line from `start` to `end`, for `fill` and
- * `stroke`. Frozen: changing it throws, so a renderer can keep the
- * picture it paints of it. Make it once and reuse it: each new one is a
- * picture a renderer keeps until it ends.
+ * `stroke`. Its points are in its own space, which `matrix`
+ * (`[a, b, c, d, tx, ty]`, no change by default) places in
+ * `textureSpace` as a pattern's matrix does: a point (x, y) of it lands
+ * at (a·x + c·y + tx, b·x + d·y + ty), in the shape's box's 0 to 1
+ * (`local`, the default) or in the node's pixels (`global`). The
+ * stripes stay square to the line in its own space: a stretch or a
+ * slant leans them with it. Frozen: changing it throws, so a renderer
+ * can keep the picture it paints of it. Make it once and reuse it: each
+ * new one is a picture a renderer keeps until it ends.
  *
  *   const sky = linearGradient({ start: [0, 0], end: [0, 1], colorStops: [{ offset: 0, color: 'navy' }, { offset: 1, color: 'orange' }] })
  *   rect(g, 0, 0, 800, 300); fill(g, sky)
@@ -109,19 +118,22 @@ export function linearGradient(options: {
   readonly end: readonly [number, number]
   readonly colorStops: readonly ColorStop[]
   readonly textureSpace?: TextureSpace
+  readonly matrix?: Matrix
   readonly wrapMode?: 'clamp' | 'repeat' | 'mirror'
 }): LinearGradient {
-  const { start, end } = options
+  const { start, end, matrix = IDENTITY } = options
   if (start[0] === end[0] && start[1] === end[1])
     throw new Error(
       `island: linearGradient: start and end are both [${start}]; a gradient needs a line to run along`,
     )
+  checkPlacing(matrix, 'linearGradient')
   return Object.freeze({
     kind: 'linearGradient',
     start: Object.freeze([start[0], start[1]] as const),
     end: Object.freeze([end[0], end[1]] as const),
     colorStops: frozenStops(options.colorStops, 'linearGradient'),
     textureSpace: options.textureSpace ?? 'local',
+    matrix: Object.freeze([...matrix] as const),
     wrapMode: options.wrapMode ?? 'clamp',
   })
 }
@@ -129,7 +141,9 @@ export function linearGradient(options: {
 /**
  * A gradient from the circle at `center` out to the one at
  * `outerCenter`, for `fill` and `stroke`; the inner circle lies inside
- * the outer one. Frozen, as `linearGradient`'s.
+ * the outer one. Its circles are in its own space, placed by `matrix`
+ * as `linearGradient`'s: over a local box that isn't square, or under
+ * an uneven scale, they are ellipses. Frozen, as `linearGradient`'s.
  *
  *   const glow = radialGradient({ center: [0.5, 0.5], innerRadius: 0, outerCenter: [0.5, 0.5], outerRadius: 0.5, colorStops })
  */
@@ -140,8 +154,10 @@ export function radialGradient(options: {
   readonly outerRadius: number
   readonly colorStops: readonly ColorStop[]
   readonly textureSpace?: TextureSpace
+  readonly matrix?: Matrix
 }): RadialGradient {
   const { center, innerRadius, outerCenter, outerRadius } = options
+  const { matrix = IDENTITY } = options
   const apart = Math.hypot(
     center[0] - outerCenter[0],
     center[1] - outerCenter[1],
@@ -154,6 +170,7 @@ export function radialGradient(options: {
     throw new Error(
       'island: radialGradient: the inner circle must lie inside the outer one, whose radius is above 0',
     )
+  checkPlacing(matrix, 'radialGradient')
   return Object.freeze({
     kind: 'radialGradient',
     center: Object.freeze([center[0], center[1]] as const),
@@ -162,6 +179,7 @@ export function radialGradient(options: {
     outerRadius,
     colorStops: frozenStops(options.colorStops, 'radialGradient'),
     textureSpace: options.textureSpace ?? 'local',
+    matrix: Object.freeze([...matrix] as const),
   })
 }
 
@@ -210,15 +228,15 @@ export function pattern(
 }
 
 /**
- * Throws unless a pattern's or texture fill's `matrix` can be undone:
- * each point of the shape finds its place in the texture through its
- * inverse, which a flat matrix, or one not all numbers, hasn't.
+ * Throws unless a paint's `matrix` can be undone: each point of the
+ * shape finds its place in the gradient or texture through its inverse,
+ * which a flat matrix, or one not all numbers, hasn't.
  */
 export function checkPlacing(matrix: Matrix, use: string): void {
   const [a, b, c, d] = matrix
   if (matrix.every(Number.isFinite) && a * d - b * c !== 0) return
   throw new Error(
-    `island: ${use}: its matrix [${matrix}] squashes the texture flat or holds no number, so no point finds its place in it; give it one with area (a, b, c, d where a × d ≠ b × c)`,
+    `island: ${use}: its matrix [${matrix}] squashes it flat or holds no number, so no point finds its place in it; give it one with area (a, b, c, d where a × d ≠ b × c)`,
   )
 }
 
@@ -278,10 +296,10 @@ export function gradientPicture(
 
 /**
  * Where each point of a shape's triangles (`[x0, y0, …]` in the node's
- * pixels) reads its paint's picture, 0 to 1. A linear gradient's picture
- * is one row along it; a radial one's covers its outer circle's square; a
- * pattern or texture is placed by its matrix. A `local` paint spans `box`
- * (`[left, top, width, height]`), the shape's.
+ * pixels) reads its paint's picture, 0 to 1. Each paint is placed by its
+ * matrix; then a linear gradient's picture is one row along it, a radial
+ * one's covers its outer circle's square, and a texture is its own. A
+ * `local` paint spans `box` (`[left, top, width, height]`), the shape's.
  */
 export function uvsOf(
   positions: readonly number[],
@@ -294,20 +312,21 @@ export function uvsOf(
   const [left, top] = local ? box : [0, 0]
   const width = local ? box[2] || 1 : 1 // a flat shape has no area to paint
   const height = local ? box[3] || 1 : 1
-  // a texture's matrix places it in that space: going back finds where in the texture
-  const textured = paint.kind === 'pattern' || paint.kind === 'texture'
-  const back = textured ? inverse(paint.matrix) : IDENTITY
+  // the paint's matrix places it in that space: going back finds where in the gradient or the texture
+  const back = inverse(paint.matrix)
   for (let i = 0; i < positions.length; i += 2) {
-    const x = (positions[i]! - left) / width
-    const y = (positions[i + 1]! - top) / height
-    if (textured) {
+    const [x, y] = apply(
+      back,
+      (positions[i]! - left) / width,
+      (positions[i + 1]! - top) / height,
+    )
+    if (paint.kind === 'pattern' || paint.kind === 'texture') {
       // a local texture's space is already 0 to 1 over it; a global one's is its pixels
-      const [u, v] = apply(back, x, y)
       const [across, down] = local
         ? [1, 1]
         : [paint.texture.width, paint.texture.height]
-      uvs[i] = u / across
-      uvs[i + 1] = v / down
+      uvs[i] = x / across
+      uvs[i + 1] = y / down
     } else if (paint.kind === 'linearGradient') {
       // how far along the line from start to end, as 0 to 1; one row, read in its middle
       const [sx, sy] = paint.start

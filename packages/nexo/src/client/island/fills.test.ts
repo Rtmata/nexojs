@@ -92,7 +92,7 @@ test('a pattern or texture fill whose matrix squashes it flat, or holds no numbe
   }
   const flat = [1, 2, 2, 4, 0, 0] as const // both axes along one line
   expect(() => pattern(tile, { repetition: 'repeat', matrix: flat })).toThrow(
-    'island: pattern: its matrix [1,2,2,4,0,0] squashes the texture flat or holds no number, so no point finds its place in it; give it one with area (a, b, c, d where a × d ≠ b × c)',
+    'island: pattern: its matrix [1,2,2,4,0,0] squashes it flat or holds no number, so no point finds its place in it; give it one with area (a, b, c, d where a × d ≠ b × c)',
   )
   const g = graphics()
   rect(g, 0, 0, 10, 10)
@@ -146,6 +146,62 @@ test("a radial gradient's picture covers its outer circle's square", () => {
     around,
   )
   expect(uvs.slice(0, 6)).toEqual([-0.5, -0.5, 1.5, -0.5, 1.5, 1.5])
+})
+
+test("a gradient's matrix places its space in its textureSpace, as a pattern's: its points and circles go through it", () => {
+  // the box's 0 to 1 laid over the 20 × 10 box in node pixels: as the same gradient in local space
+  const overBox = [20, 0, 0, 10, 10, 30] as const
+  const across = { start: [0, 0], end: [1, 0], colorStops: stops } as const
+  const placed = linearGradient({
+    ...across,
+    textureSpace: 'global',
+    matrix: overBox,
+  })
+  expect(uvsOf(box, placed, around)).toEqual(
+    uvsOf(box, linearGradient(across), around),
+  )
+  // the stripes lean with a slant: a point straight below the start, slanted back, is still at 0
+  const slanted = linearGradient({ ...across, matrix: [1, 0, 1, 1, 0, 0] })
+  expect(uvsOf([0.5, 0.5], slanted, [0, 0, 1, 1])).toEqual([0, 0.5])
+  // a circle stretched twice as wide is an ellipse: 2 across and 1 down from its centre are both on its edge
+  const oval = radialGradient({
+    center: [0, 0],
+    innerRadius: 0,
+    outerCenter: [0, 0],
+    outerRadius: 1,
+    colorStops: stops,
+    textureSpace: 'global',
+    matrix: [2, 0, 0, 1, 5, 5],
+  })
+  expect(uvsOf([7, 5, 5, 6], oval, [0, 0, 1, 1])).toEqual([1, 0.5, 0.5, 1])
+})
+
+test("a gradient's matrix is copied and frozen, none by default; one that squashes it flat throws", () => {
+  const matrix: [number, number, number, number, number, number] = [
+    2, 0, 0, 1, 0, 0,
+  ]
+  const across = { start: [0, 0], end: [1, 0], colorStops: stops } as const
+  const placed = linearGradient({ ...across, matrix })
+  matrix[0] = 5
+  expect(placed.matrix).toEqual([2, 0, 0, 1, 0, 0])
+  expect(() => ((placed.matrix as any)[0] = 1)).toThrow(TypeError)
+  expect(linearGradient(across).matrix).toEqual([1, 0, 0, 1, 0, 0])
+  const circle = {
+    center: [0.5, 0.5],
+    innerRadius: 0,
+    outerCenter: [0.5, 0.5],
+    outerRadius: 0.5,
+    colorStops: stops,
+  } as const
+  expect(radialGradient(circle).matrix).toEqual([1, 0, 0, 1, 0, 0])
+  expect(() =>
+    linearGradient({ ...across, matrix: [1, 2, 2, 4, 0, 0] }),
+  ).toThrow(
+    'island: linearGradient: its matrix [1,2,2,4,0,0] squashes it flat or holds no number',
+  )
+  expect(() =>
+    radialGradient({ ...circle, matrix: [1, 0, 0, Infinity, 0, 0] }),
+  ).toThrow('island: radialGradient: its matrix [1,0,0,Infinity,0,0] squashes')
 })
 
 test('a pattern is one texture pixel per node pixel; a texture fill is placed by its matrix', () => {

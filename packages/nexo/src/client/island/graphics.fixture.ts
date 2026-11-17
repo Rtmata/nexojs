@@ -322,6 +322,60 @@ const red = [1, 0, 0, 1] as const
       file: at(10, 15),
     }
   },
+  /**
+   * Gradients SVG places with a matrix, drawn by svg and by the browser
+   * from the same file on 60 × 60: a radial one over a box three times as
+   * wide as high (an ellipse), a linear one turned by its
+   * gradientTransform, and a radial one in the file's units stretched by
+   * its own. How far apart the two pictures are, channel by channel.
+   */
+  async svgGradientsAsBrowser() {
+    const file = `<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60">
+      <defs>
+        <radialGradient id="oval">
+          <stop offset="0" stop-color="red"/>
+          <stop offset="1" stop-color="blue"/>
+        </radialGradient>
+        <linearGradient id="turned" gradientTransform="rotate(45 0.5 0.5)">
+          <stop offset="0" stop-color="yellow"/>
+          <stop offset="1" stop-color="teal"/>
+        </linearGradient>
+        <radialGradient id="wide" gradientUnits="userSpaceOnUse" cx="30" cy="50" r="8" gradientTransform="translate(30 50) scale(3 1) translate(-30 -50)">
+          <stop offset="0" stop-color="white"/>
+          <stop offset="1" stop-color="purple"/>
+        </radialGradient>
+      </defs>
+      <rect width="60" height="20" fill="url(#oval)"/>
+      <rect y="20" width="60" height="20" fill="url(#turned)"/>
+      <rect y="40" width="60" height="20" fill="url(#wide)"/>
+    </svg>`
+    const { gpu, view } = start(60)
+    const reported: string[] = []
+    const original = window.reportError
+    window.reportError = (error) => reported.push((error as Error).message)
+    const g = graphics()
+    svg(g, file)
+    window.reportError = original
+    draw(view, g)
+    const drawn = cable.readPixels(gpu)
+    // the browser's own picture of the file, over the same black
+    const image = new Image()
+    image.src = URL.createObjectURL(new Blob([file], { type: 'image/svg+xml' }))
+    await image.decode()
+    const canvas = document.createElement('canvas')
+    Object.assign(canvas, { width: 60, height: 60 })
+    const ctx = canvas.getContext('2d')!
+    ctx.fillRect(0, 0, 60, 60)
+    ctx.drawImage(image, 0, 0)
+    const browser = ctx.getImageData(0, 0, 60, 60).data
+    let [most, sum] = [0, 0]
+    for (let i = 0; i < drawn.length; i++) {
+      const apart = Math.abs(drawn[i]! - browser[i]!)
+      most = Math.max(most, apart)
+      sum += apart
+    }
+    return { most, mean: sum / drawn.length, reported }
+  },
   /** A gradient with no stops paints nothing, as SVG says: fill and stroke, unreported. */
   svgNoStops() {
     const { gpu, view } = start()
@@ -436,9 +490,9 @@ const red = [1, 0, 0, 1] as const
   /**
    * Transforms, composed down the tree and with the viewBox (twice): a
    * group's move around a rect's scale, a slant, an ellipse turned on
-   * end, a gradient in the file's units moved with its shape; one that
-   * isn't a transform list reported and drawn without it, and gradients
-   * it can't place as SVG does reported.
+   * end, gradients in the file's units and over the box moved, slanted
+   * and turned with their shapes; one that isn't a transform list
+   * reported and drawn without it.
    */
   svgTransforms() {
     const { gpu, view } = start()
@@ -462,7 +516,7 @@ const red = [1, 0, 0, 1] as const
           </linearGradient>
         </defs>
         <rect transform="translate(6 8)" x="-6" width="2" height="2" fill="url(#across)"/>
-        <rect transform="skewX(10)" x="8" y="8" width="1" height="1" fill="url(#glow)"/>
+        <rect transform="skewX(10)" x="7" y="8" width="1" height="1" fill="url(#glow)"/>
         <rect transform="rotate(10 8 8)" x="8" y="6" width="1" height="1" fill="url(#box)"/>
         <g transform="translate(5 0)">
           <rect transform="scale(0.5)" width="10" height="10" fill="red"/>
