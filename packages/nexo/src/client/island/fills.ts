@@ -194,6 +194,7 @@ export function pattern(
   },
 ): Pattern {
   const { repetition, matrix = IDENTITY, textureSpace = 'global' } = options
+  checkPlacing(matrix, 'pattern')
   const [s, t] = WRAPS[repetition]
   if (texture.wrapS !== s || texture.wrapT !== t)
     throw new Error(
@@ -206,6 +207,19 @@ export function pattern(
     matrix: Object.freeze([...matrix] as const),
     textureSpace,
   })
+}
+
+/**
+ * Throws unless a pattern's or texture fill's `matrix` can be undone:
+ * each point of the shape finds its place in the texture through its
+ * inverse, which a flat matrix, or one not all numbers, hasn't.
+ */
+export function checkPlacing(matrix: Matrix, use: string): void {
+  const [a, b, c, d] = matrix
+  if (matrix.every(Number.isFinite) && a * d - b * c !== 0) return
+  throw new Error(
+    `island: ${use}: its matrix [${matrix}] squashes the texture flat or holds no number, so no point finds its place in it; give it one with area (a, b, c, d where a × d ≠ b × c)`,
+  )
 }
 
 /** The stops copied and frozen, each offset checked: a gradient can't change after it's made. */

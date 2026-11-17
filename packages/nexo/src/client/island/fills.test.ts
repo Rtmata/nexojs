@@ -83,6 +83,31 @@ test("a pattern's texture must wrap as its repetition says, each axis", () => {
   )
 })
 
+test('a pattern or texture fill whose matrix squashes it flat, or holds no number, throws: no point could find its place in it', () => {
+  const tile: PatternTexture = {
+    width: 2,
+    height: 2,
+    wrapS: 'repeat',
+    wrapT: 'repeat',
+  }
+  const flat = [1, 2, 2, 4, 0, 0] as const // both axes along one line
+  expect(() => pattern(tile, { repetition: 'repeat', matrix: flat })).toThrow(
+    'island: pattern: its matrix [1,2,2,4,0,0] squashes the texture flat or holds no number, so no point finds its place in it; give it one with area (a, b, c, d where a × d ≠ b × c)',
+  )
+  const g = graphics()
+  rect(g, 0, 0, 10, 10)
+  expect(() => fill(g, { texture: tile, matrix: [0, 0, 0, 1, 0, 0] })).toThrow(
+    'island: fill: its matrix [0,0,0,1,0,0] squashes',
+  )
+  rect(g, 0, 0, 10, 10)
+  expect(() =>
+    stroke(g, {
+      width: 1,
+      fill: { texture: tile, matrix: [NaN, 0, 0, 1, 0, 0] },
+    }),
+  ).toThrow('island: stroke: its matrix [NaN,0,0,1,0,0] squashes')
+})
+
 /** A 20 × 10 rectangle at 10, 30, as two triangles, and its box. */
 const box = [10, 30, 30, 30, 30, 40, 10, 30, 30, 40, 10, 40]
 const around = [10, 30, 20, 10] as const

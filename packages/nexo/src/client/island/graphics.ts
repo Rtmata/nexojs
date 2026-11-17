@@ -1,5 +1,5 @@
 import { premultiplied } from '../color/css'
-import type { FillStyle, Paint } from './fills'
+import { checkPlacing, type FillStyle, type Paint } from './fills'
 import { IDENTITY } from './matrix'
 import { COMMON, type Common } from './nodes'
 import type { Command } from './vector/path'
@@ -221,7 +221,7 @@ export function roundRect(
  *   fill(g, sky) // a gradient
  */
 export function fill(g: Graphics, style: FillStyle): void {
-  const kept = keptStyle(style)
+  const kept = keptStyle(style, 'fill')
   const path = pathToPaint(g, 'fill')
   g.drawn.push({ kind: 'fill', path, ...kept, holes: [] })
 }
@@ -243,19 +243,23 @@ export function stroke(
     throw new Error(
       'island: stroke needs fill (a colour, gradient, pattern or texture)',
     )
-  const kept = keptStyle(paint)
+  const kept = keptStyle(paint, 'stroke')
   const path = pathToPaint(g, 'stroke')
   g.drawn.push({ kind: 'stroke', path, ...kept, style: line })
 }
 
 /** A colour premultiplied; a gradient or pattern as it is (frozen), over white; a texture fill copied, so a later change to it doesn't reach the shape. */
-function keptStyle(style: FillStyle): { color: Color; paint: Paint | null } {
+function keptStyle(
+  style: FillStyle,
+  use: string,
+): { color: Color; paint: Paint | null } {
   const white = [1, 1, 1, 1] as const
   if (typeof style === 'object' && 'kind' in style)
     return { color: white, paint: style }
   if (typeof style !== 'object' || !('texture' in style))
     return { color: premultiplied(style, 'island'), paint: null }
   const { texture, matrix = IDENTITY, color, textureSpace = 'local' } = style
+  checkPlacing(matrix, use)
   const placed = Object.freeze({
     kind: 'texture' as const,
     texture,
