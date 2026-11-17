@@ -78,6 +78,13 @@ island imports no other module's code. Its nodes have line's shape (`import type
 - `view.resolution` is real pixels per scene pixel: the scene is written in CSS pixels and drawn in real ones. 1 by default. It is a plain field read on every draw: cable's `fitCanvas(canvas, { signal, renderer: view })` keeps it at `devicePixelRatio` (in a worker, `followSize`), or set it yourself. With `pixelPerfect` it is not read: the zoom follows the target's size.
 - `draw(view, node, { target, layer })` draws `node` and everything in it: siblings by `zIndex`, transform, `alpha` and `tint` passed down the tree, leaves batched by kind, as few draw calls as the textures allow. `target` is a framebuffer to draw into instead of the surface; `layer` draws only the nodes in that layer (see Layers). Clearing is yours (cable's `clear`).
 - Nothing draws by itself: call `draw` in line's `ticker`, after what moves.
+- `release(view, node)` frees what the renderer made for `node` and everything in it, its mask's node included: texts' textures, graphics kept on the GPU, particles' buffers, `cacheAsTexture` textures. Without it, what was made for a node you drop stays until the renderer ends. Release a node where it leaves the scene, beside `add`; drawn again, it gets all of it made again. Gradients stay (equal ones share theirs, freed with the renderer), and so do bitmap fonts' atlases (freed with the font).
+
+```ts
+add(stage, enemy, { signal })
+signal.addEventListener('abort', () => release(view, enemy), { once: true })
+```
+
 - `resourcesOf(view)` is how many of each resource the renderer holds on the GPU now, made by itself for the nodes it drew: `{ textures, recordings, framebuffers, particleBuffers, gradients }` (texts and bitmap fonts' atlases; graphics kept on the GPU, one per size drawn; `cacheAsTexture` textures; particle containers' buffers; painted gradients, one for equal ones). Each counts up when made and down when freed. A scene that keeps dropping nodes it drew and growing here holds what it no longer shows.
 - `screenOf(view)` is the part of the scene the canvas shows, `{ width, height }` in scene units: the canvas's pixels over `view.resolution` (its CSS pixels, as `fitCanvas` keeps them), or, with `pixelPerfect`, over the zoom, only the reference area's side where `cropFrame` cuts the rest. It reads the canvas's size each time: call it in your frame, and what you centre with it stays centred after a resize. With `pixelPerfect` the reference area is centred on the canvas, so the middle of what shows is the reference area's middle, not this size's half.
 
@@ -219,7 +226,7 @@ hud.cacheAsTexture = null // drawn as it is from now on
 - As a stencil mask's shape, a cached node counts by what is in it, drawn as it is, not by its texture, and the pointer is tested so too; a soft mask draws its picture as any node, through its caches, and is hit so.
 - With `roundPixels` or pixel snapping, what is drawn into the texture snaps to its whole pixels, and the quad to the draw's grid.
 - `updateCacheTexture` on a node with no `cacheAsTexture` throws: nothing is cached there to update.
-- A node dropped with its cache on keeps its texture until the renderer ends: set `cacheAsTexture` to `null` first, and the next draw frees it.
+- A node you drop takes its texture with it when you `release` it (see renderer and draw); `cacheAsTexture = null` frees it on the next draw too.
 
 ## Nodes
 

@@ -45,5 +45,23 @@ for (const [name, launch, skip] of glEngines) {
       expect(read.uncached).toEqual({ ...all, recordings: 2, framebuffers: 0 })
       expect(read.ended).toEqual(none)
     })
+
+    test('release frees what the renderer made for a node, everything in it and its mask; drawn again, it is made again and looks the same', async () => {
+      const read = await play(page, 'released')
+      const all = {
+        textures: 1,
+        recordings: 2, // the kept graphics and the mask's
+        framebuffers: 1,
+        particleBuffers: 1,
+        gradients: 1,
+      }
+      expect(read.drawn.counts).toEqual(all)
+      expect(read.freed.counts).toEqual({ ...none, gradients: 1 }) // equal gradients share theirs: freed with the renderer
+      expect(read.drawn.alive).toBeGreaterThan(0)
+      expect(read.freed.alive).toBe(1) // the gradient's texture: every other GL object is deleted
+      expect(read.redrawn).toEqual(all)
+      expect(read.painted).toBeGreaterThan(4)
+      expect(read.differ).toBe(0)
+    })
   })
 }

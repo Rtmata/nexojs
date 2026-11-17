@@ -37,12 +37,13 @@ export function drawParticles(
   }
   let made = view.made.get(node) as Made | undefined
   if (!made) {
-    // this container's own buffers in this renderer, made on its first draw and freed with the renderer
-    const { capacity } = node
-    const options = { capacity, signal: view.signal }
+    // this container's own buffers in this renderer, made on its first draw and freed by `release` or with the renderer
+    const life = new AbortController()
+    const signal = AbortSignal.any([view.signal, life.signal])
+    const options = { capacity: node.capacity, signal }
     const buffers = view.backend.particleBuffers(view.gpu, options)
-    counted(view, 'particleBuffers', view.signal)
-    made = { buffers, staticVersion: -1 } // nothing copied yet
+    counted(view, 'particleBuffers', signal)
+    made = { buffers, staticVersion: -1, life } // nothing copied yet
     view.made.set(node, made)
   }
   const fresh = made.staticVersion !== node.staticVersion
@@ -72,10 +73,11 @@ export function drawParticles(
   made.staticVersion = node.staticVersion
 }
 
-/** A container's buffers in one renderer, and the `staticVersion` they hold. */
+/** A container's buffers in one renderer, the `staticVersion` they hold, and their life. */
 interface Made {
   readonly buffers: unknown
   staticVersion: number
+  readonly life: AbortController
 }
 
 const GROUPS = Object.keys(PROPERTY_COLUMNS) as (keyof ParticleProperties)[]

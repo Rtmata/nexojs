@@ -1,6 +1,6 @@
 /** What a renderer holds on a real GPU: counted as it is made and freed. */
 import * as cable from '../cable/index'
-import { texture } from '../cable/index'
+import { readPixels, texture } from '../cable/index'
 import { add } from '../line/index'
 import {
   addParticle,
@@ -11,6 +11,7 @@ import {
   linearGradient,
   particles,
   rect,
+  release,
   renderer,
   resourcesOf,
   sprite,
@@ -19,7 +20,11 @@ import {
 
 const life = { signal: new AbortController().signal }
 
-/** A renderer of its own, ended by `end`, on a 64 × 64 canvas. */
+/**
+ * A renderer of its own, ended by `end`, on a 64 × 64 canvas, through a
+ * backend that keeps what it makes for nodes: its GL objects are then
+ * asked whether they still exist.
+ */
 function start() {
   const canvas = Object.assign(document.createElement('canvas'), {
     width: 64,
@@ -27,8 +32,46 @@ function start() {
   })
   const gpu = cable.cable(canvas, life)
   const end = new AbortController()
-  const view = renderer(gpu, { signal: end.signal, backend: cable })
-  return { gpu, view, end }
+  const made: object[] = []
+  const keeping =
+    <A extends unknown[], R>(make: (...a: A) => R, gl: (r: R) => object[]) =>
+    (...a: A) => {
+      const r = make(...a)
+      made.push(...gl(r))
+      return r
+    }
+  const backend = {
+    ...cable,
+    texture: keeping(cable.texture, (t) => [t.handle]),
+    recording: keeping(cable.recording, (r) => [
+      r.vertexArray,
+      r.vertexBuffer,
+      r.indexBuffer,
+    ]),
+    framebuffer: keeping(cable.framebuffer, (f) => [
+      f.handle,
+      f.texture.handle,
+    ]),
+    particleBuffers: keeping(cable.particleBuffers, (p) => [
+      p.vertexArray,
+      p.frames,
+    ]),
+  }
+  const view = renderer(gpu, { signal: end.signal, backend })
+  /** How many of the GL objects made so far still exist, each asked by its own kind. */
+  const alive = () => {
+    const { gl } = gpu
+    const exists = (o: object) =>
+      o instanceof WebGLTexture
+        ? gl.isTexture(o)
+        : o instanceof WebGLBuffer
+          ? gl.isBuffer(o)
+          : o instanceof WebGLFramebuffer
+            ? gl.isFramebuffer(o)
+            : gl.isVertexArray(o as WebGLVertexArrayObject)
+    return made.filter(exists).length
+  }
+  return { gpu, view, end, alive }
 }
 
 /** One of each thing a renderer makes for a node: a text, a gradient, a graphics kept on the GPU, particles and a cached group. */
@@ -93,5 +136,31 @@ function scene(gpu: cable.Cable) {
       uncached,
       ended: resourcesOf(view),
     }
+  },
+  /**
+   * A group of one of each, its mask a graphics kept on the GPU, released
+   * and drawn again: the counts and the GL objects alive at each step,
+   * and whether the two drawings are the same.
+   */
+  released() {
+    const { gpu, view, alive } = start()
+    const { stage } = scene(gpu)
+    const shape = graphics({ batchMode: 'no-batch' })
+    rect(shape, 0, 0, 60, 60)
+    fill(shape, 'white')
+    stage.mask = { node: shape }
+    const shown = () => {
+      cable.clear(gpu, [0, 0, 0, 1])
+      draw(view, stage)
+      return [...readPixels(gpu)]
+    }
+    const first = shown()
+    const drawn = { counts: resourcesOf(view), alive: alive() }
+    release(view, stage)
+    const freed = { counts: resourcesOf(view), alive: alive() }
+    const again = shown()
+    const differ = first.filter((byte, i) => byte !== again[i]).length
+    const painted = new Set(first.join().match(/\d+,\d+,\d+,\d+/g)).size
+    return { drawn, freed, redrawn: resourcesOf(view), differ, painted }
   },
 }

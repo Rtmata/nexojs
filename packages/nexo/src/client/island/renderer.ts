@@ -44,7 +44,11 @@ export interface Drawing {
   /** The grid the draw under way snaps vertices to, if any. */
   grid: PixelGrid | undefined
   readonly batches: Map<BatchKind, unknown>
-  /** What the renderer made itself, by the node or source it is for: textures (text, font atlases), particles' buffers, a gradient's key. */
+  /**
+   * What the renderer made itself, by the node or source it is for:
+   * textures (text, font atlases), particles' buffers, a gradient's key.
+   * What it made for a node has a `life` of its own: `release` aborts it.
+   */
   readonly made: WeakMap<object, unknown>
   /**
    * Painted gradients, by their values (a gradient's JSON): equal ones
@@ -213,6 +217,32 @@ function nothingYet() {
  */
 export function resourcesOf(view: Renderer): Resources {
   return { ...drawingOf(view).counts }
+}
+
+/**
+ * Frees what `view` made for `node` and everything in it, its mask's node
+ * included: texts' textures, graphics' recordings, particles' buffers,
+ * `cacheAsTexture` textures. Without it, what the renderer made for a
+ * node you drop stays until the renderer ends: release it as you remove
+ * it. Drawn again, the node gets all of it made again. Gradients stay
+ * (equal ones share theirs; freed with the renderer), and so do bitmap
+ * fonts' atlases (freed with the font).
+ *
+ *   add(stage, enemy, { signal })
+ *   signal.addEventListener('abort', () => release(view, enemy), { once: true })
+ */
+export function release(view: Renderer, node: Node): void {
+  const drawing = drawingOf(view)
+  const free = (each: Node) => {
+    const made = drawing.made.get(each) as { life: AbortController } | undefined
+    made?.life.abort()
+    drawing.made.delete(each)
+    drawing.caches.get(each)?.life.abort()
+    drawing.caches.delete(each)
+    if (each.mask) free(each.mask.node)
+    if (each.kind === 'group') for (const child of each.children) free(child)
+  }
+  free(node)
 }
 
 /** Counts one more `kind` in `view`, until `signal`, the one it was made with, frees it. */
