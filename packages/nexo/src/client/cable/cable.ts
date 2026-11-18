@@ -229,11 +229,17 @@ export function stale(gpu: Cable, resource: object): boolean {
 /**
  * Makes `resource`'s GL objects again if they are stale. Marked made
  * first: a remake that throws (a closed `ImageBitmap` to upload) throws
- * once, not on every frame.
+ * once, not on every frame. Every draw asks this of what it uses, so a
+ * resource freed by its signal (forgotten by `keep`) throws here, saying
+ * so: bound anyway, it would draw nothing, or the wrong thing, silently.
  */
 export function current(gpu: Cable, resource: object): void {
-  if (!stale(gpu, resource)) return
-  const entry = gpu.kept.remakes.get(resource)!
+  const entry = gpu.kept.remakes.get(resource)
+  if (entry === undefined)
+    throw new Error(
+      'cable: this was freed when its signal aborted, and something still draws with it; take the nodes that use it out of the scene, or make it again (load the texture again)',
+    )
+  if (entry.made === gpu.kept.contextRestores) return
   entry.made = gpu.kept.contextRestores
   entry.remake()
 }

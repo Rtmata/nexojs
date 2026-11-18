@@ -150,6 +150,16 @@ for (const [name, launch, skip] of glEngines) {
       expect(await play(page, 'freed')).toEqual([true, false])
     })
 
+    test('a texture freed by its signal throws when it is drawn, given pixels, copied into or passed, also after a lost context comes back; one still kept draws as before', async () => {
+      const freed =
+        'cable: this was freed when its signal aborted, and something still draws with it; take the nodes that use it out of the scene, or make it again (load the texture again)'
+      expect(await play(page, 'drawnFreed')).toEqual({
+        thrown: { render: freed, upload: freed, copy: freed, pass: freed },
+        afterLoss: freed,
+        keptDrawn: [0, 0, 255, 255],
+      })
+    })
+
     test('a resource made with a signal that had already aborted throws, saying so, and what it made on the GPU is deleted at once', async () => {
       const message =
         "cable: this was made with a signal that had already aborted (its own, or its gpu's), so nothing would ever free it; make it with a signal that is still running"

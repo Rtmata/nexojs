@@ -108,6 +108,15 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
+    test('a texture freed by its signal while a batch and a recording still hold it: the flush and the replay throw, saying so', async () => {
+      const freed =
+        'cable: this was freed when its signal aborted, and something still draws with it; take the nodes that use it out of the scene, or make it again (load the texture again)'
+      expect(await play(page, 'drawnFreed')).toEqual({
+        flush: freed,
+        replay: freed,
+      })
+    })
+
     test("recordings share their gpu's program and white pixel, kept on the gpu, made on its first recording; another gpu's are its own", async () => {
       expect(await play(page, 'recordingParts')).toEqual({
         before: null,

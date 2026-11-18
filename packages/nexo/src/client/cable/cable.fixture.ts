@@ -7,6 +7,7 @@ import {
   cable,
   clear,
   contextRestoresOf,
+  copyToTexture,
   framebuffer,
   pass,
   program,
@@ -345,6 +346,55 @@ const scenarios = {
     const before = gpu.gl.isProgram(shader.handle)
     own.abort()
     return [before, gpu.gl.isProgram(shader.handle)]
+  },
+  /**
+   * A texture freed by its own signal, then drawn with, given new pixels,
+   * copied into and read by a pass: each throws. A texture freed while
+   * the context was lost, drawn after it is back: throws too, instead of
+   * remaking it. One made before the loss and kept draws as before.
+   */
+  async drawnFreed() {
+    const canvas = document.createElement('canvas')
+    Object.assign(canvas, { width: 4, height: 4 })
+    const gpu = cable(canvas, { signal: new AbortController().signal })
+    const shader = program(gpu, { vertex: VERTEX, fragment: SAMPLED })
+    const position = { buffer: buffer(gpu, FULL), size: 2 as const }
+    const blue = new ImageData(new Uint8ClampedArray([0, 0, 255, 255]), 1, 1)
+    const drawnWith = (image: ReturnType<typeof texture>) => () =>
+      render(gpu, {
+        program: shader,
+        attributes: { a_position: position },
+        samplers: { u_image: image },
+        vertices: 6,
+      })
+    const own = new AbortController()
+    const freed = texture(gpu, blue, { signal: own.signal })
+    own.abort()
+    const thrown = {
+      render: caught(drawnWith(freed)),
+      upload: caught(() => upload(gpu, freed, blue)),
+      copy: caught(() =>
+        copyToTexture(gpu, {
+          rect: { x: 0, y: 0, width: 1, height: 1 },
+          destination: freed,
+        }),
+      ),
+      pass: caught(() => pass(gpu, { fragment: INVERT, input: freed })),
+    }
+    const kept = texture(gpu, blue)
+    const whileLost = new AbortController()
+    const freedWhileLost = texture(gpu, blue, { signal: whileLost.signal })
+    const lose = gpu.gl.getExtension('WEBGL_lose_context')!
+    lose.loseContext()
+    await fired(canvas, 'webglcontextlost')
+    whileLost.abort()
+    lose.restoreContext()
+    await fired(canvas, 'webglcontextrestored')
+    const afterLoss = caught(drawnWith(freedWhileLost))
+    clear(gpu, [0, 0, 0, 1])
+    drawnWith(kept)()
+    const corner = { rect: { x: 1, y: 1, width: 1, height: 1 } }
+    return { thrown, afterLoss, keptDrawn: [...readPixels(gpu, corner)] }
   },
   /**
    * A buffer and a texture made with a signal that had already aborted:

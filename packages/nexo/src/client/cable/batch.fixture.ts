@@ -317,6 +317,34 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
     }
   },
   /**
+   * A texture freed by its own signal while a batch and a sealed
+   * recording still draw it: the flush and the replay throw, saying so.
+   */
+  drawnFreed() {
+    const gpu = start()
+    const own = new AbortController()
+    const blue = new ImageData(new Uint8ClampedArray([0, 0, 255, 255]), 1, 1)
+    const freed = texture(gpu, blue, { signal: own.signal })
+    const thrown = (run: () => void) => {
+      try {
+        run()
+        return 'nothing'
+      } catch (error) {
+        return (error as Error).message
+      }
+    }
+    const sprites = batch(gpu, { capacity: 4 })
+    addQuad(sprites, freed, { corners: square(0, 0, 1) })
+    const kept = recording(gpu)
+    addQuad(kept, freed, { corners: square(0, 0, 1) })
+    seal(kept)
+    own.abort()
+    return {
+      flush: thrown(() => flush(sprites)),
+      replay: thrown(() => replay(gpu, kept)),
+    }
+  },
+  /**
    * Two gpus' recordings: those on one share its program and white
    * pixel, kept on that gpu, made on its first recording; the other's
    * are its own.
