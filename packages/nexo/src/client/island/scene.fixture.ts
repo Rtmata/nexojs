@@ -3,7 +3,7 @@ import * as cable from '../cable/index'
 import { readPixels, texture } from '../cable/index'
 import * as line from '../line/index'
 import { add, on } from '../line/index'
-import { scene, screenOf, sprite } from './index'
+import { group, scene, screenOf, sprite } from './index'
 
 /**
  * Every media query the page asks for, so a density change can be
@@ -189,6 +189,47 @@ const frame = () => new Promise((next) => requestAnimationFrame(next))
     own.abort()
     box.remove()
     return read
+  },
+  /**
+   * A scene of its own: a red square in the stage and a green one beside
+   * it in the 'ui' layer. The two corners after `draw()`, then after
+   * `draw({ layer: 'ui' })`.
+   */
+  layered() {
+    const own = new AbortController()
+    const box = Object.assign(document.createElement('div'), {
+      style:
+        'position: absolute; left: 0; top: 100px; width: 20px; height: 10px',
+    })
+    document.body.append(box)
+    const made = scene(box, {
+      cable,
+      line,
+      signal: own.signal,
+      background: '#1099bb',
+    })
+    const solid = (r: number, g: number) =>
+      texture(
+        made.gpu,
+        new ImageData(new Uint8ClampedArray([r, g, 0, 255]), 1, 1),
+      )
+    const square = { width: 10, height: 10 }
+    add(made.stage, sprite(solid(255, 0), square), { signal: own.signal })
+    const ui = group({ layer: 'ui' })
+    add(ui, sprite(solid(0, 255), { ...square, x: 10 }), { signal: own.signal })
+    add(made.stage, ui, { signal: own.signal })
+    const k = made.view.resolution
+    const corners = () =>
+      [0, 10 * k].map((x) => [
+        ...readPixels(made.gpu, { rect: { x, y: 0, width: 1, height: 1 } }),
+      ])
+    made.draw()
+    const stage = corners()
+    made.draw({ layer: 'ui' })
+    const layer = corners()
+    own.abort()
+    box.remove()
+    return { stage, layer }
   },
   taps: () => taps,
   ended() {

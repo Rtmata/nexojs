@@ -61,8 +61,13 @@ export interface Scene<Gpu> {
   readonly gpu: Gpu
   readonly view: Renderer
   readonly stage: Group
-  /** Clears the canvas with `background` and draws `stage`: call it last in your frame. */
-  readonly draw: () => void
+  /**
+   * Clears the canvas with `background` and draws `stage`: call it last in
+   * your frame. With `layer`, draws only that layer's nodes, over what the
+   * frame drew and uncleared (island's `draw` with `layer`): the stage,
+   * then `draw({ layer: 'ui' })` on top.
+   */
+  readonly draw: (options?: { readonly layer?: string }) => void
 }
 
 /**
@@ -76,7 +81,8 @@ export interface Scene<Gpu> {
  * any draw: `fitCanvas`'s `onResize` clears it.
  * It starts no loop:
  * `draw` clears with `background` and draws the stage, called last in
- * your own ticker, so what the frame changed shows in that frame. cable
+ * your own ticker, so what the frame changed shows in that frame (then
+ * `draw({ layer })` for a layer over it). cable
  * and line come in as values: island imports neither.
  *
  *   import * as cable from '@nexoamigos/nexo/cable'
@@ -110,9 +116,9 @@ export function scene<Gpu>(
   const stage = group()
   const hitTest = hitTestOf(view) // curves hit as this renderer draws them
   line.events(canvas, stage, { signal, view: mapPosition(view), hitTest })
-  const drawStage = () => {
-    cable.clear(gpu, background)
-    draw(view, stage)
+  const drawStage = ({ layer }: { readonly layer?: string } = {}) => {
+    if (layer === undefined) cable.clear(gpu, background) // a layer goes over the frame the stage drew
+    draw(view, stage, { layer })
   }
   return { canvas, gpu, view, stage, draw: drawStage }
 }

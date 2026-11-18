@@ -102,7 +102,7 @@ ticker(
 
 ### A scene in one call
 
-`scene(el, { cable, line, signal, background, antialias, onContextLost, onContextRestored })` writes the steps every page with a scene starts with: a canvas that fills `el`, a context, a renderer, the canvas kept at its size, the root group and its pointer events, hit as the renderer draws (`hitTestOf(view)`). cable and line come in as values, as `renderer`'s backend does: island imports neither. The canvas has its size as soon as it is made (so `screenOf(view)` is right at once) and shows `background` then and again after each new size or density (a new size blanks a canvas), cleared by `fitCanvas`'s `onResize`, so it isn't empty while pictures load; only the background, the stage is drawn by `draw`. It starts no loop. It gives back what it made, as plain values: `{ canvas, gpu, view, stage, draw }`, where `draw()` clears the canvas with `background` and draws `stage`. Call it last in your own ticker, so what the frame changed shows in that frame.
+`scene(el, { cable, line, signal, background, antialias, onContextLost, onContextRestored })` writes the steps every page with a scene starts with: a canvas that fills `el`, a context, a renderer, the canvas kept at its size, the root group and its pointer events, hit as the renderer draws (`hitTestOf(view)`). cable and line come in as values, as `renderer`'s backend does: island imports neither. The canvas has its size as soon as it is made (so `screenOf(view)` is right at once) and shows `background` then and again after each new size or density (a new size blanks a canvas), cleared by `fitCanvas`'s `onResize`, so it isn't empty while pictures load; only the background, the stage is drawn by `draw`. It starts no loop. It gives back what it made, as plain values: `{ canvas, gpu, view, stage, draw }`, where `draw()` clears the canvas with `background` and draws `stage`, and `draw({ layer })` draws only that layer's nodes over it, uncleared (see Layers). Call it last in your own ticker, so what the frame changed shows in that frame.
 
 ```ts
 import * as cable from '@nexoamigos/nexo/cable'
@@ -414,6 +414,8 @@ ticker(
   { signal },
 )
 ```
+
+With `scene`, its `draw({ layer: 'bars' })` does the same over the frame its `draw()` cleared and drew: a layer's draw clears nothing.
 
 - In a layer, `zIndex` orders its nodes wherever they are in the tree; equal ones keep the tree's order.
 - Their parents' masks and filters don't apply to them: those are the parents' own picture. Their own do. A hidden parent hides them.

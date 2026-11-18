@@ -70,6 +70,18 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
+    test("draw with a layer draws only that layer's nodes, over the stage's frame, uncleared", async () => {
+      const [red, green, sky] = [
+        [255, 0, 0, 255],
+        [0, 255, 0, 255],
+        [0x10, 0x99, 0xbb, 255],
+      ]
+      expect(await play(page, 'layered')).toEqual({
+        stage: [red, sky], // the layer's node is left out of the stage
+        layer: [red, green],
+      })
+    })
+
     test("the stage's events are wired to the canvas", async () => {
       await page.mouse.click(23, 3) // the square, moved to x 20, drawn there
       expect(await play(page, 'taps')).toBe(1)
