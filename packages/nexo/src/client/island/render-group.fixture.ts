@@ -133,8 +133,9 @@ function sceneOf(gpu: cable.Cable, renderGroup: boolean) {
   return { stage, world, first, words }
 }
 
-const differ = (a: number[], b: number[]) =>
-  a.filter((byte, i) => byte !== b[i]).length
+/** How many bytes of two pictures differ, by more than `by` levels. */
+const differ = (a: number[], b: number[], by = 0) =>
+  a.filter((byte, i) => Math.abs(byte - b[i]!) > by).length
 
 /** Counts, from now on, each texture, buffer and vertex array bound after `gl` deleted it. */
 function freedBindsOf(gl: WebGL2RenderingContext) {
@@ -196,7 +197,10 @@ function freedBindsOf(gl: WebGL2RenderingContext) {
     const there = shown(grouped.stage)
     return {
       again: counts.recordings - recorded,
-      differ: differ(shown(walked.stage), there),
+      // the recording is moved by the GPU, in 32-bit floats; the walked
+      // scene's points by the CPU, in 64: an edge pixel may land a level
+      // apart (SwiftShader: one byte, 11 against 10), so 1 is allowed
+      differ: differ(shown(walked.stage), there, 1),
     }
   },
   /**
