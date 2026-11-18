@@ -137,11 +137,12 @@ for (const [name, launch, skip] of glEngines) {
       )
     })
 
-    test('in a worker, a gradient is painted on an OffscreenCanvas, CSS colours read', () => {
-      const { offscreen, first, last } = got!.gradient
-      expect(offscreen).toBe(true)
-      expect(near(first, [255, 0, 0, 255])).toBe(true) // a pixel's middle is a little into the ramp
-      expect(near(last, [0, 0, 255, 255])).toBe(true)
+    test("in a worker, a gradient's strip is worked out, CSS colours read, its ends the first and last stops", () => {
+      expect(got!.gradient).toEqual({
+        picture: 1024,
+        first: [255, 0, 0, 255],
+        last: [0, 0, 255, 255],
+      })
     })
 
     test('in a worker, svgPath reads a path; svg says it needs a page and what to use', () => {

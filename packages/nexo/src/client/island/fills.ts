@@ -1,6 +1,6 @@
 import type { ColorSource, TextureLike } from '../line/nodes'
 import { apply, IDENTITY, inverse, times, type Matrix } from './matrix'
-import { canvasColor, context2d } from './text'
+import { straight } from '../color/css'
 
 /** One colour of a gradient, and where it is along it: 0 at the start, 1 at the end. */
 export interface ColorStop {
@@ -281,22 +281,41 @@ function frozenStops(
 const STRIP_WIDTH = 1024
 
 /**
- * A gradient's colours painted along a strip on a small canvas, by
- * Canvas 2D's own `createLinearGradient` (so its colours mix as a
- * canvas mixes them), in a worker too (as text is). Every gradient
- * with these stops, linear or radial, wherever it is, reads this strip:
- * where along it each pixel is, the GPU works out.
+ * A gradient's colours along a strip, as straight RGBA bytes: each pixel
+ * the colour at its middle, worked out here rather than painted by a
+ * canvas, so every browser and device, with a GPU or without, in a
+ * worker too, gets the same strip, with no noise, its ends the first and
+ * last stops. The rule is Canvas 2D's: stops sorted by offset (two at one
+ * offset in the order given, a hard edge), colour and alpha mixed
+ * straight, not premultiplied; before the first stop its colour, past
+ * the last the last's. Every gradient with these stops, linear or
+ * radial, wherever it is, reads this strip: where along it each pixel
+ * is, the GPU works out.
  */
 export function gradientStrip(
   colorStops: readonly ColorStop[],
-): OffscreenCanvas | HTMLCanvasElement {
-  const ctx = context2d(STRIP_WIDTH, 1)
-  const painted = ctx.createLinearGradient(0, 0, STRIP_WIDTH, 0)
-  for (const { offset, color } of colorStops)
-    painted.addColorStop(offset, canvasColor(color))
-  ctx.fillStyle = painted
-  ctx.fillRect(0, 0, STRIP_WIDTH, 1)
-  return ctx.canvas
+): Uint8ClampedArray<ArrayBuffer> {
+  const stops = colorStops
+    .map(({ offset, color }) => ({ offset, rgba: straight(color, 'island') }))
+    .sort((a, b) => a.offset - b.offset) // stable: two at one offset keep their order
+  const pixels = new Uint8ClampedArray(STRIP_WIDTH * 4)
+  let next = 0 // the first stop past the pixel's middle
+  for (let i = 0; i < STRIP_WIDTH; i++) {
+    const t = (i + 0.5) / STRIP_WIDTH
+    while (next < stops.length && stops[next]!.offset <= t) next++
+    const before = stops[Math.max(next - 1, 0)]!
+    const after = stops[Math.min(next, stops.length - 1)]!
+    const span = after.offset - before.offset
+    const k =
+      next === 0 || next === stops.length || span === 0
+        ? 0
+        : (t - before.offset) / span
+    for (let c = 0; c < 4; c++)
+      pixels[i * 4 + c] = Math.round(
+        (before.rgba[c]! + (after.rgba[c]! - before.rgba[c]!) * k) * 255,
+      )
+  }
+  return pixels
 }
 
 /**

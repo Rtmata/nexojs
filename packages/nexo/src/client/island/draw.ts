@@ -676,9 +676,10 @@ function paintOf(view: Drawing, paint: Paint | null): Painted {
   let strip = view.gradients.get(key)
   if (!strip) {
     const options = { scaleMode: 'linear', signal: view.signal } as const
+    const pixels = gradientStrip(paint.colorStops) // straight bytes: the upload premultiplies them, as a picture's
     strip = view.backend.texture(
       view.gpu,
-      gradientStrip(paint.colorStops),
+      new ImageData(pixels, pixels.length / 4, 1),
       options,
     )
     counted(view, 'gradients', view.signal)

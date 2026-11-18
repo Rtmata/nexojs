@@ -1,6 +1,7 @@
 /** Fills without a GPU: gradients and patterns as frozen values, and where each point reads them. */
 import { expect, test } from 'bun:test'
 import {
+  gradientStrip,
   linearGradient,
   pattern,
   radialGradient,
@@ -414,4 +415,60 @@ test("a stroke's paint is its fill: there is no color beside it", () => {
   expect(() => stroke(g, { width: 2, color: 0x00ff00 })).toThrow(
     'island: stroke needs fill (a colour, gradient, pattern or texture)',
   )
+})
+
+/** The strip's pixel i, straight RGBA bytes. */
+const at = (strip: Uint8ClampedArray, i: number) => [
+  ...strip.slice(i * 4, i * 4 + 4),
+]
+
+test("a gradient's strip is 1024 pixels, each its middle's colour; the ends are the first and last stops exactly", () => {
+  const strip = gradientStrip([
+    { offset: 0, color: [1, 1, 1] },
+    { offset: 1, color: [0, 0, 0] },
+  ])
+  expect(strip.length).toBe(1024 * 4)
+  expect([at(strip, 0), at(strip, 1023)]).toEqual([
+    [255, 255, 255, 255],
+    [0, 0, 0, 255],
+  ])
+  expect(at(strip, 511)).toEqual([128, 128, 128, 255]) // its middle at 511.5 / 1024: 0.5005 white
+  for (let i = 1; i < 1024; i++)
+    expect(at(strip, i)[0]!).toBeLessThanOrEqual(at(strip, i - 1)[0]!) // no noise: it only falls
+})
+
+test("colours and alpha mix straight, not premultiplied, as Canvas 2D's gradients", () => {
+  const strip = gradientStrip([
+    { offset: 0, color: [1, 0, 0, 0] },
+    { offset: 1, color: [0, 0, 1, 1] },
+  ])
+  expect(at(strip, 511)).toEqual([128, 0, 127, 127]) // see-through red half way to blue: the red still counts
+})
+
+test('two stops at one offset make a hard edge, the later one after it; out of order, they are sorted; past the ends, the end stops', () => {
+  const edge = gradientStrip([
+    { offset: 0.5, color: [1, 0, 0] }, // first of the two at 0.5: it ends the red
+    { offset: 0, color: [1, 0, 0] },
+    { offset: 0.5, color: [0, 0, 1] }, // later: the blue starts there
+    { offset: 1, color: [0, 0, 1] },
+  ])
+  expect([at(edge, 511), at(edge, 512)]).toEqual([
+    [255, 0, 0, 255],
+    [0, 0, 255, 255],
+  ])
+  const inside = gradientStrip([
+    { offset: 0.25, color: [1, 0, 0] },
+    { offset: 0.75, color: [0, 0, 1] },
+  ])
+  expect([
+    at(inside, 0),
+    at(inside, 255),
+    at(inside, 768),
+    at(inside, 1023),
+  ]).toEqual([
+    [255, 0, 0, 255],
+    [255, 0, 0, 255],
+    [0, 0, 255, 255],
+    [0, 0, 255, 255],
+  ])
 })

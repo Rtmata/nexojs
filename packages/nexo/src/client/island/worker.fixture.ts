@@ -83,18 +83,15 @@ function fitCanvasRefusal(): string {
   }
 }
 
-/** A gradient's strip painted in a worker, as a renderer paints it there (on 2D: no WebGL needed): its first and last pixels. */
+/** A gradient's strip worked out in a worker, as a renderer makes it there, a CSS colour read there too: its first and last pixels, and that it is a picture the GPU takes. */
 function gradientInWorker() {
-  const canvas = gradientStrip([
+  const pixels = gradientStrip([
     { offset: 0, color: 'red' },
     { offset: 1, color: [0, 0, 1] },
   ])
-  const pixels = canvas
-    .getContext('2d')!
-    .getImageData(0, 0, canvas.width, 1).data
-  const last = (canvas.width - 1) * 4
+  const last = pixels.length - 4
   return {
-    offscreen: canvas instanceof OffscreenCanvas,
+    picture: new ImageData(pixels, pixels.length / 4, 1).width,
     first: [...pixels.slice(0, 4)],
     last: [...pixels.slice(last, last + 4)],
   }
