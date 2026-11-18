@@ -1,5 +1,5 @@
 import type { Matrix } from './matrix'
-import type { Frame, NineSlice, Sprite, Tiling } from './nodes'
+import type { NineSlice, Sprite, Tiling } from './nodes'
 
 /** One rectangle to draw, in the node's own pixels, and the part of the texture it shows. */
 export interface Piece {
@@ -18,11 +18,6 @@ export function piecesOf(node: Leaf): Piece[] {
   return nineSlicePieces(node)
 }
 
-/** The part of the texture a sprite draws: its frame, or the whole texture when it has none. */
-export function frameOf(node: Sprite): Frame {
-  return node.frame ?? [0, 0, node.texture.width, node.texture.height]
-}
-
 /**
  * A leaf's size in scene pixels: its own `width` and `height`, or where
  * they are `null` what it shows: a sprite's frame (a trimmed one before
@@ -35,10 +30,11 @@ export function sizeOf(node: Leaf): { width: number; height: number } {
       width: node.width ?? node.texture.width,
       height: node.height ?? node.texture.height,
     }
-  const [, , w, h, , , sourceWidth = w, sourceHeight = h] = frameOf(node)
+  const frame = node.frame // a trimmed one's size before trimming is its last two numbers
   return {
-    width: node.width ?? sourceWidth,
-    height: node.height ?? sourceHeight,
+    width: node.width ?? (frame ? (frame[6] ?? frame[2]) : node.texture.width),
+    height:
+      node.height ?? (frame ? (frame[7] ?? frame[3]) : node.texture.height),
   }
 }
 
@@ -54,16 +50,29 @@ export function boxOf(
 
 /** A trimmed frame is drawn where its rectangle sat in its picture, the node's box being the whole picture. */
 function spritePiece(node: Sprite): Piece {
-  const [x, y, w, h, trimX = 0, trimY = 0, sourceWidth = w, sourceHeight = h] =
-    frameOf(node)
-  const { width, height } = node.texture
-  const size = sizeOf(node)
-  const [left, top] = boxOf(node.anchor, size.width, size.height)
-  const [sx, sy] = [size.width / sourceWidth, size.height / sourceHeight]
-  const [l, t] = [left + trimX * sx, top + trimY * sy]
+  // number by number, with no frame, size or box made in between: this runs for every sprite, every frame
+  const texture = node.texture
+  const frame: readonly (number | undefined)[] | null = node.frame // a plain frame has no trim: its last four are undefined
+  const x = frame ? frame[0]! : 0
+  const y = frame ? frame[1]! : 0
+  const w = frame ? frame[2]! : texture.width
+  const h = frame ? frame[3]! : texture.height
+  const sourceWidth = frame?.[6] ?? w
+  const sourceHeight = frame?.[7] ?? h
+  const width = node.width ?? sourceWidth
+  const height = node.height ?? sourceHeight
+  const sx = width / sourceWidth
+  const sy = height / sourceHeight
+  const l = 0 - node.anchor[0] * width + (frame?.[4] ?? 0) * sx // never -0, as boxOf
+  const t = 0 - node.anchor[1] * height + (frame?.[5] ?? 0) * sy
   return {
     rect: [l, t, l + w * sx, t + h * sy],
-    uv: [x / width, y / height, (x + w) / width, (y + h) / height],
+    uv: [
+      x / texture.width,
+      y / texture.height,
+      (x + w) / texture.width,
+      (y + h) / texture.height,
+    ],
   }
 }
 
