@@ -63,14 +63,32 @@ export function filtered(
   inside: Inside,
   soft: SoftMask | null,
 ): void {
-  if (view.masking) return inside(view, world, 'normal') // a mask's shape is written the same, whatever it mixes with
+  const straight = blendDrawnStraight(view, node, blend, soft !== null)
+  if (straight) return inside(view, world, straight)
   const filters = node.filters.filter((f) => f.enabled)
-  if (filters.length === 0 && !isAdvanced(blend) && !soft)
-    return inside(view, world, blend)
   const drawn = plansDrawn(view, filters, blend, soft !== null)
   const job = jobOf(view, node, world, filters, drawn.filters, inside)
   if (!job) return
   drawFiltered(view, job, inside, filters, drawn, soft)
+}
+
+/**
+ * How `node` mixes when it is drawn straight into the target, as it is:
+ * while a mask is written (its shape is written the same, whatever it
+ * mixes with), or with no enabled filter, no advanced `blend` and no
+ * soft mask. `null` when it is drawn apart. Asked before `filtered` by
+ * a draw too, so a plain node is drawn with nothing made for it.
+ */
+export function blendDrawnStraight(
+  view: Drawing,
+  node: Node,
+  blend: Blend,
+  soft: boolean,
+): BasicBlend | null {
+  if (view.masking) return 'normal'
+  if (soft || isAdvanced(blend)) return null
+  for (const filter of node.filters) if (filter.enabled) return null
+  return blend
 }
 
 /** The plans a node drawn apart runs through, in order, as `plansDrawn` gives them. */

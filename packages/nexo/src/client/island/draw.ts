@@ -9,7 +9,13 @@ import {
   type Drawing,
   type Renderer,
 } from './renderer'
-import { filtered, poolOf, type BasicBlend, type SoftMask } from './filtered'
+import {
+  blendDrawnStraight,
+  filtered,
+  poolOf,
+  type BasicBlend,
+  type SoftMask,
+} from './filtered'
 import { boxOfRect } from './filter-area'
 import { boundsThrough } from './bounds'
 import { drawCached } from './cache'
@@ -172,6 +178,11 @@ function visit(
   const blend = node.blendMode === 'inherit' ? parentBlend : node.blendMode
   const tint = tintOf(parentTint, node)
   const mask = node.mask
+  if (!mask && !node.cacheAsTexture) {
+    // a plain node, the most common, is drawn now: nothing is made to draw it apart
+    const straight = blendDrawnStraight(view, node, blend, false)
+    if (straight) return drawNode(view, node, world, tint, straight)
+  }
   const soft: SoftMask | null = mask?.soft
     ? {
         channel: mask.channel ?? 'alpha',
