@@ -75,6 +75,13 @@ export interface Placement {
    */
   originX: number
   originY: number
+  /**
+   * Its own point that sits at x, y (Pixi's `pivot`): the whole node moves
+   * so that point is there, and it turns and scales around it too. 0, 0
+   * by default. 3D adds `pivotZ`.
+   */
+  pivotX: number
+  pivotY: number
 }
 
 /**

@@ -153,6 +153,8 @@ export const COMMON = (): Common => ({
   scaleY: 1,
   originX: 0,
   originY: 0,
+  pivotX: 0,
+  pivotY: 0,
   skewX: 0,
   skewY: 0,
   alpha: 1,

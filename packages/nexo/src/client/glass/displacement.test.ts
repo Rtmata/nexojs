@@ -9,6 +9,8 @@ const placed = {
   scaleY: 1,
   originX: 0,
   originY: 0,
+  pivotX: 0,
+  pivotY: 0,
 }
 const map = { ...placed, texture: { width: 4, height: 4 } }
 

@@ -11,18 +11,21 @@ export const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0]
 /**
  * The node's own transform: scale, slant and turn around its origin, then
  * move. The origin stays where it would be unturned: at (x + originX,
- * y + originY). Slanting turns each axis on its own, as Pixi's skew: the
- * x axis by `rotation + skewY`, the y axis by `rotation - skewX`.
+ * y + originY). The pivot is a point of its own placed at x, y: the
+ * node moves by it and turns around it, as Pixi's (with both, its
+ * `updateLocalTransform`). Slanting turns each axis on its own, as Pixi's
+ * skew: the x axis by `rotation + skewY`, the y axis by `rotation - skewX`.
  */
 export function local(node: Common): Matrix {
   const { x, y, rotation, scaleX, scaleY, skewX, skewY } = node
   const { originX: ox, originY: oy } = node
+  const [kx, ky] = [ox + node.pivotX, oy + node.pivotY] // the point that goes through the turn: origin and pivot
   // plain numbers, not pairs: a draw makes one of these for every node, every frame
   const a = Math.cos(rotation + skewY) * scaleX
   const b = Math.sin(rotation + skewY) * scaleX
   const c = -Math.sin(rotation - skewX) * scaleY
   const d = Math.cos(rotation - skewX) * scaleY
-  return [a, b, c, d, x + ox - (a * ox + c * oy), y + oy - (b * ox + d * oy)]
+  return [a, b, c, d, x + ox - (a * kx + c * ky), y + oy - (b * kx + d * ky)]
 }
 
 /** `child` seen through `parent`: the parent's transform applied after the child's. */

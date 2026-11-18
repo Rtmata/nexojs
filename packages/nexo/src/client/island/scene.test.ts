@@ -59,6 +59,66 @@ test('origin: turned and scaled around it, the node stays put', () => {
   ])
 })
 
+test('pivot: its own point (pivotX, pivotY) sits at x, y, and it turns and scales around it', () => {
+  const ship = sprite(texture, { x: 100, y: 50, pivotX: 5, pivotY: 10 })
+  expect(cornersOf(piecesOf(ship)[0]!.rect, local(ship))).toEqual([
+    95, 40, 105, 40, 105, 60, 95, 60,
+  ])
+  ship.rotation = Math.PI
+  expect(round(cornersOf(piecesOf(ship)[0]!.rect, local(ship)))).toEqual([
+    105, 60, 95, 60, 95, 40, 105, 40,
+  ])
+})
+
+test("pivot and origin together, turned, scaled and slanted, give Pixi's local transform", () => {
+  // Pixi 8.23's Container.updateLocalTransform, as it is written there
+  const pixi = (n: Record<string, number>) => {
+    const [cx, sx] = [
+      Math.cos(n.rotation! + n.skewY!),
+      Math.sin(n.rotation! + n.skewY!),
+    ]
+    const [cy, sy] = [
+      -Math.sin(n.rotation! - n.skewX!),
+      Math.cos(n.rotation! - n.skewX!),
+    ]
+    const [a, b, c, d] = [
+      cx * n.scaleX!,
+      sx * n.scaleX!,
+      cy * n.scaleY!,
+      sy * n.scaleY!,
+    ]
+    const [px, py, ox, oy] = [n.pivotX!, n.pivotY!, -n.originX!, -n.originY!]
+    return [
+      a,
+      b,
+      c,
+      d,
+      n.x! - (px * a + py * c) + (ox * a + oy * c) - ox,
+      n.y! - (px * b + py * d) + (ox * b + oy * d) - oy,
+    ]
+  }
+  let seed = 7
+  const random = () =>
+    ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1
+  for (let i = 0; i < 200; i++) {
+    const fields = {
+      x: random() * 300,
+      y: random() * 300,
+      rotation: random() * 4,
+      scaleX: random() * 3,
+      scaleY: random() * 3,
+      skewX: random(),
+      skewY: random(),
+      pivotX: random() * 50,
+      pivotY: random() * 50,
+      originX: random() * 50,
+      originY: random() * 50,
+    }
+    const ours = local(sprite(texture, fields))
+    pixi(fields).forEach((v, k) => expect(ours[k]).toBeCloseTo(v, 9))
+  }
+})
+
 test('skewX slants its vertical lines: the top stays, the bottom moves right', () => {
   const card = sprite(texture, { x: 100, skewX: Math.PI / 6 }) // its y axis turned 30° clockwise (y down)
   expect(round(cornersOf(piecesOf(card)[0]!.rect, local(card)))).toEqual([

@@ -20,6 +20,8 @@ export const SHARED_DEFAULTS: Common = {
   scaleY: 1,
   originX: 0,
   originY: 0,
+  pivotX: 0,
+  pivotY: 0,
   alpha: 1,
   visible: true,
   zIndex: 0,
