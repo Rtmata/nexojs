@@ -102,6 +102,21 @@ test('prepare records a graphics kept on the GPU at the size a draw draws it, dr
   expect(drawn.replays).toBe(1)
 })
 
+test('prepare records a render group, drawing nothing: the draw after only replays it', () => {
+  const { view, made, drawn } = recording()
+  const world = group({ renderGroup: true, scaleX: 3, scaleY: 3 })
+  add(world, sprite(box), life)
+  const shape = graphics()
+  circle(shape, 10, 10, 8)
+  fill(shape, [1, 0, 0, 1])
+  add(world, shape, life)
+  prepare(view, world)
+  expect(made.recordings).toBe(1)
+  expect([drawn.quads, drawn.flushes, drawn.replays]).toEqual([2, 0, 0]) // the sprite and the circle, into the recording
+  draw(view, world)
+  expect([made.recordings, drawn.quads, drawn.replays]).toEqual([1, 2, 1])
+})
+
 test('what is off the target now is prepared too, culled or not', () => {
   const { view, made } = recording()
   const stage = group()

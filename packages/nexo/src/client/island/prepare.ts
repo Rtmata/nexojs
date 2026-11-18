@@ -1,4 +1,4 @@
-import { DRAWERS, prepareKept } from './draw'
+import { DRAWERS, prepareKept, prepareRenderGroup } from './draw'
 import { WHITE } from './tint'
 import { plansDrawn } from './filtered'
 import { local, times, type Matrix } from './matrix'
@@ -9,8 +9,9 @@ import { checkedCurveTolerance } from './vector/mesh'
 /**
  * Makes now what drawing `node` would make the first time, so that draw
  * doesn't stall the frame it lands in: text textures, bitmap fonts'
- * atlases, graphics' triangles and gradients, the batches and their
- * shaders, the shaders of filters, soft masks and blend modes. All
+ * atlases, graphics' triangles and gradients, render groups' recordings,
+ * the batches and their shaders, the shaders of filters, soft masks and
+ * blend modes. All
  * under `node` is made, whatever its alpha or `visible` say (a level
  * fading in from alpha 0 is prepared too), masks' nodes and every layer
  * included; nothing is culled (what is off the screen now may come in
@@ -108,6 +109,7 @@ function workOf(renderer: Renderer, node: Node): (() => void)[] {
     held: { blend: 'normal', stencil: undefined },
     measuring: [Infinity, Infinity, -Infinity, -Infinity], // as a filter measuring itself: particles are measured, their buffers made on their first draw
   }
+  const recorder: Drawing = { ...probe, backend: real, measuring: null } // the probe's settings, adding for real: a render group's recording is made by it
   const work: (() => void)[] = []
   /**
    * `parentBlend`: what `inherit` gives the node, as a draw passes it
@@ -137,6 +139,8 @@ function workOf(renderer: Renderer, node: Node): (() => void)[] {
       const inside = plans.length > 0 ? 'normal' : blend // drawn apart, its children are drawn in normal into its picture
       for (const child of at.children)
         walk(child, world, child.layer === null ? inside : own, own, shape)
+      if (at.renderGroup && !shape)
+        work.push(() => prepareRenderGroup(recorder, at, world)) // its leaves really added, into its recording on the GPU
     } else {
       work.push(() => DRAWERS[at.kind](probe, at as never, world, WHITE)) // opaque: one that fades in later is made now
       const curves = probe.curveTolerance
