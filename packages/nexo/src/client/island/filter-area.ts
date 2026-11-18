@@ -43,7 +43,12 @@ export function grown(box: Box, by: number): Box {
 function measured(view: Drawing, world: Matrix, inside: Inside): Box {
   const box: Box = [Infinity, Infinity, -Infinity, -Infinity]
   const backend = measuring(view.backend, box)
-  const probe: Drawing = { ...view, backend, batches: new Map(), active: null }
+  const probe: Drawing = {
+    ...view,
+    ...{ backend, batches: new Map(), active: null },
+    // its own draw state: leaves write into it, and the real one's may be holding a batch not drawn yet
+    ...{ wanted: { ...view.wanted }, held: { ...view.held } },
+  }
   inside({ ...probe, measuring: box, target: undefined }, world, 'normal')
   return box
 }

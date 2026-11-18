@@ -246,7 +246,8 @@ function drawNode(
     if (!node.cullableChildren) view.uncullable--
     return
   }
-  view.wanted = { blend, stencil: stencilNow(view) }
+  view.wanted.blend = blend
+  view.wanted.stencil = stencilNow(view)
   DRAWERS[node.kind](view, node as never, world, tint)
 }
 

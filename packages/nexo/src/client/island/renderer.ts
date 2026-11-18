@@ -73,10 +73,14 @@ export interface Drawing {
    * lent target (as Pixi clips to the root viewport).
    */
   viewport: Box
-  /** How the leaves about to be drawn mix and mask; a change draws the batch first. */
-  wanted: DrawState
-  /** How what the active batch holds will be drawn. */
-  held: DrawState
+  /**
+   * How the leaves about to be drawn mix and mask; a change draws the
+   * batch first. Written field by field, never replaced: every leaf
+   * sets it, and a new object for each one is garbage every frame.
+   */
+  readonly wanted: DrawState
+  /** How what the active batch holds will be drawn: written field by field, as `wanted`. */
+  readonly held: DrawState
   /** The stencil level shown now (0: no mask), and how many inverse masks are open. */
   level: number
   inverted: number
@@ -257,9 +261,13 @@ export function counted(
 
 /** The batch of `kind`, after drawing the one in use if it's another kind. */
 export function batchFor(view: Drawing, kind: BatchKind): unknown {
-  if (view.active !== kind || !same(view.held, view.wanted)) drawActive(view)
+  const { held, wanted } = view
+  if (view.active !== kind || !same(held, wanted)) {
+    drawActive(view)
+    held.blend = wanted.blend
+    held.stencil = wanted.stencil
+  }
   view.active = kind
-  view.held = { ...view.wanted }
   return view.batches.get(kind) ?? madeBatch(view, kind)
 }
 

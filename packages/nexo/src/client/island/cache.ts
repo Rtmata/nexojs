@@ -110,7 +110,8 @@ export function drawCached(
       x + width / resolution,
       y + height / resolution,
     ] as const
-    view.wanted = { blend, stencil: stencilNow(view) }
+    view.wanted.blend = blend
+    view.wanted.stencil = stencilNow(view)
     view.backend.addQuad(batchFor(view, 'plain'), target.texture, {
       corners: cornersOf(rect, world),
       tint: premultipliedTint(tint),

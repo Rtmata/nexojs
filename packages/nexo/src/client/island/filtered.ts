@@ -319,7 +319,8 @@ function composite(
   job: Job,
   blend: BasicBlend,
 ): void {
-  view.wanted = { blend, stencil: stencilNow(view) }
+  view.wanted.blend = blend
+  view.wanted.stencil = stencilNow(view)
   const quad = { ...quadOver(job, result), tint: [1, 1, 1, 1] } as const
   const grid = view.grid
   view.grid = undefined // the area is whole target pixels already, maybe off a reference-pixel grid

@@ -104,7 +104,8 @@ function workOf(renderer: Renderer, node: Node): (() => void)[] {
     target: undefined,
     grid: undefined,
     active: null,
-    wanted: { blend: 'normal', stencil: undefined },
+    wanted: { blend: 'normal', stencil: undefined }, // its own, as leaves write into them
+    held: { blend: 'normal', stencil: undefined },
     measuring: [Infinity, Infinity, -Infinity, -Infinity], // as a filter measuring itself: particles are measured, their buffers made on their first draw
   }
   const work: (() => void)[] = []
