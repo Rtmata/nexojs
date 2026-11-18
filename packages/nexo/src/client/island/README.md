@@ -246,6 +246,7 @@ updateRenderGroup(world) // recorded again on the next draw
 - As a stencil mask's shape, or measured by a filter or `prepare`, a render group is walked as any group. Bounds and hit tests read the nodes, as everywhere: they don't wait for `updateRenderGroup`.
 - `resourcesOf(view).recordings` counts its recordings, one per run between children drawn live. `release` frees them, and so does `renderGroup = false`, on the next draw; `prepare` records it ahead.
 - `release` a child while its render group is still drawn, and the group's recordings are freed with the child's text texture (anything made for it): the next draw records the group again, as `updateRenderGroup` would, so it never draws a freed texture.
+- End a bitmap font (its `signal`) while a render group drawing its text is still drawn, and the group's recordings are freed with the font's atlas: the next draw records the group again, and throws, saying the font was ended, if the text is still in it, as drawing it anywhere else does. A texture you made yourself and freed (a sprite's, a mesh's, a texture fill's) isn't watched, in a render group or out of one: take its nodes out of the scene before you free it.
 - `updateRenderGroup` on a node that isn't a render group throws: nothing is recorded there to update.
 
 ## Nodes

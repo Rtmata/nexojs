@@ -97,7 +97,9 @@ export interface Drawing {
   /**
    * While a render group is recorded: the recording its leaves go into
    * now (`null` until the first, and after a node drawn live cuts it),
-   * what frees it, and the group's world, which curves are rounded for.
+   * what frees it, the group's world, which curves are rounded for, and
+   * the recording's own life, which a leaf ends when what it is drawn
+   * from is freed.
    */
   recording: RecordingNow | null
   /** Where filters borrow their targets, made when first needed. */
@@ -111,6 +113,7 @@ export interface RecordingNow {
   current: unknown
   readonly signal: AbortSignal
   readonly outer: Matrix
+  readonly life: AbortController
 }
 
 /**

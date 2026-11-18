@@ -108,6 +108,16 @@ function glyphQuad(node: BitmapText, world: Matrix, inherited: Tint) {
 function atlasOf(view: Drawing, node: BitmapText): unknown {
   const { signal, fontFamily } = node.font
   if (signal.aborted) throw ended(fontFamily)
+  // a render group's recording points at the atlas from now on: when the
+  // font ends, the atlas is freed and so is the recording, and the next
+  // draw records the group again, which throws here if the text is
+  // still in it. The listener goes with the recording.
+  const recording = view.recording
+  if (recording) {
+    const stale = () => recording.life.abort()
+    const until = { once: true, signal: recording.signal }
+    signal.addEventListener('abort', stale, until)
+  }
   return view.made.get(node.font) ?? madeAtlas(view, node)
 }
 

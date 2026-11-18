@@ -313,8 +313,8 @@ function drawRenderGroup(
  * leaves and the children drawn live between them, in draw order; what
  * it was recorded for (the group's version, the context's restores, the
  * draw's resolution and curve tolerance), and its life: ended by
- * `release`, by `renderGroup = false`, or when what the renderer made
- * for a leaf in it is freed.
+ * `release`, by `renderGroup = false`, when what the renderer made for a
+ * leaf in it is freed, or when a bitmap font it draws from ends.
  */
 interface RenderGroupKept {
   readonly key: string
@@ -356,7 +356,7 @@ function renderGroupOf(
   const life = new AbortController()
   const signal = AbortSignal.any([view.signal, life.signal])
   const parts: RenderGroupPart[] = []
-  const now = { current: null as unknown, signal, outer: world }
+  const now = { current: null as unknown, signal, outer: world, life }
   const cut = () => {
     if (now.current === null) return
     view.backend.seal(now.current)

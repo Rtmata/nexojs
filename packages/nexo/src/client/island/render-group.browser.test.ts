@@ -57,5 +57,17 @@ for (const [name, launch, skip] of glEngines) {
         differ: 0,
       })
     })
+
+    test('a bitmap font ended while a render group drawing its text is still drawn frees the recording that points at its atlas: the next draw records the group again and binds nothing freed, and with the text still in it throws as a walked draw does', async () => {
+      expect(await play(page, 'fontEnded')).toEqual({
+        textures: [2, 1], // the scene's text and the atlas; the atlas freed with the font
+        recordings: [2, 0], // freed with the atlas: the group is recorded whole again
+        recordedAgain: 2,
+        freedBinds: { textures: 0, buffers: 0, vertexArrays: 0 },
+        differ: 0,
+        thrown:
+          'island: the bitmap font monospace was ended (its signal aborted); make another to draw with it',
+      })
+    })
   })
 }

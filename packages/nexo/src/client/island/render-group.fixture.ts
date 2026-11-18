@@ -2,8 +2,10 @@
 import * as cable from '../cable/index'
 import { clear, readPixels, texture } from '../cable/index'
 import { blur } from '../glass/index'
-import { add } from '../line/index'
+import { add, remove } from '../line/index'
 import {
+  bitmapFont,
+  bitmapText,
   circle,
   draw,
   fill,
@@ -134,6 +136,27 @@ function sceneOf(gpu: cable.Cable, renderGroup: boolean) {
 const differ = (a: number[], b: number[]) =>
   a.filter((byte, i) => byte !== b[i]).length
 
+/** Counts, from now on, each texture, buffer and vertex array bound after `gl` deleted it. */
+function freedBindsOf(gl: WebGL2RenderingContext) {
+  const deleted = new Set<unknown>()
+  const freedBinds = { textures: 0, buffers: 0, vertexArrays: 0 }
+  const watch = <K extends keyof WebGL2RenderingContext>(
+    name: K,
+    seen: (object: unknown) => void,
+  ) => {
+    const real = (gl[name] as (...args: unknown[]) => unknown).bind(gl)
+    Object.assign(gl, {
+      [name]: (...args: unknown[]) => (seen(args.at(-1)), real(...args)),
+    })
+  }
+  for (const kind of ['Texture', 'Buffer', 'VertexArray'] as const)
+    watch(`delete${kind}`, (object) => deleted.add(object))
+  watch('bindTexture', (o) => deleted.has(o) && freedBinds.textures++)
+  watch('bindBuffer', (o) => deleted.has(o) && freedBinds.buffers++)
+  watch('bindVertexArray', (o) => deleted.has(o) && freedBinds.vertexArrays++)
+  return freedBinds
+}
+
 ;(window as any).renderGroupTest = {
   /**
    * The scene drawn walked and as a render group: how many bytes differ,
@@ -207,24 +230,7 @@ const differ = (a: number[], b: number[]) =>
    */
   released() {
     const { gpu, view, counts, shown } = start()
-    const { gl } = gpu
-    // every GL object deleted from here on, and every bind of one after
-    const deleted = new Set<unknown>()
-    const freedBinds = { textures: 0, buffers: 0, vertexArrays: 0 }
-    const watch = <K extends keyof WebGL2RenderingContext>(
-      name: K,
-      seen: (object: unknown) => void,
-    ) => {
-      const real = (gl[name] as (...args: unknown[]) => unknown).bind(gl)
-      Object.assign(gl, {
-        [name]: (...args: unknown[]) => (seen(args.at(-1)), real(...args)),
-      })
-    }
-    for (const kind of ['Texture', 'Buffer', 'VertexArray'] as const)
-      watch(`delete${kind}`, (object) => deleted.add(object))
-    watch('bindTexture', (o) => deleted.has(o) && freedBinds.textures++)
-    watch('bindBuffer', (o) => deleted.has(o) && freedBinds.buffers++)
-    watch('bindVertexArray', (o) => deleted.has(o) && freedBinds.vertexArrays++)
+    const freedBinds = freedBindsOf(gpu.gl)
     const walked = sceneOf(gpu, false)
     const grouped = sceneOf(gpu, true)
     shown(grouped.stage)
@@ -243,6 +249,51 @@ const differ = (a: number[], b: number[]) =>
       recordedAgain: counts.recordings - recorded,
       freedBinds,
       differ: differ(shown(walked.stage), after),
+    }
+  } /**
+   * A bitmap text of plain pixels in the render group, its font ended
+   * while the group is still drawn: what the renderer holds after, and
+   * the next draw, first with the text taken out of the group (recorded
+   * again, nothing freed bound, as the walked scene), then with it put
+   * back (the ended font throws, as when it is drawn walked).
+   */,
+  fontEnded() {
+    const { gpu, view, counts, shown } = start()
+    const freedBinds = freedBindsOf(gpu.gl)
+    const ending = new AbortController()
+    const drawn = bitmapFont({
+      ...{ fontFamily: 'monospace', characters: '█' },
+      signal: ending.signal,
+    })
+    const font = { ...drawn, distanceRange: null } // plain pixels: recorded, not drawn live
+    const walked = sceneOf(gpu, false)
+    const grouped = sceneOf(gpu, true)
+    const block = bitmapText(font, '█', { x: 40, y: 4, fontSize: 12 })
+    add(grouped.world, block, life)
+    shown(grouped.stage)
+    const before = resourcesOf(view)
+    ending.abort()
+    const ended = resourcesOf(view)
+    remove(grouped.world, block) // no updateRenderGroup: only the font's end records the group again
+    const recorded = counts.recordings
+    const without = shown(grouped.stage)
+    const recordedAgain = counts.recordings - recorded
+    const binds = { ...freedBinds }
+    add(grouped.world, block, life)
+    updateRenderGroup(grouped.world)
+    let thrown = ''
+    try {
+      shown(grouped.stage)
+    } catch (error) {
+      thrown = (error as Error).message
+    }
+    return {
+      textures: [before.textures, ended.textures],
+      recordings: [before.recordings, ended.recordings],
+      recordedAgain,
+      freedBinds: binds,
+      differ: differ(shown(walked.stage), without),
+      thrown,
     }
   },
 }
