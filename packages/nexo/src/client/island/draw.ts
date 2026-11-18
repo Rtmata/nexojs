@@ -314,11 +314,17 @@ export const DRAWERS: Record<Exclude<Node['kind'], 'group'>, Drawer> = {
   particles: drawParticles,
 }
 
-/** Higher zIndex later (on top); a stable sort keeps the order they were added in. */
+/**
+ * Higher zIndex later (on top); a stable sort keeps the order they were
+ * added in. Asked every frame of every group, and kept exact: a node's
+ * `zIndex` is a plain field, so nothing remembered could tell it changed.
+ * A loop, not `some`: its callback per child cost 3 ms of a 100 000-sprite frame.
+ */
 function byZ(children: readonly Node[]): readonly Node[] {
-  return children.some((c) => c.zIndex !== 0)
-    ? [...children].sort((a, b) => a.zIndex - b.zIndex)
-    : children
+  for (const child of children)
+    if (child.zIndex !== 0)
+      return [...children].sort((a, b) => a.zIndex - b.zIndex)
+  return children
 }
 
 function drawLeaf(view: Drawing, node: Leaf, world: Matrix, tint: Tint): void {
