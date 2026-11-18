@@ -168,9 +168,9 @@ function scene(gpu: cable.Cable) {
   },
   /**
    * One rectangle filled with a new gradient each frame, ten frames for
-   * each way it changes: the gradient pictures the renderer holds after
-   * each. A moved, turned or grown gradient looks the same inside, so it
-   * makes no new picture; new colours or a new wrap do.
+   * each way it changes: the gradient strips the renderer holds after
+   * each. Only new stops paint a new strip: a gradient moved, turned,
+   * grown, wrapped otherwise, or linear instead of radial reads the same.
    */
   gradients() {
     const { gpu, view, end } = start()

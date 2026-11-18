@@ -599,10 +599,12 @@ function amount(value: string | null, otherwise: number): number {
  * width, height]`, all its subpaths, without its stroke's width, as a
  * browser's) or not (userSpaceOnUse), then through the shape's `matrix`.
  * No stops paint nothing, and a line of no length or a radius of 0 the
- * last stop's colour, as SVG says. What island can't paint as SVG would
- * (a radial one that repeats, one whose focal circle reaches outside its
- * circle, one over a box with no width or no height, one squashed flat)
- * is reported and the paint skipped.
+ * last stop's colour, as SVG says. A focal circle equal to the circle
+ * paints the last stop's colour too, as Firefox does (SVG says nothing;
+ * Chromium and WebKit paint the first colour inside it with clamp), and
+ * one reaching outside it a cone, as a canvas paints it. What can't be painted as SVG says (a negative radius, an
+ * unknown spread, one over a box with no width or no height, one
+ * squashed flat) is reported and the paint skipped.
  */
 function gradientOf(
   file: Document,
@@ -644,7 +646,7 @@ function gradientOf(
   const wrapMode = (
     { pad: 'clamp', repeat: 'repeat', reflect: 'mirror' } as const
   )[spread as 'pad']
-  if (!wrapMode || (name === 'radialGradient' && wrapMode !== 'clamp')) {
+  if (!wrapMode) {
     report(
       `the gradient #${id}'s spreadMethod "${spread}" isn't read; it is skipped`,
     )
@@ -723,18 +725,21 @@ function gradientOf(
   // a circle of no size paints the last stop's colour, as SVG says
   if (r === 0) return colorStops[colorStops.length - 1]!.color
   const [fx, fy, fr] = [at('fx', cx), at('fy', cy), at('fr', 0)]
-  if (Math.hypot(fx - cx, fy - cy) + fr > r) {
-    // SVG 2 paints a cone touching both circles, as a canvas does; island's pictures cover the outer circle only
+  if (r < 0 || fr < 0) {
     report(
-      `the radial gradient #${id}'s focal circle reaches outside its circle, where SVG paints a cone island doesn't draw; it is skipped`,
+      `the radial gradient #${id}'s r is ${r} and its fr ${fr}; a negative radius is an error in SVG; it is skipped`,
     )
     return null
   }
+  // the focal circle over the circle: no gradient between them, and every browser paints the area (radialGradient throws on it)
+  if (fx === cx && fy === cy && fr === r)
+    return colorStops[colorStops.length - 1]!.color
   return radialGradient({
     center: [fx, fy],
     innerRadius: fr,
     outerCenter: [cx, cy],
     outerRadius: r,
+    wrapMode,
     ...placed,
   })
 }

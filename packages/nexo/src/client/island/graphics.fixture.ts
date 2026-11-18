@@ -423,29 +423,79 @@ async function asBrowser(file: string) {
     </svg>`
     return asBrowser(file)
   },
-  /** A radial gradient whose focal point lies outside its circle: reported and skipped, and svg goes on. */
-  svgFocalOutside() {
-    const { view } = start()
+  /**
+   * Radial gradients drawn by svg and by the browser from the same file
+   * on 60 × 60, past a circle holding the other: a cone (the focal
+   * point outside the circle), a focal circle larger than the circle,
+   * one that repeats and one that reflects, and a focal circle equal to
+   * the circle (one colour, which every browser paints).
+   */
+  async svgConesAsBrowser() {
+    const file = `<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60">
+      <defs>
+        <radialGradient id="cone" fx="1.3" fr="0.1" r="0.3">
+          <stop offset="0" stop-color="red"/>
+          <stop offset="1" stop-color="blue"/>
+        </radialGradient>
+        <radialGradient id="larger" fx="0.6" fr="0.5" r="0.2">
+          <stop offset="0" stop-color="yellow"/>
+          <stop offset="1" stop-color="teal"/>
+        </radialGradient>
+        <radialGradient id="repeats" r="0.2" spreadMethod="repeat">
+          <stop offset="0" stop-color="white"/>
+          <stop offset="1" stop-color="purple"/>
+        </radialGradient>
+        <radialGradient id="reflects" r="0.2" fx="0.4" spreadMethod="reflect">
+          <stop offset="0" stop-color="white"/>
+          <stop offset="1" stop-color="purple"/>
+        </radialGradient>
+        <radialGradient id="equal" fr="0.5">
+          <stop offset="0" stop-color="lime"/>
+          <stop offset="1" stop-color="lime"/>
+        </radialGradient>
+      </defs>
+      <rect width="60" height="12" fill="url(#cone)"/>
+      <rect y="12" width="60" height="12" fill="url(#larger)"/>
+      <rect y="24" width="60" height="12" fill="url(#repeats)"/>
+      <rect y="36" width="60" height="12" fill="url(#reflects)"/>
+      <rect y="48" width="60" height="12" fill="url(#equal)"/>
+    </svg>`
+    return asBrowser(file)
+  },
+  /**
+   * A focal circle equal to the circle, with each spread, over a 20 × 20
+   * rect: the colour inside the circle and outside it, and what svg
+   * reported.
+   */
+  svgEqualCircles() {
+    const { gpu, view } = start()
     const reported: string[] = []
     const original = window.reportError
     window.reportError = (error) => reported.push((error as Error).message)
-    const g = graphics()
-    svg(
-      g,
-      `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
-        <defs>
-          <radialGradient id="far" fx="1.2">
-            <stop offset="0" stop-color="red"/>
-            <stop offset="1" stop-color="blue"/>
-          </radialGradient>
-        </defs>
-        <rect width="10" height="10" fill="url(#far)"/>
-        <rect width="10" height="10" fill="lime"/>
-      </svg>`,
-    )
+    const drawn = []
+    for (const spread of ['pad', 'repeat', 'reflect']) {
+      const g = graphics()
+      svg(
+        g,
+        `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">
+          <defs>
+            <radialGradient id="equal" fr="0.3" r="0.3" spreadMethod="${spread}">
+              <stop offset="0" stop-color="lime"/>
+              <stop offset="0.5" stop-color="red"/>
+              <stop offset="1" stop-color="blue"/>
+            </radialGradient>
+          </defs>
+          <rect width="20" height="20" fill="url(#equal)"/>
+        </svg>`,
+      )
+      draw(view, g)
+      drawn.push({
+        inside: pixel(gpu.gl, 10, 10),
+        outside: pixel(gpu.gl, 19, 19),
+      })
+    }
     window.reportError = original
-    draw(view, g)
-    return { reported, shapes: g.drawn.length }
+    return { drawn, reported }
   },
   /** A gradient with no stops paints nothing, as SVG says: fill and stroke, unreported. */
   svgNoStops() {

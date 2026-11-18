@@ -14,12 +14,12 @@ import { boxOfRect } from './filter-area'
 import { boundsThrough } from './bounds'
 import { drawCached } from './cache'
 import { framingOf } from './pixel-perfect'
-import type { PixelGrid, StencilStep } from './backend'
+import type { PixelGrid, StencilStep, TriangleSet } from './backend'
 import { drawBitmapText, drawText } from './text-draw'
 import { drawParticles } from './particles-draw'
 import { local, moved, scaleOf, times, type Matrix } from './matrix'
 import type { Graphics } from './graphics'
-import { gradientPicture, innerCircleOf, type Paint } from './fills'
+import { gradientStrip, radialSpaceOf, type Paint } from './fills'
 import { straight } from '../color/css'
 import type { BlendMode, Mask, Node } from './nodes'
 import { checkedCurveTolerance, meshesOf, type Mesh } from './vector/mesh'
@@ -338,10 +338,12 @@ function drawGraphics(
   }
   for (const { positions, color, paint, uvs } of meshes) {
     const colour = color.map((c, i) => c * shade[i]!) as unknown as Tint // both premultiplied: their product is too
-    view.backend.addTriangles(batchFor(view, 'plain'), pictureOf(view, paint), {
+    const { texture, gradient } = paintOf(view, paint)
+    view.backend.addTriangles(batchFor(view, 'plain'), texture, {
       positions: moved(positions, world),
       ...(uvs && { uvs }),
       tint: colour,
+      ...(gradient && { gradient }),
     })
   }
 }
@@ -412,55 +414,74 @@ function recordingOf(
     const signal = AbortSignal.any([view.signal, kept.life.signal])
     recorded = backend.recording(gpu, { signal })
     counted(view, 'recordings', signal)
-    for (const { positions, color, paint, uvs } of meshes)
-      backend.addTriangles(recorded, pictureOf(view, paint), {
+    for (const { positions, color, paint, uvs } of meshes) {
+      const { texture, gradient } = paintOf(view, paint)
+      backend.addTriangles(recorded, texture, {
         positions,
         ...(uvs && { uvs }),
         tint: color,
+        ...(gradient && { gradient }),
       })
+    }
     backend.seal(recorded)
     kept.byMeshes.set(meshes, recorded)
   }
   return recorded
 }
 
+/** What a fill reads besides its colour: a texture, and how it reads it when that is a gradient's strip. */
+interface Painted {
+  readonly texture: unknown
+  readonly gradient: TriangleSet['gradient'] | null
+}
+
+/** A colour alone: no texture. */
+const NO_PAINT: Painted = { texture: null, gradient: null }
+
 /**
- * What a fill reads besides its colour: a gradient's picture, painted
- * once per renderer for each look (frozen, a gradient can't go stale;
- * freed with the renderer), or a pattern's or texture fill's texture;
- * `null` for a colour alone. A gradient's look is only what its picture
- * is painted and read from: its stops, a linear one's wrap, where a
- * radial one's inner circle sits in its outer one. Where it is placed
- * isn't, so a gradient made anew each frame to move, turn or grow keeps
- * one picture.
+ * What a fill reads besides its colour, worked out once per paint (frozen,
+ * a paint can't go stale): a pattern's or texture fill's texture, or a
+ * gradient's strip and how the GPU reads it. The strip is painted once
+ * per renderer for each set of stops, and freed with the renderer:
+ * gradients with equal stops share it, linear or radial, wherever each
+ * is placed, so a gradient made anew each frame to move, turn or grow
+ * keeps one strip.
  */
-function pictureOf(view: Drawing, paint: Paint | null): unknown {
-  if (!paint) return null
-  if (paint.kind !== 'linearGradient' && paint.kind !== 'radialGradient')
-    return paint.texture
-  let key = view.made.get(paint) as string | undefined
-  if (key === undefined) {
-    // each colour as its numbers: 'red' and '#f00' are one gradient
-    const stops = paint.colorStops.map(({ offset, color }) => [
-      offset,
-      ...straight(color, 'island'),
-    ])
-    const look =
-      paint.kind === 'linearGradient'
-        ? ['linear', paint.wrapMode, stops]
-        : ['radial', ...innerCircleOf(paint), stops]
-    key = JSON.stringify(look)
-    view.made.set(paint, key)
+function paintOf(view: Drawing, paint: Paint | null): Painted {
+  if (!paint) return NO_PAINT
+  let painted = view.made.get(paint) as Painted | undefined
+  if (painted) return painted
+  if (paint.kind !== 'linearGradient' && paint.kind !== 'radialGradient') {
+    painted = { texture: paint.texture, gradient: null }
+    view.made.set(paint, painted)
+    return painted
   }
-  let picture = view.gradients.get(key)
-  if (!picture) {
-    const wrap = paint.kind === 'linearGradient' ? paint.wrapMode : 'clamp'
-    const options = { scaleMode: 'linear', wrap, signal: view.signal } as const
-    picture = view.backend.texture(view.gpu, gradientPicture(paint), options)
+  // each colour as its numbers: 'red' and '#f00' are one gradient
+  const stops = paint.colorStops.map(({ offset, color }) => [
+    offset,
+    ...straight(color, 'island'),
+  ])
+  const key = JSON.stringify(stops)
+  let strip = view.gradients.get(key)
+  if (!strip) {
+    const options = { scaleMode: 'linear', signal: view.signal } as const
+    strip = view.backend.texture(
+      view.gpu,
+      gradientStrip(paint.colorStops),
+      options,
+    )
     counted(view, 'gradients', view.signal)
-    view.gradients.set(key, picture)
+    view.gradients.set(key, strip)
   }
-  return picture
+  const spread = paint.wrapMode
+  if (paint.kind === 'linearGradient')
+    painted = { texture: strip, gradient: { kind: 'linear', spread } }
+  else {
+    const { kind, r0, dr } = radialSpaceOf(paint)
+    painted = { texture: strip, gradient: { kind, spread, r0, dr } }
+  }
+  view.made.set(paint, painted)
+  return painted
 }
 
 /** Textured triangles (a mesh, a bendable, a path strip), moved to the surface. */

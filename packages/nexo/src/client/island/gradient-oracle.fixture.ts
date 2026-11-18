@@ -46,26 +46,17 @@ function canvasPicture(circles: Circles) {
   return ctx.getImageData(0, 0, SIZE, SIZE).data
 }
 
-/**
- * island's picture of the same gradient over a square that covers the
- * canvas, rows from the top: a message instead when island can't make
- * that gradient.
- */
-function islandPicture(circles: Circles): Uint8Array | string {
+/** island's picture of the same gradient over a square that covers the canvas, rows from the top. */
+function islandPicture(circles: Circles): Uint8Array {
   const [x0, y0, r0, x1, y1, r1] = circles
-  let gradient
-  try {
-    gradient = radialGradient({
-      center: [x0, y0],
-      innerRadius: r0,
-      outerCenter: [x1, y1],
-      outerRadius: r1,
-      colorStops: STOPS,
-      textureSpace: 'global',
-    })
-  } catch (error) {
-    return (error as Error).message
-  }
+  const gradient = radialGradient({
+    center: [x0, y0],
+    innerRadius: r0,
+    outerCenter: [x1, y1],
+    outerRadius: r1,
+    colorStops: STOPS,
+    textureSpace: 'global',
+  })
   const canvas = document.createElement('canvas')
   Object.assign(canvas, { width: SIZE, height: SIZE })
   const gpu = cable.cable(canvas, { ...life, antialias: false })
@@ -82,12 +73,11 @@ function islandPicture(circles: Circles): Uint8Array | string {
   /**
    * Each case's difference: the largest of any channel (0 to 255), the
    * mean over every colour channel, and the share of pixels with a
-   * channel more than 8 apart; or island's message when it can't draw it.
+   * channel more than 8 apart.
    */
   compare() {
     return Object.entries(CASES).map(([name, circles]) => {
       const drawn = islandPicture(circles)
-      if (typeof drawn === 'string') return { name, refused: drawn }
       const oracle = canvasPicture(circles)
       let [most, sum, over] = [0, 0, 0]
       for (let pixel = 0; pixel < SIZE * SIZE; pixel++) {

@@ -4,6 +4,7 @@ import {
   linearGradient,
   pattern,
   radialGradient,
+  radialSpaceOf,
   uvsOf,
   type PatternTexture,
 } from './fills'
@@ -53,17 +54,43 @@ test('a gradient that can be no gradient says why', () => {
       colorStops: [{ offset: 1.5, color: 0 }],
     }),
   ).toThrow("island: linearGradient: a stop's offset is 1.5; it's from 0 to 1")
-  expect(() =>
-    radialGradient({
-      center: [0.9, 0.5],
-      innerRadius: 0.2,
-      outerCenter: [0.5, 0.5],
-      outerRadius: 0.5,
-      colorStops: stops,
-    }),
-  ).toThrow(
-    'island: radialGradient: the inner circle must lie inside the outer one, whose radius is above 0',
+  const circles = {
+    center: [0.5, 0.5],
+    innerRadius: 0.2,
+    outerCenter: [0.5, 0.5],
+    outerRadius: 0.2,
+    colorStops: stops,
+  } as const
+  expect(() => radialGradient(circles)).toThrow(
+    'island: radialGradient: both circles are [0.5,0.5] radius 0.2; equal circles make no gradient (Canvas 2D paints nothing with them), so give them another centre or radius',
   )
+  expect(() => radialGradient({ ...circles, innerRadius: -1 })).toThrow(
+    'island: radialGradient: its circles are [0.5,0.5] radius -1 and [0.5,0.5] radius 0.2; centres are numbers and radii 0 or more',
+  )
+  expect(() => radialGradient({ ...circles, center: [NaN, 0] })).toThrow(
+    'island: radialGradient: its circles are [NaN,0] radius 0.2',
+  )
+})
+
+test('a radial gradient takes any two circles that differ: apart, one holding the other or not (a cone)', () => {
+  const circles = { colorStops: stops, innerRadius: 0.3, outerRadius: 0.1 }
+  const cone = radialGradient({
+    ...circles,
+    center: [0, 0],
+    outerCenter: [1, 0],
+  })
+  expect([cone.innerRadius, cone.outerRadius, cone.wrapMode]).toEqual([
+    0.3,
+    0.1,
+    'clamp',
+  ])
+  const shrinking = radialGradient({
+    ...circles,
+    center: [0, 0],
+    outerCenter: [0, 0],
+    wrapMode: 'mirror',
+  })
+  expect(shrinking.wrapMode).toBe('mirror')
 })
 
 test("a pattern's texture must wrap as its repetition says, each axis", () => {
@@ -133,7 +160,7 @@ test('a linear gradient in local space runs over the shape box; in global space,
   expect(diagonal.slice(0, 6)).toEqual([0, 0.5, 0.5, 0.5, 1, 0.5]) // halfway at the top right
 })
 
-test("a radial gradient's picture covers its outer circle's square", () => {
+test("a radial gradient's points are in the space it is worked out in: one centre at 0, the larger radius 1", () => {
   const uvs = uvsOf(
     box,
     radialGradient({
@@ -145,7 +172,31 @@ test("a radial gradient's picture covers its outer circle's square", () => {
     }),
     around,
   )
-  expect(uvs.slice(0, 6)).toEqual([-0.5, -0.5, 1.5, -0.5, 1.5, 1.5])
+  expect(uvs.slice(0, 6)).toEqual([-2, -2, 2, -2, 2, 2])
+})
+
+test('radialSpaceOf turns, moves and scales two centres onto (0, 0) and (1, 0); one centre, or two closer than the floats tell apart, scales the larger radius to 1', () => {
+  const circles = { colorStops: stops, innerRadius: 1, outerRadius: 3 }
+  const down = radialGradient({
+    ...circles,
+    center: [1, 1],
+    outerCenter: [1, 3],
+    textureSpace: 'global',
+  })
+  const apart = radialSpaceOf(down)
+  expect([apart.kind, apart.r0, apart.dr]).toEqual(['radial', 0.5, 1])
+  // the start centre, the end centre, and a point beside the start centre, across the line between them
+  expect(uvsOf([1, 1, 1, 3, 2, 1], down, [0, 0, 1, 1])).toEqual([
+    0, 0, 1, 0, 0, -0.5,
+  ])
+  const one = radialSpaceOf(
+    radialGradient({ ...circles, center: [1, 1], outerCenter: [1, 1] }),
+  )
+  expect([one.kind, one.r0, one.dr]).toEqual(['concentric', 1 / 3, 2 / 3])
+  const nearly = radialSpaceOf(
+    radialGradient({ ...circles, center: [1, 1], outerCenter: [1, 1 + 1e-6] }),
+  )
+  expect(nearly.kind).toBe('concentric')
 })
 
 test("a gradient's matrix places its space in its textureSpace, as a pattern's: its points and circles go through it", () => {
@@ -173,7 +224,7 @@ test("a gradient's matrix places its space in its textureSpace, as a pattern's: 
     textureSpace: 'global',
     matrix: [2, 0, 0, 1, 5, 5],
   })
-  expect(uvsOf([7, 5, 5, 6], oval, [0, 0, 1, 1])).toEqual([1, 0.5, 0.5, 1])
+  expect(uvsOf([7, 5, 5, 6], oval, [0, 0, 1, 1])).toEqual([1, 0, 0, 1])
 })
 
 test("a gradient's matrix is copied and frozen, none by default; one that squashes it flat throws", () => {

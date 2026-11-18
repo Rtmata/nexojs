@@ -237,4 +237,25 @@ export interface TriangleSet {
   readonly positions: readonly number[]
   readonly uvs?: readonly number[]
   readonly tint?: readonly [number, number, number, number]
+  /**
+   * The texture is a gradient's strip, offset 0 to 1 from left to right,
+   * and each pixel works out where along it it is from its uv, as Canvas
+   * 2D does: `linear`, u is how far along; `radial`, (u, v) is a point
+   * where the start circle is centred on (0, 0) with radius `r0` and the
+   * end one on (1, 0) with radius `r0 + dr` (`concentric`: both on (0,
+   * 0)), and it takes the largest circle between and beyond them through
+   * it, or paints nothing where none passes (outside a cone). `spread`:
+   * what lies past the ends.
+   */
+  readonly gradient?:
+    | { readonly kind: 'linear'; readonly spread: Spread }
+    | {
+        readonly kind: 'radial' | 'concentric'
+        readonly spread: Spread
+        readonly r0: number
+        readonly dr: number
+      }
 }
+
+/** What a gradient does past its ends: keeps their colours, starts again, or goes back. */
+type Spread = 'clamp' | 'repeat' | 'mirror'

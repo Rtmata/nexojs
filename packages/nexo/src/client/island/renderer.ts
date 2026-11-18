@@ -46,15 +46,14 @@ export interface Drawing {
   readonly batches: Map<BatchKind, unknown>
   /**
    * What the renderer made itself, by the node or source it is for:
-   * textures (text, font atlases), particles' buffers, a gradient's key.
+   * textures (text, font atlases), particles' buffers, what a paint reads.
    * What it made for a node has a `life` of its own: `release` aborts it.
    */
   readonly made: WeakMap<object, unknown>
   /**
-   * Painted gradients, by their look (what the picture is painted
-   * from, as JSON): gradients that look alike inside share a texture,
-   * wherever each is placed. Kept until the renderer ends, as a look may
-   * come again.
+   * Gradients' painted strips, by their stops (as JSON): gradients with
+   * the same stops share one, linear or radial, wherever each is placed.
+   * Kept until the renderer ends, as those stops may come again.
    */
   readonly gradients: Map<string, unknown>
   /**
@@ -110,7 +109,7 @@ export interface Resources {
   framebuffers: number
   /** Particle containers' buffers, one set per container. */
   particleBuffers: number
-  /** Painted gradients, one for equal ones. */
+  /** Gradient strips painted, one for each set of stops. */
   gradients: number
 }
 

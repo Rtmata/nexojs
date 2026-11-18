@@ -18,7 +18,6 @@ import {
   fill,
   graphics,
   group,
-  linearGradient,
   rect,
   renderer,
   sprite,
@@ -26,7 +25,7 @@ import {
   svgPath,
   text,
 } from './index'
-import { gradientPicture } from './fills'
+import { gradientStrip } from './fills'
 
 /** The page's canvas is 6 cells of 16 × 16. */
 const CELL = 16
@@ -84,18 +83,12 @@ function fitCanvasRefusal(): string {
   }
 }
 
-/** A gradient painted in a worker, as a renderer paints it there (on 2D: no WebGL needed): its first and last pixels. */
+/** A gradient's strip painted in a worker, as a renderer paints it there (on 2D: no WebGL needed): its first and last pixels. */
 function gradientInWorker() {
-  const canvas = gradientPicture(
-    linearGradient({
-      start: [0, 0],
-      end: [1, 0],
-      colorStops: [
-        { offset: 0, color: 'red' },
-        { offset: 1, color: [0, 0, 1] },
-      ],
-    }),
-  )
+  const canvas = gradientStrip([
+    { offset: 0, color: 'red' },
+    { offset: 1, color: [0, 0, 1] },
+  ])
   const pixels = canvas
     .getContext('2d')!
     .getImageData(0, 0, canvas.width, 1).data

@@ -1,5 +1,5 @@
 import type { ColorSource, TextureLike } from '../line/nodes'
-import { apply, IDENTITY, inverse, type Matrix } from './matrix'
+import { apply, IDENTITY, inverse, times, type Matrix } from './matrix'
 import { canvasColor, context2d } from './text'
 
 /** One colour of a gradient, and where it is along it: 0 at the start, 1 at the end. */
@@ -28,17 +28,21 @@ export interface LinearGradient {
   readonly wrapMode: 'clamp' | 'repeat' | 'mirror'
 }
 
-/** A gradient from an inner circle out to an outer one (Canvas 2D's), as plain data that can't change. */
+/** A gradient from one circle to another (Canvas 2D's: a cone when neither holds the other), as plain data that can't change. */
 export interface RadialGradient {
   readonly kind: 'radialGradient'
+  /** The circle it starts from, at offset 0. */
   readonly center: readonly [number, number]
   readonly innerRadius: number
+  /** The circle it ends at, at offset 1. */
   readonly outerCenter: readonly [number, number]
   readonly outerRadius: number
   readonly colorStops: readonly ColorStop[]
   readonly textureSpace: TextureSpace
   /** Places the gradient's space (where its circles are) in `textureSpace`: an uneven scale makes them ellipses. */
   readonly matrix: Matrix
+  /** Past its end circle and inside its start one: `clamp` keeps the end colours, `repeat` starts again, `mirror` goes back. */
+  readonly wrapMode: 'clamp' | 'repeat' | 'mirror'
 }
 
 /**
@@ -140,11 +144,17 @@ export function linearGradient(options: {
 }
 
 /**
- * A gradient from the circle at `center` out to the one at
- * `outerCenter`, for `fill` and `stroke`; the inner circle lies inside
- * the outer one. Its circles are in its own space, placed by `matrix`
- * as `linearGradient`'s: over a local box that isn't square, or under
- * an uneven scale, they are ellipses. Frozen, as `linearGradient`'s.
+ * A gradient from the circle at `center` (radius `innerRadius`, offset
+ * 0) to the one at `outerCenter` (`outerRadius`, offset 1), for `fill`
+ * and `stroke`, as Canvas 2D's `createRadialGradient`: each point takes
+ * the colour of the largest circle between and beyond them that passes
+ * through it. When one circle holds the other, that fills the plane;
+ * when not, it is a cone touching both, and outside it nothing is
+ * painted. Its circles are in its own space, placed by `matrix` as
+ * `linearGradient`'s: over a local box that isn't square, or under an
+ * uneven scale, they are ellipses. `wrapMode` as `linearGradient`'s.
+ * Two equal circles make no gradient: it throws. Frozen, as
+ * `linearGradient`'s.
  *
  *   const glow = radialGradient({ center: [0.5, 0.5], innerRadius: 0, outerCenter: [0.5, 0.5], outerRadius: 0.5, colorStops })
  */
@@ -156,20 +166,20 @@ export function radialGradient(options: {
   readonly colorStops: readonly ColorStop[]
   readonly textureSpace?: TextureSpace
   readonly matrix?: Matrix
+  readonly wrapMode?: 'clamp' | 'repeat' | 'mirror'
 }): RadialGradient {
   const { center, innerRadius, outerCenter, outerRadius } = options
   const { matrix = IDENTITY } = options
-  const apart = Math.hypot(
-    center[0] - outerCenter[0],
-    center[1] - outerCenter[1],
-  )
-  if (
-    !(outerRadius > 0) ||
-    innerRadius < 0 ||
-    apart + innerRadius > outerRadius
-  )
+  const numbers = [...center, innerRadius, ...outerCenter, outerRadius]
+  if (!numbers.every(Number.isFinite) || innerRadius < 0 || outerRadius < 0)
+    throw new RangeError(
+      `island: radialGradient: its circles are [${center}] radius ${innerRadius} and [${outerCenter}] radius ${outerRadius}; centres are numbers and radii 0 or more`,
+    )
+  const sameCentre =
+    center[0] === outerCenter[0] && center[1] === outerCenter[1]
+  if (sameCentre && innerRadius === outerRadius)
     throw new Error(
-      'island: radialGradient: the inner circle must lie inside the outer one, whose radius is above 0',
+      `island: radialGradient: both circles are [${center}] radius ${innerRadius}; equal circles make no gradient (Canvas 2D paints nothing with them), so give them another centre or radius`,
     )
   checkPlacing(matrix, 'radialGradient')
   return Object.freeze({
@@ -181,6 +191,7 @@ export function radialGradient(options: {
     colorStops: frozenStops(options.colorStops, 'radialGradient'),
     textureSpace: options.textureSpace ?? 'local',
     matrix: Object.freeze([...matrix] as const),
+    wrapMode: options.wrapMode ?? 'clamp',
   })
 }
 
@@ -262,66 +273,73 @@ function frozenStops(
   )
 }
 
-/** A gradient's picture: 256 pixels along a linear one, 256 × 256 over a radial one's outer circle's square. */
-export const GRADIENT_SIZE = 256
+/**
+ * Pixels in a gradient's strip: its colours from offset 0 to 1, read
+ * between two of them, so a stop lands within a thousandth of where
+ * it is said to be.
+ */
+const STRIP_WIDTH = 1024
 
 /**
- * Where a radial gradient's inner circle is painted in its picture, whose
- * square its outer circle fills: `[x, y, radius]` in the picture's pixels.
- * With the outer circle's colours, it is all the picture depends on: a
- * gradient moved, turned or grown paints the same one. Rounded to 1/64 of
- * a pixel, finer than a 256-pixel picture shows, so the same circle moved
- * by numbers that aren't round lands on the same values.
+ * A gradient's colours painted along a strip on a small canvas, by
+ * Canvas 2D's own `createLinearGradient` (so its colours mix as a
+ * canvas mixes them), in a worker too (as text is). Every gradient
+ * with these stops, linear or radial, wherever it is, reads this strip:
+ * where along it each pixel is, the GPU works out.
  */
-export function innerCircleOf(
-  gradient: RadialGradient,
-): readonly [number, number, number] {
-  // the outer circle's square, from the gradient's space onto the picture
-  const { center, innerRadius, outerCenter, outerRadius } = gradient
-  const scale = GRADIENT_SIZE / (2 * outerRadius)
-  const sixtyFourths = (x: number) => Math.round(x * 64) / 64
-  const at = (x: number, origin: number) =>
-    sixtyFourths((x - origin + outerRadius) * scale)
-  return [
-    at(center[0], outerCenter[0]),
-    at(center[1], outerCenter[1]),
-    sixtyFourths(innerRadius * scale),
-  ]
-}
-
-/** A gradient painted on a small canvas, in a worker too (as text is): the picture its fills read. */
-export function gradientPicture(
-  gradient: LinearGradient | RadialGradient,
+export function gradientStrip(
+  colorStops: readonly ColorStop[],
 ): OffscreenCanvas | HTMLCanvasElement {
-  const side = GRADIENT_SIZE
-  const linear = gradient.kind === 'linearGradient'
-  const ctx = context2d(side, linear ? 1 : side)
-  let painted: CanvasGradient
-  if (linear) painted = ctx.createLinearGradient(0, 0, side, 0)
-  else {
-    const [x, y, radius] = innerCircleOf(gradient)
-    painted = ctx.createRadialGradient(
-      x,
-      y,
-      radius,
-      side / 2,
-      side / 2,
-      side / 2,
-    )
-  }
-  for (const { offset, color } of gradient.colorStops)
+  const ctx = context2d(STRIP_WIDTH, 1)
+  const painted = ctx.createLinearGradient(0, 0, STRIP_WIDTH, 0)
+  for (const { offset, color } of colorStops)
     painted.addColorStop(offset, canvasColor(color))
   ctx.fillStyle = painted
-  ctx.fillRect(0, 0, side, linear ? 1 : side)
+  ctx.fillRect(0, 0, STRIP_WIDTH, 1)
   return ctx.canvas
 }
 
 /**
+ * Where a radial gradient is worked out: the space where its start
+ * circle's centre is (0, 0) and its end circle's is (1, 0) (`radial`),
+ * or, with one centre, where the larger radius is 1 (`concentric`); its radii
+ * there (`r0` and `r0 + dr`), and the matrix from its own space into
+ * that one. The cone and its circles keep their shape: only turned,
+ * moved and scaled. Centres closer than a 32 768th of the larger radius
+ * count as one: apart, so small a distance would grow every number past
+ * what the GPU's floats hold (it moves the gradient by less than that).
+ */
+export function radialSpaceOf(gradient: RadialGradient): {
+  readonly kind: 'radial' | 'concentric'
+  readonly r0: number
+  readonly dr: number
+  readonly matrix: Matrix
+} {
+  const { center, innerRadius, outerCenter, outerRadius } = gradient
+  const [x0, y0] = center
+  const [dx, dy] = [outerCenter[0] - x0, outerCenter[1] - y0]
+  const apart = Math.hypot(dx, dy)
+  const larger = Math.max(innerRadius, outerRadius)
+  const twoCentres = apart > larger / 32_768
+  const scale = twoCentres ? 1 / apart : 1 / larger
+  // turned so the end centre lies along x (with one centre, not turned), scaled, the start centre at 0
+  const [cos, sin] = twoCentres ? [dx / apart, dy / apart] : [1, 0]
+  const [a, b, c, e] = [cos * scale, -sin * scale, sin * scale, cos * scale]
+  return {
+    kind: twoCentres ? 'radial' : 'concentric',
+    r0: innerRadius * scale,
+    dr: (outerRadius - innerRadius) * scale,
+    matrix: [a, b, c, e, -(a * x0 + c * y0), -(b * x0 + e * y0)],
+  }
+}
+
+/**
  * Where each point of a shape's triangles (`[x0, y0, …]` in the node's
- * pixels) reads its paint's picture, 0 to 1. Each paint is placed by its
- * matrix; then a linear gradient's picture is one row along it, a radial
- * one's covers its outer circle's square, and a texture is its own. A
- * `local` paint spans `box` (`[left, top, width, height]`), the shape's.
+ * pixels) is in its paint. Each paint is placed by its matrix; then a
+ * linear gradient gives how far along its line, 0 to 1 (and 0.5: its
+ * strip's middle row); a radial one, the point in the space it is worked
+ * out in (`radialSpaceOf`); a texture, where in it, 0 to 1. A `local`
+ * paint spans `box` (`[left, top, width, height]`), the shape's.
  */
 export function uvsOf(
   positions: readonly number[],
@@ -334,8 +352,11 @@ export function uvsOf(
   const [left, top] = local ? box : [0, 0]
   const width = local ? box[2] || 1 : 1 // a flat shape has no area to paint
   const height = local ? box[3] || 1 : 1
-  // the paint's matrix places it in that space: going back finds where in the gradient or the texture
-  const back = inverse(paint.matrix)
+  // the paint's matrix places it in that space: going back finds where in the gradient or the texture, and a radial one goes on into its own space
+  const back =
+    paint.kind === 'radialGradient'
+      ? times(radialSpaceOf(paint).matrix, inverse(paint.matrix))
+      : inverse(paint.matrix)
   for (let i = 0; i < positions.length; i += 2) {
     const [x, y] = apply(
       back,
@@ -356,11 +377,8 @@ export function uvsOf(
       uvs[i] = ((x - sx) * dx + (y - sy) * dy) / (dx * dx + dy * dy)
       uvs[i + 1] = 0.5
     } else {
-      // where in the outer circle's square
-      const [cx, cy] = paint.outerCenter
-      const side = 2 * paint.outerRadius
-      uvs[i] = (x - cx + paint.outerRadius) / side
-      uvs[i + 1] = (y - cy + paint.outerRadius) / side
+      uvs[i] = x
+      uvs[i + 1] = y
     }
   }
   return uvs
