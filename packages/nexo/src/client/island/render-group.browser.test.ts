@@ -1,0 +1,51 @@
+/** Render groups in real engines. */
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import type { Browser, Page } from 'playwright'
+import { glEngines, LAUNCH } from '../cable/gl.fixture'
+
+const entry = new URL('./render-group.fixture.ts', import.meta.url).pathname
+const built = await Bun.build({ entrypoints: [entry], format: 'iife' })
+if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
+const code = await built.outputs[0]!.text()
+
+const play = (page: Page, name: string) =>
+  page.evaluate((name) => (window as any).renderGroupTest[name](), name)
+
+for (const [name, launch, skip] of glEngines) {
+  describe.skipIf(skip)(`render groups in ${name}`, () => {
+    let browser: Browser
+    let page: Page
+
+    beforeAll(async () => {
+      browser = await launch()
+      page = await browser.newPage()
+      await page.setContent('<!doctype html><title>render group</title>')
+      await page.addScriptTag({ content: code })
+    }, LAUNCH)
+    afterAll(async () => {
+      await browser?.close()
+    })
+
+    test('a render group draws the same pixels as the walked scene: sprites, a gradient and a stroke, triangles and text in a turned, tinted, faded group; a blurred, a masked, an added and a cached child drawn live between', async () => {
+      const got = await play(page, 'asWalked')
+      expect(got.painted).toBeGreaterThan(20)
+      expect(got).toMatchObject({
+        differ: 0,
+        walkedRecordings: 0,
+        groupRecordings: 2, // the run before the four live children, and the one after
+      })
+    })
+
+    test('moving, turning, scaling and fading a render group records nothing again, and draws as the walked scene there', async () => {
+      expect(await play(page, 'moved')).toEqual({ again: 0, differ: 0 })
+    })
+
+    test('a change inside a render group shows only after updateRenderGroup, then as the walked scene', async () => {
+      expect(await play(page, 'explicit')).toEqual({
+        staleDiffer: 0,
+        updatedDiffer: 0,
+        changedFromFirst: true,
+      })
+    })
+  })
+}

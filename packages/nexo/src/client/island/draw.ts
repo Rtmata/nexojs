@@ -23,11 +23,11 @@ import { framingOf } from './pixel-perfect'
 import type { PixelGrid, StencilStep, TriangleSet } from './backend'
 import { drawBitmapText, drawText } from './text-draw'
 import { drawParticles } from './particles-draw'
-import { local, moved, scaleOf, times, type Matrix } from './matrix'
+import { IDENTITY, local, moved, scaleOf, times, type Matrix } from './matrix'
 import type { Graphics } from './graphics'
 import { gradientStrip, radialSpaceOf, type Paint } from './fills'
 import { straight } from '../color/css'
-import type { BlendMode, Mask, Node } from './nodes'
+import type { BlendMode, Group, Mask, Node } from './nodes'
 import { checkedCurveTolerance, meshesOf, type Mesh } from './vector/mesh'
 import { cornersOf, piecesOf, type Leaf } from './shapes'
 import { flat } from './strip'
@@ -251,6 +251,15 @@ function drawNode(
   blend: BasicBlend,
 ): void {
   if (node.kind === 'group') {
+    // a mask's shape, or a measure, needs every child where it is: those walk the group
+    if (node.renderGroup && !view.masking && !view.measuring)
+      return drawRenderGroup(view, node, world, tint, blend)
+    if (!node.renderGroup && view.made.has(node)) {
+      // a group that turned renderGroup off: its recordings are freed now
+      const kept = view.made.get(node) as RenderGroupKept
+      kept.life.abort()
+      view.made.delete(node)
+    }
     if (!node.cullableChildren) view.uncullable++
     for (const child of byZ(node.children))
       if (child.layer === null) visit(view, child, world, tint, blend) // one in a layer is drawn with its layer
@@ -260,6 +269,161 @@ function drawNode(
   view.wanted.blend = blend
   view.wanted.stencil = stencilNow(view)
   DRAWERS[node.kind](view, node as never, world, tint)
+}
+
+/**
+ * A render group: its recordings replayed under the group's `world` and
+ * `tint`, the batch drawn first so the order holds, and the children
+ * that couldn't be recorded drawn live in their place between them.
+ */
+function drawRenderGroup(
+  view: Drawing,
+  node: Group,
+  world: Matrix,
+  tint: Tint,
+  blend: BasicBlend,
+): void {
+  const { parts } = renderGroupOf(view, node, world)
+  if (!node.cullableChildren) view.uncullable++
+  const shade = premultipliedTint(tint)
+  const [r, g, b, a] = tint
+  for (const part of parts) {
+    if (part.live === null) {
+      if (a <= 0) continue
+      drawActive(view)
+      view.active = null
+      view.backend.replay(view.gpu, part.recording, {
+        ...{ target: view.target, blend, stencil: stencilNow(view) },
+        ...{ pixelGrid: view.grid, matrix: world, tint: shade },
+      })
+      continue
+    }
+    // its parent's place and tint were recorded in the group's space: the group's now go over them
+    const [pr, pg, pb, pa] = part.tint
+    const parentTint: Tint = [r * pr, g * pg, b * pb, a * pa]
+    if (part.uncullable) view.uncullable++
+    visit(view, part.live, times(world, part.parent), parentTint, blend)
+    if (part.uncullable) view.uncullable--
+  }
+  if (!node.cullableChildren) view.uncullable--
+}
+
+/**
+ * A render group's recording in one renderer: the runs of recorded
+ * leaves and the children drawn live between them, in draw order; what
+ * it was recorded for (the group's version, the context's restores, the
+ * draw's resolution and curve tolerance), and its life.
+ */
+interface RenderGroupKept {
+  readonly key: string
+  readonly parts: readonly RenderGroupPart[]
+  readonly life: AbortController
+}
+
+/**
+ * A run of recorded leaves (`live` null), or a child drawn live, under
+ * its parent's place and tint in the group's space; `uncullable` when a
+ * group between says `cullableChildren: false`.
+ */
+type RenderGroupPart =
+  | { readonly live: null; readonly recording: unknown }
+  | {
+      readonly live: Node
+      readonly parent: Matrix
+      readonly tint: Tint
+      readonly uncullable: boolean
+    }
+
+/**
+ * The group's recording, made when there is none or it is stale: its
+ * children walked once in the group's own space, leaves added to a
+ * recording, cut where a child must be drawn live. `world` is where the
+ * group is now: curves inside are rounded for that size.
+ */
+function renderGroupOf(
+  view: Drawing,
+  node: Group,
+  world: Matrix,
+): RenderGroupKept {
+  const restores = view.backend.contextRestoresOf(view.gpu)
+  const key = `${node.renderGroupVersion} ${restores} ${view.resolution} ${view.curveTolerance}`
+  const kept = view.made.get(node) as RenderGroupKept | undefined
+  if (kept?.key === key) return kept
+  kept?.life.abort() // stale: freed now, and gone even if recording it again throws
+  view.made.delete(node)
+  const life = new AbortController()
+  const signal = AbortSignal.any([view.signal, life.signal])
+  const parts: RenderGroupPart[] = []
+  const now = { current: null as unknown, signal, outer: world }
+  const cut = () => {
+    if (now.current === null) return
+    view.backend.seal(now.current)
+    parts.push({ live: null, recording: now.current })
+    now.current = null
+  }
+  const walk = (
+    child: Node,
+    parent: Matrix,
+    parentTint: Tint,
+    uncullable: boolean,
+  ) => {
+    if (!child.visible || child.layer !== null) return // one in a layer is drawn with its layer
+    if (drawnLive(child)) {
+      cut()
+      parts.push({ live: child, parent, tint: parentTint, uncullable })
+      return
+    }
+    if (child.cullable) throw new Error(CULLABLE_INSIDE)
+    const at = times(parent, local(child))
+    const tint = tintOf(parentTint, child)
+    if (child.kind !== 'group')
+      return DRAWERS[child.kind](view, child as never, at, tint)
+    const keepAll = uncullable || !child.cullableChildren
+    for (const inner of byZ(child.children)) walk(inner, at, tint, keepAll)
+  }
+  view.recording = now
+  try {
+    for (const child of byZ(node.children)) walk(child, IDENTITY, WHITE, false)
+    cut()
+  } catch (error) {
+    life.abort() // what was recorded before the error is freed
+    throw error
+  } finally {
+    view.recording = null
+  }
+  const made: RenderGroupKept = { key, parts, life }
+  view.made.set(node, made)
+  return made
+}
+
+const CULLABLE_INSIDE =
+  "island: a node inside a render group is cullable, and culling inside a render group isn't supported yet; make the group itself cullable instead"
+
+/**
+ * A child a render group draws live, in its place between its
+ * recordings: what is drawn apart (a mask, filters, an advanced blend,
+ * a cache), drawn under its own blend, drawn by its own path
+ * (particles, signed-distance text), or a render group of its own.
+ */
+function drawnLive(node: Node): boolean {
+  if (node.mask || node.cacheAsTexture || node.blendMode !== 'inherit')
+    return true
+  for (const filter of node.filters) if (filter.enabled) return true
+  if (node.kind === 'group') return node.renderGroup
+  if (node.kind === 'bitmapText') return node.font.distanceRange !== null
+  return node.kind === 'particles'
+}
+
+/**
+ * Records `node`, a render group, ahead with `view` (as a draw under
+ * `world` would), so its first draw only replays it: what `prepare` makes.
+ */
+export function prepareRenderGroup(
+  view: Drawing,
+  node: Group,
+  world: Matrix,
+): void {
+  renderGroupOf(view, node, world)
 }
 
 /**
@@ -353,10 +517,12 @@ function drawGraphics(
   tint: Tint,
 ): void {
   if (tint[3] <= 0) return
-  const meshes = meshesOf(node, scaleOf(world), view.curveTolerance)
+  const recording = view.recording
+  const size = recording ? times(recording.outer, world) : world // inside a render group, `world` is the group's space: curves are rounded for where the group is
+  const meshes = meshesOf(node, scaleOf(size), view.curveTolerance)
   const shade = premultipliedTint(tint)
-  // a measure, or prepare, only needs the triangles where they land: those are batched
-  if (!view.measuring && keptOnGpu(node, meshes)) {
+  // a measure, or prepare, only needs the triangles where they land, and a render group keeps its own: those are batched
+  if (!view.measuring && !recording && keptOnGpu(node, meshes)) {
     const recorded = recordingOf(view, node, meshes)
     drawActive(view) // what is batched before draws first
     view.active = null

@@ -94,10 +94,23 @@ export interface Drawing {
    * is culled then, and a cached node is walked into.
    */
   measuring: Box | null
+  /**
+   * While a render group is recorded: the recording its leaves go into
+   * now (`null` until the first, and after a node drawn live cuts it),
+   * what frees it, and the group's world, which curves are rounded for.
+   */
+  recording: RecordingNow | null
   /** Where filters borrow their targets, made when first needed. */
   pool: unknown
   /** How many of each resource it holds now: one more as each is made, one less as its signal frees it. */
   readonly counts: Resources
+}
+
+/** A render group's recording under way (see `Drawing.recording`). */
+export interface RecordingNow {
+  current: unknown
+  readonly signal: AbortSignal
+  readonly outer: Matrix
 }
 
 /**
@@ -107,7 +120,7 @@ export interface Drawing {
 export interface Resources {
   /** Texts painted by the browser, and bitmap fonts' atlases. */
   textures: number
-  /** Graphics kept on the GPU (`batchMode`), one for each size drawn. */
+  /** Graphics kept on the GPU (`batchMode`), one for each size drawn, and render groups' recordings, one for each run between children drawn live. */
   recordings: number
   /** The textures of nodes with `cacheAsTexture`. */
   framebuffers: number
@@ -201,6 +214,7 @@ function nothingYet() {
     viewport: [0, 0, 0, 0] as Box, // each draw sets it
     ...{ level: 0, inverted: 0, uncullable: 0, masking: undefined },
     ...{ measuring: null as Box | null, pool: undefined as unknown },
+    recording: null as RecordingNow | null,
     grid: undefined as PixelGrid | undefined,
     resolution: 1, // each draw sets it
     curveTolerance: DEFAULT_CURVE_TOLERANCE, // each draw sets it
@@ -225,7 +239,7 @@ export function resourcesOf(view: Renderer): Resources {
 
 /**
  * Frees what `view` made for `node` and everything in it, its mask's node
- * included: texts' textures, graphics' recordings, particles' buffers,
+ * included: texts' textures, graphics' and render groups' recordings, particles' buffers,
  * `cacheAsTexture` textures. Without it, what the renderer made for a
  * node you drop stays until the renderer ends: release it as you remove
  * it. Drawn again, the node gets all of it made again. Gradients stay
@@ -261,6 +275,15 @@ export function counted(
 
 /** The batch of `kind`, after drawing the one in use if it's another kind. */
 export function batchFor(view: Drawing, kind: BatchKind): unknown {
+  const now = view.recording
+  if (now) {
+    // a render group's leaves go into its recording, drawn later under the group's blend and mask
+    if (now.current === null) {
+      now.current = view.backend.recording(view.gpu, { signal: now.signal })
+      counted(view, 'recordings', now.signal)
+    }
+    return now.current
+  }
   const { held, wanted } = view
   if (view.active !== kind || !same(held, wanted)) {
     drawActive(view)

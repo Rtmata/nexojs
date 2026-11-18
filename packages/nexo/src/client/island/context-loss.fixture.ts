@@ -82,7 +82,7 @@ const fired = (canvas: HTMLCanvasElement, type: string) =>
     draw(view, white)
     return [...readPixels(gpu, { rect: { x: 32, y: 32, width: 1, height: 1 } })]
   },
-  /** Sprites, text, a filter, a cached group, a gradient, a graphics kept on the GPU and particles, before and after; a generated texture after. */
+  /** Sprites, text, a filter, a cached group, a gradient, a graphics kept on the GPU, a render group and particles, before and after; a generated texture after. */
   async scene() {
     const calls = { lost: 0, restored: 0 }
     const canvas = Object.assign(document.createElement('canvas'), {
@@ -134,6 +134,14 @@ const fired = (canvas: HTMLCanvasElement, type: string) =>
       rect(kept, 0, 0, 12, 12)
       fill(kept, 'orange')
       add(stage, kept, life)
+      const fleet = group({ x: 24, y: 56, renderGroup: true }) // recorded on the GPU too, recorded again once the context is back
+      add(
+        fleet,
+        sprite(solid(gpu, [255, 255, 0, 255]), { width: 6, height: 6 }),
+        life,
+      )
+      add(fleet, sprite(red, { x: 8, width: 6, height: 6 }), life)
+      add(stage, fleet, life)
       const sparks = particles(red, { capacity: 2, y: 48 })
       addParticle(sparks, { x: 0, y: 0, scaleX: 8, scaleY: 8 })
       addParticle(sparks, { x: 12, y: 4, scaleX: 8, scaleY: 8 })

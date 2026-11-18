@@ -96,6 +96,20 @@ interface Leaf extends Common {
 export interface Group extends Common {
   readonly kind: 'group'
   readonly children: Node[]
+  /**
+   * Its children recorded once on the GPU, in the group's own space, and
+   * drawn from there on every draw under the group's place, tint and
+   * alpha (Pixi's `isRenderGroup`): moving, turning, scaling or fading
+   * the group costs nothing per child. A change inside shows only after
+   * `updateRenderGroup(group)`. Children with a mask, filters, a blend
+   * mode of their own, `cacheAsTexture`, particles, signed-distance text
+   * or a render group of their own are drawn as always, in their place
+   * between the recorded ones. A `cullable` child throws: cull the group
+   * itself. `false` by default.
+   */
+  renderGroup: boolean
+  /** Moved on by `updateRenderGroup`, so the next draw records the group again: read, don't set. */
+  renderGroupVersion: number
 }
 
 /** A texture, or a frame of it, in the scene. */
@@ -178,6 +192,24 @@ export function updateCacheTexture(node: Node): void {
   node.cacheVersion++
 }
 
+/**
+ * The render group is recorded again on the next draw, with what
+ * changed inside it since: its children's places, colours, textures,
+ * who is in it. Moving, turning, scaling or fading the group itself
+ * needs none. A node that isn't a render group has nothing recorded:
+ * that throws.
+ *
+ *   ships.children[3].x += 10
+ *   updateRenderGroup(ships)
+ */
+export function updateRenderGroup(node: Node): void {
+  if (node.kind !== 'group' || !node.renderGroup)
+    throw new Error(
+      'island: updateRenderGroup: this node is not a render group, so nothing is recorded; set group.renderGroup = true first',
+    )
+  node.renderGroupVersion++
+}
+
 /** What a leaf starts with: in place, its anchor at the top left, the size of what it shows. */
 const leafBase = () => ({
   ...COMMON(),
@@ -194,8 +226,11 @@ type Fields<T> = Partial<Omit<T, 'kind' | 'texture'>>
  *
  *   const fleet = group({ x: 100, rotation: 0.3 })
  */
-export function group(fields: Partial<Common> = {}): Group {
-  return { ...COMMON(), ...fields, kind: 'group', children: [] }
+export function group(
+  fields: Partial<Omit<Group, 'kind' | 'children'>> = {},
+): Group {
+  const own = { renderGroup: false, renderGroupVersion: 0 }
+  return { ...COMMON(), ...own, ...fields, kind: 'group', children: [] }
 }
 
 /**
