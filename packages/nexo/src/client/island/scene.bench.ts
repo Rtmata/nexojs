@@ -7,7 +7,7 @@
  * the first draw), and 1000 graphics
  * drawing the same tree (against one texture of it), and 1000 squares
  * filled with linear or radial gradients, still or made anew each frame
- * (the frame's time and the gradient pictures held). Each frame's
+ * (the frame's time and the gradient strips held). Each frame's
  * time is the CPU's, and beside it the GPU's own for the same work
  * (a timer query; where the browser has none, it says so). Each case runs
  * several times on a fixed seed: the median of the runs, and their

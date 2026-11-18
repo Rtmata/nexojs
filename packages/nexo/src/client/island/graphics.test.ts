@@ -13,6 +13,7 @@ import {
   bezierTo,
   ellipse,
   quadraticTo,
+  type Graphics,
 } from './graphics'
 import { linearGradient } from './fills'
 import type { QuadBackend } from './backend'
@@ -286,6 +287,54 @@ test('erase empties the node, and a change makes new triangles', () => {
   expect(meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)).toEqual([])
   lineTo(g, 0, 0)
   expect(g.path).toHaveLength(1)
+})
+
+test('drawn again with the same shapes and only new paints, a graphics keeps its triangles, and they are what new ones would be', () => {
+  const sky = (x: number) =>
+    linearGradient({
+      start: [x, 0],
+      end: [x + 1, 1],
+      colorStops: [
+        { offset: 0, color: 'white' },
+        { offset: 1, color: 'navy' },
+      ],
+    })
+  const shapes = (g: Graphics, x: number, colour: number) => {
+    roundRect(g, 0, 0, 16, 16, 4)
+    fill(g, sky(x))
+    rect(g, 4, 4, 4, 4)
+    cut(g)
+    circle(g, 8, 8, 6)
+    stroke(g, { width: 2, fill: colour })
+  }
+  const g = graphics()
+  shapes(g, 0, 0xff0000)
+  const before = meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)
+  erase(g)
+  shapes(g, 0.3, 0x00ff00)
+  const after = meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)
+  for (let i = 0; i < 2; i++)
+    expect(after[i]!.positions).toBe(before[i]!.positions) // not triangulated again
+  const fresh = graphics()
+  shapes(fresh, 0.3, 0x00ff00)
+  expect(after).toEqual(meshesOf(fresh, 1, DEFAULT_CURVE_TOLERANCE))
+})
+
+test('a shape that changed, or a hole cut into it since, is triangulated again', () => {
+  const g = graphics()
+  rect(g, 0, 0, 10, 10)
+  fill(g, red)
+  const whole = meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)[0]!
+  rect(g, 2, 2, 2, 2)
+  cut(g) // the same fill, now with a hole
+  const holed = meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)[0]!
+  expect(area(holed.positions)).toBeCloseTo(96)
+  erase(g)
+  rect(g, 0, 0, 10, 12)
+  fill(g, red)
+  const taller = meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)[0]!
+  expect(area(taller.positions)).toBeCloseTo(120)
+  expect(area(whole.positions)).toBeCloseTo(100)
 })
 
 test('fill and stroke take a colour in any form and keep it premultiplied; a wrong one keeps the path', () => {
