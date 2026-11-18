@@ -1,6 +1,7 @@
-/** The `assets` piece: loading images, atlases, bitmap fonts and videos, with a cache as a value. */
+/** The `assets` piece: loading images, animated images, atlases, bitmap fonts and videos, with a cache as a value. */
 export {
   assets,
+  loadAnimatedImage,
   loadAtlas,
   loadBitmapFont,
   loadBundle,
@@ -8,6 +9,7 @@ export {
   loadVideo,
 } from '../assets'
 export type {
+  AnimatedImage,
   Assets,
   Atlas,
   Bundle,

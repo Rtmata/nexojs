@@ -28,6 +28,17 @@ export interface Atlas {
 }
 
 /**
+ * An animated image's frames laid out in one picture, rows of them left
+ * to right, and how long each one shows: `frames[i]` lasts `durations[i]`
+ * ms. A sprite and an animation take them as an atlas's.
+ */
+export interface AnimatedImage {
+  readonly image: ImageBitmap
+  readonly frames: Frame[]
+  readonly durations: number[]
+}
+
+/**
  * A cache of loaded images, atlases, bitmap fonts and videos, until `signal` aborts.
  *
  *   const cache = assets({ signal })
@@ -92,6 +103,27 @@ export function loadImage(
     : `image ${url}` // another size is another bitmap
   return load(key, options, (signal) =>
     bitmapOf(url, signal, options.cache, size),
+  )
+}
+
+/**
+ * An animated GIF, WebP or PNG, decoded by the browser's `ImageDecoder`
+ * (the type is the one the server answers with): every frame, whole as
+ * the browser shows it, laid out in one picture with its alpha
+ * premultiplied, and each frame's ms. A frame of 10 ms or less shows for
+ * 100, as browsers show it. Works in a worker. `ImageDecoder` is only in
+ * a secure context (https or localhost), and in Safari from 27.3.
+ *
+ *   const chew = await loadAnimatedImage('/img/chew.gif', { signal })
+ *   const face = sprite(cable.texture(gpu, chew.image), { frame: chew.frames[0] })
+ *   const chewing = animation(face, chew.frames, { durations: chew.durations })
+ */
+export function loadAnimatedImage(
+  url: string,
+  options: LoadOptions,
+): Promise<AnimatedImage> {
+  return load(`animated image ${url}`, options, (signal) =>
+    animatedOf(url, signal, options.cache),
   )
 }
 
@@ -302,6 +334,92 @@ export function sizeFor(
   if (height !== undefined)
     return { width: (own.width * height) / own.height, height, resolution }
   return { width: own.width, height: own.height, resolution }
+}
+
+async function animatedOf(
+  url: string,
+  signal: AbortSignal,
+  cache?: Assets,
+): Promise<AnimatedImage> {
+  if (typeof ImageDecoder === 'undefined')
+    throw new Error(
+      `line: loadAnimatedImage needs the browser's ImageDecoder, which a page has only in a secure context (https or localhost), and Safari from 27.3; ${url} can't be read here`,
+    )
+  const response = await fetched(url, signal)
+  const type = (response.headers.get('content-type') ?? '')
+    .split(';')[0]!
+    .trim()
+  // Firefox and WebKit throw, rather than say false, for a type that isn't an image
+  const readable = await ImageDecoder.isTypeSupported(type).catch(() => false)
+  if (!type || !readable)
+    throw new Error(
+      `line: ${url} is ${type || 'of no type'}, not an image this browser's ImageDecoder reads (an animated GIF, WebP or PNG)`,
+    )
+  const decoder = new ImageDecoder({ data: response.body!, type })
+  const giveUp = () => decoder.close() // its pending decodes reject; the reason thrown is the signal's
+  signal.addEventListener('abort', giveUp, { once: true })
+  const frames: Frame[] = []
+  const durations: number[] = []
+  let bitmap: ImageBitmap
+  try {
+    await decoder.tracks.ready
+    await decoder.completed
+    const count = decoder.tracks.selectedTrack!.frameCount
+    {
+      // every frame, whole, into one picture: as near a square as rows
+      // allow, each in a cell 1 pixel wider on every side, filled with
+      // copies of its edge (TexturePacker's extrude): a frame drawn half a
+      // pixel off reads its own edge beside it, not the next frame's, as
+      // a picture of its own does
+      const columns = Math.ceil(Math.sqrt(count))
+      let canvas: OffscreenCanvas | null = null
+      let context: OffscreenCanvasRenderingContext2D | null = null
+      for (let i = 0; i < count; i++) {
+        const { image } = await decoder.decode({ frameIndex: i })
+        const [width, height] = [image.displayWidth, image.displayHeight]
+        if (!canvas) {
+          const rows = Math.ceil(count / columns)
+          canvas = new OffscreenCanvas(
+            (width + 2) * columns,
+            (height + 2) * rows,
+          )
+          context = canvas.getContext('2d')!
+        }
+        const x = (i % columns) * (width + 2) + 1
+        const y = Math.floor(i / columns) * (height + 2) + 1
+        context!.drawImage(image, x, y)
+        for (const dx of [-1, 0, 1])
+          for (const dy of [-1, 0, 1]) {
+            if (dx === 0 && dy === 0) continue
+            const [sx, sw] =
+              dx < 0 ? [0, 1] : dx > 0 ? [width - 1, 1] : [0, width]
+            const [sy, sh] =
+              dy < 0 ? [0, 1] : dy > 0 ? [height - 1, 1] : [0, height]
+            const tx = dx < 0 ? x - 1 : dx > 0 ? x + width : x
+            const ty = dy < 0 ? y - 1 : dy > 0 ? y + height : y
+            context!.drawImage(image, sx, sy, sw, sh, tx, ty, sw, sh)
+          }
+        frames.push([x, y, width, height])
+        const ms = (image.duration ?? 0) / 1000 // microseconds, or none
+        durations.push(ms > 10 ? ms : 100) // as browsers show a GIF's 0 and 10 ms
+        image.close()
+      }
+      bitmap = await createImageBitmap(canvas!, {
+        premultiplyAlpha: 'premultiply',
+      })
+    }
+  } catch (error) {
+    if (signal.aborted) throw signal.reason
+    throw new Error(
+      `line: ${url} couldn't be decoded as ${type}: ${(error as Error).message}`,
+    )
+  } finally {
+    signal.removeEventListener('abort', giveUp)
+    decoder.close()
+  }
+  if (signal.aborted) throw (bitmap.close(), signal.reason) // given up on while it was laid out
+  cache?.bitmaps.add(bitmap)
+  return { image: bitmap, frames, durations }
 }
 
 async function atlasOf(
