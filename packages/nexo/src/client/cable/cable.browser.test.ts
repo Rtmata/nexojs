@@ -57,6 +57,17 @@ for (const [name, launch, skip] of glEngines) {
       expect(await play(page, 'cleared')).toEqual([255, 0, 0, 255])
     })
 
+    test('a texture or framebuffer larger than the GPU allows throws, saying the most it takes; nothing is made', async () => {
+      const got = await play(page, 'tooLarge')
+      expect(got.wide).toBe(
+        `cable: a texture of ${got.most + 1}×1 pixels is larger than this GPU allows (${got.most} on a side); make it smaller, or split it`,
+      )
+      expect(got.tall).toBe(
+        `cable: a texture of 1×${got.most + 1} pixels is larger than this GPU allows (${got.most} on a side); make it smaller, or split it`,
+      )
+      expect(got).toMatchObject({ edge: 'no error', made: 1, glError: 0 }) // only the one at the edge was made
+    })
+
     test('clear takes any colour, and premultiplies it itself', async () => {
       const sky = [0x10, 0x99, 0xbb, 255]
       const read = await play(page, 'clearedAnyColor')

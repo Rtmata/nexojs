@@ -229,6 +229,20 @@ async function twoGpus() {
 }
 
 const scenarios = {
+  /** A texture or framebuffer past the GPU's most pixels on a side throws, and makes nothing. */
+  tooLarge: () => {
+    const gpu = start()
+    const { gl } = gpu
+    const most = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number
+    let made = 0
+    const create = gl.createTexture.bind(gl)
+    gl.createTexture = () => (made++, create())
+    const wide = caught(() => texture(gpu, { width: most + 1, height: 1 }))
+    const tall = caught(() => framebuffer(gpu, { width: 1, height: most + 1 }))
+    const edge = caught(() => texture(gpu, { width: most, height: 1 }))
+    return { most, wide, tall, edge, made, glError: gl.getError() }
+  },
+
   twoGpus,
   lostAndBack: () => {
     const canvas = document.createElement('canvas')

@@ -75,6 +75,16 @@ export function madeTexture(
   rows: { readonly topRowFirst: boolean },
 ): Texture {
   const { gl } = gpu
+  {
+    // past the GPU's most pixels on a side, WebGL makes nothing and says
+    // nothing: the texture would draw black. A lost context answers null
+    const most = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number | null
+    const { width, height } = sizeOf(source)
+    if (most !== null && (width > most || height > most))
+      throw new Error(
+        `cable: a texture of ${width}×${height} pixels is larger than this GPU allows (${most} on a side); make it smaller, or split it`,
+      )
+  }
   const { mipmaps = false, scaleMode = 'linear', wrap = 'clamp' } = options
   const { wrapS = wrap, wrapT = wrap } = options
   const reading = { mipmaps, scaleMode, wrapS, wrapT }
