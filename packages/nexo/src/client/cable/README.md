@@ -58,14 +58,15 @@ cable imports no other module's code; it takes a few types from line (`FilterPla
 
 ## Drawing one call at a time
 
-| Piece                                | What it is                                                                                                          |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| `program(gpu, { vertex, fragment })` | GLSL ES 3.00 shaders, compiled and linked. A mistake throws with the driver's message and the source line it names. |
-| `buffer(gpu, data)`                  | A `Float32Array` copied to the GPU, for `render`'s `attributes`.                                                    |
-| `texture(gpu, source, options)`      | An image, canvas, video frame or pixels on the GPU; `{ width, height }` makes an empty one.                         |
-| `upload(gpu, texture, source)`       | New pixels of the same size: a video's frame, a canvas that changed. Another size throws: make a new texture.       |
-| `render(gpu, draw)`                  | One draw call: `program`, `attributes`, `uniforms`, `samplers`, `vertices`, `primitive`, `target`.                  |
-| `clear(gpu, color, { target })`      | Fills the surface or a framebuffer with one colour, any `ColorSource`, and empties its stencil.                     |
+| Piece                                          | What it is                                                                                                                                                            |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `program(gpu, { vertex, fragment })`           | GLSL ES 3.00 shaders, compiled and linked. A mistake throws with the driver's message and the source line it names.                                                   |
+| `buffer(gpu, data)`                            | A `Float32Array` copied to the GPU, for `render`'s `attributes`.                                                                                                      |
+| `texture(gpu, source, options)`                | An image, canvas, video frame or pixels on the GPU; `{ width, height }` makes an empty one.                                                                           |
+| `upload(gpu, texture, source)`                 | New pixels of the same size: a video's frame, a canvas that changed. Another size throws: make a new texture.                                                         |
+| `followVideo(gpu, texture, video, { signal })` | Keeps a texture showing a video: every new frame it presents, playing or after a seek, uploaded once, until `signal` or the gpu's ends. A paused video costs nothing. |
+| `render(gpu, draw)`                            | One draw call: `program`, `attributes`, `uniforms`, `samplers`, `vertices`, `primitive`, `target`.                                                                    |
+| `clear(gpu, color, { target })`                | Fills the surface or a framebuffer with one colour, any `ColorSource`, and empties its stencil.                                                                       |
 
 - `texture` options: `scaleMode` (`linear` by default; `nearest` keeps pixel art sharp; `sharp` is sharp-bilinear, even blocks at any zoom, read by a batch), `wrap` (`clamp`, `repeat`, `mirror`; both ways), `wrapS` and `wrapT` (each way apart: across, and down; a texture keeps both as fields), `mipmaps` (for textures drawn much smaller than their size: no shimmer), `signal`.
 - A name `render` doesn't find in the program (an attribute, uniform or sampler) throws, naming the ones it has: a typo would otherwise draw nothing, silently.
