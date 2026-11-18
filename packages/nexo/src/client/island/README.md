@@ -277,6 +277,7 @@ A sprite, a tiling and a nine-slice are the size of what they show while their `
 
 - `grid(texture, { width, height })` cuts a sheet into equal frames, left to right, then top to bottom.
 - `animation(sprite, frames, { fps, loop })` is plain data; `advance(animation, dt)` moves it on, in your ticker. Nothing runs by itself. A negative `dt` plays it backwards: before its start a looping one wraps round from its end, and one that doesn't loop stays on its first frame.
+- `animation(sprite, frames, { durations, loop })` gives each frame its own ms instead, one for each frame, as a GIF or an Aseprite sheet says: `animation(eye, blink, { durations: [2000, 80, 120] })`. It takes `fps` or `durations`, not both; a wrong count, or a duration that isn't more than 0, throws. Its `fps` is `null`; setting one on it throws on the next `advance` (it would change nothing): make a new animation.
 - Atlases come from line's `loadAtlas`: `sprite(cable.texture(gpu, atlas.image), { frame: atlas.frames.walk_0 })`, and `animation(hero, atlas.animations.walk, { fps: 10 })`. A sprite of a trimmed frame is the size of its picture before trimming, and the frame is drawn where it sat in it, so a trimmed animation stands still and its anchor means the whole picture. Particles draw whole frames: a trimmed one throws.
 
 ### Graphics

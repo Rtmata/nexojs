@@ -24,8 +24,10 @@ export function grid(
 export interface Animation {
   readonly sprite: Sprite
   readonly frames: readonly Frame[]
-  /** Frames per second. */
-  fps: number
+  /** Frames per second, every frame alike; `null` when `durations` say how long each one lasts. */
+  fps: number | null
+  /** Ms each frame lasts, one for each frame, as a GIF's; `null` when `fps` paces them. */
+  readonly durations: readonly number[] | null
   /** Starts again at the end; else it stays on the last frame (on the first before its start). */
   loop: boolean
   /** Ms since it started; negative before it, wrapping round a looping one. */
@@ -33,22 +35,54 @@ export interface Animation {
 }
 
 /**
- * An animation of `sprite` through `frames`. Nothing runs by itself: call
- * `advance` in your ticker.
+ * An animation of `sprite` through `frames`, every frame alike at `fps`,
+ * or each for its own ms in `durations` (a GIF's, an Aseprite sheet's).
+ * Nothing runs by itself: call `advance` in your ticker.
  *
  *   const walking = animation(hero, walk.slice(0, 4), { fps: 8, loop: true })
+ *   const blinking = animation(eye, blink, { durations: [2000, 80, 120] })
  */
 export function animation(
   sprite: Sprite,
   frames: readonly Frame[],
-  options: { readonly fps: number; readonly loop?: boolean },
+  options:
+    | {
+        readonly fps: number
+        readonly durations?: never
+        readonly loop?: boolean
+      }
+    | {
+        readonly durations: readonly number[]
+        readonly fps?: never
+        readonly loop?: boolean
+      },
 ): Animation {
   if (frames.length === 0)
     throw new Error('island: an animation needs at least one frame')
+  const { fps = null, durations = null } = options
+  {
+    // fps or durations, one duration for each frame, each a time that passes
+    if (fps !== null && durations !== null)
+      throw new Error('island: an animation takes fps or durations, not both')
+    if (fps === null && durations === null)
+      throw new Error(
+        'island: an animation needs fps (frames a second) or durations (ms for each frame)',
+      )
+    if (durations && durations.length !== frames.length)
+      throw new Error(
+        `island: an animation has ${frames.length} frames and ${durations.length} durations; give one duration (ms) for each frame`,
+      )
+    for (const ms of durations ?? [])
+      if (!(ms > 0 && Number.isFinite(ms)))
+        throw new Error(
+          `island: a frame's duration is ms more than 0; got ${ms}`,
+        )
+  }
   const made = {
     sprite,
     frames,
-    fps: options.fps,
+    fps,
+    durations,
     loop: options.loop ?? true,
     time: 0,
   }
@@ -71,10 +105,31 @@ export function advance(target: Animation, dt: number): void {
  * one that stops stays on its first frame, as it stays on its last.
  */
 function show(target: Animation): void {
-  const step = Math.floor((target.time * target.fps) / 1000)
-  const count = target.frames.length
-  const at = target.loop
-    ? ((step % count) + count) % count
-    : Math.min(Math.max(step, 0), count - 1)
-  target.sprite.frame = target.frames[at]!
+  const { frames, durations, loop, time } = target
+  const count = frames.length
+  if (!durations) {
+    // every frame alike: the step its time falls on
+    const step = Math.floor((time * target.fps!) / 1000)
+    const at = loop
+      ? ((step % count) + count) % count
+      : Math.min(Math.max(step, 0), count - 1)
+    target.sprite.frame = frames[at]!
+    return
+  }
+  if (target.fps !== null)
+    throw new Error(
+      'island: this animation is paced by its durations; fps set on it would change nothing (make a new animation with fps)',
+    )
+  {
+    // each frame its own ms: walk the run until the time falls in one
+    let total = 0
+    for (const ms of durations) total += ms
+    if (!loop && time >= total)
+      return void (target.sprite.frame = frames[count - 1]!)
+    let left = loop ? time % total : Math.max(time, 0)
+    if (left < 0) left += total // before the start, a looping one wraps round from its end
+    let at = 0
+    while (at < count - 1 && left >= durations[at]!) left -= durations[at++]! // the last takes what rounding leaves
+    target.sprite.frame = frames[at]!
+  }
 }

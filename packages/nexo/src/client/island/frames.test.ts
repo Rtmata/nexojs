@@ -76,6 +76,77 @@ test('before its start (a negative time), a looping animation wraps round from i
   expect(hero.frame).toEqual(frames[0])
 })
 
+test("durations give each frame its own ms, as a GIF's: it loops, or stays at the end", () => {
+  const frames = grid(sheet, { width: 16, height: 16 }).slice(0, 3)
+  const hero = sprite(sheet)
+  const blinking = animation(hero, frames, { durations: [100, 200, 100] })
+  expect(blinking).toMatchObject({ fps: null, durations: [100, 200, 100] })
+  const at = (ms: number) => {
+    blinking.time = 0
+    advance(blinking, ms)
+    return hero.frame
+  }
+  expect([at(0), at(99), at(100), at(299), at(300), at(399)]).toEqual([
+    frames[0],
+    frames[0],
+    frames[1],
+    frames[1],
+    frames[2],
+    frames[2],
+  ])
+  expect(at(400)).toEqual(frames[0]) // round again: the whole run is 400 ms
+  const tenths = animation(hero, frames, { durations: [0.1, 0.1, 0.4] })
+  advance(tenths, 0.6) // the run adds up to 0.6000000000000001: 0.6 is in it, after subtractions that round
+  expect(hero.frame).toEqual(frames[2])
+  expect(at(550)).toEqual(frames[1])
+  const once = animation(hero, frames, {
+    durations: [100, 200, 100],
+    loop: false,
+  })
+  advance(once, 10_000)
+  expect(hero.frame).toEqual(frames[2])
+})
+
+test('with durations, before its start a looping animation wraps round from its end; one that stops stays on its first frame', () => {
+  const frames = grid(sheet, { width: 16, height: 16 }).slice(0, 3)
+  const hero = sprite(sheet)
+  const looping = animation(hero, frames, { durations: [100, 200, 100] })
+  advance(looping, -50) // 350 ms into the run: the last frame
+  expect(hero.frame).toEqual(frames[2])
+  advance(looping, -100) // 250 ms into it: the second
+  expect(hero.frame).toEqual(frames[1])
+  const once = animation(hero, frames, {
+    durations: [100, 200, 100],
+    loop: false,
+  })
+  advance(once, -250)
+  expect(hero.frame).toEqual(frames[0])
+})
+
+test('an animation takes fps or durations, one duration per frame, each more than 0 ms', () => {
+  const frames = grid(sheet, { width: 16, height: 16 }).slice(0, 2)
+  const make = (options: object) => () =>
+    animation(sprite(sheet), frames, options as { fps: number })
+  expect(make({ fps: 8, durations: [100, 100] })).toThrow(
+    'island: an animation takes fps or durations, not both',
+  )
+  expect(make({})).toThrow(
+    'island: an animation needs fps (frames a second) or durations (ms for each frame)',
+  )
+  expect(make({ durations: [100] })).toThrow(
+    'island: an animation has 2 frames and 1 durations; give one duration (ms) for each frame',
+  )
+  const paced = animation(sprite(sheet), frames, { durations: [100, 100] })
+  paced.fps = 10
+  expect(() => advance(paced, 16)).toThrow(
+    'island: this animation is paced by its durations; fps set on it would change nothing',
+  )
+  for (const wrong of [0, -10, Number.NaN, Infinity])
+    expect(make({ durations: [100, wrong] })).toThrow(
+      `island: a frame's duration is ms more than 0; got ${wrong}`,
+    )
+})
+
 test('an animation without frames is refused', () => {
   expect(() => animation(sprite(sheet), [], { fps: 8 })).toThrow(
     'island: an animation needs at least one frame',
