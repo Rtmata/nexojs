@@ -39,8 +39,9 @@ export function displacement(options: DisplacementOptions): DisplacementFilter {
 /**
  * One pass, as Pixi's: the renderer fills `uFilterMatrix`, from the
  * filter's coordinates to the map's, and `uRotation`, how the map is
- * turned on the screen (the filtered node's turn too), for this draw. No padding (Pixi's
- * has none): the pixels move within the node's own area.
+ * turned on the screen (the filtered node's turn too), for this draw. No
+ * padding of its own (Pixi's has none): the pixels move within the node's
+ * area, unless the filter's `padding` gives them room past it.
  */
 function make(ripple: DisplacementFilter): FilterPlan {
   const uniforms = { uScale: pairOf(ripple.scale, "displacement's scale") }

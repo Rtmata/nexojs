@@ -15,6 +15,7 @@ export interface FilterOptions {
   readonly antialias?: boolean | 'inherit'
   readonly clipToViewport?: boolean
   readonly backdrop?: boolean
+  readonly padding?: number
 }
 
 /** One pass's shaders and its own inputs, or a list of passes run in order. */
@@ -24,8 +25,6 @@ export type FilterShader =
 /** A filter of your own: its passes and its padding, drawn as they are. */
 export interface ShaderFilter extends Filter {
   passes: readonly FilterPass[]
-  /** Room around the node for what the filter spreads (a blur, a glow), in scene pixels. */
-  padding: number
 }
 
 /**
@@ -36,12 +35,9 @@ export interface ShaderFilter extends Filter {
  *   const wave = filter({ fragment: WAVE, uniforms: { uTime: 0 }, padding: 8 })
  *   cabinet.filters = [wave]
  */
-export function filter(
-  shader: FilterShader & FilterOptions & { readonly padding?: number },
-): ShaderFilter {
+export function filter(shader: FilterShader & FilterOptions): ShaderFilter {
   const passes = 'passes' in shader ? shader.passes : [passOf(shader)]
-  const { padding = 0, ...rest } = settings(shader)
-  return { ...filterBase(rest), make: asGiven, passes, padding }
+  return { ...filterBase(settings(shader)), make: asGiven, passes }
 }
 
 /** What every filter has, its settings given or the defaults: for glass's own filters to build on. */
@@ -61,16 +57,14 @@ function passOf({ fragment, vertex, samplers }: FilterPass): FilterPass {
 }
 
 /** The filter's settings as given: everything but the shaders. */
-function settings(given: FilterShader & FilterOptions & { padding?: number }) {
+function settings(given: FilterShader & FilterOptions): FilterOptions {
   const {
     fragment: _f,
     vertex: _v,
     samplers: _s,
     passes: _p,
     ...rest
-  } = given as FilterPass & { passes?: unknown } & FilterOptions & {
-      padding?: number
-    }
+  } = given as FilterPass & { passes?: unknown } & FilterOptions
   return rest
 }
 
@@ -82,4 +76,5 @@ const DEFAULTS = () => ({
   antialias: 'inherit' as boolean | 'inherit',
   clipToViewport: true,
   backdrop: false,
+  padding: 0,
 })

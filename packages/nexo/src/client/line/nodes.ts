@@ -237,6 +237,13 @@ export interface Filter<T extends TextureLike = TextureLike> {
   antialias: boolean | 'inherit'
   /** Only the part on the screen (or framebuffer) is filtered. */
   clipToViewport: boolean
+  /**
+   * Room around the node for what the filter spreads, in scene pixels,
+   * as Pixi's `padding`: 0 by default. A filter whose own work needs more
+   * (a blur's reach) gets the larger of the two, so this only adds room:
+   * `ripple.padding = 10` lets a displacement's waves spill past the node.
+   */
+  padding: number
   /** The shader also gets what is already drawn below the node, as `uBackTexture`. */
   backdrop: boolean
 }

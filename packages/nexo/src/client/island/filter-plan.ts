@@ -23,13 +23,18 @@ export interface Job {
 }
 
 /**
- * What each filter draws now: its `make`, with the filter's `uniforms`.
- * A name in the filter's `uniforms` that its plan or one of its passes
+ * What each filter draws now: its `make`, with the filter's `uniforms`,
+ * padded by the larger of the plan's padding and the filter's own. A
+ * name in the filter's `uniforms` that its plan or one of its passes
  * also sets throws: the plan's value would win, and a change to the
  * filter's would do nothing.
  */
 export function plansOf(filters: readonly Filter[]): FilterPlan[] {
   return filters.map((filter, i) => {
+    if (!(filter.padding >= 0 && filter.padding < Infinity))
+      throw new Error(
+        `island: a filter's padding is ${filter.padding} (enabled filter ${i} of the node, from 0); write a number of scene pixels, 0 or more`,
+      )
     const made = filter.make(filter)
     for (const name of Object.keys(filter.uniforms)) {
       const by = setterOf(made, name)
@@ -38,7 +43,12 @@ export function plansOf(filters: readonly Filter[]): FilterPlan[] {
           `island: ${name} is set both in a filter's uniforms and by its ${by} (enabled filter ${i} of the node, from 0); set it in one place: for a glass filter, change the field it makes ${name} from`,
         )
     }
-    return { ...made, uniforms: { ...filter.uniforms, ...made.uniforms } }
+    const padding = Math.max(made.padding, filter.padding)
+    return {
+      ...made,
+      padding,
+      uniforms: { ...filter.uniforms, ...made.uniforms },
+    }
   })
 }
 

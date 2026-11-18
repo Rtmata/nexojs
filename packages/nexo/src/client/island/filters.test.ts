@@ -52,6 +52,30 @@ test('at the target’s edge, the padding still reaches past it: the filter has 
   expect(quads.at(-1)!.corners).toEqual([-4, -4, 14, -4, 14, 14, -4, 14])
 })
 
+test("a filter's own padding adds room to a plan that has none, and a plan that needs more keeps its own", () => {
+  const { view, lent } = recording()
+  const ripple = {
+    ...filter(shader),
+    make: () => ({ passes: [shader], padding: 0 }),
+  }
+  ripple.padding = 10 // as Pixi's displacement example: the waves spill past the flag
+  draw(view, sprite(box, { x: 20, y: 20, filters: [ripple] }))
+  const reach = { ...ripple, make: () => ({ passes: [shader], padding: 6 }) }
+  reach.padding = 2
+  draw(view, sprite(box, { x: 20, y: 20, filters: [reach] }))
+  expect([lent[0]!.width, lent[2]!.width]).toEqual([30, 22])
+})
+
+test("a filter's padding that isn't 0 or more scene pixels throws, instead of a box of NaN", () => {
+  const { view } = recording()
+  for (const padding of [-1, NaN, Infinity]) {
+    const wrong = { ...filter(shader), padding }
+    expect(() => draw(view, sprite(box, { filters: [wrong] }))).toThrow(
+      `island: a filter's padding is ${padding} (enabled filter 0 of the node, from 0); write a number of scene pixels, 0 or more`,
+    )
+  }
+})
+
 test('the scene in CSS pixels: targets and padding in real ones', () => {
   const { view, lent } = recording(2)
   draw(view, sprite(box, { filters: [filter({ ...shader, padding: 1 })] }))

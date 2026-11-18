@@ -65,19 +65,20 @@ glass imports no other module's code; its filters have line's `Filter` shape (`i
 - A node's `filters` run in order, each reading what the last one drew, over the node and everything in it. The node is drawn into a lent framebuffer (its measured box plus the filters' padding, or line's `filterArea`), filtered, then drawn back, mixed and masked as the node.
 - Every filter takes these options, all with defaults:
 
-| Option           | Default   | What it does                                                                                               |
-| ---------------- | --------- | ---------------------------------------------------------------------------------------------------------- |
-| `enabled`        | `true`    | `false` skips it.                                                                                          |
-| `resolution`     | `inherit` | Real pixels per scene pixel for its work: lower is cheaper and softer. `inherit`: the renderer's.          |
-| `blendMode`      | `inherit` | How the filtered node mixes with what's below. `inherit`: the node's.                                      |
-| `antialias`      | `inherit` | Draws the node multisampled first. `inherit`: as the surface. Any filter's `false` turns it off.           |
-| `clipToViewport` | `true`    | Only the part on the screen (or framebuffer) is filtered.                                                  |
-| `backdrop`       | `false`   | The shader also gets what is already drawn below the node, as `uBackTexture`.                              |
-| `uniforms`       | `{}`      | Values given to every pass. A name the filter also sets itself, in its plan or a pass, throws on the draw. |
+| Option           | Default   | What it does                                                                                                 |
+| ---------------- | --------- | ------------------------------------------------------------------------------------------------------------ |
+| `enabled`        | `true`    | `false` skips it.                                                                                            |
+| `resolution`     | `inherit` | Real pixels per scene pixel for its work: lower is cheaper and softer. `inherit`: the renderer's.            |
+| `blendMode`      | `inherit` | How the filtered node mixes with what's below. `inherit`: the node's.                                        |
+| `antialias`      | `inherit` | Draws the node multisampled first. `inherit`: as the surface. Any filter's `false` turns it off.             |
+| `clipToViewport` | `true`    | Only the part on the screen (or framebuffer) is filtered.                                                    |
+| `backdrop`       | `false`   | The shader also gets what is already drawn below the node, as `uBackTexture`.                                |
+| `padding`        | `0`       | Room around the node, in scene pixels. A filter that needs more (a blur's reach) gets the larger of the two. |
+| `uniforms`       | `{}`      | Values given to every pass. A name the filter also sets itself, in its plan or a pass, throws on the draw.   |
 
 ## Your own filters
 
-`filter({ fragment, vertex, uniforms, samplers, padding, …options })` makes a filter from one fragment shader; `filter({ passes: [...] })` from several, run one after another. Shaders are GLSL ES 3.00, reading `uTexture` at `vTextureCoord` and writing `finalColor`. Each pass also gets `uInputSize`, `uOutputFrame` and `uOutputTexture` in scene pixels (so a distance in the shader is one too), `uInputPixel` (the input's size in real pixels, for a shader that reads the very next texel, as `fxaa`) and `uInputClamp`, and, when it declares it, `uFilterInput`: what the filter received before its first pass, so a later pass can lay the node back over what the earlier ones drew (the name is provisional). `padding` is the room around the node the filter spreads into, in scene pixels.
+`filter({ fragment, vertex, uniforms, samplers, padding, …options })` makes a filter from one fragment shader; `filter({ passes: [...] })` from several, run one after another. Shaders are GLSL ES 3.00, reading `uTexture` at `vTextureCoord` and writing `finalColor`. Each pass also gets `uInputSize`, `uOutputFrame` and `uOutputTexture` in scene pixels (so a distance in the shader is one too), `uInputPixel` (the input's size in real pixels, for a shader that reads the very next texel, as `fxaa`) and `uInputClamp`, and, when it declares it, `uFilterInput`: what the filter received before its first pass, so a later pass can lay the node back over what the earlier ones drew (the name is provisional). Its `padding` is the room around the node it spreads into, in scene pixels.
 
 ## The filters
 
