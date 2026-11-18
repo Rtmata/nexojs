@@ -73,29 +73,60 @@ function start(backend: 'cable' | 'island' = 'cable') {
 /**
  * The GPU's own time for the work sent between `begin` and `end`, once a
  * frame, through EXT_disjoint_timer_query_webgl2: the CPU's clock only
- * sees WebGL hand its work over. Read once all are done, before the
- * context ends. Where there is no extension, or the GPU's clock jumped
- * while measuring (a disjoint: another program, a change of power), it
- * says so instead of counting zeros.
+ * sees WebGL hand its work over. One query around each draw, clear and
+ * blit, summed per frame: one around the whole frame would run from its
+ * first command to its last, and a renderer that flushes while its JS
+ * still walks the scene would show that JS as GPU time. Uploads alone
+ * aren't counted. Read once all are done, before the context ends. Where
+ * there is no extension, or the GPU's clock jumped while measuring (a
+ * disjoint: another program, a change of power), it says so instead of
+ * counting zeros.
  */
 function gpuClock(gl: WebGL2RenderingContext) {
   const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2')
   if (timer) gl.getParameter(timer.GPU_DISJOINT_EXT) // a jump before the first frame isn't this run's
-  const queries: WebGLQuery[] = []
+  const frames: WebGLQuery[][] = []
+  let measuring = false
+  if (timer)
+    for (const name of [
+      'drawArrays',
+      'drawElements',
+      'drawArraysInstanced',
+      'drawElementsInstanced',
+      'drawRangeElements',
+      'clear',
+      'clearBufferfv',
+      'clearBufferiv',
+      'clearBufferuiv',
+      'clearBufferfi',
+      'blitFramebuffer',
+    ] as const) {
+      const own = gl[name] as (...args: unknown[]) => void
+      ;(gl as any)[name] = (...args: unknown[]) => {
+        if (!measuring) return own.apply(gl, args)
+        const query = gl.createQuery()!
+        gl.beginQuery(timer.TIME_ELAPSED_EXT, query)
+        frames.at(-1)!.push(query)
+        try {
+          own.apply(gl, args)
+        } finally {
+          gl.endQuery(timer.TIME_ELAPSED_EXT)
+        }
+      }
+    }
   return {
     begin() {
-      if (!timer) return
-      const query = gl.createQuery()!
-      gl.beginQuery(timer.TIME_ELAPSED_EXT, query)
-      queries.push(query)
+      frames.push([])
+      measuring = true
     },
     end() {
-      if (timer) gl.endQuery(timer.TIME_ELAPSED_EXT)
+      measuring = false
     },
     /** Each frame's GPU time in ms, or why there is none. */
     async read(): Promise<number[] | string> {
       if (!timer) return 'no EXT_disjoint_timer_query_webgl2 here'
-      const last = queries.at(-1)!
+      const last = frames.flat().at(-1)
+      if (!last) return 'no draw was sent while measuring'
       for (let frame = 0; ; frame++) {
         if (gl.getQueryParameter(last, gl.QUERY_RESULT_AVAILABLE)) break
         if (frame === 120) return 'the GPU gave no time within 120 frames'
@@ -103,10 +134,13 @@ function gpuClock(gl: WebGL2RenderingContext) {
       }
       if (gl.getParameter(timer.GPU_DISJOINT_EXT))
         return "the GPU's clock jumped while measuring (disjoint): run again"
-      const ms = queries.map(
-        (q) => gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6,
+      const ms = frames.map((queries) =>
+        queries.reduce<number>(
+          (sum, q) => sum + gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6,
+          0,
+        ),
       )
-      for (const q of queries) gl.deleteQuery(q)
+      for (const q of frames.flat()) gl.deleteQuery(q)
       return ms
     },
   }
