@@ -153,13 +153,30 @@ for (const [name, launch, skip] of glEngines) {
       expect(most).toBeLessThanOrEqual(2) // every channel of every pixel: rounding apart, as measured (1)
     })
 
-    test("svg paints a focal circle equal to the circle in its last stop's colour, with any spread, as Firefox does", async () => {
+    test("svg paints a focal circle equal to the circle in its last stop's colour with pad, and in the stops' average with repeat and reflect", async () => {
+      const { drawn, reported } = await play(page, 'svgEqualCircles')
       const blue = [0, 0, 255, 255]
-      expect(await play(page, 'svgEqualCircles')).toEqual({
-        drawn: Array(3).fill({ inside: blue, outside: blue }),
-        reported: [],
-      })
+      expect(drawn[0]).toEqual({ inside: blue, outside: blue })
+      // lime, red and blue at 0, 0.5 and 1: half red, a quarter lime, a quarter blue
+      for (const { inside, outside } of drawn.slice(1)) {
+        expect(inside).toEqual(outside)
+        const apart = inside.map((n: number, i: number) =>
+          Math.abs(n - [127.5, 63.75, 63.75, 255][i]!),
+        )
+        expect(Math.max(...apart)).toBeLessThanOrEqual(1) // rounding either way
+      }
+      expect(reported).toEqual([])
     })
+
+    // Firefox paints the last stop's colour with every spread; the SVG Working Group voted for the average
+    test.skipIf(name === 'firefox')(
+      "svg paints a focal circle equal to the circle in the stops' average with repeat and reflect, as the browser does",
+      async () => {
+        const { most, reported } = await play(page, 'svgEqualCirclesAsBrowser')
+        expect(reported).toEqual([])
+        expect(most).toBeLessThanOrEqual(2) // every channel of every pixel: rounding apart
+      },
+    )
 
     test('svg paints nothing with a gradient that has no stops, as SVG says', async () => {
       expect(await play(page, 'svgNoStops')).toEqual({

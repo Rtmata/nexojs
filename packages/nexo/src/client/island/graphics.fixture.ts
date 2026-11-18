@@ -497,6 +497,28 @@ async function asBrowser(file: string) {
     window.reportError = original
     return { drawn, reported }
   },
+  /**
+   * A focal circle equal to the circle that repeats and one that
+   * reflects, drawn by svg and by the browser from the same file on
+   * 60 × 60: how far apart the two pictures are, channel by channel.
+   * Their stops start past 0, end before 1 and one is half see-through,
+   * so the average is taken as a browser takes it: by the length each
+   * colour runs, the ends' colours held to 0 and 1, alpha not multiplied in.
+   */
+  async svgEqualCirclesAsBrowser() {
+    const stops = `<stop offset="0.2" stop-color="lime"/>
+          <stop offset="0.5" stop-color="red" stop-opacity="0.5"/>
+          <stop offset="0.7" stop-color="blue"/>`
+    const file = `<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60">
+      <defs>
+        <radialGradient id="repeats" fr="0.3" r="0.3" spreadMethod="repeat">${stops}</radialGradient>
+        <radialGradient id="reflects" fx="0.4" cx="0.4" fr="0.2" r="0.2" spreadMethod="reflect">${stops}</radialGradient>
+      </defs>
+      <rect width="60" height="30" fill="url(#repeats)"/>
+      <rect y="30" width="60" height="30" fill="url(#reflects)"/>
+    </svg>`
+    return asBrowser(file)
+  },
   /** A gradient with no stops paints nothing, as SVG says: fill and stroke, unreported. */
   svgNoStops() {
     const { gpu, view } = start()

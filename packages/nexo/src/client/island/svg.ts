@@ -600,9 +600,10 @@ function amount(value: string | null, otherwise: number): number {
  * browser's) or not (userSpaceOnUse), then through the shape's `matrix`.
  * No stops paint nothing, and a line of no length or a radius of 0 the
  * last stop's colour, as SVG says. A focal circle equal to the circle
- * paints the last stop's colour too, as Firefox does (SVG says nothing;
- * Chromium and WebKit paint the first colour inside it with clamp), and
- * one reaching outside it a cone, as a canvas paints it. What can't be painted as SVG says (a negative radius, an
+ * paints the last stop's colour too with pad, and the stops' average with
+ * repeat and reflect, as the SVG Working Group voted (Chromium and WebKit
+ * paint the first colour inside it with pad, Firefox the last colour with
+ * every spread), and one reaching outside it a cone, as a canvas paints it. What can't be painted as SVG says (a negative radius, an
  * unknown spread, one over a box with no width or no height, one
  * squashed flat) is reported and the paint skipped.
  */
@@ -731,9 +732,28 @@ function gradientOf(
     )
     return null
   }
-  // the focal circle over the circle: no gradient between them, and every browser paints the area (radialGradient throws on it)
-  if (fx === cx && fy === cy && fr === r)
-    return colorStops[colorStops.length - 1]!.color
+  // the focal circle over the circle: no gradient between them, and every browser paints the area (radialGradient throws on it).
+  // The SVG Working Group voted on 2019-03-18 (w3c/svgwg issue 648) for the last stop's colour with pad, and with repeat
+  // and reflect for the stops repeated without end: their average, as Chromium and WebKit paint it (Firefox: the last colour)
+  if (fx === cx && fy === cy && fr === r) {
+    if (spread === 'pad') return colorStops[colorStops.length - 1]!.color
+    // the average over 0 to 1 as Skia takes it (SkGradientBaseShader.cpp, average_gradient_color): each run between two
+    // stops weighs the mean of its ends by its length, the first colour holds from 0 and the last up to 1; straight colours,
+    // alpha not multiplied in. An offset below the one before it is that one, as SVG says
+    const average: [number, number, number, number] = [0, 0, 0, 0]
+    let from = 0
+    let before = colorStops[0]!.color as readonly number[] // each stop's colour is [r, g, b, a], made above
+    for (const stop of colorStops) {
+      const to = Math.max(from, stop.offset)
+      const color = stop.color as readonly number[]
+      for (let i = 0; i < 4; i++)
+        average[i] += ((to - from) * (before[i]! + color[i]!)) / 2
+      from = to
+      before = color
+    }
+    for (let i = 0; i < 4; i++) average[i] += (1 - from) * before[i]!
+    return average
+  }
   return radialGradient({
     center: [fx, fy],
     innerRadius: fr,
