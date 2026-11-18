@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import type { Flush, Quad, QuadBackend } from './backend'
 import { filter } from '../glass/filter'
 import { draw } from './draw'
-import { sprite } from './nodes'
+import { group, sprite } from './nodes'
 import { framingOf, type PixelPerfect } from './pixel-perfect'
 import { renderer } from './renderer'
 import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
@@ -165,6 +165,14 @@ test('pixelPerfect sets its own zoom: resolution beside it is refused', () => {
   expect(() =>
     renderer(null, { ...life, backend, pixelPerfect, resolution: 2 }),
   ).toThrow('island: pixelPerfect sets its own zoom; leave resolution out')
+  const view = renderer(null, {
+    ...life,
+    backend,
+    pixelPerfect: { referenceResolution: [10, 10] },
+  })
+  expect(() => draw(view, group(), { resolution: 2 })).toThrow(
+    'island: pixelPerfect sets its own zoom; leave resolution out of draw',
+  )
 })
 
 test('a reference resolution that is not whole pixels above 0 is refused', () => {

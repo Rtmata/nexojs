@@ -62,3 +62,27 @@ test('a resolution changed to something that is not a number above 0 is refused 
     "island: resolution is NaN; it's a number above 0, such as devicePixelRatio",
   )
 })
+
+test("a draw into a target counts the target's pixels as scene pixels, as Pixi's render texture does, unless its resolution says otherwise", () => {
+  const { backend, corners } = recording()
+  const view = renderer(null, { ...life, backend, resolution: 2 }) // a screen at devicePixelRatio 2
+  const target = backend.framebuffer(null, { width: 300, height: 300 }, life)
+  const stage = group()
+  add(stage, sprite({ width: 10, height: 10 }, { x: 5, y: 5 }), life)
+  draw(view, stage, { target })
+  draw(view, stage, { target, resolution: 3 })
+  draw(view, stage)
+  expect(corners).toEqual([
+    [5, 5, 15, 5, 15, 15, 5, 15],
+    [15, 15, 45, 15, 45, 45, 15, 45],
+    [10, 10, 30, 10, 30, 30, 10, 30], // the surface keeps the renderer's
+  ])
+})
+
+test('a draw resolution that is not a number above 0 is refused', () => {
+  const { backend } = recording()
+  const view = renderer(null, { ...life, backend })
+  expect(() => draw(view, group(), { resolution: -1 })).toThrow(
+    "island: resolution is -1; it's a number above 0, such as devicePixelRatio",
+  )
+})

@@ -35,23 +35,37 @@ import type { PathStrip, Triangles } from './triangles'
  * the scene is placed (and cut, or drawn apart and upscaled) as Unity's
  * Pixel Perfect Camera does. Nodes inside with a `layer` are left out;
  * with `layer`, only that layer's nodes are drawn (see `drawLayer`).
+ * `resolution` is real pixels per scene pixel for this draw: the
+ * renderer's on the surface; into a `target`, 1 unless it says, as a
+ * Pixi render texture's, so a 300-pixel framebuffer holds 300 scene
+ * pixels on any screen.
  *
  *   draw(view, stage)
  *   draw(view, stage, { layer: 'bars' })
+ *   draw(view, minimap, { target: sharp, resolution: view.resolution })
  */
 export function draw(
   renderer: Renderer,
   node: Node,
-  options: { readonly target?: unknown; readonly layer?: string } = {},
+  options: {
+    readonly target?: unknown
+    readonly layer?: string
+    readonly resolution?: number
+  } = {},
 ): void {
   const view = drawingOf(renderer)
   view.curveTolerance = checkedCurveTolerance(renderer.curveTolerance) // read now: it may have changed since the last draw
   const { target, layer } = options
   const settings = view.pixelPerfect
   if (!settings) {
-    const r = checkedResolution(renderer.resolution) // read now: it may have changed since the last draw
+    const own = target === undefined ? renderer.resolution : 1 // the renderer's is read now: it may have changed since the last draw
+    const r = checkedResolution(options.resolution ?? own)
     return drawFramed(view, node, [r, 0, 0, r, 0, 0], { target, layer }) // the scene in CSS pixels, drawn in real ones
   }
+  if (options.resolution !== undefined)
+    throw new Error(
+      'island: pixelPerfect sets its own zoom; leave resolution out of draw',
+    )
   const size = view.backend.targetSize(view.gpu, target)
   const {
     scale: k,
