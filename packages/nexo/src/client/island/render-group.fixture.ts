@@ -11,7 +11,9 @@ import {
   group,
   radialGradient,
   rect,
+  release,
   renderer,
+  resourcesOf,
   sprite,
   stroke,
   text,
@@ -98,7 +100,8 @@ function sceneOf(gpu: cable.Cable, renderGroup: boolean) {
     uvs: [0, 0, 1, 0, 0, 1],
   })
   add(inner, mesh, life)
-  add(inner, text('Ab', { y: 16, fontSize: 12, fill: 'white' }), life)
+  const words = text('Ab', { y: 16, fontSize: 12, fill: 'white' })
+  add(inner, words, life)
   add(world, inner, life)
   {
     // drawn live between the recordings
@@ -125,7 +128,7 @@ function sceneOf(gpu: cable.Cable, renderGroup: boolean) {
   add(world, last, life)
   add(stage, world, life)
   add(stage, sprite(red, { x: 50, y: 50, width: 10, height: 10 }), life) // over the group
-  return { stage, world, first }
+  return { stage, world, first, words }
 }
 
 const differ = (a: number[], b: number[]) =>
@@ -194,6 +197,52 @@ const differ = (a: number[], b: number[]) =>
       staleDiffer: differ(first, stale),
       updatedDiffer: differ(changed, updated),
       changedFromFirst: differ(first, changed) > 0,
+    }
+  },
+  /**
+   * The render group's text released while the group is still drawn:
+   * what the renderer holds after the release and after the next draw,
+   * the textures and buffers bound in that draw that were already freed,
+   * and how that draw differs from the walked scene.
+   */
+  released() {
+    const { gpu, view, counts, shown } = start()
+    const { gl } = gpu
+    // every GL object deleted from here on, and every bind of one after
+    const deleted = new Set<unknown>()
+    const freedBinds = { textures: 0, buffers: 0, vertexArrays: 0 }
+    const watch = <K extends keyof WebGL2RenderingContext>(
+      name: K,
+      seen: (object: unknown) => void,
+    ) => {
+      const real = (gl[name] as (...args: unknown[]) => unknown).bind(gl)
+      Object.assign(gl, {
+        [name]: (...args: unknown[]) => (seen(args.at(-1)), real(...args)),
+      })
+    }
+    for (const kind of ['Texture', 'Buffer', 'VertexArray'] as const)
+      watch(`delete${kind}`, (object) => deleted.add(object))
+    watch('bindTexture', (o) => deleted.has(o) && freedBinds.textures++)
+    watch('bindBuffer', (o) => deleted.has(o) && freedBinds.buffers++)
+    watch('bindVertexArray', (o) => deleted.has(o) && freedBinds.vertexArrays++)
+    const walked = sceneOf(gpu, false)
+    const grouped = sceneOf(gpu, true)
+    shown(grouped.stage)
+    const drawn = resourcesOf(view)
+    release(view, grouped.words)
+    const freed = resourcesOf(view)
+    const recorded = counts.recordings
+    const after = shown(grouped.stage)
+    return {
+      textures: [drawn.textures, freed.textures, resourcesOf(view).textures],
+      recordings: [
+        drawn.recordings,
+        freed.recordings,
+        resourcesOf(view).recordings,
+      ],
+      recordedAgain: counts.recordings - recorded,
+      freedBinds,
+      differ: differ(shown(walked.stage), after),
     }
   },
 }

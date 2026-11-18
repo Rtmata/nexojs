@@ -312,7 +312,9 @@ function drawRenderGroup(
  * A render group's recording in one renderer: the runs of recorded
  * leaves and the children drawn live between them, in draw order; what
  * it was recorded for (the group's version, the context's restores, the
- * draw's resolution and curve tolerance), and its life.
+ * draw's resolution and curve tolerance), and its life: ended by
+ * `release`, by `renderGroup = false`, or when what the renderer made
+ * for a leaf in it is freed.
  */
 interface RenderGroupKept {
   readonly key: string
@@ -348,7 +350,7 @@ function renderGroupOf(
   const restores = view.backend.contextRestoresOf(view.gpu)
   const key = `${node.renderGroupVersion} ${restores} ${view.resolution} ${view.curveTolerance}`
   const kept = view.made.get(node) as RenderGroupKept | undefined
-  if (kept?.key === key) return kept
+  if (kept?.key === key && !kept.life.signal.aborted) return kept
   kept?.life.abort() // stale: freed now, and gone even if recording it again throws
   view.made.delete(node)
   const life = new AbortController()
@@ -376,8 +378,19 @@ function renderGroupOf(
     if (child.cullable) throw new Error(CULLABLE_INSIDE)
     const at = times(parent, local(child))
     const tint = tintOf(parentTint, child)
-    if (child.kind !== 'group')
-      return DRAWERS[child.kind](view, child as never, at, tint)
+    if (child.kind !== 'group') {
+      DRAWERS[child.kind](view, child as never, at, tint)
+      // the recording now points at what the renderer made for the leaf (a
+      // text's texture): when that is freed (`release`), so is the
+      // recording, and the next draw records the group again. Anything
+      // made for the leaf counts, used here or not: at worst one recording
+      // more than needed, never a freed texture drawn. The listener goes
+      // with the recording (`signal`).
+      const made = view.made.get(child) as { life: AbortController } | undefined
+      const stale = () => life.abort()
+      made?.life.signal.addEventListener('abort', stale, { once: true, signal })
+      return
+    }
     const keepAll = uncullable || !child.cullableChildren
     for (const inner of byZ(child.children)) walk(inner, at, tint, keepAll)
   }

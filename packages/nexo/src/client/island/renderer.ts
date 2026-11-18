@@ -242,7 +242,8 @@ export function resourcesOf(view: Renderer): Resources {
  * included: texts' textures, graphics' and render groups' recordings, particles' buffers,
  * `cacheAsTexture` textures. Without it, what the renderer made for a
  * node you drop stays until the renderer ends: release it as you remove
- * it. Drawn again, the node gets all of it made again. Gradients stay
+ * it. Drawn again, the node gets all of it made again, and a render
+ * group that recorded it records itself again. Gradients stay
  * (equal ones share theirs; freed with the renderer), and so do bitmap
  * fonts' atlases (freed with the font).
  *

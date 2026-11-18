@@ -245,6 +245,7 @@ updateRenderGroup(world) // recorded again on the next draw
 - Curves inside are rounded for the size the group had when it was recorded: zoom far into one and call `updateRenderGroup` to round them again. It is recorded again by itself when the draw's resolution or the renderer's `curveTolerance` changes, and after a lost context.
 - As a stencil mask's shape, or measured by a filter or `prepare`, a render group is walked as any group. Bounds and hit tests read the nodes, as everywhere: they don't wait for `updateRenderGroup`.
 - `resourcesOf(view).recordings` counts its recordings, one per run between children drawn live. `release` frees them, and so does `renderGroup = false`, on the next draw; `prepare` records it ahead.
+- `release` a child while its render group is still drawn, and the group's recordings are freed with the child's text texture (anything made for it): the next draw records the group again, as `updateRenderGroup` would, so it never draws a freed texture.
 - `updateRenderGroup` on a node that isn't a render group throws: nothing is recorded there to update.
 
 ## Nodes

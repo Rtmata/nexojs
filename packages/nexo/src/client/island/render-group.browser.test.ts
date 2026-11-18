@@ -47,5 +47,15 @@ for (const [name, launch, skip] of glEngines) {
         changedFromFirst: true,
       })
     })
+
+    test('a text released inside a render group still drawn frees the recording that points at its texture; the next draw records the group again, binds nothing freed, and draws as the walked scene', async () => {
+      expect(await play(page, 'released')).toEqual({
+        textures: [1, 0, 1], // drawn, released, drawn again
+        recordings: [2, 0, 2], // the run holding the text is freed with it, and the other run with it: the group is recorded whole
+        recordedAgain: 2,
+        freedBinds: { textures: 0, buffers: 0, vertexArrays: 0 },
+        differ: 0,
+      })
+    })
   })
 }
