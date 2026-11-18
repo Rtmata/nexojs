@@ -53,4 +53,9 @@ const life = { signal: new AbortController().signal }
       }
     return { lit, differ }
   },
+  /** The resolution each character of a text painted at 2 is painted at. */
+  partsResolution() {
+    const node = text('ab c', { resolution: 2 })
+    return splitText(node, { add, ...life }).chars.map((c) => c.resolution)
+  },
 }

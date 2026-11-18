@@ -37,6 +37,14 @@ export interface Text extends Common {
   /** Its size in CSS pixels, measured when it is drawn: read, don't set. */
   width: number
   height: number
+  /**
+   * Real pixels per CSS pixel its texture is painted at, as Pixi's
+   * `resolution`: higher stays sharp when it is scaled up, and costs a
+   * larger texture. `null`, the default, takes the draw's: the renderer's
+   * `resolution` (a cache's, `generateTexture`'s, pixelPerfect's zoom).
+   * A change paints it again on the next draw.
+   */
+  resolution: number | null
 }
 
 /** Pixi's defaults. */
@@ -68,7 +76,12 @@ export function text(
     Partial<Omit<Text, 'kind' | 'content' | 'style'>> = {},
 ): Text {
   const style = { ...DEFAULT_STYLE, ...pick(options, STYLE_KEYS) }
-  const leaf = { anchor: [0, 0] as [number, number], width: 0, height: 0 }
+  const leaf = {
+    anchor: [0, 0] as [number, number],
+    width: 0,
+    height: 0,
+    resolution: null,
+  }
   return {
     ...COMMON(),
     ...leaf,

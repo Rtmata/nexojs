@@ -30,5 +30,12 @@ for (const [name, launch, skip] of glEngines) {
       expect(lit).toBeGreaterThan(200) // something was drawn
       expect(differ).toBe(0) // an edge may round a pixel apart, never more
     })
+
+    test("each character is painted at the text's own resolution", async () => {
+      const parts = await page.evaluate(() =>
+        (window as any).splitTest.partsResolution(),
+      )
+      expect(parts).toEqual([2, 2, 2])
+    })
   })
 }

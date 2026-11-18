@@ -309,6 +309,35 @@ const block = () =>
     draw(view, stage)
     return { stale, changed, drawn: title.width }
   },
+  /**
+   * The widths of the textures a text is painted into, at renderer
+   * resolution 1: as the draw's (null), at its own 2, back to null; and
+   * its width in CSS pixels each time.
+   */
+  ownResolution() {
+    const { gpu } = start(200, 80)
+    const painted: number[] = []
+    const backend = {
+      ...cable,
+      upload: (...args: Parameters<typeof cable.upload>) => {
+        painted.push((args[2] as OffscreenCanvas).width)
+        return cable.upload(...args)
+      },
+      texture: (...args: Parameters<typeof cable.texture>) => {
+        painted.push((args[1] as OffscreenCanvas).width)
+        return cable.texture(...args)
+      },
+    }
+    const view = renderer(gpu, { ...life, backend })
+    const label = text('Alice', { fontSize: 16 })
+    const widths: number[] = []
+    for (const resolution of [null, 2, null]) {
+      label.resolution = resolution
+      draw(view, label)
+      widths.push(label.width)
+    }
+    return { painted, widths }
+  },
 }
 
 /** The whole drawing buffer at once: one read, not one per pixel. */

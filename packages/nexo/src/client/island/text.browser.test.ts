@@ -53,6 +53,15 @@ for (const [name, launch, skip] of glEngines) {
       expect(drawn - changed).toBeWithin(0, 1) // the drawn canvas is whole pixels: up to one more
     })
 
+    test("a text's own resolution paints its texture that many pixels per CSS pixel, its size unchanged; null takes the renderer's", async () => {
+      const { painted, widths } = await play(page, 'ownResolution')
+      expect(painted).toHaveLength(3)
+      expect(painted[1]! / painted[0]!).toBeCloseTo(2, 1)
+      expect(painted[2]).toBe(painted[0])
+      expect(widths[1]! - widths[0]!).toBeWithin(-1, 1) // the painted canvas is whole real pixels: within one CSS pixel
+      expect(widths[2]).toBe(widths[0]!)
+    })
+
     test('text and bitmap text colours as CSS, 0xRRGGBB or arrays draw the same pixels', async () => {
       const { differing, red } = await play(page, 'colorForms')
       expect(red).toBeGreaterThan(0)

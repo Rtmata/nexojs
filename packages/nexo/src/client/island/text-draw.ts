@@ -1,7 +1,7 @@
 import type { BitmapText } from './font/bitmap-text'
 import { layoutBitmap, type Placed } from './font/bitmap-text'
 import type { Matrix } from './matrix'
-import { batchFor, counted, type Drawing } from './renderer'
+import { batchFor, checkedResolution, counted, type Drawing } from './renderer'
 import { premultiplied } from '../color/css'
 import { boxOf, cornersOf } from './shapes'
 import { paintText, type Text } from './text'
@@ -32,10 +32,11 @@ export function drawText(
 }
 
 function textTexture(view: Drawing, node: Text): unknown {
-  const key = JSON.stringify([node.content, node.style, view.resolution])
+  const resolution = checkedResolution(node.resolution ?? view.resolution) // the text's own, or the draw's
+  const key = JSON.stringify([node.content, node.style, resolution])
   const made = view.made.get(node) as Made | undefined
   if (made?.key === key) return made.texture
-  const painted = paintText(node, view.resolution)
+  const painted = paintText(node, resolution)
   Object.assign(node, { width: painted.width, height: painted.height })
   const size: [number, number] = [painted.canvas.width, painted.canvas.height]
   if (made && made.size[0] === size[0] && made.size[1] === size[1])

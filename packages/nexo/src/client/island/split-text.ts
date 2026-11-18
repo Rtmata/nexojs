@@ -54,7 +54,11 @@ export function splitText(
     })),
     measure: (run) => ctx.measureText(run).width,
     char: (character, anchor) => {
-      const made = text(character, { ...node.style, anchor })
+      const made = text(character, {
+        ...node.style,
+        anchor,
+        resolution: node.resolution,
+      })
       return { node: made, size: textSize(made) }
     },
   })
