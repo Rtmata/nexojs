@@ -9,9 +9,6 @@ import {
   type Page,
 } from 'playwright'
 
-/** Starting a browser can take longer than a test's default 5 s (Firefox did). */
-const LAUNCH = 30_000
-
 const engines: [string, BrowserType][] = [
   ['chromium', chromium],
   ['webkit', webkit],
@@ -24,14 +21,15 @@ if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
 const code = await built.outputs[0]!.text()
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`panel in ${name}`, () => {
-    let browser: Browser
     let page: Page
     const play = (scenario: string) =>
       page.evaluate((s) => (window as any).scenarios[s](), scenario)
 
     beforeAll(async () => {
-      browser = await engine.launch()
       page = await browser.newPage()
       await page.setContent('<!doctype html><title>panel</title><body></body>')
       await page.evaluate(async (code) => {
@@ -40,7 +38,7 @@ for (const [name, engine] of engines) {
         )
         ;(window as any).scenarios = await import(url)
       }, code)
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })

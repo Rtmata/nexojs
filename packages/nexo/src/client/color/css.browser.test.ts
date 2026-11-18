@@ -27,12 +27,13 @@ const near = (a: readonly number[], b: readonly number[]) =>
   a.every((value, i) => Math.abs(value - b[i]!) <= 1)
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`colour reader in ${name}`, () => {
-    let browser: Browser
     let page: Page
 
     beforeAll(async () => {
-      browser = await engine.launch()
       page = await browser.newPage()
       await page.setContent('<!doctype html><title>colour</title>')
       await page.addScriptTag({ content: code })

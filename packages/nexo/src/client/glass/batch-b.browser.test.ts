@@ -1,7 +1,7 @@
 /** Batch b of pixi-filters' ports in real engines, drawn by island with cable: each does its job. */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import type { Browser, Page } from 'playwright'
-import { glEngines, LAUNCH } from '../cable/gl.fixture'
+import { glEngines } from '../cable/gl.fixture'
 
 const entry = new URL('./batch-b.fixture.ts', import.meta.url).pathname
 const built = await Bun.build({ entrypoints: [entry], format: 'iife' })
@@ -19,18 +19,20 @@ const near = (a: readonly number[], b: readonly number[], by = 2) =>
   a.every((value, i) => Math.abs(value - b[i]!) <= by)
 
 for (const [name, launch, skip] of glEngines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  let browser: Browser
+  if (!skip) browser = await launch()
   describe.skipIf(skip)(`glass batch b in ${name}`, () => {
-    let browser: Browser
     let page: Page
 
     beforeAll(async () => {
-      browser = await launch()
       page = await browser.newPage()
       await page.setContent(
         '<!doctype html><title>glass</title><body style="margin:0">',
       )
       await page.addScriptTag({ content: code })
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })

@@ -4,6 +4,9 @@ import { chromium, type Browser, type Page } from 'playwright'
 import { bundle, chrome, clockedPage } from './page.fixture'
 
 let browser: Browser
+// Launched outside any hook or test: when a test times out,
+// bun kills every process they started.
+if (chrome) browser = await chromium.launch({ channel: 'chrome' })
 let code: string
 
 const PAGE =
@@ -21,7 +24,6 @@ async function listenersOf(page: Page, name: string): Promise<number> {
 
 describe.skipIf(!chrome)('finished in Chrome', () => {
   beforeAll(async () => {
-    browser = await chromium.launch({ channel: 'chrome' })
     code = await bundle()
   })
 

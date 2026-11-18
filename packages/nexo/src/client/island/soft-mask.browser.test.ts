@@ -5,7 +5,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import type { Browser, Page } from 'playwright'
-import { glEngines, LAUNCH } from '../cable/gl.fixture'
+import { glEngines } from '../cable/gl.fixture'
 
 const entry = new URL('./soft-mask.fixture.ts', import.meta.url).pathname
 const built = await Bun.build({ entrypoints: [entry], format: 'iife' })
@@ -29,18 +29,20 @@ const near = (got: number[], want: number[]) =>
     : `${got} is not ${want.map(Math.round)}`
 
 for (const [name, launch, skip] of glEngines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  let browser: Browser
+  if (!skip) browser = await launch()
   describe.skipIf(skip)(`soft masks in ${name}`, () => {
-    let browser: Browser
     let page: Page
 
     beforeAll(async () => {
-      browser = await launch()
       page = await browser.newPage()
       await page.setContent(
         '<!doctype html><title>soft masks</title><body style="margin:0">',
       )
       await page.addScriptTag({ content: code })
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })

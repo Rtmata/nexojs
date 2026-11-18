@@ -5,6 +5,9 @@ import { flashes } from '../../shared/theater/flashes'
 import { bundle, chrome, clockedPage, pageWith } from './page.fixture'
 
 let browser: Browser
+// Launched outside any hook or test: when a test times out,
+// bun kills every process they started.
+if (chrome) browser = await chromium.launch({ channel: 'chrome' })
 let code: string
 
 /** A block blinking black / white `hz` times a second, `size` px square. */
@@ -13,7 +16,6 @@ const blinking = (hz: number, size: number) =>
 
 describe.skipIf(!chrome)('flashes in Chrome', () => {
   beforeAll(async () => {
-    browser = await chromium.launch({ channel: 'chrome' })
     code = await bundle()
   })
 

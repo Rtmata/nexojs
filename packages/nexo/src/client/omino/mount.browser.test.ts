@@ -13,9 +13,6 @@ import {
   type Page,
 } from 'playwright'
 
-/** Starting a browser can take longer than a test's default 5 s (Firefox did). */
-const LAUNCH = 30_000
-
 const engines: [string, BrowserType][] = [
   ['chromium', chromium],
   ['webkit', webkit],
@@ -44,16 +41,17 @@ async function open(browser: Browser): Promise<Page> {
 }
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`mount in ${name}`, () => {
-    let browser: Browser
     let page: Page
     const play = (scenario: string) =>
       page.evaluate((s) => (window as any).scenarios[s](), scenario)
 
     beforeAll(async () => {
-      browser = await engine.launch()
       page = await open(browser)
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })

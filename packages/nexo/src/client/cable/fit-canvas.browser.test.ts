@@ -32,12 +32,10 @@ async function sizeOf(page: Page): Promise<number[]> {
 }
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`fitCanvas in ${name}`, () => {
-    let browser: Browser
-
-    beforeAll(async () => {
-      browser = await engine.launch()
-    }, 30_000)
     afterAll(async () => {
       await browser?.close()
     })

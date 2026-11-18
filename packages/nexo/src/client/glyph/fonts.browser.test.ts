@@ -47,12 +47,13 @@ const fonts = defineFonts({
 })
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`fonts in ${name}`, () => {
-    let browser: Browser
     let page: Page
 
     beforeAll(async () => {
-      browser = await engine.launch()
       page = await browser.newPage()
       await page.route('http://glyph.test/**', (route) =>
         route.request().url().endsWith('/fonts/test.ttf')

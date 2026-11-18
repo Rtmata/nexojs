@@ -4,6 +4,9 @@ import { chromium, type Browser, type Page } from 'playwright'
 import { bundle, chrome, clockedPage } from '../../client/theater/page.fixture'
 
 let browser: Browser
+// Launched outside any hook or test: when a test times out,
+// bun kills every process they started.
+if (chrome) browser = await chromium.launch({ channel: 'chrome' })
 let code: string
 
 /** The current time of `#a`'s first animation. */
@@ -26,7 +29,6 @@ async function framesFor(page: Page, ms: number): Promise<void> {
 
 describe.skipIf(!chrome)('testClock in Chrome', () => {
   beforeAll(async () => {
-    browser = await chromium.launch({ channel: 'chrome' })
     code = await bundle()
   })
 

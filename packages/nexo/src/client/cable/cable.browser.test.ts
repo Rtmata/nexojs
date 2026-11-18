@@ -1,7 +1,7 @@
 /** cable in real engines: what it draws is read back as pixels, against values written here. */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import type { Browser, Page } from 'playwright'
-import { glEngines, LAUNCH } from './gl.fixture'
+import { glEngines } from './gl.fixture'
 
 const entry = new URL('./cable.fixture.ts', import.meta.url).pathname
 const built = await Bun.build({ entrypoints: [entry], format: 'iife' })
@@ -25,16 +25,18 @@ test('cable keeps nothing per context in module scope: every table lives on its 
 })
 
 for (const [name, launch, skip] of glEngines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  let browser: Browser
+  if (!skip) browser = await launch()
   describe.skipIf(skip)(`cable in ${name}`, () => {
-    let browser: Browser
     let page: Page
 
     beforeAll(async () => {
-      browser = await launch()
       page = await browser.newPage()
       await page.setContent('<!doctype html><title>cable</title>')
       await page.addScriptTag({ content: code })
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })

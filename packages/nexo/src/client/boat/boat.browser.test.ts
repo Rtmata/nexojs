@@ -3,22 +3,14 @@
  * page served by keep so pushState and the Navigation API work.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import {
-  chromium,
-  firefox,
-  webkit,
-  type Browser,
-  type BrowserType,
-  type Page,
-} from 'playwright'
+import { chromium, firefox, webkit, type Browser, type Page } from 'playwright'
 
-/** Starting a browser can take longer than a test's default 5 s (Firefox did). */
-const LAUNCH = 30_000
-
-const engines: [string, BrowserType][] = [
-  ['chromium', chromium],
-  ['webkit', webkit],
-  ['firefox', firefox],
+// Launched outside any hook or test: when a test times out,
+// bun kills every process they started.
+const browsers: [string, Browser][] = [
+  ['chromium', await chromium.launch()],
+  ['webkit', await webkit.launch()],
+  ['firefox', await firefox.launch()],
 ]
 
 const entry = new URL('./boat.fixture.tsx', import.meta.url).pathname
@@ -47,9 +39,8 @@ describe('boat client', () => {
     await server?.stop()
   })
 
-  for (const [name, engine] of engines) {
+  for (const [name, browser] of browsers) {
     describe(`boat client in ${name}`, () => {
-      let browser: Browser
       let page: Page
       const play = (scenario: string, arg?: unknown) =>
         page.evaluate(([s, a]) => (window as any).scenarios[s as string](a), [
@@ -58,7 +49,6 @@ describe('boat client', () => {
         ] as const)
 
       beforeAll(async () => {
-        browser = await engine.launch()
         page = await browser.newPage()
         await page.goto(server.url.href)
         await page.evaluate(async (code) => {
@@ -67,7 +57,7 @@ describe('boat client', () => {
           )
           ;(window as any).scenarios = await import(url)
         }, code)
-      }, LAUNCH)
+      })
       afterAll(async () => {
         await browser?.close()
       })

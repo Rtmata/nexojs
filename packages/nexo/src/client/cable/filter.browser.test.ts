@@ -1,7 +1,7 @@
 /** cable's passes, filter chains and pool in real engines: pixels read back. */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import type { Browser, Page } from 'playwright'
-import { glEngines, LAUNCH } from './gl.fixture'
+import { glEngines } from './gl.fixture'
 
 const entry = new URL('./filter.fixture.ts', import.meta.url).pathname
 const built = await Bun.build({ entrypoints: [entry], format: 'iife' })
@@ -17,16 +17,18 @@ const [RED, BLUE] = [
 ]
 
 for (const [name, launch, skip] of glEngines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  let browser: Browser
+  if (!skip) browser = await launch()
   describe.skipIf(skip)(`passes and filters in ${name}`, () => {
-    let browser: Browser
     let page: Page
 
     beforeAll(async () => {
-      browser = await launch()
       page = await browser.newPage()
       await page.setContent('<!doctype html><title>filters</title>')
       await page.addScriptTag({ content: code })
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })

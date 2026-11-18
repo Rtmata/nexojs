@@ -21,9 +21,6 @@ import { recipe } from './recipe'
 import { defineTheme } from './theme'
 import { defineTokens } from './tokens'
 
-/** Starting a browser can take longer than a test's default 5 s (Firefox did). */
-const LAUNCH = 30_000
-
 const engines: [string, BrowserType][] = [
   ['chromium', chromium],
   ['webkit', webkit],
@@ -126,15 +123,16 @@ function bytes(css: string): number[] {
 }
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`glyph in ${name}`, () => {
-    let browser: Browser
     let page: Page
 
     beforeAll(async () => {
-      browser = await engine.launch()
       page = await browser.newPage()
       await page.setContent(PAGE)
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })

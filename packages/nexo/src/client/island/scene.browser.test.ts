@@ -1,7 +1,7 @@
 /** `scene` in real engines: what one call sets up, read back from the page. */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import type { Browser, Page } from 'playwright'
-import { glEngines, LAUNCH } from '../cable/gl.fixture'
+import { glEngines } from '../cable/gl.fixture'
 
 const entry = new URL('./scene.fixture.ts', import.meta.url).pathname
 const built = await Bun.build({ entrypoints: [entry], format: 'iife' })
@@ -12,16 +12,18 @@ const play = (page: Page, name: string) =>
   page.evaluate((name) => (window as any).sceneTest[name](), name)
 
 for (const [name, launch, skip] of glEngines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  let browser: Browser
+  if (!skip) browser = await launch()
   describe.skipIf(skip)(`scene in ${name}`, () => {
-    let browser: Browser
     let page: Page
 
     beforeAll(async () => {
-      browser = await launch()
       page = await browser.newPage()
       await page.setContent('<!doctype html><title>scene</title><body>')
       await page.addScriptTag({ content: code })
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })

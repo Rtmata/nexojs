@@ -16,9 +16,6 @@ import {
   type Page,
 } from 'playwright'
 
-/** Starting a browser can take longer than a test's default 5 s (Firefox did). */
-const LAUNCH = 30_000
-
 const engines: [string, BrowserType][] = [
   ['chromium', chromium],
   ['webkit', webkit],
@@ -38,8 +35,10 @@ const toolbar = (attrs: string, extra = '') => `
   <button id="after">after</button>`
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`focusgroup in ${name}`, () => {
-    let browser: Browser
     let page: Page
     const setup = (html: string) =>
       page.evaluate((h) => (window as any).library.setup(h), html)
@@ -55,7 +54,6 @@ for (const [name, engine] of engines) {
     }
 
     beforeAll(async () => {
-      browser = await engine.launch()
       page = await browser.newPage()
       await page.setContent(
         '<!doctype html><title>library</title><body></body>',
@@ -66,7 +64,7 @@ for (const [name, engine] of engines) {
         )
         ;(window as any).library = await import(url)
       }, code)
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })
@@ -161,8 +159,10 @@ const tabsMarkup = (attrs = '') => `
   </div>`
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`tabs in ${name}`, () => {
-    let browser: Browser
     let page: Page
     const call = (fn: string, arg?: unknown) =>
       page.evaluate(([f, a]) => (window as any).library[f as string](a), [
@@ -172,7 +172,6 @@ for (const [name, engine] of engines) {
     const state = () => call('tabsState')
 
     beforeAll(async () => {
-      browser = await engine.launch()
       page = await browser.newPage()
       await page.setContent(
         '<!doctype html><title>library</title><body></body>',
@@ -183,7 +182,7 @@ for (const [name, engine] of engines) {
         )
         ;(window as any).library = await import(url)
       }, code)
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })
@@ -243,8 +242,10 @@ const dialogMarkup = (closedby = '') => `
   </dialog>`
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`dialog in ${name}`, () => {
-    let browser: Browser
     let page: Page
     const call = (fn: string, ...args: unknown[]) =>
       page.evaluate(
@@ -253,9 +254,6 @@ for (const [name, engine] of engines) {
       )
     const state = () => call('dialogState')
 
-    beforeAll(async () => {
-      browser = await engine.launch()
-    }, LAUNCH)
     beforeEach(async () => {
       page = await browser.newPage({ viewport: { width: 800, height: 600 } })
       await page.setContent(
@@ -318,8 +316,10 @@ const feedMarkup = `
   <button id="after">after</button>`
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`feed in ${name}`, () => {
-    let browser: Browser
     let page: Page
     const call = (fn: string, ...args: unknown[]) =>
       page.evaluate(
@@ -328,7 +328,6 @@ for (const [name, engine] of engines) {
       )
 
     beforeAll(async () => {
-      browser = await engine.launch()
       page = await browser.newPage()
       await page.setContent(
         '<!doctype html><title>library</title><body></body>',
@@ -339,7 +338,7 @@ for (const [name, engine] of engines) {
         )
         ;(window as any).library = await import(url)
       }, code)
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })
@@ -376,8 +375,10 @@ for (const [name, engine] of engines) {
 }
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`requestCloseTop in ${name}`, () => {
-    let browser: Browser
     let page: Page
     const call = (fn: string, ...args: unknown[]) =>
       page.evaluate(
@@ -386,7 +387,6 @@ for (const [name, engine] of engines) {
       )
 
     beforeAll(async () => {
-      browser = await engine.launch()
       page = await browser.newPage()
       await page.setContent(
         '<!doctype html><title>library</title><body></body>',
@@ -397,7 +397,7 @@ for (const [name, engine] of engines) {
         )
         ;(window as any).library = await import(url)
       }, code)
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })
@@ -420,8 +420,10 @@ for (const [name, engine] of engines) {
 }
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`press-hold and confirm-on-hold in ${name}`, () => {
-    let browser: Browser
     let page: Page
     const call = (fn: string, ...args: unknown[]) =>
       page.evaluate(
@@ -439,7 +441,6 @@ for (const [name, engine] of engines) {
     }
 
     beforeAll(async () => {
-      browser = await engine.launch()
       page = await browser.newPage()
       await page.setContent(
         '<!doctype html><title>library</title><body></body>',
@@ -450,7 +451,7 @@ for (const [name, engine] of engines) {
         )
         ;(window as any).library = await import(url)
       }, code)
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })
@@ -513,8 +514,10 @@ for (const [name, engine] of engines) {
 }
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`gesture, slider, hover-intent, keymap in ${name}`, () => {
-    let browser: Browser
     let page: Page
     const call = (fn: string, ...args: unknown[]) =>
       page.evaluate(
@@ -533,7 +536,6 @@ for (const [name, engine] of engines) {
     }
 
     beforeAll(async () => {
-      browser = await engine.launch()
       page = await browser.newPage({ viewport: { width: 800, height: 600 } })
       await page.setContent(
         '<!doctype html><title>library</title><body style="margin:0"></body>',
@@ -544,7 +546,7 @@ for (const [name, engine] of engines) {
         )
         ;(window as any).library = await import(url)
       }, code)
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })
@@ -655,8 +657,10 @@ for (const [name, engine] of engines) {
 }
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`indicator, tokens, replay, activity, text effects, sequence in ${name}`, () => {
-    let browser: Browser
     let page: Page
     const call = (fn: string, ...args: unknown[]) =>
       page.evaluate(
@@ -672,7 +676,6 @@ for (const [name, engine] of engines) {
       )
 
     beforeAll(async () => {
-      browser = await engine.launch()
       page = await browser.newPage({ viewport: { width: 800, height: 600 } })
       await page.setContent(
         '<!doctype html><title>library</title><body style="margin:0"></body>',
@@ -683,7 +686,7 @@ for (const [name, engine] of engines) {
         )
         ;(window as any).library = await import(url)
       }, code)
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })
@@ -920,8 +923,10 @@ for (const [name, engine] of engines) {
 }
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`listbox in ${name}`, () => {
-    let browser: Browser
     let page: Page
     const call = (fn: string, ...args: unknown[]) =>
       page.evaluate(
@@ -935,7 +940,6 @@ for (const [name, engine] of engines) {
       </ul>`
 
     beforeAll(async () => {
-      browser = await engine.launch()
       page = await browser.newPage()
       await page.setContent(
         '<!doctype html><title>library</title><body></body>',
@@ -946,7 +950,7 @@ for (const [name, engine] of engines) {
         )
         ;(window as any).library = await import(url)
       }, code)
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })
@@ -1037,8 +1041,10 @@ for (const [name, engine] of engines) {
 }
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`combobox in ${name}`, () => {
-    let browser: Browser
     let page: Page
     const call = (fn: string, ...args: unknown[]) =>
       page.evaluate(
@@ -1052,7 +1058,6 @@ for (const [name, engine] of engines) {
       )
 
     beforeAll(async () => {
-      browser = await engine.launch()
       page = await browser.newPage()
       await page.setContent(
         '<!doctype html><title>library</title><body></body>',
@@ -1063,7 +1068,7 @@ for (const [name, engine] of engines) {
         )
         ;(window as any).library = await import(url)
       }, code)
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })
@@ -1193,8 +1198,10 @@ for (const [name, engine] of engines) {
 }
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`menu in ${name}`, () => {
-    let browser: Browser
     let page: Page
     const call = (fn: string, ...args: unknown[]) =>
       page.evaluate(
@@ -1224,7 +1231,6 @@ for (const [name, engine] of engines) {
       <button id="away">away</button>`
 
     beforeAll(async () => {
-      browser = await engine.launch()
       page = await browser.newPage()
       await page.setContent(
         '<!doctype html><title>library</title><body></body>',
@@ -1235,7 +1241,7 @@ for (const [name, engine] of engines) {
         )
         ;(window as any).library = await import(url)
       }, code)
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })
@@ -1376,8 +1382,10 @@ for (const [name, engine] of engines) {
 }
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`tooltip in ${name}`, () => {
-    let browser: Browser
     let page: Page
     const call = (fn: string, ...args: unknown[]) =>
       page.evaluate(
@@ -1392,7 +1400,6 @@ for (const [name, engine] of engines) {
       <button id="away" style="position:fixed;left:0;top:500px">away</button>`
 
     beforeAll(async () => {
-      browser = await engine.launch()
       page = await browser.newPage({ viewport: { width: 800, height: 600 } })
       await page.setContent(
         '<!doctype html><title>library</title><body></body>',
@@ -1403,7 +1410,7 @@ for (const [name, engine] of engines) {
         )
         ;(window as any).library = await import(url)
       }, code)
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })
@@ -1465,8 +1472,10 @@ for (const [name, engine] of engines) {
 }
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`toast in ${name}`, () => {
-    let browser: Browser
     let page: Page
     const call = (fn: string, ...args: unknown[]) =>
       page.evaluate(
@@ -1480,7 +1489,6 @@ for (const [name, engine] of engines) {
     const later = (ms: number) => page.waitForTimeout(ms)
 
     beforeAll(async () => {
-      browser = await engine.launch()
       page = await browser.newPage({ viewport: { width: 800, height: 600 } })
       await page.setContent(
         '<!doctype html><title>library</title><body></body>',
@@ -1491,7 +1499,7 @@ for (const [name, engine] of engines) {
         )
         ;(window as any).library = await import(url)
       }, code)
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })
@@ -1593,8 +1601,10 @@ for (const [name, engine] of engines) {
 }
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`accordion, switch and alert dialogs in ${name}`, () => {
-    let browser: Browser
     let page: Page
     const call = (fn: string, ...args: unknown[]) =>
       page.evaluate(
@@ -1617,7 +1627,6 @@ for (const [name, engine] of engines) {
         port: 0,
         fetch: () => new Response(blank, { headers: html }),
       })
-      browser = await engine.launch()
       page = await browser.newPage()
       await page.goto(server.url.href)
       await page.evaluate(async (code) => {
@@ -1626,7 +1635,7 @@ for (const [name, engine] of engines) {
         )
         ;(window as any).library = await import(url)
       }, code)
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
       await server?.stop()
@@ -1728,8 +1737,10 @@ for (const [name, engine] of engines) {
 }
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`grid and treegrid in ${name}`, () => {
-    let browser: Browser
     let page: Page
     const call = (fn: string, ...args: unknown[]) =>
       page.evaluate(
@@ -1760,7 +1771,6 @@ for (const [name, engine] of engines) {
       </table>`
 
     beforeAll(async () => {
-      browser = await engine.launch()
       page = await browser.newPage()
       await page.setContent(
         '<!doctype html><title>library</title><body></body>',
@@ -1771,7 +1781,7 @@ for (const [name, engine] of engines) {
         )
         ;(window as any).library = await import(url)
       }, code)
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })
@@ -1896,8 +1906,10 @@ for (const [name, engine] of engines) {
 }
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`tree in ${name}`, () => {
-    let browser: Browser
     let page: Page
     const call = (fn: string, ...args: unknown[]) =>
       page.evaluate(
@@ -1920,7 +1932,6 @@ for (const [name, engine] of engines) {
       </ul>`
 
     beforeAll(async () => {
-      browser = await engine.launch()
       page = await browser.newPage()
       await page.setContent(
         '<!doctype html><title>library</title><body></body>',
@@ -1931,7 +1942,7 @@ for (const [name, engine] of engines) {
         )
         ;(window as any).library = await import(url)
       }, code)
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })
@@ -2044,8 +2055,10 @@ for (const [name, engine] of engines) {
 }
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`carousel and splitter in ${name}`, () => {
-    let browser: Browser
     let page: Page
     const call = (fn: string, ...args: unknown[]) =>
       page.evaluate(
@@ -2071,7 +2084,6 @@ for (const [name, engine] of engines) {
       </div>`
 
     beforeAll(async () => {
-      browser = await engine.launch()
       page = await browser.newPage({ viewport: { width: 800, height: 600 } })
       await page.setContent(
         '<!doctype html><title>library</title><body style="margin:0"></body>',
@@ -2082,7 +2094,7 @@ for (const [name, engine] of engines) {
         )
         ;(window as any).library = await import(url)
       }, code)
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })
@@ -2344,8 +2356,10 @@ const LAYER_ZERO: [string, string][] = [
 ]
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`layer 0 comes back in ${name}`, () => {
-    let browser: Browser
     let page: Page
     const call = (fn: string, ...args: unknown[]) =>
       page.evaluate(
@@ -2354,7 +2368,6 @@ for (const [name, engine] of engines) {
       )
 
     beforeAll(async () => {
-      browser = await engine.launch()
       page = await browser.newPage()
       await page.setContent(
         '<!doctype html><title>library</title><body></body>',
@@ -2365,7 +2378,7 @@ for (const [name, engine] of engines) {
         )
         ;(window as any).library = await import(url)
       }, code)
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })
@@ -2383,8 +2396,10 @@ for (const [name, engine] of engines) {
 }
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`review fixes, batches 1–2 in ${name}`, () => {
-    let browser: Browser
     let page: Page
     const call = (fn: string, ...args: unknown[]) =>
       page.evaluate(
@@ -2393,7 +2408,6 @@ for (const [name, engine] of engines) {
       )
 
     beforeAll(async () => {
-      browser = await engine.launch()
       page = await browser.newPage({ viewport: { width: 800, height: 600 } })
       await page.setContent(
         '<!doctype html><title>library</title><body style="margin:0"></body>',
@@ -2404,7 +2418,7 @@ for (const [name, engine] of engines) {
         )
         ;(window as any).library = await import(url)
       }, code)
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })
@@ -2591,8 +2605,10 @@ for (const [name, engine] of engines) {
 }
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`review fixes, batch 3 in ${name}`, () => {
-    let browser: Browser
     let page: Page
     const call = (fn: string, ...args: unknown[]) =>
       page.evaluate(
@@ -2605,7 +2621,6 @@ for (const [name, engine] of engines) {
     }
 
     beforeAll(async () => {
-      browser = await engine.launch()
       page = await browser.newPage({ viewport: { width: 800, height: 600 } })
       await page.setContent(
         '<!doctype html><title>library</title><body style="margin:0"></body>',
@@ -2616,7 +2631,7 @@ for (const [name, engine] of engines) {
         )
         ;(window as any).library = await import(url)
       }, code)
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })
@@ -2802,8 +2817,10 @@ for (const [name, engine] of engines) {
 }
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`review round 4, panels in ${name}`, () => {
-    let browser: Browser
     let page: Page
     const call = (fn: string, ...args: unknown[]) =>
       page.evaluate(
@@ -2812,7 +2829,6 @@ for (const [name, engine] of engines) {
       )
 
     beforeAll(async () => {
-      browser = await engine.launch()
       page = await browser.newPage({ viewport: { width: 800, height: 600 } })
       await page.setContent(
         '<!doctype html><title>library</title><body style="margin:0"></body>',
@@ -2823,7 +2839,7 @@ for (const [name, engine] of engines) {
         )
         ;(window as any).library = await import(url)
       }, code)
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })

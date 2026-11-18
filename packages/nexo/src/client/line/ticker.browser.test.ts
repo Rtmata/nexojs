@@ -21,12 +21,10 @@ if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
 const code = await built.outputs[0]!.text()
 
 for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
   describe(`ticker in ${name}`, () => {
-    let browser: Browser
-
-    beforeAll(async () => {
-      browser = await engine.launch()
-    }, 30_000)
     afterAll(async () => {
       await browser?.close()
     })

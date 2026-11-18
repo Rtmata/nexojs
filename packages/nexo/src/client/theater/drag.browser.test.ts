@@ -5,6 +5,9 @@ import type { TestClock } from '../../shared/theater/test-clock'
 import { bundle, chrome, clockedPage } from './page.fixture'
 
 let browser: Browser
+// Launched outside any hook or test: when a test times out,
+// bun kills every process they started.
+if (chrome) browser = await chromium.launch({ channel: 'chrome' })
 let code: string
 
 const PAGE =
@@ -28,7 +31,6 @@ async function dragBy(page: Page, clock: TestClock, dx: number): Promise<void> {
 
 describe.skipIf(!chrome)('drag in Chrome', () => {
   beforeAll(async () => {
-    browser = await chromium.launch({ channel: 'chrome' })
     code = await bundle()
   })
 

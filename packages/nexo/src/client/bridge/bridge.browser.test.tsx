@@ -628,13 +628,16 @@ const only = (url: URL) =>
 
 let server: Server
 let browser: Browser
+// Launched outside any hook or test: when a test times out,
+// bun kills every process they started.
+if (chrome)
+  browser = await chromium.launch({ channel: 'chrome', headless: true })
 let page: Page
 const pageErrors: string[] = []
 
 beforeAll(async () => {
   if (!chrome) return
   server = await keep({ router }).use(bridge()).listen(0)
-  browser = await chromium.launch({ channel: 'chrome', headless: true })
   page = await (await browser.newContext()).newPage()
   page.on('pageerror', (error) => {
     pageErrors.push(error.message)

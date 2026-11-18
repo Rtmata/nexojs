@@ -12,6 +12,9 @@ const chrome = Boolean(
 if (!chrome) console.warn('connector: browser tests skipped, no Chrome found')
 
 let browser: Browser
+// Launched outside any hook or test: when a test times out,
+// bun kills every process they started.
+if (chrome) browser = await chromium.launch({ channel: 'chrome' })
 let page: Page
 
 async function bundle(): Promise<string> {
@@ -31,7 +34,6 @@ async function loadInto(page: Page, code: string): Promise<void> {
 
 describe.skipIf(!chrome)('connector in Chrome', () => {
   beforeAll(async () => {
-    browser = await chromium.launch({ channel: 'chrome' })
     page = await browser.newPage()
     await loadInto(page, await bundle())
   })

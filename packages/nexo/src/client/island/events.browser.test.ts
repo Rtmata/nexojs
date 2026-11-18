@@ -27,18 +27,20 @@ const log = (page: Page): Promise<string[]> =>
 const SQUARES = { red: [20, 20, 40], blue: [120, 20, 40] } as const
 
 for (const [name, launch, skip] of glEngines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  let browser: Browser
+  if (!skip) browser = await launch()
   describe.skipIf(skip)(`scene events with real input in ${name}`, () => {
-    let browser: Browser
     let page: Page
 
     beforeAll(async () => {
-      browser = await launch()
       page = await browser.newPage()
       await page.setContent(
         '<!doctype html><title>events</title><body style="margin:0;height:3000px">',
       )
       await page.addScriptTag({ content: code })
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })

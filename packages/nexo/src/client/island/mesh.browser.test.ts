@@ -1,7 +1,7 @@
 /** island's meshes in real engines: triangles, a pinned grid, a strip along a path. */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import type { Browser, Page } from 'playwright'
-import { glEngines, LAUNCH } from '../cable/gl.fixture'
+import { glEngines } from '../cable/gl.fixture'
 
 const entry = new URL('./mesh.fixture.ts', import.meta.url).pathname
 const built = await Bun.build({ entrypoints: [entry], format: 'iife' })
@@ -15,18 +15,20 @@ const RED = [220, 40, 40, 255]
 const GREEN = [0, 200, 0, 255]
 
 for (const [name, launch, skip] of glEngines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  let browser: Browser
+  if (!skip) browser = await launch()
   describe.skipIf(skip)(`meshes in ${name}`, () => {
-    let browser: Browser
     let page: Page
 
     beforeAll(async () => {
-      browser = await launch()
       page = await browser.newPage()
       await page.setContent(
         '<!doctype html><title>mesh</title><body style="margin:0">',
       )
       await page.addScriptTag({ content: code })
-    }, LAUNCH)
+    })
     afterAll(async () => {
       await browser?.close()
     })
