@@ -233,3 +233,78 @@ function length(points: readonly number[]): number {
     )
   return total
 }
+
+/**
+ * An SVG arc from `from` to `to` as cubic curves, a quarter turn at most
+ * each (the W3C's endpoint-to-centre conversion, SVG 1.1 F.6.5). Radii
+ * too small to reach are grown, as SVG says; a zero radius is a line.
+ */
+export function arcCurves(
+  from: readonly [number, number],
+  to: readonly [number, number],
+  arc: {
+    rx: number
+    ry: number
+    turn: number
+    large: number
+    sweep: number
+  },
+): Command[] {
+  const [x1, y1] = from
+  const [x2, y2] = to
+  if (x1 === x2 && y1 === y2) return []
+  let [rx, ry] = [Math.abs(arc.rx), Math.abs(arc.ry)]
+  if (rx === 0 || ry === 0) return [{ op: 'line', x: x2, y: y2 }]
+  const phi = (arc.turn * Math.PI) / 180
+  const [cos, sin] = [Math.cos(phi), Math.sin(phi)]
+  // the midpoint between the ends, turned into the ellipse's own axes
+  const [mx, my] = [(x1 - x2) / 2, (y1 - y2) / 2]
+  const [px, py] = [cos * mx + sin * my, -sin * mx + cos * my]
+  const grow = (px * px) / (rx * rx) + (py * py) / (ry * ry)
+  if (grow > 1) [rx, ry] = [rx * Math.sqrt(grow), ry * Math.sqrt(grow)]
+  // the centre, in the ellipse's axes, then in the path's
+  const numerator = rx * rx * ry * ry - rx * rx * py * py - ry * ry * px * px
+  const denominator = rx * rx * py * py + ry * ry * px * px
+  const sign = arc.large === arc.sweep ? -1 : 1
+  const k = sign * Math.sqrt(Math.max(0, numerator / denominator))
+  const [cxp, cyp] = [(k * rx * py) / ry, (-k * ry * px) / rx]
+  const cx = cos * cxp - sin * cyp + (x1 + x2) / 2
+  const cy = sin * cxp + cos * cyp + (y1 + y2) / 2
+  // the angles it starts at and sweeps through
+  const angle = (ux: number, uy: number, vx: number, vy: number) =>
+    Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy)
+  const [ux, uy] = [(px - cxp) / rx, (py - cyp) / ry]
+  const [vx, vy] = [(-px - cxp) / rx, (-py - cyp) / ry]
+  const start = angle(1, 0, ux, uy)
+  let delta = angle(ux, uy, vx, vy)
+  if (!arc.sweep && delta > 0) delta -= 2 * Math.PI
+  if (arc.sweep && delta < 0) delta += 2 * Math.PI
+  // a cubic per quarter turn at most: control points a tangent's length along
+  const parts = Math.ceil(Math.abs(delta) / (Math.PI / 2))
+  const step = delta / parts
+  const reach = (4 / 3) * Math.tan(step / 4)
+  const point = (t: number) => {
+    const [ex, ey] = [rx * Math.cos(t), ry * Math.sin(t)]
+    return [cx + cos * ex - sin * ey, cy + sin * ex + cos * ey] as const
+  }
+  const tangent = (t: number) => {
+    const [ex, ey] = [-rx * Math.sin(t), ry * Math.cos(t)]
+    return [cos * ex - sin * ey, sin * ex + cos * ey] as const
+  }
+  const curves: Command[] = []
+  for (let i = 0; i < parts; i++) {
+    const [a, b] = [start + i * step, start + (i + 1) * step]
+    const [p0, p1] = [point(a), i === parts - 1 ? to : point(b)]
+    const [t0, t1] = [tangent(a), tangent(b)]
+    curves.push({
+      op: 'bezier',
+      c1x: p0[0] + reach * t0[0],
+      c1y: p0[1] + reach * t0[1],
+      c2x: p1[0] - reach * t1[0],
+      c2y: p1[1] - reach * t1[1],
+      x: p1[0],
+      y: p1[1],
+    })
+  }
+  return curves
+}

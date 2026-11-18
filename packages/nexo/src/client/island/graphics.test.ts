@@ -13,8 +13,17 @@ import {
   bezierTo,
   ellipse,
   quadraticTo,
+  arcTo,
+  arcToSvg,
+  chamferRect,
+  filletRect,
+  regularPoly,
+  roundPoly,
+  roundShape,
+  star,
   type Graphics,
 } from './graphics'
+import { svgPath } from './svg-path'
 import { linearGradient } from './fills'
 import type { QuadBackend } from './backend'
 import { draw } from './draw'
@@ -504,4 +513,185 @@ test('a curveTolerance of 0 or less, or not a number, throws', () => {
   expect(() => draw(view, graphics())).toThrow(
     "island: curveTolerance is -1; it's how far a curve's segments may stray from it, in screen pixels above 0 (0.25 by default)",
   )
+})
+
+/** Each point a path goes through, its curves left as they are: moves and lines only. */
+const cornersOf = (g: Graphics): unknown[][] =>
+  g.path.map((c) => ('x' in c && 'y' in c ? [c.op, c.x, c.y] : [c.op]))
+
+/** A curved shape's area cut into segments: just under the exact one (they run inside the curve), by less than a thousandth. */
+const justUnder = (got: number, exact: number) => {
+  expect(got).toBeLessThanOrEqual(exact + 1e-6)
+  expect(got).toBeGreaterThan(exact * 0.999)
+}
+
+/** The area a filled shape covers, curves cut finely. */
+const filledArea = (draw: (g: Graphics) => void) => {
+  const g = graphics()
+  draw(g)
+  fill(g, red)
+  return area(meshesOf(g, 1, 0.01)[0]!.positions)
+}
+
+test("star: points * 2 corners from the top, clockwise, the inner ones at half the radius unless said; Pixi's geometry", () => {
+  const g = graphics()
+  star(g, 100, 80, 5, 50, 0, 0.3)
+  const corners: number[][] = []
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 ? 25 : 50
+    const angle = (i * Math.PI * 2) / 10 - Math.PI / 2 + 0.3
+    corners.push([100 + r * Math.cos(angle), 80 + r * Math.sin(angle)])
+  }
+  expect(cornersOf(g)).toEqual([
+    ['move', ...corners[0]!],
+    ...corners.slice(1).map((c) => ['line', ...c]),
+    ['close'],
+  ])
+  const thin = graphics()
+  star(thin, 0, 0, 4, 40, 10)
+  expect(cornersOf(thin)[1]).toEqual([
+    'line',
+    10 * Math.cos(-Math.PI / 4),
+    10 * Math.sin(-Math.PI / 4),
+  ])
+})
+
+test("regularPoly: sides corners from the top, the other way round, at least 3, whole; Pixi's geometry", () => {
+  const g = graphics()
+  regularPoly(g, 0, 0, 10, 6.7, 0.1)
+  const corners = Array.from({ length: 6 }, (_, i) => {
+    const angle = -Math.PI / 2 + 0.1 - (i * Math.PI * 2) / 6
+    return [10 * Math.cos(angle), 10 * Math.sin(angle)]
+  })
+  expect(cornersOf(g)).toEqual([
+    ['move', ...corners[0]!],
+    ...corners.slice(1).map((c) => ['line', ...c]),
+    ['close'],
+  ])
+  const two = graphics()
+  regularPoly(two, 0, 0, 10, 2)
+  expect(cornersOf(two)).toHaveLength(4) // a triangle: three corners and the close
+})
+
+test('roundPoly: each corner a curve corner long; 0 is a regularPoly; corners as long as a side are shortened', () => {
+  const sharp = graphics()
+  regularPoly(sharp, 0, 0, 30, 5)
+  const unrounded = graphics()
+  roundPoly(unrounded, 0, 0, 30, 5, 0)
+  expect(unrounded.path).toEqual(sharp.path)
+  const rounded = graphics()
+  roundPoly(rounded, 0, 0, 30, 5, 6)
+  expect(rounded.path.filter((c) => c.op === 'quadratic')).toHaveLength(5)
+  const pentagon = filledArea((g) => regularPoly(g, 0, 0, 30, 5))
+  const softer = filledArea((g) => roundPoly(g, 0, 0, 30, 5, 6))
+  expect(softer).toBeLessThan(pentagon)
+  expect(softer).toBeGreaterThan(pentagon * 0.9)
+  const capped = graphics()
+  roundPoly(capped, 0, 0, 30, 5, 1000) // no longer than a side allows: the shape stays whole
+  expect(capped.path.every((c) => !('x' in c) || Number.isFinite(c.x))).toBe(
+    true,
+  )
+})
+
+test('roundShape: a polygon with round corners, by arcs or by quadratic curves; a point may have its own radius', () => {
+  const square = [
+    { x: 0, y: 0 },
+    { x: 100, y: 0 },
+    { x: 100, y: 100 },
+    { x: 0, y: 100, radius: 0 }, // this one stays sharp
+  ]
+  const byArcs = filledArea((g) => roundShape(g, square, 20))
+  justUnder(byArcs, 10000 - 3 * (400 - 100 * Math.PI)) // three corners rounded: each loses r² − πr²/4
+  const byCurves = filledArea((g) => roundShape(g, square, 20, true))
+  expect(byCurves).toBeLessThan(10000)
+  expect(byCurves).toBeGreaterThan(byArcs - 400)
+  const g = graphics()
+  roundShape(
+    g,
+    [
+      { x: 0, y: 0 },
+      { x: 1, y: 1 },
+    ],
+    5,
+  ) // fewer than 3 points: nothing
+  expect(g.path).toEqual([])
+})
+
+test('filletRect: round corners, inward when negative, no more than half the smaller side; 0 is a rect', () => {
+  const r = 10
+  justUnder(
+    filledArea((g) => filletRect(g, 0, 0, 100, 60, r)),
+    6000 - 4 * (r * r - (Math.PI * r * r) / 4),
+  )
+  // a quarter circle bitten from each corner: the bites' segments run inside them, so a hair over
+  const bitten = filledArea((g) => filletRect(g, 0, 0, 100, 60, -r))
+  expect(Math.abs(bitten - (6000 - Math.PI * r * r))).toBeLessThan(6)
+  const plain = graphics()
+  rect(plain, 5, 5, 20, 10)
+  const zero = graphics()
+  filletRect(zero, 5, 5, 20, 10, 0)
+  expect(zero.path).toEqual(plain.path)
+  justUnder(
+    filledArea((g) => filletRect(g, 0, 0, 40, 40, 500)),
+    Math.PI * 400,
+  ) // capped at 20: a circle
+})
+
+test('chamferRect: corners cut off chamfer long each way, no more than half the smaller side; 0 or less is a rect', () => {
+  expect(filledArea((g) => chamferRect(g, 0, 0, 100, 60, 10))).toBeCloseTo(
+    6000 - 4 * 50,
+    6,
+  )
+  const diamond = graphics()
+  chamferRect(diamond, 0, 0, 40, 40, 100) // capped at 20: the cut corners meet, repeated points dropped
+  expect(cornersOf(diamond)).toEqual([
+    ['move', 20, 0],
+    ['line', 40, 20],
+    ['line', 20, 40],
+    ['line', 0, 20],
+    ['close'],
+  ])
+  const plain = graphics()
+  rect(plain, 0, 0, 10, 10)
+  const none = graphics()
+  chamferRect(none, 0, 0, 10, 10, -3)
+  expect(none.path).toEqual(plain.path)
+})
+
+test("arcTo: Canvas 2D's arc tangent to the line in and the line out; in a line, or radius 0, a line to the corner", () => {
+  const g = graphics()
+  moveTo(g, 0, 0)
+  arcTo(g, 100, 0, 100, 100, 20)
+  expect(g.path.slice(1)).toEqual([
+    {
+      op: 'arc',
+      x: 80,
+      y: 20,
+      radius: 20,
+      start: -Math.PI / 2,
+      end: 0,
+      anticlockwise: false,
+    },
+  ])
+  const straight = graphics()
+  moveTo(straight, 0, 0)
+  arcTo(straight, 50, 0, 100, 0, 20)
+  arcTo(straight, 100, 50, 100, 80, 0)
+  expect(cornersOf(straight)).toEqual([
+    ['move', 0, 0],
+    ['line', 50, 0],
+    ['line', 100, 50],
+  ])
+  const fresh = graphics()
+  arcTo(fresh, 10, 10, 20, 0, 5) // no point yet: it starts at the corner, as Canvas 2D does
+  expect(cornersOf(fresh)[0]).toEqual(['move', 10, 10])
+})
+
+test("arcToSvg: an SVG arc from where the path is, the turn in degrees, as svgPath's A", () => {
+  const g = graphics()
+  moveTo(g, 0, 0)
+  arcToSvg(g, 50, 30, 20, 1, 0, 100, 10)
+  const same = graphics()
+  svgPath(same, 'M 0 0 A 50 30 20 1 0 100 10')
+  expect(g.path).toEqual(same.path)
 })

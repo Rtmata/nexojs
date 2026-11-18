@@ -2,7 +2,7 @@ import { premultiplied } from '../color/css'
 import { checkPlacing, type FillStyle, type Paint } from './fills'
 import { IDENTITY } from './matrix'
 import { COMMON, type Common } from './nodes'
-import type { Command } from './vector/path'
+import { arcCurves, sweepOf, type Command } from './vector/path'
 import type { StrokeStyle } from './vector/stroke'
 
 /** A colour as `fill` and `stroke` keep it: four numbers from 0 to 1, premultiplied as the backend draws it (half-transparent red is `[0.5, 0, 0, 0.5]`). */
@@ -220,6 +220,364 @@ export function roundRect(
   write(g, { op: 'move', x: x + r, y }, corner(right - r, y + r, -q))
   write(g, corner(right - r, bottom - r, 0), corner(x + r, bottom - r, q))
   write(g, corner(x + r, y + r, Math.PI), { op: 'close' })
+}
+
+/**
+ * A star of `points` points, `radius` out and `innerRadius` in (half the
+ * radius when 0 or left out), its first point straight up turned by
+ * `rotation`, corners going clockwise: Pixi's `star`.
+ */
+export function star(
+  g: Graphics,
+  x: number,
+  y: number,
+  points: number,
+  radius: number,
+  innerRadius = 0,
+  rotation = 0,
+): void {
+  const inner = innerRadius || radius / 2
+  const corners: number[] = []
+  for (let i = 0; i < points * 2; i++) {
+    const r = i % 2 ? inner : radius
+    const angle = (i * Math.PI * 2) / (points * 2) - Math.PI / 2 + rotation
+    corners.push(x + r * Math.cos(angle), y + r * Math.sin(angle))
+  }
+  poly(g, corners)
+}
+
+/**
+ * A regular polygon of `sides` corners (3 at least, whole) on a circle
+ * of `radius`, its first corner straight up turned by `rotation`, the
+ * others going anticlockwise: Pixi's `regularPoly`.
+ */
+export function regularPoly(
+  g: Graphics,
+  x: number,
+  y: number,
+  radius: number,
+  sides: number,
+  rotation = 0,
+): void {
+  const count = Math.max(sides | 0, 3)
+  const corners: number[] = []
+  for (let i = 0; i < count; i++) {
+    const angle = -Math.PI / 2 + rotation - (i * Math.PI * 2) / count
+    corners.push(x + radius * Math.cos(angle), y + radius * Math.sin(angle))
+  }
+  poly(g, corners)
+}
+
+/**
+ * A regular polygon with each corner rounded by a curve starting
+ * `corner` along each side (no longer than a side allows; 0 or less is
+ * `regularPoly`), going clockwise: Pixi's `roundPoly`.
+ */
+export function roundPoly(
+  g: Graphics,
+  x: number,
+  y: number,
+  radius: number,
+  sides: number,
+  corner: number,
+  rotation = 0,
+): void {
+  const count = Math.max(sides | 0, 3)
+  if (corner <= 0) return regularPoly(g, x, y, radius, count, rotation)
+  const along = Math.min(corner, radius * Math.sin(Math.PI / count) - 1e-3)
+  const inside = ((count - 2) * Math.PI) / count / 2 // half a corner's angle
+  for (let i = 0; i < count; i++) {
+    const angle = (i * Math.PI * 2) / count - Math.PI / 2 + rotation
+    const [cx, cy] = [
+      x + radius * Math.cos(angle),
+      y + radius * Math.sin(angle),
+    ]
+    const [inAngle, outAngle] = [
+      angle + Math.PI + inside,
+      angle - Math.PI - inside,
+    ]
+    const from = [
+      cx + along * Math.cos(inAngle),
+      cy + along * Math.sin(inAngle),
+    ] as const
+    if (i === 0) moveTo(g, ...from)
+    else lineTo(g, ...from)
+    quadraticTo(
+      g,
+      cx,
+      cy,
+      cx + along * Math.cos(outAngle),
+      cy + along * Math.sin(outAngle),
+    )
+  }
+  closePath(g)
+}
+
+/** A corner of `roundShape`: its own `radius` beside the shape's, or 0 to keep it sharp. */
+export interface RoundCorner {
+  readonly x: number
+  readonly y: number
+  readonly radius?: number
+}
+
+/**
+ * A polygon through `points` with each corner rounded by `radius` (a
+ * point's own `radius` wins; 0 keeps it sharp), by arcs, or by quadratic
+ * curves with `useQuadratic`; a radius too large for its sides is
+ * shortened. Fewer than 3 points draw nothing. Pixi's `roundShape`.
+ */
+export function roundShape(
+  g: Graphics,
+  points: readonly RoundCorner[],
+  radius: number,
+  useQuadratic = false,
+): void {
+  if (points.length < 3) return
+  const count = points.length
+  if (useQuadratic) {
+    // each corner: from radius back along the side in, a curve through the corner, to radius along the side out
+    const toward = (a: RoundCorner, b: RoundCorner, reach: number) => {
+      const length = Math.hypot(b.x - a.x, b.y - a.y)
+      if (length < 1e-4) return [a.x, a.y] as const
+      const k = Math.min(length / 2, reach) / length
+      return [a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k] as const
+    }
+    for (let i = 0; i < count; i++) {
+      const at = points[(i + 1) % count]!
+      const reach = at.radius ?? radius
+      if (reach <= 0) {
+        if (i === 0) moveTo(g, at.x, at.y)
+        else lineTo(g, at.x, at.y)
+        continue
+      }
+      const from = toward(at, points[i]!, reach)
+      const to = toward(at, points[(i + 2) % count]!, reach)
+      if (i === 0) moveTo(g, ...from)
+      else lineTo(g, ...from)
+      quadraticTo(g, at.x, at.y, ...to)
+    }
+    return closePath(g)
+  }
+  // each corner an arc tangent to both its sides, as Pixi's roundedShapeArc
+  const unit = (from: RoundCorner, to: RoundCorner) => {
+    const [dx, dy] = [to.x - from.x, to.y - from.y]
+    const length = Math.hypot(dx, dy)
+    return { length, nx: dx / length, ny: dy / length }
+  }
+  const sharp = (i: number, p: RoundCorner) =>
+    i === 0 ? moveTo(g, p.x, p.y) : lineTo(g, p.x, p.y)
+  let before = points[count - 1]!
+  for (let i = 0; i < count; i++) {
+    const at = points[i]!
+    const reach = at.radius ?? radius
+    const after = points[(i + 1) % count]!
+    const [v1, v2] = [unit(at, before), unit(at, after)]
+    if (reach <= 0 || v1.length < 1e-4 || v2.length < 1e-4) {
+      sharp(i, at)
+      before = at
+      continue
+    }
+    let angle = Math.asin(v1.nx * v2.ny - v1.ny * v2.nx)
+    let side = 1
+    let anticlockwise = false
+    if (v1.nx * v2.nx - v1.ny * -v2.ny < 0) {
+      if (angle < 0) angle = Math.PI + angle
+      else {
+        angle = Math.PI - angle
+        side = -1
+        anticlockwise = true
+      }
+    } else if (angle > 0) {
+      side = -1
+      anticlockwise = true
+    }
+    const half = angle / 2
+    let out = Math.abs((Math.cos(half) * reach) / Math.sin(half))
+    let r = reach
+    if (out > Math.min(v1.length / 2, v2.length / 2)) {
+      out = Math.min(v1.length / 2, v2.length / 2)
+      r = Math.abs((out * Math.sin(half)) / Math.cos(half))
+    }
+    const cx = at.x + v2.nx * out - v2.ny * r * side
+    const cy = at.y + v2.ny * out + v2.nx * r * side
+    const start = Math.atan2(v1.ny, v1.nx) + (Math.PI / 2) * side
+    const end = Math.atan2(v2.ny, v2.nx) - (Math.PI / 2) * side
+    if (i === 0) moveTo(g, cx + Math.cos(start) * r, cy + Math.sin(start) * r)
+    arc(g, cx, cy, r, start, end, anticlockwise)
+    before = at
+  }
+  closePath(g)
+}
+
+/**
+ * A rectangle with round corners of `fillet`, bitten inward when it is
+ * negative, no more than half the smaller side either way; 0 is `rect`.
+ * Pixi's `filletRect`.
+ */
+export function filletRect(
+  g: Graphics,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  fillet: number,
+): void {
+  if (fillet === 0) return rect(g, x, y, width, height)
+  const most = Math.min(width, height) / 2
+  const inset = Math.min(most, Math.max(-most, fillet))
+  const [right, bottom] = [x + width, y + height]
+  const inward = inset < 0 ? -inset : 0 // the corner arcs turn round a point inside, not the corner
+  const size = Math.abs(inset)
+  moveTo(g, x, y + size)
+  arcTo(g, x + inward, y + inward, x + size, y, size)
+  lineTo(g, right - size, y)
+  arcTo(g, right - inward, y + inward, right, y + size, size)
+  lineTo(g, right, bottom - size)
+  arcTo(g, right - inward, bottom - inward, right - size, bottom, size)
+  lineTo(g, x + size, bottom)
+  arcTo(g, x + inward, bottom - inward, x, bottom - size, size)
+  closePath(g)
+}
+
+/**
+ * A rectangle with each corner cut off `chamfer` along both sides, no
+ * more than half the smaller side; 0 or less is `rect`. Pixi's
+ * `chamferRect`.
+ */
+export function chamferRect(
+  g: Graphics,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  chamfer: number,
+): void {
+  if (chamfer <= 0) return rect(g, x, y, width, height)
+  const inset = Math.min(chamfer, Math.min(width, height) / 2)
+  const [right, bottom] = [x + width, y + height]
+  const corners = [
+    ...[
+      x + inset,
+      y,
+      right - inset,
+      y,
+      right,
+      y + inset,
+      right,
+      bottom - inset,
+    ],
+    ...[
+      right - inset,
+      bottom,
+      x + inset,
+      bottom,
+      x,
+      bottom - inset,
+      x,
+      y + inset,
+    ],
+  ]
+  for (let i = corners.length - 1; i >= 2; i -= 2)
+    // cut corners that meet leave a point twice: once is enough
+    if (corners[i] === corners[i - 2] && corners[i - 1] === corners[i - 3])
+      corners.splice(i - 1, 2)
+  poly(g, corners)
+}
+
+/** Where the path's pen is: the end of its last command, or null before any. */
+function penOf(g: Graphics): readonly [number, number] | null {
+  const last = g.path.at(-1)
+  if (!last) return null
+  if (last.op === 'close') {
+    // back at its run's start: the last move, or the first point after the last close
+    for (let i = g.path.length - 2; i >= 0; i--) {
+      const c = g.path[i]!
+      if (c.op === 'move') return [c.x, c.y]
+    }
+    return null
+  }
+  if (last.op === 'arc') {
+    const end = last.start + sweepOf(last)
+    return [
+      last.x + last.radius * Math.cos(end),
+      last.y + last.radius * Math.sin(end),
+    ]
+  }
+  if (last.op === 'ellipse') return [last.x + last.rx, last.y]
+  return [last.x, last.y]
+}
+
+/**
+ * Canvas 2D's `arcTo`: an arc of `radius` tangent to the line from the
+ * pen to (x1, y1) and the line from there to (x2, y2), joined to the pen
+ * by a straight line. In one line, or with radius 0, a line to (x1, y1);
+ * with no pen yet, the path starts at (x1, y1). Pixi's `arcTo`.
+ */
+export function arcTo(
+  g: Graphics,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  radius: number,
+): void {
+  const pen = penOf(g)
+  if (!pen) return moveTo(g, x1, y1)
+  const [a1, b1] = [pen[1] - y1, pen[0] - x1]
+  const [a2, b2] = [y2 - y1, x2 - x1]
+  const cross = Math.abs(a1 * b2 - b1 * a2)
+  if (cross < 1e-8 || radius === 0) {
+    if (pen[0] !== x1 || pen[1] !== y1) lineTo(g, x1, y1)
+    return
+  }
+  // the centre and the two touching points, from (x1, y1)
+  const [dd, cc, tt] = [a1 * a1 + b1 * b1, a2 * a2 + b2 * b2, a1 * a2 + b1 * b2]
+  const [k1, k2] = [
+    (radius * Math.sqrt(dd)) / cross,
+    (radius * Math.sqrt(cc)) / cross,
+  ]
+  const [j1, j2] = [(k1 * tt) / dd, (k2 * tt) / cc]
+  const [cx, cy] = [k1 * b2 + k2 * b1, k1 * a2 + k2 * a1]
+  const [px, py] = [b1 * (k2 + j1), a1 * (k2 + j1)]
+  const [qx, qy] = [b2 * (k1 + j2), a2 * (k1 + j2)]
+  arc(
+    g,
+    cx + x1,
+    cy + y1,
+    radius,
+    Math.atan2(py - cy, px - cx),
+    Math.atan2(qy - cy, qx - cx),
+    b1 * a2 > b2 * a1,
+  )
+}
+
+/**
+ * An SVG elliptical arc from the pen to (x, y): radii `rx`, `ry`, the
+ * ellipse turned `xAxisRotation` degrees, the large or small way and
+ * clockwise or not as SVG's flags say; with no pen yet, from (0, 0).
+ * The same arc as `svgPath`'s `A`. Pixi's `arcToSvg`.
+ */
+export function arcToSvg(
+  g: Graphics,
+  rx: number,
+  ry: number,
+  xAxisRotation: number,
+  largeArcFlag: number,
+  sweepFlag: number,
+  x: number,
+  y: number,
+): void {
+  const from = penOf(g) ?? [0, 0]
+  write(
+    g,
+    ...arcCurves(from, [x, y], {
+      rx,
+      ry,
+      turn: xAxisRotation,
+      large: largeArcFlag,
+      sweep: sweepFlag,
+    }),
+  )
 }
 
 /**
