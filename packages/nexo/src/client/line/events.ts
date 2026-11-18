@@ -1,11 +1,5 @@
 import { canvasInputs } from './canvas-input'
-import {
-  childrenOf,
-  hitPath,
-  localPoint,
-  moveTargets,
-  type HitTest,
-} from './hit'
+import { childrenOf, hitPath, localPoint, moveHit, type HitTest } from './hit'
 import type { Common } from './nodes'
 import { ticker, type FrameSource } from './ticker'
 
@@ -342,9 +336,12 @@ class Boundary<N extends Common> {
   }
 
   private move(input: PointerInput, global: Point): void {
-    const path = this.hit(global)
-    const everyone = moveTargets(this.root)
-    this.dynamic ||= everyone.dynamic // a global move tests every target, hit or not
+    const { path, dynamic, everyone } = moveHit(
+      this.root,
+      ...global,
+      this.options.hitTest,
+    )
+    this.dynamic = dynamic // a global move tests every target, hit or not
     const [target, mouse] = [path.at(-1), mouseLike(input)]
     const tracking = this.tracking(input.pointerId)
     const before = mounted(tracking.over)
@@ -369,7 +366,7 @@ class Boundary<N extends Common> {
       const types: GlobalMoveType[] = ['globalpointermove']
       if (input.pointerType === 'touch') types.push('globaltouchmove')
       if (mouse) types.push('globalmousemove')
-      for (const node of everyone.nodes)
+      for (const node of everyone)
         for (const type of types) {
           const event = this.event(input, global, type, path, target ?? null)
           this.notify(event, node, BUBBLING)

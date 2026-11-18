@@ -737,6 +737,38 @@ describe('moves', () => {
     ]) // Pixi's order: collected children first, topmost first, then sent from the last collected
   })
 
+  test('global moves reach a node its hitArea prunes and the nodes below the hit; a dynamic one in there keeps still moves coming', () => {
+    const root = box('root', { eventMode: 'static' })
+    const under = box('under', { eventMode: 'static', box: [0, 0, 10, 10] })
+    const top = box('top', { eventMode: 'static', box: [0, 0, 10, 10] })
+    const inside = box('inside', { eventMode: 'dynamic', box: [0, 0, 10, 10] })
+    const pruned = box('pruned', {
+      hitArea: { contains: () => false },
+      children: [inside],
+    })
+    root.children.push(under, top, pruned) // pruned on top, then top, then under
+    const seen = record(
+      [root, under, top, inside],
+      ['pointermove', 'globalpointermove'],
+    )
+    const { send, clock } = start(root)
+    send('pointermove', 5, 5)
+    expect(seen).toEqual([
+      'pointermove:top',
+      'pointermove:root',
+      'globalpointermove:root',
+      'globalpointermove:under',
+      'globalpointermove:top',
+      'globalpointermove:inside',
+    ])
+    seen.length = 0
+    clock.at(0)
+    for (let now = 16; now <= 1000; now += 16) clock.at(now)
+    expect(seen.filter((s) => s === 'pointermove:top').length).toBeGreaterThan(
+      0,
+    ) // still moves come; their pace is the next test's
+  })
+
   test('a still pointer over a dynamic node gets a move every 10/60 s; a static one gets none', () => {
     const { root, a } = scene()
     const seen = record([a], ['pointermove'])

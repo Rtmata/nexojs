@@ -53,14 +53,17 @@ export function hitPath<N extends Common>(
   ): N[] | null => {
     if (prunedByMode(node) || prunedByShape(node, probe, test)) return null
     if (node.eventMode === 'dynamic' || mode === 'dynamic') seen.dynamic = true
-    if (node.interactiveChildren)
-      for (const child of topFirst<N>(node)) {
+    if (node.interactiveChildren) {
+      const children = drawnOrder<N>(node)
+      for (let i = children.length - 1; i >= 0; i--) {
+        const child = children[i]! // the one drawn on top first
         const childMode = interactive(mode) ? mode : child.eventMode // a target's children are tested as it is
         const found = walk(child, childMode, test.toLocal(child, probe))
         if (!found) continue
         if (found.length > 0 || interactive(node.eventMode)) found.push(node)
         return found
       }
+    }
     if (!interactive(mode) || !touches(node, probe, test)) return null
     return interactive(node.eventMode) ? [node] : [] // hit, but not a target: its parent may be
   }
@@ -73,24 +76,64 @@ export function hitPath<N extends Common>(
 }
 
 /**
- * Every node a global move reaches, in the order it reaches them, as
- * Pixi's `hitTestMoveRecursive` collects them: each target the event
- * modes allow, wherever the pointer is; and whether one is `dynamic`.
+ * A move's hit, as `hitPath`, and in the same walk every node a global
+ * move reaches, as Pixi's `hitTestMoveRecursive`: each target the event
+ * modes allow, wherever the pointer is, in the order it reaches them.
+ * `dynamic` counts every node walked, hit or not. Once the hit is found,
+ * or a shape prunes a node, what is left is only collected (`collect`):
+ * no probe is carried into it.
+ *
+ *   const { path, everyone } = moveHit(stage, 120, 40, hitTest)
  */
-export function moveTargets<N extends Common>(
+export function moveHit<N extends Common>(
   root: N,
-): { readonly nodes: N[]; readonly dynamic: boolean } {
-  const [found, seen] = [[] as N[], { dynamic: false }]
-  const walk = (node: N, mode: Common['eventMode']) => {
-    if (prunedByMode(node)) return
-    if (node.eventMode === 'dynamic' || mode === 'dynamic') seen.dynamic = true
-    if (node.interactiveChildren)
-      for (const child of topFirst<N>(node))
-        walk(child, interactive(mode) ? mode : child.eventMode)
-    if (interactive(node.eventMode)) found.push(node)
+  x: number,
+  y: number,
+  test: HitTest,
+): Hit<N> & { readonly everyone: N[] } {
+  const everyone: N[] = []
+  let dynamic = false
+  const walk = (
+    node: N,
+    mode: Common['eventMode'],
+    probe: unknown,
+  ): N[] | null => {
+    if (prunedByMode(node)) return null
+    if (node.eventMode === 'dynamic' || mode === 'dynamic') dynamic = true
+    const pruned = prunedByShape(node, probe, test) // nothing under it can be hit, but its targets still move
+    let found: N[] | null = null
+    if (node.interactiveChildren) {
+      const children = drawnOrder<N>(node)
+      for (let i = children.length - 1; i >= 0; i--) {
+        const child = children[i]! // the one drawn on top first
+        const childMode = interactive(mode) ? mode : child.eventMode // a target's children are tested as it is
+        if (pruned || found) {
+          if (collect(child, childMode, everyone)) dynamic = true // nothing in it can be hit now: only its targets
+          continue
+        }
+        const hit = walk(child, childMode, test.toLocal(child, probe))
+        if (hit) found = hit
+      }
+    }
+    if (interactive(node.eventMode)) everyone.push(node)
+    if (pruned) return null
+    if (found) {
+      if (found.length > 0 || interactive(node.eventMode)) found.push(node)
+      return found
+    }
+    if (!interactive(mode) || !touches(node, probe, test)) return null
+    return interactive(node.eventMode) ? [node] : [] // hit, but not a target: its parent may be
   }
-  walk(root, root.eventMode)
-  return { nodes: found.reverse(), dynamic: seen.dynamic }
+  const found = walk(
+    root,
+    root.eventMode,
+    test.toLocal(root, test.fromPointer(x, y)),
+  )
+  return {
+    path: (found ?? []).reverse(),
+    dynamic,
+    everyone: everyone.reverse(),
+  }
 }
 
 /**
@@ -121,6 +164,31 @@ function pathTo(root: Common, node: Common): Common[] | null {
     if (below) return [root, ...below]
   }
   return null
+}
+
+/**
+ * The rest of a move's walk under `node`, once nothing in it can be hit:
+ * its targets pushed onto `everyone` as `moveHit` orders them, and whether
+ * a `dynamic` node was walked. A walk of its own, without a probe: half
+ * the time of one that carries "not tested" through every node.
+ */
+function collect<N extends Common>(
+  node: N,
+  mode: Common['eventMode'],
+  everyone: N[],
+): boolean {
+  if (prunedByMode(node)) return false
+  let dynamic = node.eventMode === 'dynamic' || mode === 'dynamic'
+  if (node.interactiveChildren) {
+    const children = drawnOrder<N>(node)
+    for (let i = children.length - 1; i >= 0; i--) {
+      const child = children[i]!
+      const childMode = interactive(mode) ? mode : child.eventMode
+      if (collect(child, childMode, everyone)) dynamic = true
+    }
+  }
+  if (interactive(node.eventMode)) everyone.push(node)
+  return dynamic
 }
 
 /** Pixi's `_interactivePrune`: hidden, `none`, or `passive` with its children closed. */
@@ -158,17 +226,24 @@ function interactive(mode: Common['eventMode']): boolean {
   return mode === 'static' || mode === 'dynamic'
 }
 
+/** A leaf's children: one shared empty list, so walking 100k leaves makes nothing. */
+const NONE: readonly Common[] = Object.freeze([])
+
 /** What a node holds, if it holds any: line's `Parent` shape. */
 export function childrenOf(node: Common): readonly Common[] {
   const children = (node as { children?: unknown }).children
-  return Array.isArray(children) ? children : []
+  return Array.isArray(children) ? children : NONE
 }
 
-/** Children the way the pointer meets them: the one drawn on top first (higher `zIndex`, then added later). */
-function topFirst<N extends Common>(node: Common): N[] {
-  const children = childrenOf(node) as N[]
-  const drawn = children.some((c) => c.zIndex !== 0)
-    ? [...children].sort((a, b) => a.zIndex - b.zIndex)
-    : children
-  return [...drawn].reverse()
+/**
+ * Children in drawing order, bottom first (lower `zIndex`, then added
+ * earlier); the pointer meets them from the end. Copied only when a
+ * `zIndex` reorders them.
+ */
+function drawnOrder<N extends Common>(node: Common): readonly N[] {
+  const children = childrenOf(node) as readonly N[]
+  for (const child of children)
+    if (child.zIndex !== 0)
+      return [...children].sort((a, b) => a.zIndex - b.zIndex)
+  return children
 }
