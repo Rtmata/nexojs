@@ -419,20 +419,19 @@ export interface TrianglesOptions {
    * to its end (right), and each pixel works out where along it it is
    * from its `uvs`, as Canvas 2D does. `linear`: `u` is how far along.
    * `radial`: (u, v) is a point in the space where the start circle's
-   * centre is (0, 0) with radius `r0`, and the end circle's is (1, 0)
-   * (`d: 1`) or (0, 0) too (`d: 0`), with radius `r0 + dr`; a pixel
-   * takes the largest t whose circle, centre (d·t, 0) and radius
-   * r0 + t·dr above 0, passes through it, and none paints nothing (a
-   * cone's outside). Past the start and the end, `spread`: `clamp` keeps
-   * the end colours, `repeat` starts again, `mirror` goes back. None by
-   * default: the texture is a picture.
+   * centre is (0, 0) with radius `r0` and the end circle's is (1, 0)
+   * with radius `r0 + dr`; `concentric`: both centred on (0, 0). A pixel
+   * takes the largest t whose circle, radius r0 + t·dr above 0 and
+   * centre (t, 0) (radial) or (0, 0) (concentric), passes through it,
+   * and none paints nothing (a cone's outside). Past the start and the
+   * end, `spread`: `clamp` keeps the end colours, `repeat` starts again,
+   * `mirror` goes back. None by default: the texture is a picture.
    */
   readonly gradient?:
     | { readonly kind: 'linear'; readonly spread: Spread }
     | {
-        readonly kind: 'radial'
+        readonly kind: 'radial' | 'concentric'
         readonly spread: Spread
-        readonly d: 0 | 1
         readonly r0: number
         readonly dr: number
       }
@@ -461,11 +460,11 @@ export function addTriangles(
   const step = Math.floor((target.capacity * VERTICES_PER_QUAD) / 3) * 3 // the most points one draw holds
   const picture = texture ?? target.white
   const { gradient } = triangles
-  if (gradient?.kind === 'radial') {
+  if (gradient && gradient.kind !== 'linear') {
     const { r0, dr } = gradient
     if (!(r0 >= 0 && Number.isFinite(r0) && Number.isFinite(dr)))
       throw new Error(
-        `cable: addTriangles: a radial gradient's r0 is ${r0} and its dr ${dr}; r0 is a radius, 0 or more, and dr a number`,
+        `cable: addTriangles: a ${gradient.kind} gradient's r0 is ${r0} and its dr ${dr}; r0 is a radius, 0 or more, and dr a number`,
       )
   }
   for (let first = 0; first < points; first += step)
@@ -595,7 +594,7 @@ function slotOf(
   const { textures, gradients } = target
   // its radii as the GPU reads them, 32-bit floats: two gradients worked out apart (one per shape) share a unit when they differ only past that
   const kept: Gradient | null =
-    gradient?.kind === 'radial'
+    gradient && gradient.kind !== 'linear'
       ? {
           ...gradient,
           r0: Math.fround(gradient.r0),
@@ -609,10 +608,8 @@ function slotOf(
     if (there === kept) return unit // both null: a picture
     if (!there || !kept) continue
     if (there.kind !== kept.kind || there.spread !== kept.spread) continue
-    if (there.kind === 'linear') return unit
-    if (kept.kind !== 'radial') continue
-    if (there.d === kept.d && there.r0 === kept.r0 && there.dr === kept.dr)
-      return unit
+    if (there.kind === 'linear' || kept.kind === 'linear') return unit
+    if (there.r0 === kept.r0 && there.dr === kept.dr) return unit
   }
   if (textures.length === target.units)
     target.recorded ? cut(target, target.recorded) : flush(target)
@@ -701,18 +698,21 @@ function bindUnits(
     textures[i]?.scaleMode === 'sharp' ? 1 : 0,
   )
   gl.uniform1iv(shader.uniforms.get('u_sharp')!.location, sharp)
-  // how each unit is read, as the shader's u_paint: kind 0 a picture, 1 linear, 2 radial with its centres apart (d 1), 3 with one centre (d 0); then the spread, r0 and dr
+  // how each unit is read, as the shader's u_paint: kind 0 a picture, 1 linear, 2 radial, 3 concentric; then the spread, r0 and dr
   const paint = new Float32Array(UNITS * 4)
   gradients.forEach((gradient, unit) => {
     if (!gradient) return
-    const kind = gradient.kind === 'linear' ? 1 : 3 - gradient.d
+    const kind = KINDS.indexOf(gradient.kind) + 1
     const spread = SPREADS.indexOf(gradient.spread)
     const [r0, dr] =
-      gradient.kind === 'radial' ? [gradient.r0, gradient.dr] : [0, 0]
+      gradient.kind === 'linear' ? [0, 0] : [gradient.r0, gradient.dr]
     paint.set([kind, spread, r0, dr], unit * 4)
   })
   gl.uniform4fv(shader.uniforms.get('u_paint')!.location, paint)
 }
+
+/** Each kind as the shader's number for it, less one (0 is a picture). */
+const KINDS: readonly Gradient['kind'][] = ['linear', 'radial', 'concentric']
 
 /** Each spread as the shader's number for it. */
 const SPREADS: readonly Spread[] = ['clamp', 'repeat', 'mirror']
@@ -869,7 +869,8 @@ vec4 sampleTexture(highp vec2 uv) {
  * Where along a unit's gradient (`paint`: kind, spread, r0, dr, as
  * `bindUnits` writes it) the point p is, its spread applied: false where
  * it paints nothing. Radial as Canvas 2D's: the t of the largest circle,
- * centre (d·t, 0) and radius r0 + t·dr above 0, through p; it solves
+ * centre (d·t, 0) (d 1 radial, 0 concentric) and radius r0 + t·dr
+ * above 0, through p; it solves
  * a·t² − 2b·t + c = 0, whose roots are (b ± √(b² − a·c)) / a, written so
  * neither loses its digits to a subtraction (q / a and c / q, q = b ±
  * √… with b's sign). With the centres apart, an a within 1e-6 of 0 (a

@@ -455,9 +455,8 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
         i % 2 ? [] : space(corners[i]!, corners[i + 1]!),
       ),
       gradient: {
-        kind: 'radial',
+        kind: apart ? 'radial' : 'concentric',
         spread: 'clamp',
-        d: apart ? 1 : 0,
         r0: r0 * scale,
         dr: (r1 - r0) * scale,
       },
@@ -495,7 +494,7 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
     const triangle = { positions: [0, 0, 1, 0, 0, 1] }
     const radial = (r0: number, spread: 'clamp' | 'mirror') => ({
       ...triangle,
-      gradient: { kind: 'radial', spread, d: 1, r0, dr: 0.5 } as const,
+      gradient: { kind: 'radial', spread, r0, dr: 0.5 } as const,
     })
     addTriangles(shapes, strip, triangle)
     addTriangles(shapes, strip, radial(0.1, 'clamp'))
@@ -510,7 +509,7 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
     const shape = {
       positions: [0, 0, 16, 0, 16, 16, 0, 0, 16, 16, 0, 16],
       uvs: [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1],
-      gradient: { kind: 'radial', spread: 'repeat', d: 0, r0: 0, dr: 0.5 },
+      gradient: { kind: 'concentric', spread: 'repeat', r0: 0, dr: 0.5 },
     } as const
     clear(gpu, [0, 1, 0, 1])
     const shapes = batch(gpu, { capacity: 4 })
@@ -535,7 +534,7 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
     try {
       addTriangles(shapes, null, {
         positions: [0, 0, 1, 0, 0, 1],
-        gradient: { kind: 'radial', spread: 'clamp', d: 1, r0: -1, dr: 1 },
+        gradient: { kind: 'radial', spread: 'clamp', r0: -1, dr: 1 },
       })
       return 'nothing'
     } catch (error) {
