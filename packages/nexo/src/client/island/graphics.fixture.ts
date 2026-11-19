@@ -14,6 +14,7 @@ import {
   image,
   linearGradient,
   lineTo,
+  localBoundsOf,
   moveTo,
   pattern,
   poly,
@@ -25,6 +26,7 @@ import {
   sprite,
   stroke,
   svg,
+  svgOf,
 } from './index'
 import { blur } from '../glass/index'
 import { add } from '../line/index'
@@ -291,6 +293,83 @@ void main() { color = vec4(1); }`,
   },
   /** A white centre fading to black at the outer circle, over a whole square. */
   /**
+   * Shapes written by `svgOf` and read back by `svg`, placed at the
+   * viewBox's corner: holes, curves, arcs, see-through colour, strokes
+   * with joins and caps, a local gradient under a matrix and a global
+   * radial one, each drawn on a 60 × 60 canvas. How many channels differ
+   * by more than 8, and the most.
+   */
+  svgRoundTrip() {
+    const shapes = (arcs: boolean) => {
+      const g = graphics()
+      rect(g, 4, 4, 30, 24)
+      fill(
+        g,
+        linearGradient({
+          start: [0, 0],
+          end: [1, 0],
+          matrix: [0.5, 0.5, -0.5, 0.5, 0.25, 0.1],
+          colorStops: [
+            { offset: 0, color: [1, 0, 0, 1] },
+            { offset: 1, color: [0, 0, 1, 0.6] },
+          ],
+          wrapMode: 'repeat',
+        }),
+      )
+      rect(g, 10, 10, 8, 8)
+      cut(g)
+      if (arcs) circle(g, 44, 16, 11)
+      else poly(g, [33, 5, 55, 5, 55, 27, 33, 27])
+      fill(
+        g,
+        radialGradient({
+          center: [40, 12],
+          innerRadius: 2,
+          outerCenter: [44, 16],
+          outerRadius: 11,
+          textureSpace: 'global',
+          colorStops: [
+            { offset: 0, color: [1, 1, 0, 1] },
+            { offset: 1, color: [0, 0.5, 0, 1] },
+          ],
+        }),
+      )
+      moveTo(g, 6, 50)
+      quadraticTo(g, 20, 30, 30, 50)
+      bezierTo(g, 34, 56, 44, 40, 54, 52)
+      stroke(g, { width: 4, fill: [1, 1, 1, 0.7], join: 'round', cap: 'round' })
+      moveTo(g, 6, 36)
+      lineTo(g, 26, 36)
+      lineTo(g, 12, 44)
+      stroke(g, { width: 3, fill: 0x00ffff, miterLimit: 3 })
+      if (arcs) ellipse(g, 46, 44, 8, 4)
+      else poly(g, [38, 40, 54, 40, 54, 48, 38, 48])
+      fill(g, [1, 0, 1, 0.5])
+      return g
+    }
+    const picture = (node: ReturnType<typeof graphics>) => {
+      const { gpu, view } = start(60)
+      draw(view, node)
+      const out = new Uint8Array(60 * 60 * 4)
+      gpu.gl.readPixels(0, 0, 60, 60, gpu.gl.RGBA, gpu.gl.UNSIGNED_BYTE, out)
+      return out
+    }
+    const compare = (arcs: boolean) => {
+      const g = shapes(arcs)
+      const back = graphics()
+      svg(back, svgOf(g, { precision: 4 }))
+      const { x, y } = localBoundsOf(g)
+      Object.assign(back, { x, y })
+      const [a, b] = [picture(g), picture(back)]
+      let apart = 0
+      for (let i = 0; i < a.length; i++)
+        if (Math.abs(a[i]! - b[i]!) > 8) apart++
+      const lit = [...a].filter((v, i) => i % 4 !== 3 && v > 0).length
+      return { apart, lit }
+    }
+    return { straight: compare(false), arcs: compare(true) }
+  },
+  /**
    * A 2 × 2 texture (red, green, blue, white) drawn by `image` at
    * (2, 3), 12 × 8 and tinted, and by a sprite with the same place and
    * tint: every pixel of the two canvases.
@@ -301,7 +380,9 @@ void main() { color = vec4(1); }`,
     ])
     const picture = (how: 'image' | 'sprite') => {
       const { gpu, view } = start()
-      const tex = texture(gpu, new ImageData(pixels, 2, 2), { scaleMode: 'nearest' })
+      const tex = texture(gpu, new ImageData(pixels, 2, 2), {
+        scaleMode: 'nearest',
+      })
       const place = { x: 2, y: 3, width: 12, height: 8 }
       if (how === 'sprite') {
         draw(view, sprite(tex, { ...place, tint: 0xffcc88 }))
@@ -315,7 +396,10 @@ void main() { color = vec4(1); }`,
       return [...out]
     }
     const [a, b] = [picture('image'), picture('sprite')]
-    return { differ: a.filter((v, i) => v !== b[i]).length, corner: a.slice((16 * 20 + 2) * 4, (16 * 20 + 2) * 4 + 4) }
+    return {
+      differ: a.filter((v, i) => v !== b[i]).length,
+      corner: a.slice((16 * 20 + 2) * 4, (16 * 20 + 2) * 4 + 4),
+    }
   },
   /**
    * A gradient from pink at 0.32 to the same pink at 0, top to bottom,

@@ -85,6 +85,15 @@ for (const [name, launch, skip] of glEngines) {
       expect(Math.abs(middle[0] - middle[2])).toBeLessThan(20) // halfway: as much red as blue
     })
 
+    test('svgOf writes what svg reads back as it was drawn', async () => {
+      const { straight, arcs } = await play(page, 'svgRoundTrip')
+      expect(straight.lit).toBeGreaterThan(3000) // the shapes were drawn
+      expect(straight.apart).toBe(0)
+      // svg reads an SVG arc back as Bézier curves, cut a little apart from
+      // island's arcs: a few edge pixels of the circle and ellipse flip
+      expect(arcs.apart).toBeLessThanOrEqual(20)
+    })
+
     test('image draws a texture as a sprite with the same place and tint does', async () => {
       const { differ, corner } = await play(page, 'imageAsSprite')
       expect(differ).toBe(0)

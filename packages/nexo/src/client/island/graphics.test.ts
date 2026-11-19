@@ -808,7 +808,10 @@ test('image adds the texture as a filled rectangle of its own, its own size at 0
     { op: 'move', x: 1, y: 1 },
     { op: 'line', x: 5, y: 5 },
   ])
-  const [whole, small] = g.drawn as Extract<Graphics['drawn'][number], { kind: 'fill' }>[]
+  const [whole, small] = g.drawn as Extract<
+    Graphics['drawn'][number],
+    { kind: 'fill' }
+  >[]
   expect(whole!.path).toEqual([
     { op: 'move', x: 0, y: 0 },
     { op: 'line', x: 40, y: 0 },
@@ -817,7 +820,11 @@ test('image adds the texture as a filled rectangle of its own, its own size at 0
     { op: 'close' },
   ])
   expect(whole!.color).toEqual([1, 1, 1, 1])
-  expect(whole!.paint).toMatchObject({ kind: 'texture', texture: panda, textureSpace: 'local' })
+  expect(whole!.paint).toMatchObject({
+    kind: 'texture',
+    texture: panda,
+    textureSpace: 'local',
+  })
   expect(small!.path[2]).toEqual({ op: 'line', x: 18, y: 24 })
   expect(small!.color).toEqual([1, 0, 0, 1])
 })

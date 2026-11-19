@@ -38,6 +38,7 @@ export type {
 export { linearGradient, pattern, radialGradient } from '../fills'
 export { svgPath } from '../svg-path'
 export { svg } from '../svg'
+export { svgOf } from '../svg-of'
 export type {
   ColorStop,
   FillStyle,
