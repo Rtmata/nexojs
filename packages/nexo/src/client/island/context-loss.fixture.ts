@@ -17,6 +17,7 @@ import {
   particles,
   rect,
   renderer,
+  smoothGraphics,
   sprite,
   text,
 } from './index'
@@ -50,6 +51,43 @@ const fired = (canvas: HTMLCanvasElement, type: string) =>
    * (as a page remakes what only the GPU held), and a sprite of it as
    * the soft mask of white. The middle of the white, once it is back.
    */
+  /**
+   * A graphics kept on the GPU and a smooth graphics, each recorded for
+   * the first time while the context is gone (their shared programs made
+   * then, with nothing to ask the GPU), drawn again once it is back: the
+   * middle of each, red and green.
+   */
+  async firstRecordedWhileLost() {
+    const canvas = Object.assign(document.createElement('canvas'), {
+      width: 40,
+      height: 20,
+    })
+    const gpu = cable.cable(canvas, life)
+    const view = renderer(gpu, { ...life, backend: cable })
+    const kept = graphics({ batchMode: 'no-batch' })
+    rect(kept, 0, 0, 20, 20)
+    fill(kept, [1, 0, 0, 1])
+    const smooth = smoothGraphics({ x: 20 })
+    rect(smooth, 0, 0, 20, 20)
+    fill(smooth, [0, 1, 0, 1])
+    const root = group()
+    add(root, kept, life)
+    add(root, smooth, life)
+    const lose = gpu.gl.getExtension('WEBGL_lose_context')!
+    lose.loseContext()
+    await fired(canvas, 'webglcontextlost')
+    draw(view, root) // recorded while gone: nothing to draw into
+    lose.restoreContext()
+    await fired(canvas, 'webglcontextrestored')
+    clear(gpu, [0, 0, 0, 1])
+    draw(view, root)
+    const pixels = readPixels(gpu)
+    const at = (x: number) => [
+      ...pixels.subarray((10 * 40 + x) * 4, (10 * 40 + x) * 4 + 4),
+    ]
+    return { kept: at(10), smooth: at(30) }
+  },
+
   async generatedWhileLost() {
     const canvas = Object.assign(document.createElement('canvas'), {
       width: 64,

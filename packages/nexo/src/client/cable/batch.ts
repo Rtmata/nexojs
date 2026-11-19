@@ -121,6 +121,7 @@ export function recording(
     white: whitePixel(gpu),
   }
   const { program: shader, white } = gpu.kept.recordingParts
+  current(gpu, shader) // made again first if the context came back since: made while it was gone, it knew none of its attributes
   const parts = buffers(gpu, shader, 0) // empty: `seal` fills them
   const recorded: Recorded = {
     start: { indices: 0, vertices: 0 },

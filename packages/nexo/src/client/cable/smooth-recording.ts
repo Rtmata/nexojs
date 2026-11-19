@@ -1,4 +1,4 @@
-import { keep, stale, type Cable } from './cable'
+import { current, keep, stale, type Cable } from './cable'
 import type { Color } from './clear'
 import {
   cut,
@@ -77,6 +77,7 @@ export function recordSmooth(
     white: whitePixel(gpu),
   }
   const { program: shader, white } = gpu.kept.smoothRecordingParts
+  current(gpu, shader) // made again first if the context came back since: made while it was gone, it knew none of its attributes
   const recorded: Recorded = {
     start: { indices: 0, vertices: 0 },
     draws: [],
