@@ -59,6 +59,29 @@ export interface QuadBackend<
     shapes: readonly SmoothShape<Picture>[],
     options: { signal?: AbortSignal },
   ): any
+  /**
+   * Room for many small smooth shapes moved on the CPU and drawn in one
+   * call (`flush`), as `batch` is for quads; only `addSmooth` writes it.
+   */
+  smoothBatch(
+    gpu: Gpu,
+    options: { capacity: number; signal?: AbortSignal },
+  ): Batch
+  /** An empty recording of smooth shapes, filled with `addSmooth`, then `seal`ed and drawn with `replay`: a render group's smooth leaves. */
+  smoothRecording(gpu: Gpu, options: { signal?: AbortSignal }): any
+  /**
+   * Smooth shapes into a smooth batch or recording, moved by `matrix`
+   * (points, widths, where their paint is read) and tinted by `tint`
+   * (premultiplied) on the way in.
+   */
+  addSmooth(
+    target: unknown,
+    shapes: readonly SmoothShape<Picture>[],
+    place: {
+      matrix?: readonly [number, number, number, number, number, number]
+      tint?: readonly [number, number, number, number]
+    },
+  ): void
   /** Draws a sealed recording as a flush would, its points moved by `matrix` and its tints multiplied by `tint` (premultiplied). */
   replay(gpu: Gpu, recording: any, options?: Replay): void
   /** A texture from pixels the browser drew (text, a font atlas, a gradient); `wrap`: how it is read past its edges. */

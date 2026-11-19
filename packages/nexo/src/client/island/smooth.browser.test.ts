@@ -19,7 +19,7 @@ for (const [name, launch, skip] of glEngines) {
     })
 
     /** A page of its own per test: one that runs long can't spill into the next. */
-    const play = async (call: string) => {
+    const play = async (call: string, argument?: unknown) => {
       const page: Page = await browser.newPage()
       try {
         await page.setContent(
@@ -27,8 +27,8 @@ for (const [name, launch, skip] of glEngines) {
         )
         await page.addScriptTag({ content: code })
         return await page.evaluate(
-          (call) => (window as any).smoothTest[call](),
-          call,
+          ([call, argument]) => (window as any).smoothTest[call](argument),
+          [call, argument] as const,
         )
       } finally {
         await page.close()
@@ -66,10 +66,28 @@ for (const [name, launch, skip] of glEngines) {
       expect(right[0]).toBeLessThan(15)
     })
 
-    test('after a lost context comes back it is recorded again and drawn the same', async () => {
-      const { differ, lit } = await play('afterContextLoss')
-      expect(lit).toBeGreaterThan(400)
-      expect(differ).toBe(0)
+    test('after a lost context comes back it is drawn the same, batched or recorded again', async () => {
+      for (const mode of ['batch', 'no-batch']) {
+        const { differ, lit } = await play('afterContextLoss', mode)
+        expect(lit).toBeGreaterThan(400)
+        expect(differ).toBe(0)
+      }
+    })
+
+    test('batched (moved on the CPU) it draws what kept (moved on the GPU) draws: fills, joins, caps, a pixel line, a gradient, turned, skewed, see-through', async () => {
+      const { differ, most, lit } = await play('batchedAndKept')
+      expect(lit).toBeGreaterThan(1500)
+      // the CPU moves the points in 64-bit floats, the GPU in 32: an edge pixel may land a level apart (seen: 5 bytes of 57 600), never more
+      expect(most).toBeLessThanOrEqual(1)
+      expect(differ).toBeLessThan(20)
+    })
+
+    test('in a render group, recorded in its space, it draws what it draws on its own', async () => {
+      const { differ, most, lit } = await play('inRenderGroup')
+      expect(lit).toBeGreaterThan(1500)
+      // moved into the group's space on the CPU (64-bit floats), then by the group on the GPU (32): an edge pixel may land a level apart
+      expect(most).toBeLessThanOrEqual(1)
+      expect(differ).toBeLessThan(20)
     })
   })
 }

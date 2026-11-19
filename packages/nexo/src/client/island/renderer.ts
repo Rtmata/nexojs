@@ -5,8 +5,8 @@ import type { Node } from './nodes'
 import { framingOf, type PixelPerfect } from './pixel-perfect'
 import { checkedCurveTolerance, DEFAULT_CURVE_TOLERANCE } from './vector/mesh'
 
-/** The batches a scene draws with: plain textures, and signed-distance text. */
-export type BatchKind = 'plain' | 'sdf'
+/** The batches a scene draws with: plain textures, signed-distance text, and small smooth graphics moved into one. */
+export type BatchKind = 'plain' | 'sdf' | 'smooth'
 
 /** What draws scenes on one GPU: what you gave it. Its drawing state is island's own, kept apart. */
 export interface Renderer {
@@ -111,6 +111,10 @@ export interface Drawing {
 /** A render group's recording under way (see `Drawing.recording`). */
 export interface RecordingNow {
   current: unknown
+  /** What `current` records: triangles, or smooth shapes (each kind its own run). */
+  kind: 'plain' | 'smooth' | null
+  /** Seals `current` as a run of the group and starts none: what another kind of leaf, or one drawn live, does first. */
+  readonly cut: () => void
   readonly signal: AbortSignal
   readonly outer: Matrix
   readonly life: AbortController
@@ -281,9 +285,17 @@ export function counted(
 export function batchFor(view: Drawing, kind: BatchKind): unknown {
   const now = view.recording
   if (now) {
-    // a render group's leaves go into its recording, drawn later under the group's blend and mask
+    // a render group's leaves go into its recording, drawn later under the group's blend and mask; smooth shapes into one of their own, a run apart
+    const recorded = kind === 'smooth' ? 'smooth' : 'plain'
+    if (now.current !== null && now.kind !== recorded) now.cut()
     if (now.current === null) {
-      now.current = view.backend.recording(view.gpu, { signal: now.signal })
+      const { backend, gpu } = view
+      const options = { signal: now.signal }
+      now.current =
+        recorded === 'smooth'
+          ? backend.smoothRecording(gpu, options)
+          : backend.recording(gpu, options)
+      now.kind = recorded
       counted(view, 'recordings', now.signal)
     }
     return now.current
@@ -295,6 +307,11 @@ export function batchFor(view: Drawing, kind: BatchKind): unknown {
     held.stencil = wanted.stencil
   }
   view.active = kind
+  return batchOf(view, kind)
+}
+
+/** The renderer's batch of `kind`, made (with its shader) the first time it is asked for. */
+export function batchOf(view: Drawing, kind: BatchKind): unknown {
   return view.batches.get(kind) ?? madeBatch(view, kind)
 }
 
@@ -315,6 +332,11 @@ export function drawActive(view: Drawing): void {
 
 function madeBatch(view: Drawing, kind: BatchKind): unknown {
   const { capacity, signal } = view
+  if (kind === 'smooth') {
+    const made = view.backend.smoothBatch(view.gpu, { capacity, signal })
+    view.batches.set(kind, made)
+    return made
+  }
   const fragment = kind === 'sdf' ? view.backend.SDF_FRAGMENT : undefined
   const made = view.backend.batch(view.gpu, { capacity, signal, fragment })
   view.batches.set(kind, made)

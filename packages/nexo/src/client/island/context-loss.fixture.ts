@@ -67,7 +67,7 @@ const fired = (canvas: HTMLCanvasElement, type: string) =>
     const kept = graphics({ batchMode: 'no-batch' })
     rect(kept, 0, 0, 20, 20)
     fill(kept, [1, 0, 0, 1])
-    const smooth = smoothGraphics({ x: 20 })
+    const smooth = smoothGraphics({ x: 20, batchMode: 'no-batch' })
     rect(smooth, 0, 0, 20, 20)
     fill(smooth, [0, 1, 0, 1])
     const root = group()

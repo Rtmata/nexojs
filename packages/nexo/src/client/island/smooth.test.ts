@@ -25,13 +25,17 @@ import { smoothPartsOf } from './vector/smooth'
 
 const life = { signal: new AbortController().signal }
 
-/** A renderer whose backend keeps every smooth recording asked for, every replay, and the triangles added to batches. */
+/** A renderer whose backend keeps every smooth recording asked for, every replay, the triangles added to batches, the smooth shapes added (and where to), and the draws of the smooth batch. */
 function counting() {
   const restores = { count: 0 }
   const recorded: { shapes: readonly SmoothShape[]; signal?: AbortSignal }[] =
     []
   const replays: { recording: unknown; matrix: number[]; tint: number[] }[] = []
   const triangles: number[][] = []
+  const smoothBatch = { smooth: 'batch' }
+  const added: { target: unknown; matrix: number[]; tint: number[] }[] = []
+  const smoothRecordings: { smooth: 'recording' }[] = []
+  const flushes: unknown[] = []
   const backend = {
     ...WITHOUT_GPU_FILTERS,
     contextRestoresOf: () => restores.count,
@@ -39,7 +43,19 @@ function counting() {
     addQuad: () => {},
     addTriangles: (_b: unknown, _t: unknown, t: { positions: number[] }) =>
       void triangles.push(t.positions),
-    flush: () => {},
+    flush: (batch: unknown) => void flushes.push(batch),
+    recording: () => ({ plain: 'recording' }),
+    smoothBatch: () => smoothBatch,
+    smoothRecording: () => {
+      const made = { smooth: 'recording' as const }
+      smoothRecordings.push(made)
+      return made
+    },
+    addSmooth: (
+      target: unknown,
+      _shapes: unknown,
+      place: { matrix: number[]; tint: number[] },
+    ) => void added.push({ target, ...place }),
     texture: () => ({ width: 1, height: 1 }),
     upload: () => {},
     SDF_FRAGMENT: '',
@@ -59,14 +75,26 @@ function counting() {
     ) => void replays.push({ recording, ...options }),
   } as unknown as QuadBackend<null>
   const view = renderer(null, { ...life, backend })
-  return { view, recorded, replays, triangles, restores }
+  const smoothDraws = () => flushes.filter((b) => b === smoothBatch).length
+  return {
+    ...{ view, recorded, replays, triangles, restores },
+    ...{ added, smoothBatch, smoothRecordings, smoothDraws },
+  }
+}
+
+/** A small smooth shape: a rounded square, filled and outlined. */
+function badge(fields: Parameters<typeof smoothGraphics>[0] = {}) {
+  const g = smoothGraphics(fields)
+  rect(g, 0, 0, 10, 10)
+  fill(g, 0xff0000)
+  return g
 }
 
 test('smoothGraphics is a node of its own, drawn with the calls graphics are', () => {
   const g = smoothGraphics({ x: 5, curveTolerance: 0.1 })
   expect(g.kind).toBe('smoothGraphics')
   expect([g.x, g.curveTolerance, g.version]).toEqual([5, 0.1, 0])
-  expect('batchMode' in g).toBe(false) // always kept on the GPU
+  expect(g.batchMode).toBe('auto') // as graphics'
   rect(g, 0, 0, 10, 10)
   fill(g, 0xff0000)
   expect(g.drawn.map((d) => d.kind)).toEqual(['fill'])
@@ -116,9 +144,9 @@ test('a negative width covers the same band, as graphics', () => {
   expect(smoothPartsOf(g, 1, 0.25)[0]!.width).toBe(3)
 })
 
-test('its shapes are recorded once and replayed under its matrix and tint; a change records them again', () => {
+test('kept (no-batch), its shapes are recorded once and replayed under its matrix and tint; a change records them again', () => {
   const { view, recorded, replays } = counting()
-  const g = smoothGraphics({ x: 10, alpha: 0.5 })
+  const g = smoothGraphics({ x: 10, alpha: 0.5, batchMode: 'no-batch' })
   rect(g, 0, 0, 10, 10)
   fill(g, 0xff0000)
   draw(view, g)
@@ -138,7 +166,7 @@ test('its shapes are recorded once and replayed under its matrix and tint; a cha
 
 test('a lost context that came back records it again', () => {
   const { view, recorded, restores } = counting()
-  const g = smoothGraphics()
+  const g = smoothGraphics({ batchMode: 'no-batch' })
   circle(g, 0, 0, 5)
   fill(g, 0xff0000)
   draw(view, g)
@@ -150,7 +178,7 @@ test('a lost context that came back records it again', () => {
 
 test("a pixel line's width is in screen pixels: recorded for the draw's resolution, again for another", () => {
   const { view, recorded } = counting()
-  const g = smoothGraphics({ scaleX: 4, scaleY: 4 })
+  const g = smoothGraphics({ scaleX: 4, scaleY: 4, batchMode: 'no-batch' })
   rect(g, 0, 0, 10, 10)
   stroke(g, { width: 2, fill: 0xffffff, pixelLine: true })
   draw(view, g)
@@ -166,7 +194,7 @@ test("a pixel line's width is in screen pixels: recorded for the draw's resoluti
 
 test('resourcesOf counts its recordings; release frees them', () => {
   const { view, recorded } = counting()
-  const g = smoothGraphics()
+  const g = smoothGraphics({ batchMode: 'no-batch' })
   rect(g, 0, 0, 10, 10)
   fill(g, 0xff0000)
   draw(view, g)
@@ -176,9 +204,9 @@ test('resourcesOf counts its recordings; release frees them', () => {
   expect(recorded[0]!.signal!.aborted).toBe(true)
 })
 
-test('prepare records it ahead: its first draw only replays', () => {
+test('prepare records a kept one ahead: its first draw only replays', () => {
   const { view, recorded, replays } = counting()
-  const g = smoothGraphics()
+  const g = smoothGraphics({ batchMode: 'no-batch' })
   rect(g, 0, 0, 10, 10)
   fill(g, 0xff0000)
   prepare(view, g)
@@ -187,16 +215,70 @@ test('prepare records it ahead: its first draw only replays', () => {
   expect([recorded.length, replays.length]).toEqual([1, 1])
 })
 
-test('inside a render group it is drawn live, under the group', () => {
-  const { view, recorded, replays } = counting()
+test('prepare makes the smooth batch a batched one is moved into', () => {
+  let made = 0
+  const { view } = counting()
+  const backend = (
+    view as unknown as { backend: { smoothBatch: () => unknown } }
+  ).backend
+  const own = backend.smoothBatch
+  backend.smoothBatch = () => (made++, own())
+  prepare(view, badge())
+  expect(made).toBe(1)
+})
+
+test('many small ones are moved into one smooth batch: one draw for all, nothing recorded', () => {
+  const { view, recorded, replays, added, smoothBatch, smoothDraws } =
+    counting()
+  const stage = group()
+  for (let i = 0; i < 1000; i++) add(stage, badge({ x: i, alpha: 0.5 }), life)
+  draw(view, stage)
+  expect([recorded.length, replays.length]).toEqual([0, 0])
+  expect(added.length).toBe(1000)
+  expect(added.every((a) => a.target === smoothBatch)).toBe(true)
+  expect([added[3]!.matrix[4], added[3]!.tint[3]]).toEqual([3, 0.5]) // each where it is, its tint over its shapes
+  expect(smoothDraws()).toBe(1)
+})
+
+test('auto keeps a large one on the GPU, batches a small one; batch and no-batch say which', () => {
+  const { view, recorded, added } = counting()
+  const big = smoothGraphics()
+  for (let i = 0; i < 40; i++) rect(big, i * 12, 0, 10, 10)
+  fill(big, 0xff0000)
+  draw(view, big)
+  expect([recorded.length, added.length]).toEqual([1, 0])
+  draw(view, badge())
+  expect([recorded.length, added.length]).toEqual([1, 1])
+  big.batchMode = 'batch'
+  draw(view, big)
+  expect([recorded.length, added.length]).toEqual([1, 2])
+  draw(view, badge({ batchMode: 'no-batch' }))
+  expect([recorded.length, added.length]).toEqual([2, 2])
+})
+
+test("inside a render group its shapes are recorded in the group's space, a run of their own; moving the group records nothing", () => {
+  const { view, recorded, replays, added, smoothRecordings } = counting()
   const outer = group({ x: 100, renderGroup: true })
-  const g = smoothGraphics({ x: 5 })
-  rect(g, 0, 0, 10, 10)
-  fill(g, 0xff0000)
-  add(outer, g, life)
+  const plain = graphics()
+  rect(plain, 0, 0, 5, 5)
+  fill(plain, 0x00ff00)
+  add(outer, plain, life)
+  add(outer, badge({ x: 5 }), life)
+  add(outer, badge({ x: 20 }), life)
+  add(outer, graphics(), life)
   draw(view, outer)
-  expect(recorded.length).toBe(1)
-  expect(replays.map((r) => r.matrix[4])).toEqual([105])
+  expect(recorded.length).toBe(0) // not one recording per node
+  expect(smoothRecordings.length).toBe(1) // both badges in one run
+  expect(
+    added.map((a) => [a.target === smoothRecordings[0], a.matrix[4]]),
+  ).toEqual([
+    [true, 5],
+    [true, 20],
+  ]) // in the group's space
+  expect(replays.map((r) => r.matrix[4])).toEqual([100, 100]) // the plain run, then the smooth one, under the group
+  outer.x = 200
+  draw(view, outer)
+  expect([smoothRecordings.length, added.length]).toEqual([1, 2])
 })
 
 test('as a mask it writes its shape as plain triangles, not a recording', () => {

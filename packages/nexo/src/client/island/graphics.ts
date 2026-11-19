@@ -68,11 +68,13 @@ export interface Graphics extends Common {
  * stroke gets about one pixel of coverage where it lands, so it is
  * smooth without multisampling (a surface or framebuffer made without
  * `antialias`), at any size. Written with the same calls as `graphics`
- * (`rect`, `fill`, `stroke`, `svg`…). It is always kept on the GPU, its
- * shapes recorded once for each size its curves are made at (and each
- * resolution, for a `pixelLine`) and drawn under its matrix and tint: a
- * draw call of its own. A stroke's `pixelLine` keeps its `width` in
- * screen pixels whatever the node's scale, with its joins and caps.
+ * (`rect`, `fill`, `stroke`, `svg`…). As a graphics node's, its
+ * `batchMode` says how its shapes reach the GPU: moved into one shared
+ * smooth batch each draw, with the smooth nodes around it, or recorded
+ * once for each size its curves are made at (and each resolution, for a
+ * `pixelLine`) and drawn under its matrix and tint. A stroke's
+ * `pixelLine` keeps its `width` in screen pixels whatever the node's
+ * scale, with its joins and caps.
  */
 export interface SmoothGraphics extends Common {
   readonly kind: 'smoothGraphics'
@@ -81,6 +83,16 @@ export interface SmoothGraphics extends Common {
   version: number
   /** As a graphics node's: how far its curves' segments may stray from them on screen; `null` takes the renderer's. */
   curveTolerance: number | null
+  /**
+   * As a graphics node's, with Pixi's names: `batch`, moved into the
+   * shared smooth batch on every draw (one draw call for many small
+   * shapes); `no-batch`, recorded on the GPU once and drawn from there
+   * under its matrix and tint (a draw call of its own, no copying per
+   * frame); `auto`, the default, keeps it on the GPU from 140 vertices
+   * (its joints, every fill and stroke counted), where moving them each
+   * frame costs more than a draw call of its own.
+   */
+  batchMode: 'auto' | 'batch' | 'no-batch'
 }
 
 /**
@@ -92,11 +104,14 @@ export interface SmoothGraphics extends Common {
  *   stroke(badge, { width: 2, fill: 'white' })
  */
 export function smoothGraphics(
-  fields: Partial<Common & Pick<SmoothGraphics, 'curveTolerance'>> = {},
+  fields: Partial<
+    Common & Pick<SmoothGraphics, 'curveTolerance' | 'batchMode'>
+  > = {},
 ): SmoothGraphics {
   return {
     ...COMMON(),
     curveTolerance: null,
+    batchMode: 'auto',
     ...fields,
     kind: 'smoothGraphics',
     path: [],

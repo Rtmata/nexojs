@@ -240,7 +240,7 @@ world.children[3].x += 10 // a change inside
 updateRenderGroup(world) // recorded again on the next draw
 ```
 
-- What can't be recorded is drawn as always, in its place between the recorded runs: a child with a mask, filters, a blend mode of its own (anything but `inherit`), `cacheAsTexture`, particles, signed-distance bitmap text, or a render group of its own. Each one cuts the recording in two, so a few are cheap and one between every two sprites is not. Nodes in a `layer` are drawn with their layer, as anywhere.
+- What can't be recorded is drawn as always, in its place between the recorded runs: a child with a mask, filters, a blend mode of its own (anything but `inherit`), `cacheAsTexture`, particles, signed-distance bitmap text, or a render group of its own. Each one cuts the recording in two, so a few are cheap and one between every two sprites is not. Nodes in a `layer` are drawn with their layer, as anywhere. Smooth graphics are recorded too, in runs of their own: going from plain leaves to smooth ones and back starts another run each time.
 - A `cullable` node inside a render group throws: one recording can't skip part of itself yet. Make the group itself `cullable`, and it is skipped whole when it is off the target.
 - Curves inside are rounded for the size the group had when it was recorded: zoom far into one and call `updateRenderGroup` to round them again. It is recorded again by itself when the draw's resolution or the renderer's `curveTolerance` changes, and after a lost context.
 - As a stencil mask's shape, or measured by a filter or `prepare`, a render group is walked as any group. Bounds and hit tests read the nodes, as everywhere: they don't wait for `updateRenderGroup`.
@@ -329,10 +329,10 @@ stroke(badge, { width: 2, fill: 'white' })
 add(stage, badge, { signal })
 ```
 
-- It is always kept on the GPU: its shapes recorded once for each size its curves are made at, drawn under its matrix and tint, a draw call of its own; it has no `batchMode`. A change records it again; after a lost context it is recorded again; `release` frees its recordings and `resourcesOf` counts them.
+- `batchMode` says how its shapes reach the GPU, as on `graphics`, with Pixi's names. `batch`: moved on the CPU into one shared smooth batch every draw, with the smooth nodes around it, so many small shapes are one draw call. `no-batch`: recorded on the GPU once for each size its curves are made at, drawn under its matrix and tint, a draw call of its own. `auto`, the default, keeps it on the GPU from 140 vertices (its joints, every fill and stroke counted): measured with 500 smooth shapes turning, where moving them costs more than the draw call. A round rectangle, a star, a small circle or a line is batched. Either way the picture is the same (a pixel may land a level apart: the CPU moves points in 64-bit floats, the GPU in 32). A change records a kept one again; after a lost context it is recorded again; `release` frees its recordings and `resourcesOf` counts them.
 - Fills, holes, strokes with their `join`, `cap` and `miterLimit`, colours, gradients, patterns and texture fills, tint, alpha and blend modes are drawn as on `graphics`. Curves are cut by `curveTolerance` as there.
 - A stroke's `pixelLine: true` keeps its `width` in screen pixels at any scale, with its joins and caps (on `graphics` a pixel line is always one pixel wide and has neither). It is recorded for each draw resolution it is drawn at.
-- Inside a render group it is drawn live; as a shape mask it writes its shapes as triangles; it is measured and hit by its shapes, without the coverage at their edges, a pixel line `width` wide (in the hit test's target pixels; `width` units of the space `boundsOf` measures in).
+- Inside a render group its shapes are recorded in the group's space with the other smooth leaves next to them, a run of their own, and replayed under the group: moving the group records nothing again; as a shape mask it writes its shapes as triangles; it is measured and hit by its shapes, without the coverage at their edges, a pixel line `width` wide (in the hit test's target pixels; `width` units of the space `boundsOf` measures in).
 
 ### Text
 

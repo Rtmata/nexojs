@@ -3,6 +3,7 @@ import * as cable from '../cable/index'
 import { clear, framebuffer, readPixels } from '../cable/index'
 import { add } from '../line/index'
 import {
+  circle,
   draw,
   fill,
   graphics,
@@ -12,7 +13,9 @@ import {
   moveTo,
   rect,
   renderer,
+  roundRect,
   smoothGraphics,
+  star,
   stroke,
   type Graphics,
   type SmoothGraphics,
@@ -42,6 +45,62 @@ function coverage(pixels: Uint8Array) {
   return { sum, partial }
 }
 
+/**
+ * Smooth shapes of every kind (fills with curves and sharp corners,
+ * miter, round and bevel joins, caps, a pixel line, a gradient), each
+ * placed its own way (turned, scaled unevenly, skewed, see-through,
+ * tinted), all in `batchMode`.
+ */
+function variety(batchMode: SmoothGraphics['batchMode']) {
+  const root = group()
+  const places = [
+    { x: 30, y: 30, rotation: 0.3 },
+    { x: 90, y: 30, scaleX: 1.6, scaleY: 0.7 },
+    { x: 30, y: 90, skewX: 0.4, alpha: 0.6 },
+    { x: 90, y: 90, rotation: -0.8, tint: 0x80ff80 },
+  ]
+  for (const place of places) {
+    const g = smoothGraphics({ ...place, batchMode })
+    roundRect(g, -12, -12, 24, 24, 5)
+    fill(
+      g,
+      linearGradient({
+        start: [0, 0],
+        end: [1, 1],
+        colorStops: [
+          { offset: 0, color: 0xff0000 },
+          { offset: 1, color: 0x0000ff },
+        ],
+      }),
+    )
+    star(g, 0, 0, 5, 9, 4)
+    stroke(g, { width: 2, fill: 0xffffff, join: 'miter' })
+    moveTo(g, -14, 16)
+    lineTo(g, 0, 22)
+    lineTo(g, 14, 16)
+    stroke(g, { width: 3, fill: 0xffcc00, join: 'round', cap: 'round' })
+    circle(g, 8, -8, 3)
+    stroke(g, { width: 1, fill: 0x00ffff, pixelLine: true })
+    moveTo(g, -14, -18)
+    lineTo(g, -4, -14)
+    lineTo(g, 6, -18)
+    stroke(g, { width: 2, fill: 0xff00ff, join: 'bevel', cap: 'square' })
+    add(root, g, life)
+  }
+  return root
+}
+
+/** Two pictures' pixels that differ, and by how much at most. */
+function compare(a: Uint8Array, b: Uint8Array) {
+  let [differ, most] = [0, 0]
+  for (let i = 0; i < a.length; i++) {
+    const d = Math.abs(a[i]! - b[i]!)
+    if (d > 0) differ++
+    most = Math.max(most, d)
+  }
+  return { differ, most }
+}
+
 /** A square 20.4 wide at (5.3, 5.3), turned a little, red over black, drawn by `make`. */
 function square(make: () => Graphics | SmoothGraphics) {
   const g = make()
@@ -52,6 +111,34 @@ function square(make: () => Graphics | SmoothGraphics) {
 }
 
 ;(window as any).smoothTest = {
+  /** The same shapes batched (moved on the CPU) and kept (moved on the GPU), on a surface without antialias: how far apart, and how much is lit. */
+  batchedAndKept() {
+    const pictures = (['batch', 'no-batch'] as const).map((mode) => {
+      const { gpu, view } = start(120)
+      draw(view, variety(mode))
+      return readPixels(gpu)
+    })
+    return {
+      ...compare(pictures[0]!, pictures[1]!),
+      lit: coverage(pictures[0]!).sum,
+    }
+  },
+
+  /** The same shapes in a render group (recorded in its space, replayed under it) and drawn as they are, the group moved and turned. */
+  inRenderGroup() {
+    const pictures = [true, false].map((renderGroup) => {
+      const { gpu, view } = start(120)
+      const outer = group({ renderGroup, x: 10, y: 5, rotation: 0.05 })
+      add(outer, variety('auto'), life)
+      draw(view, outer)
+      return readPixels(gpu)
+    })
+    return {
+      ...compare(pictures[0]!, pictures[1]!),
+      lit: coverage(pictures[0]!).sum,
+    }
+  },
+
   /** On a surface without antialias: what a smooth square and a graphics one cover, and how many of their pixels are partly covered. */
   squareWithoutMsaa() {
     const out: Record<string, { sum: number; partial: number }> = {}
@@ -130,13 +217,13 @@ function square(make: () => Graphics | SmoothGraphics) {
     return { left: at(1), right: at(38) }
   },
 
-  /** Drawn, the context lost and given back, drawn again: whether the two pictures are the same. */
-  async afterContextLoss() {
+  /** Drawn (batched, or kept), the context lost and given back, drawn again: whether the two pictures are the same. */
+  async afterContextLoss(batchMode: SmoothGraphics['batchMode'] = 'batch') {
     const { gpu, view, canvas } = start(60)
     const root = group()
     add(
       root,
-      square(() => smoothGraphics()),
+      square(() => smoothGraphics({ batchMode })),
       life,
     )
     draw(view, root)

@@ -1,5 +1,6 @@
 import {
   batchFor,
+  batchOf,
   checkedResolution,
   counted,
   drawActive,
@@ -7,6 +8,7 @@ import {
   stencilNow,
   type Box,
   type Drawing,
+  type RecordingNow,
   type Renderer,
 } from './renderer'
 import {
@@ -366,12 +368,16 @@ function renderGroupOf(
   const life = new AbortController()
   const signal = AbortSignal.any([view.signal, life.signal])
   const parts: RenderGroupPart[] = []
-  const now = { current: null as unknown, signal, outer: world, life }
   const cut = () => {
     if (now.current === null) return
     view.backend.seal(now.current)
     parts.push({ live: null, recording: now.current })
     now.current = null
+    now.kind = null
+  }
+  const now: RecordingNow = {
+    ...{ current: null, kind: null, cut, signal },
+    ...{ outer: world, life },
   }
   const walk = (
     child: Node,
@@ -426,8 +432,7 @@ const CULLABLE_INSIDE =
  * A child a render group draws live, in its place between its
  * recordings: what is drawn apart (a mask, filters, an advanced blend,
  * a cache), drawn under its own blend, drawn by its own path
- * (particles, signed-distance text, smooth graphics, whose edges are
- * worked out where they land), a render group of its own, or graphics
+ * (particles, signed-distance text), a render group of its own, or graphics
  * with a pixel line (a pixel wide where it lands, so it can't be
  * recorded in the group's space and moved with it).
  */
@@ -441,7 +446,7 @@ function drawnLive(node: Node): boolean {
       (d) => d.kind === 'stroke' && d.style.pixelLine === true,
     )
   if (node.kind === 'bitmapText') return node.font.distanceRange !== null
-  return node.kind === 'particles' || node.kind === 'smoothGraphics'
+  return node.kind === 'particles'
 }
 
 /**
@@ -663,10 +668,14 @@ function recordingOf(
 }
 
 /**
- * A smooth graphics node: its shapes recorded on the GPU with their
- * edges' coverage worked out there (cable's `recordSmooth`), replayed
- * under its matrix and tint, after what is batched before, so the order
- * holds. Writing a mask, or measuring, takes its shapes as plain
+ * A smooth graphics node, its edges' coverage worked out on the GPU
+ * where they land (cable's smooth shapes). Batched (`batchMode`), its
+ * shapes are moved into the shared smooth batch on every draw, with the
+ * smooth nodes around it: one draw call for many. Kept, they were
+ * recorded once and are replayed under its matrix and tint, after what
+ * is batched before, so the order holds. Inside a render group they are
+ * recorded in the group's space with its other smooth leaves, a run of
+ * their own. Writing a mask, or measuring, takes its shapes as plain
  * triangles: the stencil and a box have no coverage to keep.
  */
 function drawSmooth(
@@ -691,22 +700,61 @@ function drawSmooth(
       })
     return
   }
-  const parts = smoothPartsOf(node, scaleOf(world), view.curveTolerance)
-  const recorded = smoothRecordingOf(view, node, parts, view.resolution)
-  drawActive(view) // what is batched before draws first
-  view.active = null
-  const { blend, stencil } = view.wanted
-  view.backend.replay(view.gpu, recorded, {
-    ...{ target: view.target, blend, stencil },
-    matrix: world,
+  const recording = view.recording
+  const size = recording ? times(recording.outer, world) : world // inside a render group, `world` is the group's space: curves are rounded for where the group is
+  const parts = smoothPartsOf(node, scaleOf(size), view.curveTolerance)
+  if (!recording && keptSmooth(node, parts)) {
+    const recorded = smoothRecordingOf(view, node, parts, view.resolution)
+    drawActive(view) // what is batched before draws first
+    view.active = null
+    const { blend, stencil } = view.wanted
+    view.backend.replay(view.gpu, recorded, {
+      ...{ target: view.target, blend, stencil },
+      matrix: world,
+      tint: shade,
+    })
+    return
+  }
+  const shapes = smoothShapesOf(view, parts, view.resolution)
+  const matrix = world as unknown as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ]
+  view.backend.addSmooth(batchFor(view, 'smooth'), shapes, {
+    matrix,
     tint: shade,
   })
 }
 
 /**
- * What `prepare` makes of a smooth graphics node: its recording at the
- * size `world` draws it and the draw's `resolution`, so its first draw
- * only replays it.
+ * Vertices from which `auto` keeps a smooth node on the GPU: below,
+ * moving its joints into the smooth batch costs less than a draw call of
+ * its own. Measured: 500 smooth polygons of n vertices turning, batched
+ * or kept, cost the same at about 140 vertices (4.3 to 4.5 ms a frame,
+ * JS and GPU, NVIDIA RTX 2050). A round rectangle, a star, a small
+ * circle or a line has 4 to 84: batched.
+ */
+const KEPT_SMOOTH_VERTICES = 140
+
+function keptSmooth(
+  node: SmoothGraphics,
+  parts: readonly SmoothPart[],
+): boolean {
+  if (node.batchMode !== 'auto') return node.batchMode === 'no-batch'
+  let vertices = 0
+  for (const { vertices: v } of parts) vertices += v.length / 9
+  return vertices >= KEPT_SMOOTH_VERTICES
+}
+
+/**
+ * What `prepare` makes of a smooth graphics node: when it is kept on the
+ * GPU, its recording at the size `world` draws it and the draw's
+ * `resolution`, so its first draw only replays it; batched, the smooth
+ * batch it is moved into.
  */
 export function prepareSmooth(
   view: Drawing,
@@ -716,7 +764,8 @@ export function prepareSmooth(
   resolution: number,
 ): void {
   const parts = smoothPartsOf(node, scaleOf(world), tolerance)
-  smoothRecordingOf(view, node, parts, resolution)
+  if (keptSmooth(node, parts)) smoothRecordingOf(view, node, parts, resolution)
+  else batchOf(view, 'smooth') // the smooth batch and its shader, so its first draw doesn't compile them
 }
 
 /** A smooth node's recordings in one renderer: for which version and restore of the context, by its parts and the draw's resolution, and their life. */
@@ -752,16 +801,48 @@ function smoothRecordingOf(
     kept = { version: node.version, restores, byParts: new Map(), life }
     view.made.set(node, kept)
   }
-  const at = parts.some((part) => part.pixelLine) ? resolution : 0 // only a pixel line's width depends on it
   let byResolution = kept.byParts.get(parts)
   if (!byResolution) {
     byResolution = new Map()
     kept.byParts.set(parts, byResolution)
   }
+  const at = pixelLineAt(parts, resolution)
   let recorded = byResolution.get(at)
   if (recorded === undefined) {
     const signal = AbortSignal.any([view.signal, kept.life.signal])
-    const shapes = parts.map((part) => {
+    const shapes = smoothShapesOf(view, parts, resolution)
+    recorded = backend.recordSmooth(gpu, shapes, { signal })
+    counted(view, 'recordings', signal)
+    byResolution.set(at, recorded)
+  }
+  return recorded
+}
+
+/** The resolution a node's shapes depend on: only a pixel line's width does (it is in screen pixels, the shapes' in target pixels), so 0 for the rest. */
+function pixelLineAt(parts: readonly SmoothPart[], resolution: number): number {
+  return parts.some((part) => part.pixelLine) ? resolution : 0
+}
+
+/**
+ * The parts as the backend takes smooth shapes, each with its paint and
+ * its width in target pixels: made once per set of parts (and draw
+ * resolution, for a pixel line), so a batched node makes no objects per
+ * frame. Kept with the parts, which `smoothPartsOf` keeps per version.
+ */
+function smoothShapesOf(
+  view: Drawing,
+  parts: readonly SmoothPart[],
+  resolution: number,
+) {
+  let byResolution = view.made.get(parts) as Map<number, unknown[]> | undefined
+  if (!byResolution) {
+    byResolution = new Map()
+    view.made.set(parts, byResolution)
+  }
+  const at = pixelLineAt(parts, resolution)
+  let shapes = byResolution.get(at)
+  if (!shapes) {
+    shapes = parts.map((part) => {
       const { texture, gradient } = paintOf(view, part.paint)
       const width = part.pixelLine ? part.width * resolution : part.width
       return {
@@ -771,11 +852,9 @@ function smoothRecordingOf(
         ...(gradient && { gradient }),
       }
     })
-    recorded = backend.recordSmooth(gpu, shapes, { signal })
-    counted(view, 'recordings', signal)
-    byResolution.set(at, recorded)
+    byResolution.set(at, shapes)
   }
-  return recorded
+  return shapes as never
 }
 
 /** What a fill reads besides its colour: a texture, and how it reads it when that is a gradient's strip. */
