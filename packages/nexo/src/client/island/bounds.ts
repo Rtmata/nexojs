@@ -63,6 +63,36 @@ export function localBoundsOf(
 }
 
 /**
+ * Scales `node` so what it covers is `width` wide and, given, `height`
+ * high (without it, only the width changes): its scale becomes the size
+ * over what `localBoundsOf` measures, its sign kept, so a flipped node
+ * stays flipped; a node that covers nothing that way gets a scale of 1,
+ * its sign kept, as Pixi's width and height. Its place, turn and the
+ * nodes in it are left as they are. Pixi's `width = …` and `setSize`.
+ *
+ *   scaleToSize(badge, 240, 240)
+ */
+export function scaleToSize(node: Node, width: number, height?: number): void {
+  for (const [name, value] of [
+    ['width', width],
+    ['height', height],
+  ] as const)
+    if (value !== undefined && !(value >= 0 && Number.isFinite(value)))
+      throw new Error(
+        `island: scaleToSize's ${name} is ${value}; it's a number, 0 or more`,
+      )
+  const own = localBoundsOf(node)
+  const sign = (scale: number) => Math.sign(scale) || 1
+  node.scaleX = own.width
+    ? (width / own.width) * sign(node.scaleX)
+    : sign(node.scaleX)
+  if (height !== undefined)
+    node.scaleY = own.height
+      ? (height / own.height) * sign(node.scaleY)
+      : sign(node.scaleY)
+}
+
+/**
  * What `node` covers through `world`, in scene pixels. Without a
  * renderer, curves are cut at scene size by the default tolerance; with
  * one, as its draw cuts them.

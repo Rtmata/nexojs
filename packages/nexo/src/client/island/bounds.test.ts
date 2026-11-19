@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test'
 import { filter } from '../glass/filter'
 import { add } from '../line/tree'
-import { boundsOf, localBoundsOf } from './bounds'
+import { boundsOf, localBoundsOf, scaleToSize } from './bounds'
 import { toLocal } from './coordinates'
 import type { BitmapFont } from './font/bitmap-font'
 import { bitmapText } from './font/bitmap-text'
@@ -234,5 +234,56 @@ describe('island: toLocal from another node', () => {
     expect(() =>
       toLocal(hand, [0, 0], { root: stage, from: sprite(box) }),
     ).toThrow('island: toLocal and toGlobal take a node under root')
+  })
+})
+
+describe('island: scaleToSize', () => {
+  const shape = () => {
+    const g = graphics({ scaleY: 3 })
+    rect(g, 10, 0, 80, 40) // 80 wide, 40 high, wherever it starts
+    fill(g, 0xffffff)
+    return g
+  }
+
+  test('scales a node so what it covers is that wide; with a height too, that high; its own place and turn untouched', () => {
+    const g = shape()
+    scaleToSize(g, 240)
+    expect([g.scaleX, g.scaleY]).toEqual([3, 3]) // only the width asked: its height keeps its scale
+    scaleToSize(g, 40, 20)
+    expect([g.scaleX, g.scaleY]).toEqual([0.5, 0.5])
+    const { width, height } = localBoundsOf(g)
+    expect([width * g.scaleX, height * g.scaleY]).toEqual([40, 20]) // what it covers, at its scale
+  })
+
+  test('a flipped node stays flipped; a node that covers nothing keeps a scale of 1 that way, as Pixi', () => {
+    const g = shape()
+    g.scaleX = -2
+    scaleToSize(g, 160)
+    expect(g.scaleX).toBe(-2) // 160 over 80, its sign kept
+    const empty = group({ scaleX: -5, scaleY: 7 })
+    scaleToSize(empty, 100, 100)
+    expect([empty.scaleX, empty.scaleY]).toEqual([-1, 1])
+  })
+
+  test('a group is measured with everything in it', () => {
+    const world = group()
+    add(world, sprite({ width: 10, height: 10 }, { x: 0 }), {
+      signal: new AbortController().signal,
+    })
+    add(world, sprite({ width: 10, height: 10 }, { x: 40 }), {
+      signal: new AbortController().signal,
+    })
+    scaleToSize(world, 25)
+    expect(world.scaleX).toBe(0.5) // 50 wide: from the first sprite's left to the second's right
+  })
+
+  test('a size that is not a number at or above 0 throws', () => {
+    for (const wrong of [-1, Number.NaN, Infinity])
+      expect(() => scaleToSize(shape(), wrong)).toThrow(
+        `island: scaleToSize's width is ${wrong}; it's a number, 0 or more`,
+      )
+    expect(() => scaleToSize(shape(), 10, -2)).toThrow(
+      "island: scaleToSize's height is -2; it's a number, 0 or more",
+    )
   })
 })
