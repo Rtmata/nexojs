@@ -151,14 +151,24 @@ export function animateElement(
   place?: Place,
 ): Animation {
   const reduced = reducedMotion()
-  const split = splitForReduce(keyframes, options.reduce, reduced)
-  jump(el, split.jumps, options)
-  const animation = el.animate(
-    split.keyframes,
-    timingFor(el, options, reduced, place),
-  )
+  const running = runningKeyframes(el, keyframes, options)
+  const animation = el.animate(running, timingFor(el, options, reduced, place))
   if (!place) keepWhatIsSeen(animation, options.signal)
   return animation
+}
+
+/**
+ * Reduced motion applied to one element's keyframes: what jumps is
+ * written now (see `jump`), what runs is returned.
+ */
+export function runningKeyframes(
+  el: Element,
+  keyframes: Keyframes,
+  options: AnimateOptions,
+): Keyframes {
+  const split = splitForReduce(keyframes, options.reduce, reducedMotion())
+  jump(el, split.jumps, options)
+  return split.keyframes
 }
 
 /**

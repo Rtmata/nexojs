@@ -521,4 +521,165 @@ describe.skipIf(!chrome)('sequences in Chrome', () => {
     }))
     expect(seen).toEqual({ errors: ['boom'], b: '1', left: 0 })
   })
+
+  test('two parts moving one property of one element: each shows only from its place on, every time through', async () => {
+    const { page } = await clockedPage(browser, code, '<p id="a">a</p>')
+    await page.evaluate(() => {
+      const w = window as any
+      const a = document.getElementById('a')!
+      w.room = w.theater.animate(
+        [
+          [
+            a,
+            { translate: ['0px', '100px'] },
+            { duration: 100, easing: 'linear' },
+          ],
+          // starts elsewhere: a jump at its place, not before it
+          [
+            a,
+            { translate: ['300px', '400px'] },
+            { duration: 100, easing: 'linear', delay: 100 },
+          ],
+        ],
+        { iterations: 2 },
+      )
+      w.room.pause()
+    })
+    const at = (ms: number) =>
+      page.evaluate((ms) => {
+        const w = window as any
+        w.room.currentTime = ms
+        return getComputedStyle(document.getElementById('a')!).translate
+      }, ms)
+    // 300 ms each time through: the first part, a wait holding its end, the second
+    expect([await at(50), await at(150), await at(250)]).toEqual([
+      '50px',
+      '100px',
+      '350px',
+    ])
+    expect([await at(350), await at(450), await at(550)]).toEqual([
+      '50px',
+      '100px',
+      '350px',
+    ])
+  })
+
+  test("two parts on one property, direction 'alternate': the way back shows each in its turn", async () => {
+    const { page } = await clockedPage(browser, code, '<p id="a">a</p>')
+    await page.evaluate(() => {
+      const w = window as any
+      const a = document.getElementById('a')!
+      w.room = w.theater.animate(
+        [
+          [
+            a,
+            { translate: ['0px', '100px'] },
+            { duration: 100, easing: 'linear' },
+          ],
+          [
+            a,
+            { translate: ['100px', '200px'] },
+            { duration: 100, easing: 'linear' },
+          ],
+        ],
+        { iterations: 2, direction: 'alternate' },
+      )
+      w.room.pause()
+    })
+    const at = (ms: number) =>
+      page.evaluate((ms) => {
+        const w = window as any
+        w.room.currentTime = ms
+        return getComputedStyle(document.getElementById('a')!).translate
+      }, ms)
+    expect([await at(50), await at(150)]).toEqual(['50px', '150px'])
+    expect([await at(250), await at(350)]).toEqual(['150px', '50px']) // back: at 150, at 50
+  })
+
+  test('only the shared property waits its turn; another one on the element runs where it is placed', async () => {
+    const { page } = await clockedPage(browser, code, '<p id="a">a</p>')
+    await page.evaluate(() => {
+      const w = window as any
+      const a = document.getElementById('a')!
+      w.room = w.theater.animate([
+        [a, { opacity: [0, 1] }, { duration: 100, easing: 'linear' }],
+        [
+          a,
+          { translate: ['0px', '100px'] },
+          { duration: 100, easing: 'linear', with: 'previous' },
+        ],
+        [a, { opacity: [1, 0.2] }, { duration: 100, easing: 'linear' }],
+      ])
+      w.room.pause()
+    })
+    const at = (ms: number) =>
+      page.evaluate((ms) => {
+        const w = window as any
+        w.room.currentTime = ms
+        const style = getComputedStyle(document.getElementById('a')!)
+        return [Math.round(Number(style.opacity) * 100) / 100, style.translate]
+      }, ms)
+    expect(await at(50)).toEqual([0.5, '50px'])
+    expect(await at(150)).toEqual([0.6, '100px'])
+  })
+
+  test('one property across a nested sequence waits its turn too', async () => {
+    const { page } = await clockedPage(browser, code, '<p id="a">a</p>')
+    await page.evaluate(() => {
+      const w = window as any
+      const a = document.getElementById('a')!
+      w.room = w.theater.animate([
+        [
+          a,
+          { translate: ['0px', '100px'] },
+          { duration: 100, easing: 'linear' },
+        ],
+        [
+          [
+            [
+              a,
+              { translate: ['200px', '300px'] },
+              { duration: 100, easing: 'linear' },
+            ],
+          ],
+        ],
+      ])
+      w.room.pause()
+    })
+    const at = (ms: number) =>
+      page.evaluate((ms) => {
+        const w = window as any
+        w.room.currentTime = ms
+        return getComputedStyle(document.getElementById('a')!).translate
+      }, ms)
+    expect([await at(50), await at(150)]).toEqual(['50px', '250px'])
+  })
+
+  test('a part given only where to go starts from where the one before left it', async () => {
+    const { page } = await clockedPage(browser, code, '<p id="a">a</p>')
+    await page.evaluate(() => {
+      const w = window as any
+      const a = document.getElementById('a')!
+      w.room = w.theater.animate([
+        [a, { translate: '100px' }, { duration: 100, easing: 'linear' }],
+        [
+          a,
+          { translate: '200px' },
+          { duration: 100, easing: 'linear', delay: 100 },
+        ],
+      ])
+      w.room.pause()
+    })
+    const at = (ms: number) =>
+      page.evaluate((ms) => {
+        const w = window as any
+        w.room.currentTime = ms
+        return getComputedStyle(document.getElementById('a')!).translate
+      }, ms)
+    expect([await at(50), await at(150), await at(250)]).toEqual([
+      '50px',
+      '100px',
+      '150px',
+    ])
+  })
 })

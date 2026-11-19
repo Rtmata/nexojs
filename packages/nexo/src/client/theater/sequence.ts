@@ -9,6 +9,7 @@ import type { Curve } from '../../shared/theater/curve'
 import {
   compose,
   cssOf,
+  roundedProgress,
   runClock,
   scaled,
   slopeAt,
@@ -23,9 +24,9 @@ import {
   type Slot,
 } from '../../shared/theater/schedule'
 import { onAbortUntil } from '../settle/abort'
-import { animateElement, settle } from './element'
+import { animateElement, runningKeyframes, settle } from './element'
 import { AnimationGroup } from './group'
-import type { Keyframes } from './keyframes'
+import { framesOf, inTurn, propertiesOf, type Keyframes } from './keyframes'
 import { writerOf, type Playback, type ValueTarget } from './playback'
 import { speedOf } from '../motion/speed'
 import { listOf, type Targets } from './targets'
@@ -79,7 +80,64 @@ interface Part {
    * `span` long and read through `clock` (from the moments of one time
    * through the whole sequence).
    */
-  create(clock: Clock, start: number, span: number, whole: Whole): Playback[]
+  create(
+    clock: Clock,
+    start: number,
+    span: number,
+    whole: Whole,
+    gates: readonly Gate[],
+  ): Member[]
+}
+
+/**
+ * One element's part, placed but not yet animated: the sequence first
+ * sees which of its properties other parts of the same element play
+ * too, and plays those in turn (`inTurn`), as Motion's sequences do.
+ */
+interface ElementTurn {
+  readonly el: Element
+  readonly keyframes: Keyframes
+  readonly options: AnimateOptions
+  readonly speed: number
+  readonly curve: Curve
+  /** Its directed fraction at each moment of one time through the whole. */
+  readonly fractions: Clock
+  /** The starts it waits for, its own last. */
+  readonly gates: readonly Gate[]
+}
+
+/** What a part makes: a running animation, or an element's turn to place. */
+type Member = Playback | ElementTurn
+
+function isTurn(member: Member): member is ElementTurn {
+  return 'fractions' in member
+}
+
+/**
+ * One start a part waits for: `start` in the time `clock` gives at each
+ * moment of the whole. A part inside nested sequences waits for each
+ * sequence's start and then its own.
+ */
+interface Gate {
+  readonly clock: Clock
+  readonly start: number
+}
+
+/** Whether every gate is passed at `t`: from `t` on (`right`), or coming from before (`left`). */
+function passed(
+  gates: readonly Gate[],
+  t: number,
+  side: 'left' | 'right',
+): boolean {
+  return gates.every((gate) => {
+    const time = valueAt(gate.clock, t, side)
+    return side === 'right' ? time >= gate.start : time > gate.start
+  })
+}
+
+/** The first moment of `[0, total]` every gate is passed (`total` if never). */
+function firstPassed(gates: readonly Gate[], total: number): number {
+  return Math.max(0, ...gates.map((g) => firstReach(g.clock, g.start, total)))
 }
 
 /**
@@ -145,21 +203,24 @@ class ElementsPart implements Part {
     this.length = Math.max(0, ...this.offsets.map((at) => at + run))
   }
 
-  create(clock: Clock, start: number, span: number, whole: Whole): Playback[] {
+  create(
+    clock: Clock,
+    start: number,
+    span: number,
+    _whole: Whole,
+    gates: readonly Gate[],
+  ): Member[] {
     return this.list.map((el, i) => {
       const run = this.runOf(start + this.offsets[i]!)
-      const fractions = compose(clock, runClock(run, span))
-      const easing = cssOf(fractions, whole.length, (f) =>
-        progressOf(this.curve, f),
-      )
-      const place = {
-        duration: whole.length,
-        easing,
-        iterations: whole.iterations,
-        direction: whole.direction,
+      return {
+        el,
+        keyframes: this.keyframes,
+        options: this.options,
         speed: this.speed,
+        curve: this.curve,
+        fractions: compose(clock, runClock(run, span)),
+        gates: [...gates, { clock, start: run.start }],
       }
-      return animateElement(el, this.keyframes, this.options, place)
     })
   }
 
@@ -189,7 +250,13 @@ class ValuePart implements Part {
     this.length = this.track.duration * this.iterations
   }
 
-  create(clock: Clock, start: number, span: number, whole: Whole): Playback[] {
+  create(
+    clock: Clock,
+    start: number,
+    span: number,
+    whole: Whole,
+    gates: readonly Gate[],
+  ): Playback[] {
     const run = {
       start,
       length: this.track.duration,
@@ -199,7 +266,8 @@ class ValuePart implements Part {
     const fractions = compose(clock, runClock(run, span))
     // before its place in this time through, it writes nothing: the value
     // is left as the parts before it left it (two parts may move one value)
-    const waiting = (ms: number) => valueAt(clock, ms) < start
+    const own = [...gates, { clock, start }]
+    const waiting = (ms: number) => !passed(own, ms, 'right')
     const track = new PlacedTrack(fractions, this.track, waiting, whole.length)
     // The whole sequence's timing: the part's own is in its clock.
     const timing = {
@@ -271,7 +339,13 @@ class SequencePart implements Part {
     this.length = end * this.iterations
   }
 
-  create(clock: Clock, start: number, span: number, whole: Whole): Playback[] {
+  create(
+    clock: Clock,
+    start: number,
+    span: number,
+    whole: Whole,
+    gates: readonly Gate[],
+  ): Member[] {
     const run = {
       start,
       length: this.once,
@@ -279,13 +353,13 @@ class SequencePart implements Part {
       direction: this.direction,
     }
     const inner = compose(clock, scaled(runClock(run, span), this.once))
-    return this.members(inner, whole)
+    return this.members(inner, whole, [...gates, { clock, start }])
   }
 
   /** Its parts' animations, read through `clock` (the moments of its own time). */
-  members(clock: Clock, whole: Whole): Playback[] {
+  members(clock: Clock, whole: Whole, gates: readonly Gate[]): Member[] {
     return this.parts.flatMap((part, i) =>
-      part.create(clock, this.starts[i]!, this.once, whole),
+      part.create(clock, this.starts[i]!, this.once, whole, gates),
     )
   }
 }
@@ -387,6 +461,189 @@ export function animateSequence(
     iterations: iterationsOf(options),
     direction: directionOf(options),
   }
-  const members = whole.members(steady(whole.once), repeat)
-  return new Sequence(members, whole.once, options.signal)
+  const members = whole.members(steady(whole.once), repeat, [])
+  return new Sequence(animated(members, repeat), whole.once, options.signal)
+}
+
+/**
+ * Every member running: an element's turn plays the properties no other
+ * turn of that element plays as its own animation, placed by its clock;
+ * a property several turns play is one animation, the turns in their
+ * order, so none shows outside its own stretch over another.
+ */
+function animated(members: Member[], whole: Whole): Playback[] {
+  const turns = members.filter(isTurn).map((turn) => ({
+    ...turn,
+    keyframes: runningKeyframes(turn.el, turn.keyframes, turn.options),
+  }))
+  const shared = sharedProperties(turns)
+  const playbacks: Playback[] = []
+  let next = 0
+  for (const member of members) {
+    if (!isTurn(member)) {
+      playbacks.push(member)
+      continue
+    }
+    const turn = turns[next++]!
+    const others = shared.get(turn.el)
+    const own = others
+      ? only(turn.keyframes, (p) => !others.has(p))
+      : turn.keyframes
+    if (others && propertiesOf(own).length === 0) continue
+    playbacks.push(
+      animateElement(turn.el, own, turn.options, placeOf(turn, whole)),
+    )
+  }
+  for (const [el, properties] of shared) {
+    for (const property of properties) {
+      const playing = turns.filter(
+        (turn) =>
+          turn.el === el && framesOf(turn.keyframes, property).length > 0,
+      )
+      playbacks.push(inTurns(el, property, playing, whole))
+    }
+  }
+  return playbacks
+}
+
+/** For each element, the properties more than one of its turns play. */
+function sharedProperties(turns: ElementTurn[]): Map<Element, Set<string>> {
+  const counts = new Map<Element, Map<string, number>>()
+  for (const turn of turns) {
+    const count = counts.get(turn.el) ?? new Map<string, number>()
+    for (const property of propertiesOf(turn.keyframes))
+      count.set(property, (count.get(property) ?? 0) + 1)
+    counts.set(turn.el, count)
+  }
+  const shared = new Map<Element, Set<string>>()
+  for (const [el, count] of counts) {
+    const many = [...count].filter(([, n]) => n > 1).map(([p]) => p)
+    if (many.length > 0) shared.set(el, new Set(many))
+  }
+  return shared
+}
+
+/** The keyframes with only the properties `kept` says. */
+function only(keyframes: Keyframes, kept: (p: string) => boolean): Keyframes {
+  const NOT_PROPERTIES = ['offset', 'easing', 'composite']
+  const keep = (frame: object) =>
+    Object.fromEntries(
+      Object.entries(frame).filter(
+        ([key]) => NOT_PROPERTIES.includes(key) || kept(key),
+      ),
+    )
+  return Array.isArray(keyframes) ? keyframes.map(keep) : keep(keyframes)
+}
+
+/** Where a turn plays its own animation: the whole sequence long, its clock as the easing. */
+function placeOf(turn: ElementTurn, whole: Whole) {
+  return {
+    duration: whole.length,
+    easing: cssOf(turn.fractions, whole.length, (f) =>
+      progressOf(turn.curve, f),
+    ),
+    iterations: whole.iterations,
+    direction: whole.direction,
+    speed: turn.speed,
+  }
+}
+
+/**
+ * One property of `el` played by `turns` one after another: one animation
+ * whose easing says, at each moment, which turn has the property (the
+ * last one that has started, or the first before any) and where that
+ * turn is; `inTurn` lays their frames out to match.
+ */
+function inTurns(
+  el: Element,
+  property: string,
+  turns: ElementTurn[],
+  whole: Whole,
+): Animation {
+  const total = whole.length
+  const ordered = turns
+    .map((turn, i) => ({ turn, i, from: firstPassed(turn.gates, total) }))
+    .sort((a, b) => a.from - b.from || a.i - b.i)
+    .map(({ turn }) => turn)
+  const positions = 2 * ordered.length - 1
+  const place = (position: number) => roundedProgress(position / positions)
+  const frames = inTurn(
+    property,
+    ordered.map((turn) => ({
+      frames: framesOf(turn.keyframes, property),
+      composite: turn.options.composite ?? 'replace',
+    })),
+    place,
+  )
+  const positionAt = (t: number, side: 'left' | 'right') => {
+    let j = 0
+    ordered.forEach((turn, k) => {
+      if (passed(turn.gates, t, side)) j = k
+    })
+    const turn = ordered[j]!
+    let progress = progressOf(turn.curve, valueAt(turn.fractions, t, side))
+    // a later turn never reaches back into the held stretch before it,
+    // nor an earlier one into the next turn's frames
+    if (j > 0) progress = Math.max(0, progress)
+    if (j < ordered.length - 1) progress = Math.min(progress, 1.999)
+    // measured between the offsets as written, so their rounding cancels
+    const [from, to] = [place(2 * j), place(2 * j + 1)]
+    return from + (to - from) * progress
+  }
+  const easing = cssOf(sampled(ordered, total, positionAt), total, (p) => p)
+  return el.animate(frames, {
+    duration: total,
+    easing,
+    iterations: whole.iterations,
+    direction: whole.direction,
+    fill: 'both',
+  })
+}
+
+/** The first moment of `[0, total]` at which `time` reaches `value` (`total` if never). */
+function firstReach(time: Clock, value: number, total: number): number {
+  if (time[0]!.value >= value) return 0
+  for (let i = 0; i < time.length - 1; i++) {
+    const [a, b] = [time[i]!, time[i + 1]!]
+    if (b.value < value) continue
+    if (a.at === b.at || b.value === a.value) return b.at
+    return a.at + ((value - a.value) / (b.value - a.value)) * (b.at - a.at)
+  }
+  return total
+}
+
+/**
+ * `positionAt` as a clock over `[0, total]`: a point every 10 ms, and at
+ * every moment a turn's clock bends or one starts, its value coming from
+ * before and its value from there on (a jump where they differ).
+ */
+function sampled(
+  turns: ElementTurn[],
+  total: number,
+  positionAt: (t: number, side: 'left' | 'right') => number,
+): Clock {
+  if (total === 0) return [{ at: 0, value: positionAt(0, 'right') }]
+  const moments = new Set([0, total])
+  for (const turn of turns) {
+    const clocks = [turn.fractions, ...turn.gates.map((g) => g.clock)]
+    for (const p of clocks.flat())
+      if (p.at > 0 && p.at < total) moments.add(p.at)
+    for (const gate of turn.gates) {
+      const from = firstReach(gate.clock, gate.start, total)
+      if (from > 0 && from < total) moments.add(from)
+    }
+  }
+  const sorted = [...moments].sort((a, b) => a - b)
+  const points: { at: number; value: number }[] = []
+  for (let i = 0; i < sorted.length - 1; i++) {
+    const [a, b] = [sorted[i]!, sorted[i + 1]!]
+    if (i > 0) points.push({ at: a, value: positionAt(a, 'left') })
+    const count = Math.max(1, Math.ceil((b - a) / 10))
+    for (let s = 0; s < count; s++) {
+      const t = a + ((b - a) * s) / count
+      points.push({ at: t, value: positionAt(t, 'right') })
+    }
+  }
+  points.push({ at: total, value: positionAt(total, 'left') })
+  return points
 }

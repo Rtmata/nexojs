@@ -187,7 +187,7 @@ function deduplicated(points: ClockPoint[]): ClockPoint[] {
 
 /** One stop of `linear()` every 10 ms where the part moves, as theater samples easings. */
 const MS_PER_STOP = 10
-const DECIMALS = 4
+const DECIMALS = 10
 const PERCENT_DECIMALS = 5
 
 /**
@@ -227,7 +227,15 @@ export function cssOf(
 }
 
 function rounded(value: number): string {
-  return String(Number(value.toFixed(DECIMALS)))
+  return String(roundedProgress(value))
+}
+
+/**
+ * A progress as `cssOf` writes it: what the browser reads back, so a
+ * keyframe offset rounded alike is met exactly.
+ */
+export function roundedProgress(value: number): number {
+  return Number(value.toFixed(DECIMALS))
 }
 
 function percent(share: number): string {
