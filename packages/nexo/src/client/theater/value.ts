@@ -3,6 +3,7 @@ import { InertiaPath } from '../../shared/theater/inertia'
 import {
   curveOf,
   delayOf,
+  directionOf,
   iterationsOf,
   type AnimateOptions,
 } from '../../shared/theater/options'
@@ -448,6 +449,6 @@ function valueTiming(
     delay: place?.delay ?? delayOf(options) / speed,
     endDelay: place?.endDelay ?? 0,
     iterations: iterationsOf(options),
-    direction: options.direction ?? 'normal',
+    direction: directionOf(options),
   }
 }

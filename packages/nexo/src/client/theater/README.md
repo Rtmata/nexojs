@@ -79,12 +79,13 @@ Every piece takes a `signal`: aborting it stops what the piece started. Nothing 
 
 ## Sequences
 
-`animate([segment, segment, …], { signal })` plays segments one after another. A segment is `[targets, keyframes, options]`, `[numbers, fn, options]` or a nested sequence; a string is a label.
+`animate([segment, segment, …], { iterations, direction, signal })` plays segments one after another. A segment is `[targets, keyframes, options]`, `[numbers, fn, options]` or a nested sequence; a string is a label.
 
 - With no position, a segment starts when the one before it ends.
 - `with: 'previous'` starts it together with the one before; `with: '<label>'` at the label.
 - `delay` shifts it from that place (negative: earlier); `at` is an absolute time.
 - The whole sequence pauses, seeks, reverses and settles as one.
+- `iterations` (`Infinity` loops) and `direction` (WAAPI's, `alternate` plays every other time backwards) repeat the whole sequence as one: each time through, every part is back at its start, waits for its place and holds its end, as a group's children do in Web Animations Level 2. A nested sequence takes them in its own options: `[[shake, glow], { iterations: 3 }]`. `duration` is one time through. Each element part runs for the whole sequence, its easing worked out as a `linear()` with a stop every 10 ms where it moves.
 
 ## Speed and reduced motion
 

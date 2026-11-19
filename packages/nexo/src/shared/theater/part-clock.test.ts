@@ -1,0 +1,149 @@
+import { describe, expect, test } from 'bun:test'
+import {
+  compose,
+  cssOf,
+  runClock,
+  scaled,
+  slopeAt,
+  steady,
+  valueAt,
+  type Run,
+} from './part-clock'
+
+const run = (over: Partial<Run>): Run => ({
+  start: 0,
+  length: 100,
+  iterations: 1,
+  direction: 'normal',
+  ...over,
+})
+
+describe('runClock', () => {
+  test('holds the first state before the start and the last after the end', () => {
+    const clock = runClock(run({ start: 100, length: 200 }), 500)
+    expect(valueAt(clock, 0)).toBe(0)
+    expect(valueAt(clock, 100)).toBe(0)
+    expect(valueAt(clock, 200)).toBe(0.5)
+    expect(valueAt(clock, 300)).toBe(1)
+    expect(valueAt(clock, 500)).toBe(1)
+  })
+
+  test('normal iterations jump back to the start between them; the end stays at 1', () => {
+    const clock = runClock(run({ iterations: 2 }), 200)
+    expect(valueAt(clock, 100, 'left')).toBe(1)
+    expect(valueAt(clock, 100)).toBe(0) // the next iteration has begun
+    expect(valueAt(clock, 150)).toBe(0.5)
+    expect(valueAt(clock, 200)).toBe(1)
+  })
+
+  test('alternate goes back down; alternate-reverse starts at the end; reverse runs backwards', () => {
+    const alternate = runClock(
+      run({ iterations: 2, direction: 'alternate' }),
+      200,
+    )
+    expect([50, 100, 150, 200].map((t) => valueAt(alternate, t))).toEqual([
+      0.5, 1, 0.5, 0,
+    ])
+    const backAndForth = runClock(
+      run({ iterations: 2, direction: 'alternate-reverse' }),
+      200,
+    )
+    expect([0, 100, 200].map((t) => valueAt(backAndForth, t))).toEqual([
+      1, 0, 1,
+    ])
+    const reverse = runClock(run({ direction: 'reverse' }), 100)
+    expect([0, 25, 100].map((t) => valueAt(reverse, t))).toEqual([1, 0.75, 0])
+  })
+
+  test('a fraction of an iteration ends partway, as WAAPI', () => {
+    const clock = runClock(run({ iterations: 1.5 }), 300)
+    expect(valueAt(clock, 150)).toBe(0.5)
+    expect(valueAt(clock, 300)).toBe(0.5)
+  })
+
+  test('no length jumps to its end at its start; no iterations stays at its start', () => {
+    const instant = runClock(run({ start: 50, length: 0 }), 100)
+    expect(valueAt(instant, 49)).toBe(0)
+    expect(valueAt(instant, 50)).toBe(1)
+    const none = runClock(run({ iterations: 0 }), 100)
+    expect(valueAt(none, 100)).toBe(0)
+  })
+
+  test('endless iterations throw: there is no end to place', () => {
+    expect(() => runClock(run({ iterations: Infinity }), 100)).toThrow(
+      RangeError,
+    )
+  })
+})
+
+describe('compose', () => {
+  test('a part of a nested sequence that repeats runs twice in the outer time', () => {
+    // nested: 200 ms long, twice, from 100; the part inside fills it
+    const nested = scaled(
+      runClock(run({ start: 100, length: 200, iterations: 2 }), 500),
+      200,
+    )
+    const part = runClock(run({ length: 200 }), 200)
+    const clock = compose(steady(500), compose(nested, part))
+    expect(valueAt(clock, 0)).toBe(0)
+    expect(valueAt(clock, 200)).toBe(0.5)
+    expect(valueAt(clock, 300, 'left')).toBe(1)
+    expect(valueAt(clock, 300)).toBe(0)
+    expect(valueAt(clock, 400)).toBe(0.5)
+    expect(valueAt(clock, 500)).toBe(1)
+  })
+
+  test('a part that starts late in a nested sequence that alternates holds, then comes back', () => {
+    const nested = scaled(
+      runClock(
+        run({ length: 100, iterations: 2, direction: 'alternate' }),
+        200,
+      ),
+      100,
+    )
+    const part = runClock(run({ start: 50, length: 50 }), 100)
+    const clock = compose(nested, part)
+    expect(
+      [0, 25, 75, 100, 125, 175, 200].map((t) => valueAt(clock, t)),
+    ).toEqual([0, 0, 0.5, 1, 0.5, 0, 0])
+  })
+
+  test('the speed of a part read through a nested sequence', () => {
+    const nested = scaled(
+      runClock(
+        run({ length: 100, iterations: 2, direction: 'alternate' }),
+        200,
+      ),
+      100,
+    )
+    const clock = compose(nested, runClock(run({ length: 100 }), 100))
+    expect(slopeAt(clock, 50)).toBe(0.01)
+    expect(slopeAt(clock, 150)).toBe(-0.01)
+  })
+
+  test('a sequence of no length reads the end', () => {
+    expect(compose(steady(0), runClock(run({ length: 0 }), 0))).toEqual([
+      { at: 0, value: 1 },
+    ])
+  })
+})
+
+describe('cssOf', () => {
+  test('holds are two stops, moves a stop every 10 ms, jumps two stops at one input', () => {
+    const clock = runClock(run({ start: 50, length: 20, iterations: 2 }), 100)
+    expect(cssOf(clock, 100, (f) => f)).toBe(
+      'linear(0 0%, 0 50%, 0.5 60%, 1 70%, 0 70%, 0.5 80%, 1 90%, 1 100%)',
+    )
+  })
+
+  test('each value goes through the part own easing', () => {
+    const clock = runClock(run({ length: 10 }), 10)
+    expect(cssOf(clock, 10, (f) => f * f)).toBe('linear(0 0%, 1 100%)')
+  })
+
+  test('a sequence of no length is its end', () => {
+    expect(cssOf([{ at: 0, value: 1 }], 0, (f) => f * 0.5)).toBe(
+      'linear(0.5, 0.5)',
+    )
+  })
+})

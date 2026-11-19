@@ -1,9 +1,22 @@
 import {
   curveOf,
   delayOf,
+  directionOf,
   iterationsOf,
   type AnimateOptions,
 } from '../../shared/theater/options'
+import type { Curve } from '../../shared/theater/curve'
+import {
+  compose,
+  cssOf,
+  runClock,
+  scaled,
+  slopeAt,
+  steady,
+  valueAt,
+  type Clock,
+  type Run,
+} from '../../shared/theater/part-clock'
 import {
   schedule,
   type Position,
@@ -37,8 +50,20 @@ export type SequenceItem = Segment | string
 
 /** Options of a whole sequence. */
 export interface SequenceOptions {
+  /** How many times the whole sequence plays; `Infinity` loops. 1 by default. */
+  iterations?: number
+  /** WAAPI's, for the whole sequence: `alternate` plays every other time backwards. */
+  direction?: PlaybackDirection
   /** Aborting stops every part where it is. */
   signal?: AbortSignal
+}
+
+/** How the whole sequence repeats, which every part's animation plays by. */
+interface Whole {
+  /** One time through, in ms after speed. */
+  length: number
+  iterations: number
+  direction: PlaybackDirection
 }
 
 /**
@@ -49,8 +74,12 @@ export interface SequenceOptions {
 interface Part {
   readonly length: number
   readonly position: Position
-  /** Its animations, starting at `start` ms, every one ending at `total`. */
-  create(start: number, total: number): Playback[]
+  /**
+   * Its animations, starting at `start` ms of what holds it, which is
+   * `span` long and read through `clock` (from the moments of one time
+   * through the whole sequence).
+   */
+  create(clock: Clock, start: number, span: number, whole: Whole): Playback[]
 }
 
 /**
@@ -82,11 +111,22 @@ function iterationsIn(options: AnimateOptions): number {
   )
 }
 
+/**
+ * A part's progress (its easing applied) at `fraction` of one of its
+ * iterations. With no length it is only before (0) or after (1).
+ */
+function progressOf(curve: Curve, fraction: number): number {
+  if (curve.duration === 0) return fraction >= 1 ? 1 : 0
+  return curve.at(fraction * curve.duration)
+}
+
 /** An element, or a list staggered inside the segment. */
 class ElementsPart implements Part {
   readonly length: number
   private readonly offsets: number[]
-  private readonly run: number
+  private readonly curve: Curve
+  private readonly iterations: number
+  private readonly direction: PlaybackDirection
 
   constructor(
     private readonly list: Element[],
@@ -97,21 +137,35 @@ class ElementsPart implements Part {
   ) {
     const count = list.length
     this.offsets = list.map((_, i) => delayOf(options, i, count) / speed)
-    this.run = curveOf(options, speed).duration * iterationsIn(options)
+    this.curve = curveOf(options, speed)
+    this.iterations = iterationsIn(options)
+    this.direction = directionOf(options)
+    const run = this.curve.duration * this.iterations
     // The last one to end; an empty list takes no time.
-    this.length = Math.max(0, ...this.offsets.map((at) => at + this.run))
+    this.length = Math.max(0, ...this.offsets.map((at) => at + run))
   }
 
-  create(start: number, total: number): Playback[] {
+  create(clock: Clock, start: number, span: number, whole: Whole): Playback[] {
     return this.list.map((el, i) => {
-      const delay = start + this.offsets[i]!
+      const run = this.runOf(start + this.offsets[i]!)
+      const fractions = compose(clock, runClock(run, span))
+      const easing = cssOf(fractions, whole.length, (f) =>
+        progressOf(this.curve, f),
+      )
       const place = {
-        delay,
-        endDelay: total - delay - this.run,
+        duration: whole.length,
+        easing,
+        iterations: whole.iterations,
+        direction: whole.direction,
         speed: this.speed,
       }
       return animateElement(el, this.keyframes, this.options, place)
     })
+  }
+
+  private runOf(start: number): Run {
+    const { iterations, direction } = this
+    return { start, length: this.curve.duration, iterations, direction }
   }
 }
 
@@ -119,47 +173,119 @@ class ElementsPart implements Part {
 class ValuePart implements Part {
   readonly length: number
   private readonly track: Track
+  private readonly iterations: number
+  private readonly direction: PlaybackDirection
 
   constructor(
-    keyframes: number[],
+    private readonly keyframes: number[],
     private readonly target: ValueTarget<number>,
     private readonly options: AnimateOptions,
     private readonly speed: number,
     readonly position: Position,
   ) {
     this.track = valueTrack(keyframes, options, speed)
-    this.length = this.track.duration * iterationsIn(options)
+    this.iterations = iterationsIn(options)
+    this.direction = directionOf(options)
+    this.length = this.track.duration * this.iterations
   }
 
-  create(start: number, total: number): Playback[] {
-    const place = { delay: start, endDelay: total - start - this.length }
+  create(clock: Clock, start: number, span: number, whole: Whole): Playback[] {
+    const run = {
+      start,
+      length: this.track.duration,
+      iterations: this.iterations,
+      direction: this.direction,
+    }
+    const fractions = compose(clock, runClock(run, span))
+    const track = new PlacedTrack(
+      fractions,
+      this.track,
+      this.keyframes[0]!,
+      whole.length,
+    )
+    // The whole sequence's timing: the part's own is in its clock.
+    const timing = {
+      ...this.options,
+      iterations: whole.iterations,
+      direction: whole.direction,
+    }
+    const place = { delay: 0, endDelay: 0 }
     const write = writerOf(this.target)
-    return [startValue(this.track, write, this.options, this.speed, place)]
+    return [startValue(track, write, timing, this.speed, place)]
   }
 }
 
-/** A whole sequence: its segments placed by `schedule`. */
+/**
+ * A value's track read through its clock: one time through the whole
+ * sequence, the value waiting at its first state before its place and
+ * holding its last after.
+ */
+class PlacedTrack implements Track {
+  constructor(
+    private readonly fractions: Clock,
+    private readonly own: Track,
+    private readonly first: number,
+    readonly duration: number,
+  ) {}
+
+  valueAt(ms: number): number {
+    const fraction = valueAt(this.fractions, ms)
+    if (this.own.duration > 0)
+      return this.own.valueAt(fraction * this.own.duration)
+    return fraction >= 1 ? this.own.valueAt(0) : this.first
+  }
+
+  velocityAt(ms: number): number {
+    const slope = slopeAt(this.fractions, ms)
+    if (slope === 0 || this.own.duration === 0) return 0
+    const fraction = valueAt(this.fractions, ms)
+    const own = this.own.duration
+    return this.own.velocityAt(fraction * own) * slope * own
+  }
+}
+
+/** A whole sequence: its segments placed by `schedule`, repeated as its options say. */
 class SequencePart implements Part {
   readonly length: number
+  /** One time through. */
+  readonly once: number
   private readonly parts: Part[]
   private readonly starts: number[]
+  private readonly iterations: number
+  private readonly direction: PlaybackDirection
 
   constructor(
     items: SequenceItem[],
     speed: number,
     signal: AbortSignal | undefined,
     readonly position: Position = {},
+    options: AnimateOptions = {},
   ) {
     const planned = items.map((item) => slotOf(item, speed, signal))
     const { starts, end } = schedule(planned)
     this.parts = planned.filter((slot): slot is Part => 'create' in slot)
     this.starts = starts
-    this.length = end
+    this.once = end
+    this.iterations = iterationsIn(options)
+    this.direction = directionOf(options)
+    this.length = end * this.iterations
   }
 
-  create(start: number, total: number): Playback[] {
+  create(clock: Clock, start: number, span: number, whole: Whole): Playback[] {
+    const run = {
+      start,
+      length: this.once,
+      iterations: this.iterations,
+      direction: this.direction,
+    }
+    const inner = compose(clock, scaled(runClock(run, span), this.once))
+    return this.members(inner, whole)
+  }
+
+  /** Its parts' animations, read through `clock` (the moments of its own time). */
+  members(clock: Clock, whole: Whole): Playback[] {
     return this.parts.flatMap((part, i) =>
-      part.create(start + this.starts[i]!, total),
+      part.create(clock, this.starts[i]!, this.once, whole),
     )
   }
 }
@@ -173,7 +299,8 @@ function slotOf(
   if (typeof item === 'string') return { label: item }
   if (isSequence(item[0])) {
     const options = (item[1] ?? {}) as SegmentOptions
-    return new SequencePart(item[0], speed, signal, positionOf(options, speed))
+    const position = positionOf(options, speed)
+    return new SequencePart(item[0], speed, signal, position, options)
   }
   return partOf(item, speed, signal)
 }
@@ -198,9 +325,10 @@ export function isSequence(value: unknown): value is SequenceItem[] {
 
 /**
  * A sequence playing as one `Animation`: `pause`, `reverse`,
- * `currentTime` and `playbackRate` act on all of it. Every part ends at
- * the sequence's end; then — or when the signal aborts — what is seen is
- * written inline and the element parts are retired.
+ * `currentTime` and `playbackRate` act on all of it, and `duration` is one
+ * time through. Every part runs for the whole sequence and ends with it;
+ * then — or when the signal aborts — what is seen is written inline and
+ * the element parts are retired.
  */
 export class Sequence extends AnimationGroup {
   constructor(
@@ -238,7 +366,9 @@ function settleReporting(animation: Animation): void {
  * Plays segments as one: with no position a segment goes after
  * the previous one; `with: 'previous'` or `with: <label>` starts it there;
  * a number `delay` shifts it; `at` is absolute. A string is a label. The
- * whole sequence reads its speed from `<html>`.
+ * whole sequence reads its speed from `<html>`. `iterations` and
+ * `direction` repeat all of it together, every part back at its start each
+ * time through (a nested sequence takes them in its own options too).
  *
  *   animate([
  *     [title, { opacity: [0, 1] }],
@@ -252,9 +382,11 @@ export function animateSequence(
 ): Sequence {
   const speed = speedOf(document.documentElement)
   const whole = new SequencePart(items, speed, options.signal)
-  return new Sequence(
-    whole.create(0, whole.length),
-    whole.length,
-    options.signal,
-  )
+  const repeat = {
+    length: whole.once,
+    iterations: iterationsOf(options),
+    direction: directionOf(options),
+  }
+  const members = whole.members(steady(whole.once), repeat)
+  return new Sequence(members, whole.once, options.signal)
 }

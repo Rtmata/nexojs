@@ -124,13 +124,17 @@ function commitIfRendered(animation: Animation): void {
 }
 
 /**
- * Where a sequence puts an element's animation: when it starts and
- * how long it holds after it ends, both in ms after speed, so every part
- * of the sequence ends together. The sequence, not the part, settles it.
+ * Where a sequence puts an element's animation: it runs for the whole
+ * sequence, as often and in the direction the sequence does, and its
+ * `easing` (a `linear()` from the part's clock) says where its keyframes
+ * are at each moment — waiting in its first state before its place and
+ * holding its last after. The sequence, not the part, settles it.
  */
 export interface Place {
-  delay: number
-  endDelay: number
+  duration: number
+  easing: string
+  iterations: number
+  direction: PlaybackDirection
   /** The sequence's speed: all its parts keep one time. */
   speed: number
 }
@@ -189,12 +193,21 @@ function timingFor(
   return placed(timingOf(options, place?.speed ?? speedOf(el)), place)
 }
 
-/** In a sequence, a part waits in its first state and holds its last. */
+/** In a sequence, a part runs with the whole sequence, on its own clock. */
 function placed(
   timing: KeyframeAnimationOptions,
   place?: Place,
 ): KeyframeAnimationOptions {
   if (!place) return timing
-  const { delay, endDelay } = place
-  return { ...timing, delay, endDelay, fill: 'both' }
+  const { duration, easing, iterations, direction } = place
+  return {
+    ...timing,
+    duration,
+    easing,
+    iterations,
+    direction,
+    delay: 0,
+    endDelay: 0,
+    fill: 'both',
+  }
 }

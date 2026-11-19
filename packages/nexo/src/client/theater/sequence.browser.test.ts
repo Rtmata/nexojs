@@ -34,6 +34,21 @@ function enterRoom(page: Page): Promise<number> {
   })
 }
 
+/** Two paragraphs, and `fade(id)`: a 100 ms linear fade-in segment. */
+const PAIR =
+  '<p id="a">a</p><p id="b">b</p><script>window.fade = (id) => [document.getElementById(id), { opacity: [0, 1] }, { duration: 100, easing: "linear" }]</script>'
+
+/** Both opacities, to a hundredth. */
+const both = (page: Page) =>
+  page.evaluate(() =>
+    ['a', 'b'].map(
+      (id) =>
+        Math.round(
+          Number(getComputedStyle(document.getElementById(id)!).opacity) * 100,
+        ) / 100,
+    ),
+  )
+
 const opacity = (page: Page) =>
   page.evaluate(() =>
     Number(getComputedStyle(document.getElementById('title')!).opacity),
@@ -257,6 +272,111 @@ describe.skipIf(!chrome)('sequences in Chrome', () => {
     expect(now.first).not.toBe('running') // done: what it showed stays inline
     expect(now.state).toBe('paused') // the test clock holds the members it moves; not the first one's idle
     expect(now.time).toBeGreaterThanOrEqual(250)
+  })
+
+  test('iterations repeat the whole sequence: every part goes back to its start', async () => {
+    const { page, clock } = await clockedPage(browser, code, PAIR)
+    await page.evaluate(() => {
+      const w = window as any
+      w.seen = []
+      w.theater.animate(
+        [
+          w.fade('a'),
+          w.fade('b'),
+          [
+            [0, 100],
+            (v: number) => w.seen.push(v),
+            { duration: 100, easing: 'linear', with: 'previous' },
+          ],
+        ],
+        { iterations: 3 },
+      )
+    })
+    await clock.advance(50)
+    expect(await both(page)).toEqual([0.5, 0])
+    await clock.advance(200) // 250: the second time through
+    expect(await both(page)).toEqual([0.5, 0])
+    await clock.advance(100) // 350
+    expect(await both(page)).toEqual([1, 0.5])
+    // the value is written on frame-loop ticks: the last one is at most a frame behind
+    const seen = await page.evaluate(() => (window as any).seen.at(-1))
+    expect(Math.abs(seen - 50)).toBeLessThan(17)
+    await clock.advance(100) // 450: the third
+    expect(await both(page)).toEqual([0.5, 0])
+    await clock.advance(200) // 650: ended, kept inline
+    expect(await both(page)).toEqual([1, 1])
+    expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
+  })
+
+  test("direction 'alternate' plays every other time through backwards", async () => {
+    const { page, clock } = await clockedPage(browser, code, PAIR)
+    await page.evaluate(() => {
+      const w = window as any
+      w.theater.animate([w.fade('a'), w.fade('b')], {
+        iterations: 2,
+        direction: 'alternate',
+      })
+    })
+    await clock.advance(250) // 50 into the way back: at 150
+    expect(await both(page)).toEqual([1, 0.5])
+    await clock.advance(100) // 350: at 50
+    expect(await both(page)).toEqual([0.5, 0])
+    await clock.advance(100) // 450: ended where it began
+    expect(await both(page)).toEqual([0, 0])
+  })
+
+  test('iterations: Infinity repeats until the signal stops it where it is', async () => {
+    const { page, clock } = await clockedPage(browser, code, PAIR)
+    await page.evaluate(() => {
+      const w = window as any
+      w.stop = new AbortController()
+      w.theater.animate([w.fade('a'), w.fade('b')], {
+        iterations: Infinity,
+        signal: w.stop.signal,
+      })
+    })
+    await clock.advance(10_050)
+    expect(await both(page)).toEqual([0.5, 0])
+    await clock.advance(100) // 10 150
+    await page.evaluate(() => (window as any).stop.abort())
+    await clock.advance(100)
+    expect(await both(page)).toEqual([1, 0.5])
+    expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
+  })
+
+  test('a nested sequence repeats inside the one that holds it', async () => {
+    const { page, clock } = await clockedPage(browser, code, PAIR)
+    const duration = await page.evaluate(() => {
+      const w = window as any
+      return w.theater.animate([
+        w.fade('a'),
+        [[w.fade('b')], { iterations: 2 }],
+      ]).duration
+    })
+    expect(duration).toBe(300)
+    await clock.advance(150)
+    expect(await both(page)).toEqual([1, 0.5])
+    await clock.advance(100) // 250: b's second time
+    expect(await both(page)).toEqual([1, 0.5])
+  })
+
+  test('a sequence checks its iterations and direction as WAAPI does', async () => {
+    const { page } = await clockedPage(browser, code, PAIR)
+    const errors = await page.evaluate(() => {
+      const w = window as any
+      return [
+        { iterations: -1 },
+        { iterations: NaN },
+        { direction: 'sideways' },
+      ].map((options) => {
+        try {
+          w.theater.animate([w.fade('a')], options)
+        } catch (error) {
+          return (error as Error).name
+        }
+      })
+    })
+    expect(errors).toEqual(['TypeError', 'TypeError', 'TypeError'])
   })
 
   test('a value segment is checked as animate checks a value', async () => {

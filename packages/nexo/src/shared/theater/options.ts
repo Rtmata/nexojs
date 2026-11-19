@@ -62,6 +62,22 @@ export function durationOf(options: AnimateOptions): number {
   return nonNegative(options.duration ?? DEFAULT_DURATION, 'duration')
 }
 
+const DIRECTIONS: readonly PlaybackDirection[] = [
+  'normal',
+  'reverse',
+  'alternate',
+  'alternate-reverse',
+]
+
+/** The direction, checked as WAAPI checks it: an unknown one throws a TypeError. */
+export function directionOf(options: AnimateOptions): PlaybackDirection {
+  const direction = options.direction ?? 'normal'
+  if (DIRECTIONS.includes(direction)) return direction
+  throw new TypeError(
+    `theater: direction is one of ${DIRECTIONS.join(', ')}, got ${direction}`,
+  )
+}
+
 /** How many times, checked as WAAPI checks it (`Infinity` loops). */
 export function iterationsOf(options: AnimateOptions): number {
   return nonNegative(options.iterations ?? 1, 'iterations')
