@@ -82,8 +82,11 @@ uniform vec2 uStart;
 uniform vec2 uEnd;
 uniform vec2 uDelta;
 uniform vec4 uInputSize;
+uniform vec4 uGlobalFrame;
+uniform vec4 uInputPixel;
 float random(vec3 scale, float seed) {
-  return fract(sin(dot(gl_FragCoord.xyz + seed, scale)) * 43758.5453 + seed);
+  vec2 at = uGlobalFrame.xy + floor(vTextureCoord * uInputPixel.xy) + 0.5; // the whole target's pixel: the jitter stays still while the node moves
+  return fract(sin(dot(vec3(at, gl_FragCoord.z) + seed, scale)) * 43758.5453 + seed);
 }
 void main(void) {
   vec4 color = vec4(0.0);

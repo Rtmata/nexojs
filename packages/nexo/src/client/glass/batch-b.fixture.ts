@@ -116,6 +116,26 @@ const colourful = (gpu: any) =>
     draw(view, drawn(solid(gpu, rgb), [FILTERS[name]!(options)]))
     return pixel(gpu.gl, 15, 15)
   },
+  /**
+   * A dark 20 × 20 sprite through crossHatch at `x`, `y` (inside a
+   * filtered group with `nested`): the red of the screen's pixels from
+   * 8, 8 to 20, 20, which every place tried covers.
+   */
+  hatchedAt(x: number, y: number, nested = false) {
+    const { gpu, view } = start()
+    const node = sprite(solid(gpu, [20, 20, 20]), {
+      ...{ x, y, width: 20, height: 20, filters: [crossHatch()] },
+    })
+    if (nested) {
+      const outer = group({ filters: [luma()], x: 1, y: 1 })
+      Object.assign(node, { x: x - 1, y: y - 1 })
+      add(outer, node, life)
+      draw(view, outer)
+    } else draw(view, node)
+    return Array.from({ length: 13 }, (_, j) =>
+      Array.from({ length: 13 }, (_, i) => pixel(gpu.gl, 8 + i, 8 + j)[0]),
+    )
+  },
   /** One colour through the filter: every pixel of the sprite. */
   every(name: string, options: object, rgb: number[]) {
     const { gpu, view } = start()

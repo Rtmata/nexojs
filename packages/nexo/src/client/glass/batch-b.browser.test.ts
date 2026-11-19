@@ -57,6 +57,17 @@ for (const [name, launch, skip] of glEngines) {
       expect([reds.includes(0), reds.includes(255)]).toEqual([true, true])
     })
 
+    test("crossHatch's lines stay where they are on the screen while the node moves, nested in a filtered group too", async () => {
+      const first = await play(page, 'hatchedAt', 2, 2)
+      expect(first.flat()).toContain(0)
+      for (const [x, y, nested] of [
+        [3, 1, false],
+        [5, 7, false],
+        [4, 3, true],
+      ])
+        expect(await play(page, 'hatchedAt', x, y, nested)).toEqual(first)
+    })
+
     test('dot in grey makes red, green and blue equal; in colour it keeps red the strongest', async () => {
       const [r, g, b] = await play(page, 'centre', 'dot', {}, [200, 60, 30])
       expect([r, g]).toEqual([b, b])

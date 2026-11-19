@@ -37,13 +37,16 @@ const NOISE = `in vec2 vTextureCoord;
 uniform float uNoise;
 uniform float uSeed;
 uniform sampler2D uTexture;
+uniform vec4 uGlobalFrame;
+uniform vec4 uInputPixel;
 out vec4 finalColor;
 float rand(vec2 co) {
   return fract(sin(dot(co.xy, vec2(12.9898, 78.233))) * 43758.5453);
 }
 void main() {
   vec4 color = texture(uTexture, vTextureCoord);
-  float diff = (rand(gl_FragCoord.xy * uSeed) - 0.5) * uNoise;
+  vec2 at = uGlobalFrame.xy + floor(vTextureCoord * uInputPixel.xy) + 0.5; // the whole target's pixel: the grain stays still while the node moves
+  float diff = (rand(at * uSeed) - 0.5) * uNoise;
   if (color.a > 0.0) color.rgb /= color.a;
   color.rgb += diff;
   color.rgb *= color.a;
