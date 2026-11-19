@@ -16,15 +16,17 @@ const timeOfA = (page: Page) =>
   )
 
 /**
- * `ms` of real time in which the page renders frames, as it does while
- * the measured flash checker takes screenshots: only then does the
- * document's real timeline move a playing animation. (Chrome sometimes
- * refuses a page's first capture; a frame is all this needs.)
+ * Frames rendered until the document's real timeline has moved `ms`, as
+ * the page renders while the measured flash checker takes screenshots:
+ * only then does that timeline move a playing animation. Each screenshot
+ * renders a frame. (Chrome sometimes refuses a page's first capture; a
+ * frame is all this needs.)
  */
 async function framesFor(page: Page, ms: number): Promise<void> {
-  await page.screenshot().catch(() => undefined)
-  await new Promise((resolve) => setTimeout(resolve, ms))
-  await page.screenshot().catch(() => undefined)
+  const now = () => page.evaluate(() => Number(document.timeline.currentTime))
+  const start = await now()
+  do await page.screenshot().catch(() => undefined)
+  while ((await now()) - start < ms)
 }
 
 describe.skipIf(!chrome)('testClock in Chrome', () => {
@@ -96,13 +98,19 @@ describe.skipIf(!chrome)('testClock in Chrome', () => {
         signal: new AbortController().signal,
       })
     })
-    const opacityAt = async (y: number) => {
-      await page.evaluate((y) => window.scrollTo(0, y), y)
-      await framesFor(page, 50)
-      await clock.advance(16)
-      return page.evaluate(() =>
+    const opacity = () =>
+      page.evaluate(() =>
         Number(getComputedStyle(document.getElementById('a')!).opacity),
       )
+    // The scroll moves the animation on a frame of its own: render frames
+    // until it has, then advance the clock, which leaves it to the scroll.
+    const opacityAt = async (y: number) => {
+      const before = await opacity()
+      await page.evaluate((y) => window.scrollTo(0, y), y)
+      do await page.screenshot().catch(() => undefined)
+      while ((await opacity()) === before)
+      await clock.advance(16)
+      return opacity()
     }
     // the view's cover runs from 1500 − 720 = 780 to 1700: 920 px
     expect(await opacityAt(780 + 460)).toBeCloseTo(0.5, 1)
@@ -153,7 +161,7 @@ describe.skipIf(!chrome)('testClock in Chrome', () => {
       const b = document.getElementById('b')!.animate({ opacity: [0, 1] }, 1000)
       b.currentTime = 100
     })
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await framesFor(page, 50)
     await clock.advance(16)
     const [a, b] = await page.evaluate(() =>
       ['a', 'b'].map((id) => {
