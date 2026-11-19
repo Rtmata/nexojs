@@ -5,7 +5,14 @@
  * with a canvas shown at another size than its own; touches where the
  * engine gives them; the cursor; preventDefault reaching the page.
  */
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from 'bun:test'
 import type { Browser, Page } from 'playwright'
 import { glEngines, LAUNCH } from '../cable/gl.fixture'
 
@@ -34,12 +41,18 @@ for (const [name, launch, skip] of glEngines) {
   describe.skipIf(skip)(`scene events with real input in ${name}`, () => {
     let page: Page
 
-    beforeAll(async () => {
+    // A page of its own for each test: one that runs out of time keeps
+    // going in the background, and on a shared page its clicks and
+    // `start`s would land in the tests after it.
+    beforeEach(async () => {
       page = await browser.newPage()
       await page.setContent(
         '<!doctype html><title>events</title><body style="margin:0;height:3000px">',
       )
       await page.addScriptTag({ content: code })
+    })
+    afterEach(async () => {
+      await page.close()
     })
     afterAll(async () => {
       await browser?.close()

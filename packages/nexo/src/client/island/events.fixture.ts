@@ -140,9 +140,20 @@ function note(event: SceneEvent, name: string): string {
     events(canvas, stage, { signal, view: mapPosition(view), hitTest })
     drawn = { gpu, view, stage }
   },
-  /** The colour drawn under a CSS point of the canvas: `red`, `blue` or `none`. */
-  colorAt(x: number, y: number): string {
+  /**
+   * The colour drawn under a CSS point of the canvas: `red`, `blue` or
+   * `none`. A new browser's first context is sometimes lost and given
+   * back a moment later (Chromium does it on NVIDIA and in software):
+   * nothing can be drawn until then, so it waits for it.
+   */
+  async colorAt(x: number, y: number): Promise<string> {
     const { gpu, view, stage } = drawn!
+    if (gpu.gl.isContextLost())
+      await new Promise((restored) =>
+        gpu.surface.addEventListener('webglcontextrestored', restored, {
+          once: true,
+        }),
+      )
     clear(gpu, [0, 0, 0, 1])
     draw(view, stage)
     const canvas = gpu.surface as HTMLCanvasElement
