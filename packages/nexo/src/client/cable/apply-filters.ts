@@ -7,8 +7,9 @@ import { borrow, giveBack, type Pool } from './pool'
 import type { Texture } from './texture'
 
 export interface ApplyFiltersOptions {
+  /** Made with `topRowFirst`, as the pool lends them: the passes read it top row first. */
   readonly input: Framebuffer
-  /** Where the last pass draws: a framebuffer at least `area`'s size. */
+  /** Where the last pass draws: a framebuffer at least `area`'s size, the area at its top-left, upright in either row order. */
   readonly target: Framebuffer
   /** Where the passes in between borrow their framebuffers. */
   readonly pool: Pool
@@ -33,13 +34,9 @@ export function applyFilters(
   plans: readonly FilterPlan<Texture>[],
   options: ApplyFiltersOptions,
 ): void {
-  if (options.target.topRowFirst)
+  if (!options.input.topRowFirst)
     throw new Error(
-      'cable: applyFilters: filters draw bottom row first; give them a framebuffer made without topRowFirst, and draw its texture into yours',
-    )
-  if (options.input.topRowFirst)
-    throw new Error(
-      'cable: applyFilters: filters read their input bottom row first; this one stores its top row first: draw its texture with a sprite into a framebuffer made without topRowFirst first',
+      "cable: applyFilters: filters read their input top row first, as Pixi's do; make the input framebuffer with topRowFirst (borrowed ones are)",
     )
   const filters = plans.map(stepsOf).filter((steps) => steps.length > 0)
   const all = filters.length > 0 ? filters : [[COPY]]

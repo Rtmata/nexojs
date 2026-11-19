@@ -54,9 +54,7 @@ function make(night: SimpleLightmapFilter): FilterPlan {
 /**
  * pixi-filters' simple lightmap fragment. Pixi fills `uDimensions` with
  * the input's frame size on every draw; here that is the area being
- * filtered, `uOutputFrame.zw`. The filter's texture rows run bottom up
- * and the lightmap's top down, as an image's: `flipY` reads the map the
- * right way up.
+ * filtered, `uOutputFrame.zw`. The map is read the right way up.
  */
 const LIGHTMAP = `in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -66,12 +64,9 @@ uniform vec3 uColor;
 uniform float uAlpha;
 uniform vec4 uInputSize;
 uniform vec4 uOutputFrame;
-vec2 flipY(vec2 coord) {
-  return vec2(coord.x, uOutputFrame.w * uInputSize.w - coord.y);
-}
 void main() {
   vec4 diffuseColor = texture(uTexture, vTextureCoord);
-  vec2 lightCoord = (flipY(vTextureCoord) * uInputSize.xy) / uOutputFrame.zw;
+  vec2 lightCoord = (vTextureCoord * uInputSize.xy) / uOutputFrame.zw;
   vec4 light = texture(uMapTexture, lightCoord);
   vec3 ambient = uColor.rgb * uAlpha;
   vec3 intensity = ambient + light.rgb;

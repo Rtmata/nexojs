@@ -42,8 +42,7 @@ function make(print: DotFilter): FilterPlan {
 
 /**
  * pixi-filters' dot fragment. The grid is laid from the area's top left
- * corner, in its pixels: the filter's texture rows run bottom up (Pixi's
- * run top down), so y is counted down from the top, `uOutputFrame.w`.
+ * corner, in its pixels.
  */
 const DOT = `in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -52,11 +51,9 @@ uniform float uAngle;
 uniform float uScale;
 uniform bool uGrayScale;
 uniform vec4 uInputSize;
-uniform vec4 uOutputFrame;
 float pattern() {
   float s = sin(uAngle), c = cos(uAngle);
   vec2 tex = vTextureCoord * uInputSize.xy;
-  tex.y = uOutputFrame.w - tex.y;
   vec2 point = vec2(c * tex.x - s * tex.y, s * tex.x + c * tex.y) * uScale;
   return (sin(point.x) * sin(point.y)) * 4.0;
 }

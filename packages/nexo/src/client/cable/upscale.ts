@@ -1,6 +1,6 @@
 import type { Rect } from '../line/nodes'
 import type { Cable } from './cable'
-import { targetSize, type Framebuffer } from './framebuffer'
+import { rowsBottomUp, targetSize, type Framebuffer } from './framebuffer'
 import { drawPass, type Size } from './pass'
 import { SHARP_UV } from './sharp'
 import type { Texture } from './texture'
@@ -15,8 +15,9 @@ export type FilterMode = 'retroAA' | 'point'
 export interface UpscaleOptions {
   readonly input: Texture
   /**
-   * The part of `input` drawn, from its bottom-left corner: where a pass
-   * reads, and where island puts what it draws into a lent framebuffer.
+   * The part of `input` drawn, from its first row's corner: the top-left
+   * of a lent framebuffer (its top row first, where island draws), the
+   * bottom-left of one whose rows run bottom up.
    */
   readonly area: Size
   /** A framebuffer to draw into; the surface when left out. */
@@ -35,15 +36,16 @@ export interface UpscaleOptions {
  *   upscale(gpu, { input: low.texture, area: { width: 320, height: 180 }, rect: { x: 0, y: 0, width: 1280, height: 720 }, filterMode: 'retroAA' })
  */
 export function upscale(gpu: Cable, options: UpscaleOptions): void {
-  if (options.input.topRowFirst)
-    throw new Error(
-      'cable: upscale reads its input bottom row first, as a framebuffer draws it; this texture stores its top row first: draw it with a sprite instead',
-    )
   const { x, y, width, height } = options.rect
   const fromBottom = targetSize(gpu, options.target).height - y - height
-  const rect = options.target?.topRowFirst
-    ? [x, y + height, width, -height] // its rows run top down: the picture's bottom row goes on the rect's last one
-    : [x, fromBottom, width, height] // its rows run bottom up, as the picture's do
+  // the rect from where the picture's first row goes, and which way its rows run there
+  const inputTopFirst = !rowsBottomUp(gpu, options.input)
+  const targetTopFirst = options.target?.topRowFirst ?? false
+  const top = targetTopFirst ? y : fromBottom + height // the rect's top row, among the target's rows
+  const bottom = targetTopFirst ? y + height : fromBottom
+  const rect = inputTopFirst
+    ? [x, top, width, bottom - top] // the picture's top row onto the rect's
+    : [x, bottom, width, top - bottom] // its bottom row onto the rect's
   drawPass(gpu, {
     vertex: VERTEX,
     fragment: FRAGMENTS[options.filterMode],

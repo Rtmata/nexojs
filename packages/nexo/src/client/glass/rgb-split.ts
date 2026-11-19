@@ -55,8 +55,7 @@ function make(glitch: RgbSplitFilter): FilterPlan {
 
 /**
  * pixi-filters' RGB split fragment. The offsets are y down, as the
- * scene runs, and the filter's texture rows run bottom up (Pixi's run
- * top down): hence the -1.
+ * scene runs.
  */
 const RGB_SPLIT = `in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -66,10 +65,9 @@ uniform vec2 uRed;
 uniform vec2 uGreen;
 uniform vec2 uBlue;
 void main(void) {
-  vec2 down = vec2(1.0, -1.0) / uInputSize.xy;
-  float r = texture(uTexture, vTextureCoord + uRed * down).r;
-  float g = texture(uTexture, vTextureCoord + uGreen * down).g;
-  float b = texture(uTexture, vTextureCoord + uBlue * down).b;
+  float r = texture(uTexture, vTextureCoord + uRed / uInputSize.xy).r;
+  float g = texture(uTexture, vTextureCoord + uGreen / uInputSize.xy).g;
+  float b = texture(uTexture, vTextureCoord + uBlue / uInputSize.xy).b;
   float a = texture(uTexture, vTextureCoord).a;
   finalColor = vec4(r, g, b, a);
 }`

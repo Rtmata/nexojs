@@ -188,6 +188,8 @@ const colourful = (gpu: any) =>
       Array.from({ length: 8 }, (_, i) => pixel(gpu.gl, 11 + i, y)[0])
     draw(view, drawn(stripes, []))
     const plain = [row(5), row(23)]
+    // the filtered stripes alone: near the area's bottom the blur reads the empty texture past it, as Pixi's, and lets through what is under it
+    clear(gpu, [0, 0, 0, 1])
     draw(view, drawn(stripes, [model]))
     return [plain, [row(5), row(23)]]
   },

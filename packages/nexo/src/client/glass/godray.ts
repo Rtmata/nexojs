@@ -83,8 +83,7 @@ function make(light: GodrayFilter): FilterPlan {
  * fills `uDimensions` with the input's frame size and `uAspect` with its
  * height over its width on every draw; here that is the area being
  * filtered, which every pass already gets as `uOutputFrame.zw`. Its
- * `coord` runs y down from the top; the filter's texture rows run bottom
- * up (Pixi's run top down): hence the `1.0 -` on `coord.y`.
+ * `coord` runs y down from the top.
  */
 const GODRAY = `in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -195,7 +194,6 @@ void main(void) {
   float uAspect = uDimensions.y / uDimensions.x;
   bool parallel = uParallel > 0.5;
   vec2 coord = vTextureCoord * uInputSize.xy / uDimensions;
-  coord.y = 1.0 - coord.y;
   float d;
   if (parallel) {
     float _cos = uLight.x;

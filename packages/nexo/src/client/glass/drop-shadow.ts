@@ -91,8 +91,7 @@ function make(shadow: DropShadowFilter): FilterPlan {
 
 /**
  * pixi-filters' drop shadow fragment: the node's alpha read `uOffset`
- * back, in `uColor` (its `sample` is `color` here: GLSL ES 3.00 reserves the word). The offset is y down, as the scene; the filter's
- * texture rows run bottom up (Pixi's run top down): hence the -1.
+ * back, in `uColor` (its `sample` is `color` here: GLSL ES 3.00 reserves the word). The offset is y down, as the scene.
  */
 const DROP_SHADOW = `in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -102,7 +101,7 @@ uniform vec3 uColor;
 uniform vec2 uOffset;
 uniform vec4 uInputSize;
 void main(void) {
-  vec4 color = texture(uTexture, vTextureCoord - uOffset * vec2(1.0, -1.0) * uInputSize.zw);
+  vec4 color = texture(uTexture, vTextureCoord - uOffset * uInputSize.zw);
   color.rgb = uColor.rgb * color.a;
   color *= uAlpha;
   finalColor = color;

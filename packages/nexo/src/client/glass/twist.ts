@@ -52,10 +52,8 @@ function make(swirl: TwistFilter): FilterPlan {
 }
 
 /**
- * pixi-filters' twist fragment. The filter's texture rows run bottom up
- * (Pixi's run top down), so the shader turns in Pixi's coordinates,
- * `flipY`, and turns its read back: `offset` is measured from the top
- * and the swirl turns the way Pixi's does.
+ * pixi-filters' twist fragment: `offset` is measured from the top and
+ * the swirl turns the way Pixi's does.
  */
 const TWIST = `in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -63,10 +61,6 @@ uniform sampler2D uTexture;
 uniform vec2 uTwist;
 uniform vec2 uOffset;
 uniform vec4 uInputSize;
-uniform vec4 uOutputFrame;
-vec2 flipY(vec2 coord) {
-  return vec2(coord.x, uOutputFrame.w * uInputSize.w - coord.y);
-}
 vec2 mapCoord(vec2 coord) {
   coord *= uInputSize.xy;
   coord += uInputSize.zw;
@@ -93,8 +87,8 @@ vec2 twist(vec2 coord) {
   return coord;
 }
 void main(void) {
-  vec2 coord = mapCoord(flipY(vTextureCoord));
+  vec2 coord = mapCoord(vTextureCoord);
   coord = twist(coord);
   coord = unmapCoord(coord);
-  finalColor = texture(uTexture, flipY(coord));
+  finalColor = texture(uTexture, coord);
 }`

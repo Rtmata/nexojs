@@ -85,9 +85,7 @@ function make(film: OldFilmFilter): FilterPlan {
 /**
  * pixi-filters' old film fragment. Pixi fills `uDimensions` with the
  * input's frame size on every draw; here that is the area being
- * filtered, `uOutputFrame.zw`. The filter's texture rows run bottom up
- * (Pixi's run top down), so the shader works in Pixi's coordinates,
- * `flipY(vTextureCoord)`: the scratches fall where Pixi's do.
+ * filtered, `uOutputFrame.zw`: the scratches fall where Pixi's do.
  */
 const OLD_FILM = `in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -101,9 +99,6 @@ uniform vec4 uInputSize;
 uniform vec4 uOutputFrame;
 const float SQRT_2 = 1.414213;
 const vec3 SEPIA_RGB = vec3(112.0 / 255.0, 66.0 / 255.0, 20.0 / 255.0);
-vec2 flipY(vec2 coord) {
-  return vec2(coord.x, uOutputFrame.w * uInputSize.w - coord.y);
-}
 float rand(vec2 co) {
   return fract(sin(dot(co.xy, vec2(12.9898, 78.233))) * 43758.5453);
 }
@@ -115,7 +110,7 @@ vec3 Overlay(vec3 src, vec3 dst) {
 void main() {
   finalColor = texture(uTexture, vTextureCoord);
   vec3 color = finalColor.rgb;
-  vec2 uv = flipY(vTextureCoord);
+  vec2 uv = vTextureCoord;
   if (uSepia > 0.0) {
     float gray = (color.x + color.y + color.z) / 3.0;
     vec3 grayscale = vec3(gray);

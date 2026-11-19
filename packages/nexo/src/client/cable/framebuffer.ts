@@ -50,6 +50,7 @@ export function framebuffer(
   const { FRAMEBUFFER: F, COLOR_ATTACHMENT0, STENCIL_ATTACHMENT: STENCIL } = gl
   const topRowFirst = options.topRowFirst ?? false
   const color = madeTexture(gpu, size, options, { topRowFirst })
+  if (!topRowFirst) gpu.kept.bottomUp.add(color)
   let renderbuffers: WebGLRenderbuffer[] = [] // what `parts` made, freed with it
   const parts = () => {
     current(gpu, color) // attached below: made again first, when it is stale
@@ -188,8 +189,9 @@ export interface CopyOptions {
   /** The part of it copied, y down, in its pixels. */
   readonly rect: Rect
   /**
-   * Where it goes: at this texture's bottom-left corner, rows bottom up,
-   * where a lent framebuffer holds a picture for a pass.
+   * Where it goes: from this texture's first row, in its own order — at
+   * its top-left when its top row is first (a lent framebuffer's, where a
+   * pass reads a picture), at its bottom-left when its rows run bottom up.
    */
   readonly destination: Texture
 }
@@ -215,16 +217,22 @@ export function copyToTexture(gpu: Cable, options: CopyOptions): void {
   if (source?.multisampled) resolveSamples(gpu, source)
   gl.bindFramebuffer(gl.FRAMEBUFFER, source?.handle ?? null)
   gl.bindTexture(gl.TEXTURE_2D, destination.handle)
-  if (source?.topRowFirst) {
-    // its rows run top down: copied one at a time, turned over, so the destination holds them bottom up as always
-    for (let row = 0; row < height; row++) {
-      const from = y + height - 1 - row
-      gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, row, x, from, width, 1)
-    }
+  const fromBottom = targetSize(gpu, source).height - y - height // where `rect` starts among rows that run bottom up
+  const sourceTopFirst = source?.topRowFirst ?? false
+  const destinationTopFirst = !rowsBottomUp(gpu, destination)
+  if (sourceTopFirst === destinationTopFirst) {
+    // the same order: one copy
+    const from = sourceTopFirst ? y : fromBottom
+    gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, x, from, width, height)
     return
   }
-  const fromBottom = targetSize(gpu, source).height - y - height // the source's rows run bottom up
-  gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, x, fromBottom, width, height)
+  // opposite orders: copied one row at a time, turned over
+  for (let row = 0; row < height; row++) {
+    const from = sourceTopFirst
+      ? y + height - 1 - row
+      : fromBottom + height - 1 - row
+    gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, row, x, from, width, 1)
+  }
 }
 
 /**
@@ -269,4 +277,9 @@ export function readPixels(
       )
     return turned
   }
+}
+
+/** Whether `texture`'s rows run bottom up: a framebuffer's made without `topRowFirst`. Images and `topRowFirst` framebuffers' textures have their top row first. */
+export function rowsBottomUp(gpu: Cable, texture: Texture): boolean {
+  return gpu.kept.bottomUp.has(texture)
 }

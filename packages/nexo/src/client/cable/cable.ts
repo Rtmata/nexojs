@@ -54,6 +54,13 @@ export interface Kept {
   passQuad: Buffer | null
   /** What each texture shows when `upload` gave it new pixels since it was made: what it is uploaded from again after a loss. */
   readonly textureSources: WeakMap<Texture, TextureSource>
+  /**
+   * The textures of framebuffers made without `topRowFirst`, whose rows
+   * run bottom up: every other texture (an image, a `topRowFirst`
+   * framebuffer's) has its top row first. What reads rows (a pass,
+   * `upscale`, `copyToTexture`) asks here.
+   */
+  readonly bottomUp: WeakSet<Texture>
 }
 
 /**
@@ -117,6 +124,7 @@ export function cable(surface: Surface, options: CableOptions): Cable {
       passPrograms: new Map(),
       passQuad: null,
       textureSources: new WeakMap(),
+      bottomUp: new WeakSet(),
     },
   }
   const gpu: Cable = { gl, surface, signal, kept }

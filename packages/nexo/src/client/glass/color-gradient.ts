@@ -127,8 +127,7 @@ function sorted(stops: readonly ColorStop[]): ColorStop[] {
 
 /**
  * pixi-filters' gradient vertex: Pixi's default, plus `vFilterCoord`, 0
- * to 1 over the filtered area. It is y down, as Pixi's: the filter's
- * texture rows run bottom up (Pixi's run top down), hence the `1.0 -`.
+ * to 1 over the filtered area, y down.
  */
 const GRADIENT_VERTEX = `in vec2 aPosition;
 out vec2 vTextureCoord;
@@ -143,7 +142,6 @@ void main(void) {
   gl_Position = vec4(position, 0.0, 1.0);
   vTextureCoord = aPosition * (uOutputFrame.zw * uInputSize.zw);
   vFilterCoord = vTextureCoord * uInputSize.xy / uOutputFrame.zw;
-  vFilterCoord.y = 1.0 - vFilterCoord.y;
 }`
 
 /** pixi-filters' gradient fragment. */

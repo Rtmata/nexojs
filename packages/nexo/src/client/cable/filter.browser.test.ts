@@ -33,27 +33,25 @@ for (const [name, launch, skip] of glEngines) {
       await browser?.close()
     })
 
-    test('pass, applyFilters and upscale refuse a top-row-first framebuffer or texture, saying what to do', async () => {
-      const said = await play(page, 'refusedTopRowFirst')
+    test("a pass and applyFilters read top row first, as Pixi's filters: a framebuffer whose rows run bottom up is refused, saying what to do", async () => {
+      const said = await play(page, 'refusedBottomUp')
       expect(said.marks).toEqual([true, false, false])
-      expect(said.pass).toBe(
-        'cable: pass: passes draw bottom row first, as filters read them; give it a framebuffer made without topRowFirst',
-      )
-      expect(said.applyFilters).toBe(
-        'cable: applyFilters: filters draw bottom row first; give them a framebuffer made without topRowFirst, and draw its texture into yours',
-      )
-      expect(said.passInput).toBe(
-        'cable: pass: passes read their input bottom row first, as filters draw it; this texture stores its top row first: draw it with a sprite into a framebuffer made without topRowFirst first',
-      )
-      expect(said.passFilterInput).toBe(
-        'cable: pass: passes read their filterInput bottom row first, as filters draw it; this texture stores its top row first: draw it with a sprite into a framebuffer made without topRowFirst first',
-      )
+      const pass = (name: string) =>
+        `cable: pass: passes read their ${name} top row first, as Pixi's filters do (vTextureCoord y 0 at the top); this is a framebuffer made without topRowFirst: make it with topRowFirst, or draw its texture with a sprite into one that is`
+      expect(said.passInput).toBe(pass('input'))
+      expect(said.passFilterInput).toBe(pass('filterInput'))
       expect(said.applyFiltersInput).toBe(
-        'cable: applyFilters: filters read their input bottom row first; this one stores its top row first: draw its texture with a sprite into a framebuffer made without topRowFirst first',
+        "cable: applyFilters: filters read their input top row first, as Pixi's do; make the input framebuffer with topRowFirst (borrowed ones are)",
       )
-      expect(said.upscale).toBe(
-        'cable: upscale reads its input bottom row first, as a framebuffer draws it; this texture stores its top row first: draw it with a sprite instead',
-      )
+      expect(said.fine).toEqual([null, null]) // an image in, a target of either kind (or the surface) out
+    })
+
+    test('a pass, a copy and an upscale keep a picture upright into either row order and the surface', async () => {
+      const seen = await play(page, 'upright')
+      const redOverBlue = [255, 0]
+      expect(seen.passes).toEqual([redOverBlue, redOverBlue, redOverBlue])
+      expect(seen.copies).toEqual([redOverBlue, redOverBlue])
+      expect(seen.upscaled).toEqual(redOverBlue)
     })
 
     test('a pass draws its input through its fragment', async () => {

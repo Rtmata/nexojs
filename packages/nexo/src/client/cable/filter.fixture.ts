@@ -3,10 +3,12 @@ import {
   applyFilters,
   borrow,
   cable,
+  copyToTexture,
   framebuffer,
   giveBack,
   pass,
   pool,
+  readPixels,
   texture,
   upscale,
 } from './index'
@@ -66,9 +68,13 @@ function strip(gpu: any) {
   return texture(gpu, new ImageData(data, 2, 1), { scaleMode: 'nearest' })
 }
 
-/** A 2×1 framebuffer holding the strip. */
+/** A 2×1 framebuffer holding the strip, its top row first as filters read. */
 function stripTarget(gpu: any) {
-  const target = framebuffer(gpu, { width: 2, height: 1 })
+  const target = framebuffer(
+    gpu,
+    { width: 2, height: 1 },
+    { topRowFirst: true },
+  )
   pass(gpu, {
     fragment: `${HEAD}void main() { finalColor = texture(uTexture, vTextureCoord); }`,
     input: strip(gpu),
@@ -181,8 +187,8 @@ function filteredStrip(filters: any[]) {
     ;(gpu.surface as HTMLCanvasElement).width = 8
     return borrow(spare, { width: 2, height: 2 }) === first
   },
-  /** What each reader that can't read a top-row-first framebuffer says, and the textures that say which they are. */
-  refusedTopRowFirst() {
+  /** What a pass and applyFilters say given a framebuffer whose rows run bottom up to read, and the textures that say which they are. */
+  refusedBottomUp() {
     const gpu = start()
     const upright = framebuffer(
       gpu,
@@ -204,43 +210,84 @@ function filteredStrip(filters: any[]) {
         plain.texture.topRowFirst,
         strip(gpu).topRowFirst,
       ],
-      pass: said(() =>
-        pass(gpu, { fragment: INVERT, input: strip(gpu), target: upright }),
+      passInput: said(() =>
+        pass(gpu, { fragment: INVERT, input: plain.texture, target: upright }),
       ),
-      applyFilters: said(() =>
+      passFilterInput: said(() =>
+        pass(gpu, {
+          fragment: INVERT,
+          input: strip(gpu),
+          filterInput: plain.texture,
+          target: upright,
+        }),
+      ),
+      applyFiltersInput: said(() =>
         applyFilters(gpu, [], {
           input: plain,
           target: upright,
           pool: pool(gpu, life()),
         }),
       ),
-      passInput: said(() =>
-        pass(gpu, { fragment: INVERT, input: upright.texture, target: plain }),
-      ),
-      passFilterInput: said(() =>
-        pass(gpu, {
-          fragment: INVERT,
-          input: strip(gpu),
-          filterInput: upright.texture,
-          target: plain,
-        }),
-      ),
-      applyFiltersInput: said(() =>
-        applyFilters(gpu, [], {
-          input: upright,
-          target: plain,
-          pool: pool(gpu, life()),
-        }),
-      ),
-      upscale: said(() =>
-        upscale(gpu, {
-          input: upright.texture,
-          area: { width: 2, height: 1 },
-          rect: { x: 0, y: 0, width: 4, height: 2 },
-          filterMode: 'point',
-        }),
-      ),
+      fine: [
+        said(() =>
+          pass(gpu, { fragment: INVERT, input: strip(gpu), target: plain }),
+        ),
+        said(() => pass(gpu, { fragment: INVERT, input: upright.texture })),
+      ],
     }
+  },
+  /**
+   * A 1 × 2 picture, red over blue, through a pass into a top-row-first
+   * framebuffer, one whose rows run bottom up, and the surface; then a
+   * copy of the surface into each kind, and an upscale of a top-row-first
+   * one onto the surface: every one read back top row first.
+   */
+  upright() {
+    const gpu = start()
+    const data = new Uint8ClampedArray([255, 0, 0, 255, 0, 0, 255, 255])
+    const picture = texture(gpu, new ImageData(data, 1, 2), {
+      scaleMode: 'nearest',
+    })
+    const COPY = `${HEAD}void main() { finalColor = texture(uTexture, vTextureCoord); }`
+    const size = { width: 1, height: 2 }
+    const column = (target?: any) =>
+      Array.from(
+        readPixels(gpu, { target, rect: { x: 0, y: 0, ...size } }),
+      ).filter((_, i) => i % 4 === 0) // red of each row, top first
+    const upright = framebuffer(gpu, size, { ...life(), topRowFirst: true })
+    const bottomUp = framebuffer(gpu, size, life())
+    pass(gpu, { fragment: COPY, input: picture, target: upright })
+    pass(gpu, { fragment: COPY, input: picture, target: bottomUp })
+    pass(gpu, { fragment: COPY, input: picture }) // the surface's top-left corner
+    const passes = [column(upright), column(bottomUp), column()]
+    const copiedUp = framebuffer(gpu, size, { ...life(), topRowFirst: true })
+    const copiedDown = framebuffer(gpu, size, life())
+    copyToTexture(gpu, {
+      rect: { x: 0, y: 0, ...size },
+      destination: copiedUp.texture,
+    })
+    copyToTexture(gpu, {
+      rect: { x: 0, y: 0, ...size },
+      destination: copiedDown.texture,
+    })
+    copyToTexture(gpu, {
+      source: upright,
+      rect: { x: 0, y: 0, ...size },
+      destination: copiedDown.texture,
+    })
+    const copies = [column(copiedUp)]
+    copyToTexture(gpu, {
+      rect: { x: 0, y: 0, ...size },
+      destination: copiedDown.texture,
+    })
+    copies.push(column(copiedDown))
+    upscale(gpu, {
+      input: upright.texture,
+      area: size,
+      rect: { x: 0, y: 0, width: 1, height: 2 },
+      filterMode: 'point',
+    })
+    return { passes, copies, upscaled: column() }
   },
   pooled() {
     const gpu = start()

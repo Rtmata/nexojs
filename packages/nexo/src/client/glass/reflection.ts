@@ -79,9 +79,7 @@ function make(lake: ReflectionFilter): FilterPlan {
 /**
  * pixi-filters' reflection fragment. Pixi fills `uDimensions` with the
  * input's frame size on every draw; here that is the area being
- * filtered, `uOutputFrame.zw`. The filter's texture rows run bottom up
- * (Pixi's run top down), so the shader works in Pixi's coordinates,
- * `flipY`, and turns its read back: the water is at the bottom.
+ * filtered, `uOutputFrame.zw`: the water is at the bottom.
  */
 const REFLECTION = `in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -95,11 +93,8 @@ uniform float uTime;
 uniform vec4 uInputSize;
 uniform vec4 uInputClamp;
 uniform vec4 uOutputFrame;
-vec2 flipY(vec2 coord) {
-  return vec2(coord.x, uOutputFrame.w * uInputSize.w - coord.y);
-}
 void main(void) {
-  vec2 uv = flipY(vTextureCoord);
+  vec2 uv = vTextureCoord;
   vec2 pixelCoord = uv * uInputSize.xy;
   vec2 coord = pixelCoord / uOutputFrame.zw;
   if (coord.y < uBoundary) {
@@ -115,6 +110,6 @@ void main(void) {
   float _alpha = (uAlpha.y - uAlpha.x) * k + uAlpha.x;
   float x = uv.x + cos(v * 6.28 / _waveLength - uTime) * _amplitude;
   x = clamp(x, uInputClamp.x, uInputClamp.z);
-  vec4 color = texture(uTexture, flipY(vec2(x, y)));
+  vec4 color = texture(uTexture, vec2(x, y));
   finalColor = color * _alpha;
 }`

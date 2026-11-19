@@ -154,11 +154,11 @@ function spriteMatrix(job: Job, lent: Size, sprite: Sprite | Tiling) {
   return [a, b, 0, c, d, 0, tx, ty, 1]
 }
 
-/** Texture coordinates of the lent target to target pixels, y down: the area sits bottom-left, rows bottom up. */
+/** Texture coordinates of the lent target to target pixels, y down: the area sits at its top-left, top row first. */
 function targetOf(job: Job, lent: Size): Matrix {
-  const { area, scale, size } = job
+  const { area, scale } = job
   const [sx, sy] = [lent.width / scale, lent.height / scale]
-  return [sx, 0, 0, -sy, area.x, area.y + size.height / scale]
+  return [sx, 0, 0, sy, area.x, area.y]
 }
 
 /** The sprite's own pixels onto its texture's 0 to 1. */

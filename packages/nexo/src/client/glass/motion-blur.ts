@@ -51,8 +51,7 @@ function make(speed: MotionBlurFilter): FilterPlan {
 
 /**
  * pixi-filters' motion blur fragment. The velocity is y down, as the
- * scene; the filter's texture rows run bottom up (Pixi's run top down):
- * hence the -1.
+ * scene.
  */
 const MOTION_BLUR = `in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -68,7 +67,7 @@ void main(void) {
     finalColor = color;
     return;
   }
-  vec2 velocity = uVelocity * vec2(1.0, -1.0) / uInputSize.xy;
+  vec2 velocity = uVelocity / uInputSize.xy;
   float offset = -uOffset / length(uVelocity) - 0.5;
   int k = uKernelSize - 1;
   for (int i = 0; i < MAX_KERNEL_SIZE - 1; i++) {

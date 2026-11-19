@@ -87,12 +87,11 @@ export function draw(
   if (!apart)
     return drawFramed(view, node, [k, 0, 0, k, x, y], { target, layer })
   {
-    // drawn apart into a lent target, at its bottom-left corner as filters' are, then upscaled onto the real one
+    // drawn apart into a lent target, at its top-left corner as filters' are, then upscaled onto the real one
     const [backend, pool, area] = [view.backend, poolOf(view), apart.size]
     const lent = backend.borrow(pool, area)
     backend.clear(view.gpu, [0, 0, 0, 0], { target: lent })
-    const fromTop = lent.texture.height - area.height // in draw pixels, y down, that corner is this far from the top
-    drawFramed(view, node, [k, 0, 0, k, x, y + fromTop], {
+    drawFramed(view, node, [k, 0, 0, k, x, y], {
       target: lent,
       layer,
     })

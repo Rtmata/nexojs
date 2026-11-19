@@ -59,10 +59,8 @@ function make(spin: RadialBlurFilter): FilterPlan {
 }
 
 /**
- * pixi-filters' radial blur fragment. The filter's texture rows run
- * bottom up (Pixi's run top down), so the shader turns in Pixi's
- * coordinates, `flipY`, and turns each read back: `center` is measured
- * from the top and the blur turns the way Pixi's does.
+ * pixi-filters' radial blur fragment: `center` is measured from the top
+ * and the blur turns the way Pixi's does.
  */
 const RADIAL_BLUR = `in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -72,11 +70,7 @@ uniform vec2 uCenter;
 uniform float uRadius;
 uniform int uKernelSize;
 uniform vec4 uInputSize;
-uniform vec4 uOutputFrame;
 const int MAX_KERNEL_SIZE = 2048;
-vec2 flipY(vec2 coord) {
-  return vec2(coord.x, uOutputFrame.w * uInputSize.w - coord.y);
-}
 void main(void) {
   vec4 color = texture(uTexture, vTextureCoord);
   if (uKernelSize == 0) {
@@ -88,7 +82,7 @@ void main(void) {
   float gradient = uRadius / uInputSize.x * 0.3;
   float radius = uRadius / uInputSize.x - gradient * 0.5;
   int k = uKernelSize - 1;
-  vec2 coord = flipY(vTextureCoord);
+  vec2 coord = vTextureCoord;
   vec2 dir = vec2(center - coord);
   float dist = length(vec2(dir.x, dir.y * aspect));
   float radianStep = uRadian;
@@ -115,7 +109,7 @@ void main(void) {
     coord = rotationMatrix * coord;
     coord.y /= aspect;
     coord += center;
-    vec4 sampled = texture(uTexture, flipY(coord));
+    vec4 sampled = texture(uTexture, coord);
     color += sampled;
   }
   finalColor = color / float(uKernelSize);

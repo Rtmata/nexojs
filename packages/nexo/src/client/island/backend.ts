@@ -66,7 +66,7 @@ export interface QuadBackend<
   readonly SDF_FRAGMENT: string
   /** Room to draw a filtered node into: a pool of targets, lent and given back (island only hands it back: its shape is the backend's). */
   pool(gpu: Gpu, options: { signal: AbortSignal }): any
-  /** `antialias`: draws into it are smoothed, and `resolveSamples` must turn them into its texture before it is read. */
+  /** A target at least `size`, its top row first, as passes read and draw. `antialias`: draws into it are smoothed, and `resolveSamples` must turn them into its texture before it is read. */
   borrow(
     pool: any,
     size: { width: number; height: number },
@@ -126,7 +126,7 @@ export interface QuadBackend<
   /** Compiles now what `applyFilters` compiles on its first draw of `plans` (each pass's shader), drawing nothing: what `prepare` makes ahead. */
   prepareFilters(gpu: Gpu, plans: readonly FilterPlan<Picture>[]): void
   /**
-   * Draws `area` of `input` (from its bottom-left corner, as a lent
+   * Draws `area` of `input` (from its top-left corner, as a lent
    * target holds it) into `rect` of `target` (y down), any size, read as
    * `filterMode` says: the last step of a pixel-perfect scene drawn apart.
    */
@@ -142,7 +142,7 @@ export interface QuadBackend<
   ): void
   /**
    * Copies `rect` (y down) of `source`, or of the surface, to the
-   * bottom-left corner of `destination`, the same size: what is drawn
+   * top-left corner of `destination` (a lent target's), the same size: what is drawn
    * below a node that mixes with it.
    */
   copyToTexture(

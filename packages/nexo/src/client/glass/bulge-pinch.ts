@@ -47,8 +47,7 @@ function make(lens: BulgePinchFilter): FilterPlan {
  * pixi-filters' bulge-pinch fragment. Pixi fills `uDimensions` with the
  * input's frame size on every draw; here that is the area being
  * filtered, which every pass already gets as `uOutputFrame.zw`. The
- * centre is given from the top, as in Pixi; the filter's texture rows
- * run bottom up (Pixi's run top down), hence `1.0 - uCenter.y`.
+ * centre is given from the top, as in Pixi.
  */
 const BULGE_PINCH = `in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -60,7 +59,7 @@ uniform vec4 uInputSize;
 uniform vec4 uInputClamp;
 uniform vec4 uOutputFrame;
 void main() {
-  vec2 center = vec2(uCenter.x, 1.0 - uCenter.y) * uOutputFrame.zw;
+  vec2 center = uCenter * uOutputFrame.zw;
   vec2 coord = vTextureCoord * uInputSize.xy;
   coord -= center;
   float distance = length(coord);

@@ -70,9 +70,7 @@ function make(smoke: SimplexNoiseFilter): FilterPlan {
 
 /**
  * pixi-filters' simplex noise fragment (its noise from
- * shadertoy.com/view/4sc3z2). The filter's texture rows run bottom up
- * (Pixi's run top down), so the noise is read at Pixi's coordinates,
- * `flipY`: the same pattern, the same way up.
+ * shadertoy.com/view/4sc3z2): the same pattern as Pixi's, the same way up.
  */
 const SIMPLEX_NOISE = `in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -84,10 +82,6 @@ uniform float uOffsetY;
 uniform float uOffsetZ;
 uniform float uStep;
 uniform vec4 uInputSize;
-uniform vec4 uOutputFrame;
-vec2 flipY(vec2 coord) {
-  return vec2(coord.x, uOutputFrame.w * uInputSize.w - coord.y);
-}
 const vec3 MOD3 = vec3(.1031, .11369, .13787);
 vec3 hash33(vec3 p3) {
   p3 = fract(p3 * MOD3);
@@ -110,7 +104,7 @@ float simplex_noise(vec3 p) {
   return dot(vec4(31.316), n);
 }
 void main(void) {
-  vec2 uv = flipY(vTextureCoord);
+  vec2 uv = vTextureCoord;
   float noise = simplex_noise(vec3(uv * uNoiseScale + vec2(uOffsetX, uOffsetY), uOffsetZ)) * 0.5 + 0.5;
   noise += 2.0 * uStrength - 1.0;
   noise = clamp(noise, 0.0, 1.0);

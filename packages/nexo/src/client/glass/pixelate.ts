@@ -34,13 +34,10 @@ function make(blocky: PixelateFilter): FilterPlan {
 }
 
 /**
- * pixi-filters' pixelate fragment. The filter's texture rows run bottom
- * up (Pixi's run top down), so the blocks are counted in Pixi's
- * coordinates, `flipY`, and the read turned back: they start at the
- * top-left corner, as Pixi's. Each block is read at its corner, between
- * texels: at the top row that is the area's edge, past which the
- * texture is empty here (in Pixi it is the texture's own edge, which
- * repeats), so the read is kept inside with `uInputClamp`.
+ * pixi-filters' pixelate fragment: the blocks start at the top-left
+ * corner, as Pixi's. Each block is read at its corner, between texels,
+ * kept inside the area with `uInputClamp`: the top row's blocks read the
+ * edge pixel, as Pixi's do through the texture's own edge.
  */
 const PIXELATE = `in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -48,10 +45,6 @@ uniform vec2 uSize;
 uniform sampler2D uTexture;
 uniform vec4 uInputSize;
 uniform vec4 uInputClamp;
-uniform vec4 uOutputFrame;
-vec2 flipY(vec2 coord) {
-  return vec2(coord.x, uOutputFrame.w * uInputSize.w - coord.y);
-}
 vec2 mapCoord(vec2 coord) {
   coord *= uInputSize.xy;
   coord += uInputSize.zw;
@@ -66,8 +59,8 @@ vec2 pixelate(vec2 coord, vec2 uSize) {
   return floor(coord / uSize) * uSize;
 }
 void main(void) {
-  vec2 coord = mapCoord(flipY(vTextureCoord));
+  vec2 coord = mapCoord(vTextureCoord);
   coord = pixelate(coord, uSize);
   coord = unmapCoord(coord);
-  finalColor = texture(uTexture, clamp(flipY(coord), uInputClamp.xy, uInputClamp.zw));
+  finalColor = texture(uTexture, clamp(coord, uInputClamp.xy, uInputClamp.zw));
 }`

@@ -1,6 +1,6 @@
 import { buffer, type Buffer } from './buffer'
 import { current, type Cable } from './cable'
-import { targetSize, type Framebuffer } from './framebuffer'
+import { rowsBottomUp, targetSize, type Framebuffer } from './framebuffer'
 import { program, type Program } from './program'
 import { render, type UniformValue } from './render'
 import type { Texture } from './texture'
@@ -62,18 +62,12 @@ export interface PassOptions {
  *   pass(gpu, { fragment: INVERT, input: scene.texture, target: out })
  */
 export function pass(gpu: Cable, options: PassOptions): void {
-  if (options.target?.topRowFirst)
-    throw new Error(
-      'cable: pass: passes draw bottom row first, as filters read them; give it a framebuffer made without topRowFirst',
-    )
-  if (options.input.topRowFirst)
-    throw new Error(
-      'cable: pass: passes read their input bottom row first, as filters draw it; this texture stores its top row first: draw it with a sprite into a framebuffer made without topRowFirst first',
-    )
-  if (options.filterInput?.topRowFirst)
-    throw new Error(
-      'cable: pass: passes read their filterInput bottom row first, as filters draw it; this texture stores its top row first: draw it with a sprite into a framebuffer made without topRowFirst first',
-    )
+  const read = { input: options.input, filterInput: options.filterInput }
+  for (const [name, texture] of Object.entries(read))
+    if (texture && rowsBottomUp(gpu, texture))
+      throw new Error(
+        `cable: pass: passes read their ${name} top row first, as Pixi's filters do (vTextureCoord y 0 at the top); this is a framebuffer made without topRowFirst: make it with topRowFirst, or draw its texture with a sprite into one that is`,
+      )
   drawPass(gpu, options)
 }
 
@@ -103,13 +97,19 @@ function standard(
   shader: Program,
   options: PassOptions,
 ): Record<string, UniformValue> {
-  const all = pixiUniforms(options, targetSize(gpu, options.target))
+  const rowsSign = options.target?.topRowFirst ? 1 : -1
+  const all = pixiUniforms(options, targetSize(gpu, options.target), rowsSign)
   const had = Object.entries(all).filter(([name]) => shader.uniforms.has(name))
   return Object.fromEntries(had)
 }
 
-/** Sizes in units of `resolution` real pixels, but `uInputPixel` and `uInputClamp`, in real ones. */
-function pixiUniforms(options: PassOptions, out: Size) {
+/**
+ * Sizes in units of `resolution` real pixels, but `uInputPixel` and
+ * `uInputClamp`, in real ones. `uOutputTexture.z` is Pixi's: 1 when the
+ * target's top row is first, -1 when its rows run bottom up (the
+ * surface), so the vertex keeps the picture upright in either.
+ */
+function pixiUniforms(options: PassOptions, out: Size, rowsSign: number) {
   const { width: w, height: h } = options.input
   const { width: aw, height: ah } = options.area ?? options.input
   const k = options.resolution ?? 1
@@ -118,7 +118,7 @@ function pixiUniforms(options: PassOptions, out: Size) {
     uInputPixel: [w, h, 1 / w, 1 / h],
     uInputClamp: [0.5 / w, 0.5 / h, (aw - 0.5) / w, (ah - 0.5) / h],
     uOutputFrame: [0, 0, aw / k, ah / k],
-    uOutputTexture: [out.width / k, out.height / k, 1, 0],
+    uOutputTexture: [out.width / k, out.height / k, rowsSign, 0],
   }
 }
 
@@ -165,7 +165,7 @@ function withHeader(fragment: string): string {
   return `#version 300 es\nprecision highp float;\n${fragment}`
 }
 
-/** Pixi's filter vertex: the area's corner of the target, read from the input's same corner. */
+/** Pixi's filter vertex: the area at the target's top-left, read from the input's top-left. */
 const VERTEX = `in vec2 aPosition;
 uniform vec4 uInputSize;
 uniform vec4 uOutputFrame;
@@ -173,7 +173,9 @@ uniform vec4 uOutputTexture;
 out vec2 vTextureCoord;
 void main() {
   vec2 position = aPosition * uOutputFrame.zw + uOutputFrame.xy;
-  gl_Position = vec4(position / uOutputTexture.xy * 2.0 - 1.0, 0.0, 1.0);
+  position.x = position.x * (2.0 / uOutputTexture.x) - 1.0;
+  position.y = position.y * (2.0 * uOutputTexture.z / uOutputTexture.y) - uOutputTexture.z;
+  gl_Position = vec4(position, 0.0, 1.0);
   vTextureCoord = aPosition * (uOutputFrame.zw * uInputSize.zw);
 }`
 

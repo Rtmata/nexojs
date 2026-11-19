@@ -51,8 +51,7 @@ function make(edges: ConvolutionFilter): FilterPlan {
 
 /**
  * pixi-filters' convolution fragment. Its top row is a step up the
- * picture; the filter's texture rows run bottom up (Pixi's run top
- * down), so a step up is `+y` here, hence the -1 on `texel.y`.
+ * picture, `-y`.
  */
 const CONVOLUTION = `in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -60,7 +59,7 @@ uniform sampler2D uTexture;
 uniform vec2 uTexelSize;
 uniform mat3 uMatrix;
 void main(void) {
-  vec2 texel = uTexelSize * vec2(1.0, -1.0);
+  vec2 texel = uTexelSize;
   vec4 c11 = texture(uTexture, vTextureCoord - texel);
   vec4 c12 = texture(uTexture, vec2(vTextureCoord.x, vTextureCoord.y - texel.y));
   vec4 c13 = texture(uTexture, vec2(vTextureCoord.x + texel.x, vTextureCoord.y - texel.y));

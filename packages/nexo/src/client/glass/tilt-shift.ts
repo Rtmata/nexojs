@@ -71,10 +71,8 @@ function make(model: TiltShiftFilter): FilterPlan {
 }
 
 /**
- * pixi-filters' tilt shift fragment. The filter's texture rows run
- * bottom up (Pixi's run top down), so the shader works in Pixi's
- * coordinates, `flipY`, and turns each read back: `start` and `end`
- * are measured from the top.
+ * pixi-filters' tilt shift fragment: `start` and `end` are measured from
+ * the top.
  */
 const TILT_SHIFT = `in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -84,10 +82,6 @@ uniform vec2 uStart;
 uniform vec2 uEnd;
 uniform vec2 uDelta;
 uniform vec4 uInputSize;
-uniform vec4 uOutputFrame;
-vec2 flipY(vec2 coord) {
-  return vec2(coord.x, uOutputFrame.w * uInputSize.w - coord.y);
-}
 float random(vec3 scale, float seed) {
   return fract(sin(dot(gl_FragCoord.xyz + seed, scale)) * 43758.5453 + seed);
 }
@@ -96,14 +90,14 @@ void main(void) {
   float total = 0.0;
   float blur = uBlur[0];
   float gradientBlur = uBlur[1];
-  vec2 uv = flipY(vTextureCoord);
+  vec2 uv = vTextureCoord;
   float offset = random(vec3(12.9898, 78.233, 151.7182), 0.0);
   vec2 normal = normalize(vec2(uStart.y - uEnd.y, uEnd.x - uStart.x));
   float radius = smoothstep(0.0, 1.0, abs(dot(uv * uInputSize.xy - uStart, normal)) / gradientBlur) * blur;
   for (float t = -30.0; t <= 30.0; t++) {
     float percent = (t + offset - 0.5) / 30.0;
     float weight = 1.0 - abs(percent);
-    vec4 sampled = texture(uTexture, flipY(uv + uDelta / uInputSize.xy * percent * radius));
+    vec4 sampled = texture(uTexture, uv + uDelta / uInputSize.xy * percent * radius);
     sampled.rgb *= sampled.a;
     color += sampled * weight;
     total += weight;

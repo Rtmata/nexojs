@@ -87,14 +87,15 @@ for (const [name, launch, skip] of glEngines) {
       expect([above[0], left[0]]).toEqual([0, 0])
     })
 
-    test('emboss leaves a flat colour mid grey; it lights the top left edge and darkens the bottom right', async () => {
+    test('emboss leaves a flat colour mid grey; it darkens the bottom right edge, and the top left one stays grey as in Pixi', async () => {
       const flat = await play(page, 'centre', 'emboss', {}, [200, 60, 30])
       expect(near(flat, [128, 128, 128, 255], 1)).toBe(true)
       const [topLeft, bottomRight] = await play(page, 'square', 'emboss', {}, [
         [10, 10],
         [19, 19],
       ])
-      expect(topLeft[0]).toBeGreaterThan(200)
+      // Pixi 8.23 gives 128 and 0 here: the top left pixel's neighbour is past the texture's edge, which repeats the pixel itself
+      expect(near(topLeft, [128, 128, 128, 255], 1)).toBe(true)
       expect(bottomRight[0]).toBeLessThan(60)
     })
 

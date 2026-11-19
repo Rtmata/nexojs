@@ -103,9 +103,8 @@ function uniformsOf(screen: CrtFilter) {
  * pixi-filters' CRT fragment. Pixi fills `uDimensions` with the input's
  * frame size on every draw; here that is the area being filtered, which
  * every pass already gets as `uOutputFrame.zw`, so the shader reads it
- * there. The lines are worked out y down, as Pixi's: the filter's
- * texture rows run bottom up (Pixi's run top down), hence the -1 on
- * `dir.y`, so the lines start at the top and roll the same way. Three
+ * there. The lines are worked out y down, as Pixi's: they start at the
+ * top and roll the same way. Three
  * changes from Pixi's: the grain is added to the colour only, times its
  * alpha as the picture is premultiplied (Pixi's adds the alpha to the
  * alpha too, doubling it); the vignette darkens the colour only (Pixi's
@@ -145,7 +144,7 @@ vec3 interlaceLines(vec3 co, vec2 coord) {
   float lineWidth = uLine[1];
   float lineContrast = uLine[2];
   float verticalLine = uLine[3];
-  vec2 dir = vec2(coord * uInputSize.xy / uOutputFrame.zw - 0.5) * vec2(1.0, -1.0);
+  vec2 dir = vec2(coord * uInputSize.xy / uOutputFrame.zw - 0.5);
   float _c = curvature > 0. ? curvature : 1.;
   float k = curvature > 0. ? (length(dir * dir) * 0.25 * _c * _c + 0.935 * _c) : 1.;
   vec2 uv = dir * k;

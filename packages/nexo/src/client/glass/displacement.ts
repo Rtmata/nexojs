@@ -75,8 +75,7 @@ void main() {
 
 /**
  * Pixi's displacement fragment. The offset is worked out y down, as
- * the scene runs, and turned to the filter's texture, whose rows run
- * bottom up (Pixi's run top down): hence the -1.
+ * the scene runs.
  */
 const DISPLACEMENT_FRAGMENT = `in vec2 vTextureCoord;
 in vec2 vFilterUv;
@@ -90,6 +89,6 @@ out vec4 finalColor;
 void main() {
   vec4 map = texture(uMapTexture, vFilterUv);
   mat2 rotation = mat2(uRotation.xy, uRotation.zw);
-  vec2 offset = uInputSize.zw * (rotation * (map.xy - 0.5)) * uScale * vec2(1.0, -1.0);
+  vec2 offset = uInputSize.zw * (rotation * (map.xy - 0.5)) * uScale;
   finalColor = texture(uTexture, clamp(vTextureCoord + offset, uInputClamp.xy, uInputClamp.zw));
 }`

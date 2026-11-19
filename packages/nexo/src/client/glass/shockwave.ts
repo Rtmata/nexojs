@@ -72,9 +72,7 @@ function make(blast: ShockwaveFilter): FilterPlan {
 }
 
 /**
- * pixi-filters' shockwave fragment (its WebGL one, with `brightness`).
- * The filter's texture rows run bottom up (Pixi's run top down), so the
- * shader works in Pixi's coordinates, `flipY`, and turns its read back:
+ * pixi-filters' shockwave fragment (its WebGL one, with `brightness`):
  * `center` is measured from the top.
  */
 const SHOCKWAVE = `in vec2 vTextureCoord;
@@ -86,11 +84,7 @@ uniform float uSpeed;
 uniform vec4 uWave;
 uniform vec4 uInputSize;
 uniform vec4 uInputClamp;
-uniform vec4 uOutputFrame;
 const float PI = 3.14159;
-vec2 flipY(vec2 coord) {
-  return vec2(coord.x, uOutputFrame.w * uInputSize.w - coord.y);
-}
 void main() {
   float uAmplitude = uWave[0];
   float uWavelength = uWave[1];
@@ -107,7 +101,7 @@ void main() {
     }
     fade = 1.0 - pow(currentRadius / maxRadius, 2.0);
   }
-  vec2 uv = flipY(vTextureCoord);
+  vec2 uv = vTextureCoord;
   vec2 dir = vec2(uv - uCenter / uInputSize.xy);
   dir.y *= uInputSize.y / uInputSize.x;
   float dist = length(dir);
@@ -122,7 +116,7 @@ void main() {
   vec2 offset = diffUV * powDiff / uInputSize.xy;
   vec2 coord = uv + offset;
   vec2 clampedCoord = clamp(coord, uInputClamp.xy, uInputClamp.zw);
-  vec4 color = texture(uTexture, flipY(clampedCoord));
+  vec4 color = texture(uTexture, clampedCoord);
   if (coord != clampedCoord) {
     color *= max(0.0, 1.0 - length(coord - clampedCoord));
   }

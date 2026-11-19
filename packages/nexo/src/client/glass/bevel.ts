@@ -64,9 +64,8 @@ function make(button: BevelFilter): FilterPlan {
 }
 
 /**
- * pixi-filters' bevel fragment. The offset is y down, as the scene runs;
- * the filter's texture rows run bottom up (Pixi's run top down), hence
- * the -1 on its y: the light comes from the top left at 45°, as in Pixi.
+ * pixi-filters' bevel fragment. The offset is y down, as the scene runs:
+ * the light comes from the top left at 45°, as in Pixi.
  */
 const BEVEL = `in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -78,7 +77,7 @@ uniform vec3 uShadowColor;
 uniform float uShadowAlpha;
 uniform vec4 uInputSize;
 void main(void) {
-  vec2 transform = vec2(1.0 / uInputSize) * vec2(uTransform.x, uTransform.y) * vec2(1.0, -1.0);
+  vec2 transform = vec2(1.0 / uInputSize) * vec2(uTransform.x, uTransform.y);
   vec4 color = texture(uTexture, vTextureCoord);
   float light = texture(uTexture, vTextureCoord - transform).a;
   float shadow = texture(uTexture, vTextureCoord + transform).a;

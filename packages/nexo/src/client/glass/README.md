@@ -117,7 +117,7 @@ Filters are plain data and shader text: they run wherever island and cable run, 
 
 ## Coming from Pixi
 
-- **pixi-filters' shaders and defaults** are kept, with the same names and fields, so the two can be compared side by side. Where glass differs (a framebuffer's rows run bottom up, a read is premultiplied), the filter's doc comment says so and why.
+- **pixi-filters' shaders and defaults** are kept, with the same names and fields, so the two can be compared side by side. Where glass differs (a read is premultiplied), the filter's doc comment says so and why. A shader of Pixi's runs here as it is: `vTextureCoord` has its top-left at 0, 0, as there.
 - **Fields are named as Pixi names them**, so `soft.strength = 12` reads as it does there. Shaders are written as Pixi's, with the same `uInput*` and `uOutput*` uniforms; `uFilterInput` is what Pixi keeps inside a filter's `apply()`.
 - **Name mappings:** `luma()` is pixi-filters' `GrayscaleFilter`, and `colorMatrix`'s `grayscale` helper is Pixi's method. The `colorMatrix` helpers are Pixi's `ColorMatrixFilter` methods as functions (`sepia(film)`). `refreshGlitch` and `shuffleGlitch` are the glitch filter's `refresh()` and `shuffle()`.
 - **Angles:** pixi-filters and Pixi take degrees for `hue`, `hslAdjustment`, `godray`, `colorGradient`, `radialBlur`, `bevel` and `glitch`; glass takes radians, so wrap a ported number in `radians()`. `dot` and `twist` already took radians.

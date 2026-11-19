@@ -196,17 +196,17 @@ function drawFiltered(
     view.target as Target | undefined,
   ) // where this node is drawn: the surface, a target given to draw, a parent's filter room
   const room = { size: job.size, antialias: antialiasOf(filters, where) }
-  const content = drawnInto(view, room, (lent) => {
-    if (view.grid) view.grid = gridIn(view.grid, job, lent)
-    view.viewport = viewportIn(view.viewport, job, lent)
-    inside(view, placed(job, lent), 'normal')
+  const content = drawnInto(view, room, () => {
+    if (view.grid) view.grid = gridIn(view.grid, job)
+    view.viewport = viewportIn(view.viewport, job)
+    inside(view, placed(job), 'normal')
   })
   // the soft mask's node, drawn the same way over the same area: its picture lines up with the node's, its edges as smooth
   const mask = soft
-    ? drawnInto(view, room, (lent) => {
-        if (view.grid) view.grid = gridIn(view.grid, job, lent)
-        view.viewport = viewportIn(view.viewport, job, lent)
-        soft.draw(view, placed(job, lent), 'normal')
+    ? drawnInto(view, room, () => {
+        if (view.grid) view.grid = gridIn(view.grid, job)
+        view.viewport = viewportIn(view.viewport, job)
+        soft.draw(view, placed(job), 'normal')
       })
     : null
   const reads = isAdvanced(blend) || filters.some((f) => f.backdrop)
@@ -347,48 +347,39 @@ function composite(
   Object.assign(view, { active: null, grid })
 }
 
-/** The area's corners, and the part of the lent target the filters drew: bottom-left, rows bottom up. */
+/** The area's corners, and the part of the lent target the filters drew: its top-left, top row first. */
 function quadOver(job: Job, result: Target) {
   const { x, y, width: w, height: h } = job.area
   const { width: lentW, height: lentH } = result.texture
   return {
     corners: [x, y, x + w, y, x + w, y + h, x, y + h],
-    uv: [0, job.size.height / lentH, job.size.width / lentW, 0],
+    uv: [0, 0, job.size.width / lentW, job.size.height / lentH],
   }
 }
 
 /**
  * The node's placement for the lent target: moved so the area's corner
- * is the target's bottom-left one (where passes read, as Pixi's frame),
- * at the filters' scale. In draw pixels, y down, that corner is
- * `lent height − size height` from the top.
+ * is the target's top-left one (where passes read, as Pixi's frame), at
+ * the filters' scale.
  */
-function placed(job: Job, lent: Target): Matrix {
+function placed(job: Job): Matrix {
   const [a, b, c, d, tx, ty] = job.world
   const [k, { x, y }] = [job.scale, job.area]
-  const fromTop = lent.texture.height - job.size.height
-  return [a * k, b * k, c * k, d * k, (tx - x) * k, (ty - y) * k + fromTop]
+  return [a * k, b * k, c * k, d * k, (tx - x) * k, (ty - y) * k]
 }
 
 /** The draw's pixel grid as the lent target sees it: moved and scaled as `placed` moves the node. */
-function gridIn(grid: PixelGrid, job: Job, lent: Target): PixelGrid {
+function gridIn(grid: PixelGrid, job: Job): PixelGrid {
   const [k, { x, y }] = [job.scale, job.area]
-  const fromTop = lent.texture.height - job.size.height
   const [gx, gy] = grid.origin
-  return { size: grid.size * k, origin: [(gx - x) * k, (gy - y) * k + fromTop] }
+  return { size: grid.size * k, origin: [(gx - x) * k, (gy - y) * k] }
 }
 
 /** The draw's viewport as the lent target sees it: moved and scaled as `placed` moves the node. */
-function viewportIn(viewport: Box, job: Job, lent: Target): Box {
+function viewportIn(viewport: Box, job: Job): Box {
   const [k, { x, y }] = [job.scale, job.area]
-  const fromTop = lent.texture.height - job.size.height
   const [left, top, right, bottom] = viewport
-  return [
-    (left - x) * k,
-    (top - y) * k + fromTop,
-    (right - x) * k,
-    (bottom - y) * k + fromTop,
-  ]
+  return [(left - x) * k, (top - y) * k, (right - x) * k, (bottom - y) * k]
 }
 
 /** Where filters and pixel-perfect drawing borrow their targets, made when first needed. */

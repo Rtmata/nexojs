@@ -32,8 +32,7 @@ function make(relief: EmbossFilter): FilterPlan {
 
 /**
  * pixi-filters' emboss fragment. Its neighbours are the pixel up and
- * left and the one down and right; the filter's texture rows run bottom
- * up (Pixi's run top down), so "up" is +y here: hence the -1 on y.
+ * left and the one down and right.
  */
 const EMBOSS = `in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -41,7 +40,7 @@ uniform sampler2D uTexture;
 uniform float uStrength;
 uniform vec4 uInputSize;
 void main(void) {
-  vec2 onePixel = vec2(1.0 / uInputSize.x, -1.0 / uInputSize.y);
+  vec2 onePixel = vec2(1.0 / uInputSize.x, 1.0 / uInputSize.y);
   vec4 color;
   color.rgb = vec3(0.5);
   color -= texture(uTexture, vTextureCoord - onePixel) * uStrength;

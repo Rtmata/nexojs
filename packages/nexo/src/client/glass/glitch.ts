@@ -182,9 +182,7 @@ function make(broken: GlitchFilter): FilterPlan {
  * `uOffsets`. pixi-filters fills `uDimensions` with the input's frame
  * size and `uAspect` with its height over its width on every draw; here
  * that is the area being filtered, `uOutputFrame.zw`. Its coordinates
- * run y down from the top; the filter's texture rows run bottom up
- * (Pixi's run top down), so `flipped` turns them over on the way in
- * and back on every read: the shader's own lines stay pixi-filters'.
+ * run y down from the top, as pixi-filters'.
  */
 const GLITCH = (room: number) => `in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -208,9 +206,6 @@ const int ORIGINAL = 1;
 const int LOOP = 2;
 const int CLAMP = 3;
 const int MIRROR = 4;
-vec2 flipped(vec2 coord) {
-  return vec2(coord.x, uOutputFrame.w * uInputSize.w - coord.y);
-}
 float sliceOffset(float ny) {
   float bottom = 0.0;
   for (int i = 0; i < ROOM; i++) {
@@ -223,7 +218,7 @@ float sliceOffset(float ny) {
 void main(void) {
   vec2 uDimensions = uOutputFrame.zw;
   float uAspect = uDimensions.y / uDimensions.x;
-  vec2 textureCoord = flipped(vTextureCoord);
+  vec2 textureCoord = vTextureCoord;
   vec2 coord = (textureCoord * uInputSize.xy) / uDimensions;
   if (coord.x > 1.0 || coord.y > 1.0) return;
   float sinDir = sin(uDirection);
@@ -257,8 +252,8 @@ void main(void) {
       else if (fillMode == MIRROR) coord.y *= -uInputClamp.w;
     }
   }
-  finalColor.r = texture(uTexture, flipped(coord + uRed * (1.0 - uSeed * 0.4) / uInputSize.xy)).r;
-  finalColor.g = texture(uTexture, flipped(coord + uGreen * (1.0 - uSeed * 0.3) / uInputSize.xy)).g;
-  finalColor.b = texture(uTexture, flipped(coord + uBlue * (1.0 - uSeed * 0.2) / uInputSize.xy)).b;
-  finalColor.a = texture(uTexture, flipped(coord)).a;
+  finalColor.r = texture(uTexture, coord + uRed * (1.0 - uSeed * 0.4) / uInputSize.xy).r;
+  finalColor.g = texture(uTexture, coord + uGreen * (1.0 - uSeed * 0.3) / uInputSize.xy).g;
+  finalColor.b = texture(uTexture, coord + uBlue * (1.0 - uSeed * 0.2) / uInputSize.xy).b;
+  finalColor.a = texture(uTexture, coord).a;
 }`

@@ -49,14 +49,10 @@ function make(terminal: AsciiFilter): FilterPlan {
 
 /**
  * pixi-filters' ascii fragment. Its cells and characters are laid out y
- * down from the top; the filter's texture rows run bottom up (Pixi's run
- * top down), so the pixel's y is turned to count from the top of the
- * area (`uOutputFrame.w` high) before the grid, and back after it: the
- * cells start at the top-left and the characters stand upright. A cell
- * reads its colour at its top-left corner; Pixi's top cells read it at
- * the texture's edge, which repeats the edge pixel, while here the top
- * is inside the texture, hence the clamp to `uInputClamp`: the same
- * edge pixel.
+ * down from the top: the cells start at the top-left and the characters
+ * stand upright. A cell reads its colour at its top-left corner, clamped
+ * to `uInputClamp`: the top cells read the edge pixel, as Pixi's do
+ * through the texture's edge.
  */
 const ASCII = `in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -69,13 +65,11 @@ uniform vec4 uInputClamp;
 uniform vec4 uOutputFrame;
 vec2 mapCoord(vec2 coord) {
   coord *= uInputSize.xy;
-  coord.y = uOutputFrame.w - coord.y;
   coord += uInputSize.zw;
   return coord;
 }
 vec2 unmapCoord(vec2 coord) {
   coord -= uInputSize.zw;
-  coord.y = uOutputFrame.w - coord.y;
   coord /= uInputSize.xy;
   return coord;
 }

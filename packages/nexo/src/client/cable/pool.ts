@@ -36,7 +36,9 @@ export function pool(
 /**
  * A framebuffer at least this size, as Pixi lends them: each side the
  * next power of two, or the surface's when that is smaller and enough.
- * So few sizes are ever made. What is in it is whatever was drawn last:
+ * So few sizes are ever made. Its top row is first (`topRowFirst`), as
+ * the passes of a filter read and draw, as Pixi's do: what is drawn into
+ * it from its top-left is upright. What is in it is whatever was drawn last:
  * clear it. When the surface changes size, the ones waiting are freed.
  * `antialias` lends an antialiased one (`resolveSamples` it before reading),
  * kept apart from the others.
@@ -64,7 +66,11 @@ export function giveBack(to: Pool, target: Framebuffer): void {
 function made(from: Pool, size: Size, antialias: boolean): Framebuffer {
   const life = new AbortController()
   const signal = AbortSignal.any([from.signal, life.signal])
-  const target = framebuffer(from.gpu, size, { antialias, signal })
+  const target = framebuffer(from.gpu, size, {
+    antialias,
+    signal,
+    topRowFirst: true,
+  })
   from.lives.set(target, life)
   return target
 }

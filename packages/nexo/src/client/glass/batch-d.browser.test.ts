@@ -53,14 +53,16 @@ for (const [name, launch, skip] of glEngines) {
       expect(row[10]!.slice(0, 3)).toEqual([255, 0, 0]) // inside: the opaque red, drawn as it is
     })
 
-    test('advancedBloom brightens beside a bright shape; it leaves a dark sprite under its threshold as it is', async () => {
+    test('advancedBloom brightens beside a bright shape as Pixi does; it leaves a dark sprite under its threshold as it is', async () => {
       const [[near, far], [nearBloom, farBloom]] = await play(
         page,
         'bloomed',
         'advancedBloom',
       )
-      expect(nearBloom - near).toBeGreaterThan(5)
-      expect(nearBloom - near).toBeGreaterThan(farBloom - far)
+      // Pixi 8.23 gives 30 to 40 beside the square and 30 to 46 in the corner, at the area's edge, where the blur reads the empty texture past it
+      expect(Math.abs(nearBloom - 40)).toBeLessThanOrEqual(2)
+      expect(Math.abs(farBloom - 46)).toBeLessThanOrEqual(2)
+      expect([near, far]).toEqual([30, 30])
       expect(await play(page, 'darkAdvancedBloom')).toEqual([60, 80, 40, 255])
     })
 
