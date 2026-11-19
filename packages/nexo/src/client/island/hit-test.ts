@@ -6,6 +6,7 @@ import {
   checkedCurveTolerance,
   DEFAULT_CURVE_TOLERANCE,
   meshesOf,
+  placed,
 } from './vector/mesh'
 import {
   apply,
@@ -271,7 +272,7 @@ function containsPoint(
       return onBox(node.anchor, node.width, node.height)
     case 'graphics': {
       const meshes = meshesOf(node, scaleOf(world), drawn.tolerance)
-      return meshes.some((mesh) => on(moved(mesh.positions, world)))
+      return meshes.some((mesh) => on(placed(mesh, world)))
     }
     case 'triangles':
     case 'pathStrip':

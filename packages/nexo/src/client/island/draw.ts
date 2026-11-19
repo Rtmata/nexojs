@@ -28,7 +28,13 @@ import type { Graphics } from './graphics'
 import { gradientStrip, radialSpaceOf, type Paint } from './fills'
 import { straight } from '../color/css'
 import type { BlendMode, Group, Mask, Node } from './nodes'
-import { checkedCurveTolerance, meshesOf, type Mesh } from './vector/mesh'
+import {
+  checkedCurveTolerance,
+  meshesOf,
+  placed,
+  placedUvs,
+  type Mesh,
+} from './vector/mesh'
 import { cornersOf, piecesOf, type Leaf } from './shapes'
 import { flat } from './strip'
 import { premultipliedTint, tintOf, WHITE, type Tint } from './tint'
@@ -416,13 +422,19 @@ const CULLABLE_INSIDE =
  * A child a render group draws live, in its place between its
  * recordings: what is drawn apart (a mask, filters, an advanced blend,
  * a cache), drawn under its own blend, drawn by its own path
- * (particles, signed-distance text), or a render group of its own.
+ * (particles, signed-distance text), a render group of its own, or
+ * graphics with a pixel line (a pixel wide where it lands, so it can't
+ * be recorded in the group's space and moved with it).
  */
 function drawnLive(node: Node): boolean {
   if (node.mask || node.cacheAsTexture || node.blendMode !== 'inherit')
     return true
   for (const filter of node.filters) if (filter.enabled) return true
   if (node.kind === 'group') return node.renderGroup
+  if (node.kind === 'graphics')
+    return node.drawn.some(
+      (d) => d.kind === 'stroke' && d.style.pixelLine === true,
+    )
   if (node.kind === 'bitmapText') return node.font.distanceRange !== null
   return node.kind === 'particles'
 }
@@ -547,11 +559,13 @@ function drawGraphics(
     })
     return
   }
-  for (const { positions, color, paint, uvs } of meshes) {
+  for (const mesh of meshes) {
+    const { color, paint } = mesh
+    const uvs = placedUvs(mesh)
     const colour = color.map((c, i) => c * shade[i]!) as unknown as Tint // both premultiplied: their product is too
     const { texture, gradient } = paintOf(view, paint)
     view.backend.addTriangles(batchFor(view, 'plain'), texture, {
-      positions: moved(positions, world),
+      positions: placed(mesh, world),
       ...(uvs && { uvs }),
       tint: colour,
       ...(gradient && { gradient }),
@@ -569,6 +583,8 @@ function drawGraphics(
 const KEPT_POINTS = 210
 
 function keptOnGpu(node: Graphics, meshes: readonly Mesh[]): boolean {
+  // a pixel line's triangles are made where it is drawn, each draw: there is nothing to record
+  if (meshes.some((mesh) => mesh.pixelLine)) return false
   if (node.batchMode !== 'auto') return node.batchMode === 'no-batch'
   let points = 0
   for (const { positions } of meshes) points += positions.length / 2

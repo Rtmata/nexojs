@@ -4,6 +4,7 @@ import { add } from '../line/tree'
 import type { QuadBackend } from './backend'
 import { draw } from './draw'
 import { group, sprite, updateRenderGroup } from './nodes'
+import { graphics, lineTo, moveTo, stroke } from './graphics'
 import { release, renderer, resourcesOf } from './renderer'
 import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
 
@@ -15,6 +16,7 @@ function counting() {
   const restores = { count: 0 }
   const recordings: { quads: number[][] }[] = []
   const live: number[][] = []
+  const liveTriangles: number[][] = []
   const replays: { recording: unknown; matrix: number[]; tint: number[] }[] = []
   const backend = {
     ...WITHOUT_GPU_FILTERS,
@@ -25,7 +27,11 @@ function counting() {
       _t: unknown,
       q: { corners: number[] },
     ) => void into.quads.push(q.corners),
-    addTriangles: () => {},
+    addTriangles: (
+      into: { quads: number[][] },
+      _t: unknown,
+      t: { positions: number[] },
+    ) => void (into.quads === live && liveTriangles.push(t.positions)),
     flush: () => {},
     texture: () => box,
     upload: () => {},
@@ -42,7 +48,7 @@ function counting() {
     ) => void replays.push({ recording, ...options }),
   } as unknown as QuadBackend<null>
   const view = renderer(null, { ...life, backend })
-  return { view, recordings, live, replays, restores }
+  return { view, recordings, live, liveTriangles, replays, restores }
 }
 
 /** A render group at (40, 0) of two sprites side by side. */
@@ -140,4 +146,21 @@ test('resourcesOf counts its recordings; release, turning renderGroup off, and a
   node.renderGroup = false
   draw(view, node)
   expect(resourcesOf(view).recordings).toBe(0)
+})
+
+test('a render group draws graphics with a pixel line live, a pixel wide where the group puts it, and records the rest', () => {
+  const { view, recordings, liveTriangles } = counting()
+  const node = pair()
+  const line = graphics({ y: 20 })
+  moveTo(line, 0, 0)
+  lineTo(line, 10, 0)
+  stroke(line, { width: 4, fill: [1, 0, 0, 1], pixelLine: true })
+  add(node, line, life)
+  node.scaleX = node.scaleY = 3
+  draw(view, node)
+  expect(recordings.length).toBe(1)
+  expect(recordings[0]!.quads.length).toBe(2) // the sprites
+  const [drawn] = liveTriangles
+  const ys = drawn!.filter((_, i) => i % 2 === 1)
+  expect([Math.min(...ys), Math.max(...ys)]).toEqual([59.5, 60.5]) // the group's 3× doesn't widen it
 })

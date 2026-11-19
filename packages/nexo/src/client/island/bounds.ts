@@ -12,6 +12,7 @@ import {
   checkedCurveTolerance,
   DEFAULT_CURVE_TOLERANCE,
   meshesOf,
+  placed,
 } from './vector/mesh'
 
 /**
@@ -177,7 +178,7 @@ function ownOrChildren(node: Node, world: Matrix, tolerance: number): Box {
       return grow(box, aroundAnchor(node.anchor, layoutBitmap(node), world))
     case 'graphics': // curves flattened at their size on screen, as drawn
       for (const mesh of meshesOf(node, scaleOf(world), tolerance))
-        grow(box, moved(mesh.positions, world))
+        grow(box, placed(mesh, world))
       return box
     case 'triangles':
     case 'pathStrip':

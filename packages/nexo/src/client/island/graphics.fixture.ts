@@ -84,7 +84,121 @@ async function asBrowser(file: string) {
   return { most, mean: sum / drawn.length, reported }
 }
 
+/**
+ * Pixi's pixel-line grid (11 + 11 lines, 10 apart) at `scale`, its
+ * corner at (ox, oy), drawn as a 400 × 300 smooth surface draws it with
+ * raw GL lines (what Pixi's pixel lines are) and with island's pixel
+ * line: how many pixels differ, and by how much at most.
+ */
+function pixelLineAgainstGl(scale: number, ox: number, oy: number) {
+  const [width, height] = [400, 300]
+  const ends: number[] = []
+  for (let i = 0; i < 11; i++)
+    ends.push(i * 10, 0, i * 10, 100, 0, i * 10, 100, i * 10)
+  const onScreen = ends.map((v, i) => (i % 2 ? oy : ox) + v * scale)
+  // raw GL: the same segments as LINES, white over black, on a smooth surface
+  const raw = document.createElement('canvas')
+  Object.assign(raw, { width, height })
+  const gl = raw.getContext('webgl2', { antialias: true })!
+  const shader = (type: number, source: string) => {
+    const made = gl.createShader(type)!
+    gl.shaderSource(made, source)
+    gl.compileShader(made)
+    return made
+  }
+  const program = gl.createProgram()!
+  gl.attachShader(
+    program,
+    shader(
+      gl.VERTEX_SHADER,
+      `#version 300 es
+in vec2 p; uniform vec2 size;
+void main() { gl_Position = vec4(p / size * vec2(2, -2) + vec2(-1, 1), 0, 1); }`,
+    ),
+  )
+  gl.attachShader(
+    program,
+    shader(
+      gl.FRAGMENT_SHADER,
+      `#version 300 es
+precision mediump float; out vec4 color;
+void main() { color = vec4(1); }`,
+    ),
+  )
+  gl.linkProgram(program)
+  gl.useProgram(program)
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(onScreen), gl.STATIC_DRAW)
+  gl.enableVertexAttribArray(0)
+  gl.bindAttribLocation(program, 0, 'p')
+  gl.vertexAttribPointer(
+    gl.getAttribLocation(program, 'p'),
+    2,
+    gl.FLOAT,
+    false,
+    0,
+    0,
+  )
+  gl.uniform2f(gl.getUniformLocation(program, 'size'), width, height)
+  gl.clearColor(0, 0, 0, 1)
+  gl.clear(gl.COLOR_BUFFER_BIT)
+  gl.drawArrays(gl.LINES, 0, onScreen.length / 2)
+  const lines = new Uint8Array(width * height * 4)
+  gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, lines)
+  // island: the same grid as one pixel line, the node placed and grown
+  const canvas = document.createElement('canvas')
+  Object.assign(canvas, { width, height })
+  const gpu = cable.cable(canvas, { signal: life.signal, antialias: true })
+  clear(gpu, [0, 0, 0, 1])
+  const view = renderer(gpu, { ...life, backend: cable })
+  const g = graphics({ x: ox, y: oy, scaleX: scale, scaleY: scale })
+  for (let i = 0; i < ends.length; i += 4) {
+    moveTo(g, ends[i]!, ends[i + 1]!)
+    lineTo(g, ends[i + 2]!, ends[i + 3]!)
+  }
+  stroke(g, { width: 1, fill: [1, 1, 1, 1], pixelLine: true })
+  draw(view, g)
+  const drawn = new Uint8Array(width * height * 4)
+  gpu.gl.readPixels(
+    0,
+    0,
+    width,
+    height,
+    gpu.gl.RGBA,
+    gpu.gl.UNSIGNED_BYTE,
+    drawn,
+  )
+  let [differ, most, lit] = [0, 0, 0]
+  for (let i = 0; i < drawn.length; i += 4) {
+    if (lines[i]! > 0) lit++
+    const apart = Math.abs(drawn[i]! - lines[i]!)
+    if (apart > 0) differ++
+    most = Math.max(most, apart)
+  }
+  return { differ, most, lit }
+}
+
 ;(window as any).graphicsTest = {
+  /**
+   * Pixi's pixel-line grid at scales its example sweeps, on and off
+   * whole pixels, every line inside the surface (a GL line whose centre
+   * is outside is clipped away whole).
+   */
+  pixelLineAsGlLines() {
+    const cases = [
+      [1, 150, 100],
+      [1.37, 150.3, 100.7],
+      [2.5, 20, 10],
+      [2.5, 20.3, 10.7],
+      [2.9, 10.5, 5.5],
+    ] as const
+    return cases.map(([scale, ox, oy]) => ({
+      scale,
+      ox,
+      oy,
+      ...pixelLineAgainstGl(scale, ox, oy),
+    }))
+  },
   filledRect() {
     const { gpu, view } = start()
     const stage = group()

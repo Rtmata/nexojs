@@ -30,6 +30,23 @@ for (const [name, launch, skip] of glEngines) {
       await browser?.close()
     })
 
+    test("a pixel line covers what a GL line covers on a smooth surface (Pixi's pixel lines are GL lines), at any scale, on whole pixels or between", async () => {
+      const cases: {
+        scale: number
+        ox: number
+        differ: number
+        lit: number
+      }[] = await play(page, 'pixelLineAsGlLines')
+      for (const { lit } of cases) expect(lit).toBeGreaterThan(1000) // the lines were drawn
+      // Firefox here draws GL lines with Mesa's software rasterizer, whose
+      // smooth lines move with the canvas's size (measured: the same lines
+      // 0 pixels apart at 400 × 300, 100 at 520 × 520): no oracle
+      if (name === 'firefox') return
+      expect(cases.map(({ scale, ox, differ }) => [scale, ox, differ])).toEqual(
+        cases.map(({ scale, ox }) => [scale, ox, 0]),
+      )
+    })
+
     test('a filled rectangle covers its area and nothing else', async () => {
       expect(await play(page, 'filledRect')).toEqual({
         inside: [255, 0, 0, 255],

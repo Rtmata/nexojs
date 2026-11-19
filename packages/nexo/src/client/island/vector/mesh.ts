@@ -2,11 +2,18 @@ import { uvsOf, type Paint } from '../fills'
 import type { Color, Drawn, Graphics } from '../graphics'
 import { fillTriangles } from './fill'
 import { flatten, type Command, type Contour } from './path'
-import { strokeTriangles, type StrokeStyle } from './stroke'
+import { pixelSegments, strokeTriangles, type StrokeStyle } from './stroke'
+import { moved, type Matrix } from '../matrix'
 
-/** One fill's or stroke's triangles, in the node's own pixels; where each point reads its paint, if it has one. */
+/**
+ * One fill's or stroke's triangles, in the node's own pixels; where each
+ * point reads its paint, if it has one. A pixel line's are its segments
+ * instead, a pair of points each: how wide it is depends on where it is
+ * drawn, so its triangles are made there (`placed`).
+ */
 export interface Mesh {
   readonly positions: number[]
+  readonly pixelLine: boolean
   readonly color: Color
   readonly paint: Paint | null
   readonly uvs: number[] | null
@@ -115,9 +122,11 @@ function meshOf(drawn: Drawn, tolerance: number): Mesh {
   const holes = drawn.kind === 'fill' ? holesOf(drawn, tolerance) : []
   const positions: number[] = []
   const runs: Shape['runs'][number][] = []
+  const pixelLine = drawn.kind === 'stroke' && drawn.style.pixelLine === true
   for (const contour of contours) {
-    const own =
-      drawn.kind === 'stroke'
+    const own = pixelLine
+      ? pixelSegments(contour.points, contour.closed)
+      : drawn.kind === 'stroke'
         ? strokeTriangles(
             contour.points,
             contour.closed,
@@ -126,9 +135,9 @@ function meshOf(drawn: Drawn, tolerance: number): Mesh {
           )
         : fillTriangles(contour.points, holesIn(contour, holes))
     for (const p of own) positions.push(p)
-    // this shape's own box: a local paint is laid over it alone
+    // this shape's own box: a local paint is laid over it alone (a pixel line has no width of its own in it)
     const [left, top, width, height] = boxOf([contour])
-    const w = drawn.kind === 'stroke' ? drawn.style.width : 0
+    const w = drawn.kind === 'stroke' && !pixelLine ? drawn.style.width : 0
     const box = [left - w, top - w, width + 2 * w, height + 2 * w] as const
     runs.push({ end: positions.length, box })
   }
@@ -139,17 +148,70 @@ function meshOf(drawn: Drawn, tolerance: number): Mesh {
     style: drawn.kind === 'stroke' ? drawn.style : null,
     runs,
   }
-  return repainted({ positions, shape }, drawn)
+  return repainted({ positions, pixelLine, shape }, drawn)
+}
+
+/**
+ * A mesh's triangles where `world` puts them: moved there, or, for a
+ * pixel line, each segment as a quad one unit of that space wide (one
+ * pixel of the surface, as drawn; of the hit test's target), centred on
+ * it and ending at its points, as a GL line covers what it crosses. A
+ * segment that lands on one point is a quad of no area, so the points
+ * keep their order with `placedUvs`. The draw, the hit test and the
+ * bounds take this one, so what is hit and measured is what is drawn.
+ */
+export function placed(mesh: Mesh, world: Matrix): number[] {
+  if (!mesh.pixelLine) return moved(mesh.positions, world)
+  const ends = moved(mesh.positions, world)
+  const out = new Array<number>(ends.length * 3)
+  for (let i = 0, o = 0; i < ends.length; i += 4, o += 12) {
+    const [px, py, qx, qy] = [
+      ends[i]!,
+      ends[i + 1]!,
+      ends[i + 2]!,
+      ends[i + 3]!,
+    ]
+    const length = Math.hypot(qx - px, qy - py)
+    // half a unit across the segment
+    const [nx, ny] =
+      length > 0 ? [(py - qy) / length / 2, (qx - px) / length / 2] : [0, 0]
+    out[o] = px + nx
+    out[o + 1] = py + ny
+    out[o + 2] = qx + nx
+    out[o + 3] = qy + ny
+    out[o + 4] = qx - nx
+    out[o + 5] = qy - ny
+    out[o + 6] = px + nx
+    out[o + 7] = py + ny
+    out[o + 8] = qx - nx
+    out[o + 9] = qy - ny
+    out[o + 10] = px - nx
+    out[o + 11] = py - ny
+  }
+  return out
+}
+
+/** Where `placed`'s points read the paint: a pixel line's corners each read their segment end's, as a GL line's do. */
+export function placedUvs(mesh: Mesh): number[] | null {
+  const { uvs } = mesh
+  if (!uvs || !mesh.pixelLine) return uvs
+  const out: number[] = []
+  for (let i = 0; i < uvs.length; i += 4) {
+    const [pu, pv, qu, qv] = [uvs[i]!, uvs[i + 1]!, uvs[i + 2]!, uvs[i + 3]!]
+    // the corners' order in `placed`: p, q, q, p, q, p
+    out.push(pu, pv, qu, qv, qu, qv, pu, pv, qu, qv, pu, pv)
+  }
+  return out
 }
 
 /** Triangles already made, with the colour and paint `drawn` gives them: where each point reads that paint, run by run. */
 function repainted(
-  made: Pick<Mesh, 'positions' | 'shape'>,
+  made: Pick<Mesh, 'positions' | 'pixelLine' | 'shape'>,
   drawn: Drawn,
 ): Mesh {
-  const { positions, shape } = made
+  const { positions, pixelLine, shape } = made
   const { color, paint } = drawn
-  if (!paint) return { color, paint, positions, uvs: null, shape }
+  if (!paint) return { color, paint, positions, pixelLine, uvs: null, shape }
   const uvs: number[] = []
   let start = 0
   for (const { end, box } of shape.runs) {
@@ -157,7 +219,7 @@ function repainted(
       uvs.push(uv)
     start = end
   }
-  return { color, paint, positions, uvs, shape }
+  return { color, paint, positions, pixelLine, uvs, shape }
 }
 
 /** Whether `drawn` would make the triangles `shape` made: the same kind, path, holes and stroke style. */
@@ -170,7 +232,8 @@ function sameShape(shape: Shape, drawn: Drawn): boolean {
       a.width === b.width &&
       a.join === b.join &&
       a.cap === b.cap &&
-      a.miterLimit === b.miterLimit
+      a.miterLimit === b.miterLimit &&
+      a.pixelLine === b.pixelLine
     )
   }
   return (

@@ -28,10 +28,14 @@ import { linearGradient } from './fills'
 import type { QuadBackend } from './backend'
 import { draw } from './draw'
 import { renderer } from './renderer'
+import { boundsOf } from './bounds'
+import { hitTest } from './hit-test'
+import { group } from './nodes'
+import { add } from '../line/tree'
 import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
 import { fillTriangles } from './vector/fill'
 import { flatten } from './vector/path'
-import { DEFAULT_CURVE_TOLERANCE, meshesOf } from './vector/mesh'
+import { DEFAULT_CURVE_TOLERANCE, meshesOf, placed } from './vector/mesh'
 import { strokeTriangles } from './vector/stroke'
 
 /** The area the triangles cover, counting each once. */
@@ -717,4 +721,77 @@ test("arcToSvg: an SVG arc from where the path is, the turn in degrees, as svgPa
   const same = graphics()
   svgPath(same, 'M 0 0 A 50 30 20 1 0 100 10')
   expect(g.path).toEqual(same.path)
+})
+
+/** A pixel line from (0, 0) to (20, 0), its node drawn five times its size. */
+function pixelLineAt5(fields = {}) {
+  const g = graphics({ scaleX: 5, scaleY: 5, ...fields })
+  moveTo(g, 0, 0)
+  lineTo(g, 20, 0)
+  stroke(g, { width: 8, cap: 'square', fill: red, pixelLine: true })
+  return g
+}
+
+test('a pixel line is one unit wide wherever it lands, turned, grown or skewed: width, cap and join are left out', () => {
+  const g = graphics()
+  moveTo(g, 0, 0)
+  lineTo(g, 30, 0)
+  lineTo(g, 30, 40)
+  stroke(g, {
+    width: 8,
+    join: 'miter',
+    cap: 'round',
+    fill: red,
+    pixelLine: true,
+  })
+  const mesh = meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)[0]!
+  expect(mesh.positions).toEqual([0, 0, 30, 0, 30, 0, 30, 40]) // a pair of points per segment
+  const [c, s] = [Math.cos(0.7), Math.sin(0.7)]
+  for (const world of [
+    [3 * c, 3 * s, -3 * s, 3 * c, 7, 9],
+    [0.4, 0, 0.9, 2.5, -3, 1], // grown unevenly and skewed
+  ] as const) {
+    const triangles = placed(mesh, world)
+    const onScreen = (x: number, y: number) =>
+      [world[0] * x + world[2] * y, world[1] * x + world[3] * y] as const
+    const lengths = [onScreen(30, 0), onScreen(0, 40)].map(([x, y]) =>
+      Math.hypot(x, y),
+    )
+    expect(area(triangles)).toBeCloseTo(lengths[0]! + lengths[1]!, 9) // one unit wide, ends not extended
+  }
+})
+
+test('a closed run gets its closing segment as a pixel line; repeated points are left out', () => {
+  const g = graphics()
+  rect(g, 0, 0, 10, 5)
+  stroke(g, { width: 1, fill: red, pixelLine: true })
+  const { positions } = meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)[0]!
+  expect(positions.length / 4).toBe(4)
+  expect(positions.slice(-4)).toEqual([0, 5, 0, 0])
+})
+
+test('a pixel line is hit and measured as it is drawn, half a unit each side, not by its width (Pixi ignores pixelLine there)', () => {
+  const g = pixelLineAt5()
+  const at = (x: number, y: number) =>
+    hitTest.contains(g, hitTest.toLocal(g, hitTest.fromPointer(x, y)))
+  expect([
+    at(50, 0.4),
+    at(50, -0.4),
+    at(50, 0.6),
+    at(100.3, 0),
+    at(-0.3, 0),
+  ]).toEqual([true, true, false, false, false])
+  const root = group()
+  add(root, g, { signal: new AbortController().signal })
+  const box = boundsOf(g, { root })
+  expect([box.x, box.y, box.width, box.height]).toEqual([0, -0.5, 100, 1])
+})
+
+test("a pixel line isn't kept on the GPU even with batchMode 'no-batch': its triangles are made where it is drawn, each draw", () => {
+  const { view, drawn } = counting() // its backend has no replay: keeping would throw
+  const g = pixelLineAt5({ x: 50, batchMode: 'no-batch' })
+  draw(view, g)
+  g.scaleX = 2
+  draw(view, g)
+  expect(drawn).toEqual([2, 2])
 })

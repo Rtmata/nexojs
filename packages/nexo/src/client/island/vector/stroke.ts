@@ -10,6 +10,11 @@ export interface StrokeStyle {
   readonly cap?: Cap
   /** A miter longer than this many half-widths becomes a bevel: 10 by default, as Canvas 2D. */
   readonly miterLimit?: number
+  /**
+   * One screen pixel wide at any size, as Pixi's: `width`, `join`, `cap`
+   * and `miterLimit` are left out. False by default.
+   */
+  readonly pixelLine?: boolean
 }
 
 type Point = [number, number]
@@ -55,6 +60,24 @@ export function strokeTriangles(
     }
   }
   if (round) roundCaps(out, ends, h, tolerance)
+  return out
+}
+
+/**
+ * A run of points as the segments a pixel line draws, `[x0, y0, x1, y1, …]`
+ * a pair of points each, the closing one on a closed run; repeated points
+ * taken out, as a stroke's.
+ */
+export function pixelSegments(
+  flat: readonly number[],
+  closed: boolean,
+): number[] {
+  const line = distinct(flat, closed)
+  const out: number[] = []
+  if (line.length < 2) return out
+  const count = closed && line.length > 2 ? line.length : line.length - 1
+  for (let i = 0; i < count; i++)
+    put(out, line[i]!, line[(i + 1) % line.length]!)
   return out
 }
 
