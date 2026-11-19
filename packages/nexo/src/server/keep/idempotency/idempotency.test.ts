@@ -95,14 +95,17 @@ describe('idempotency', () => {
 
   test('the same key while the first is still being answered is refused', async () => {
     let release!: () => void
+    let entered!: () => void
     const held = new Promise<void>((r) => (release = r))
+    const answering = new Promise<void>((r) => (entered = r))
     const router = boat().post('/slow', async () => {
+      entered()
       await held
       return new Response('done')
     })
     const s = keep({ router, csrf: false })
     const first = post(s, '/slow', 'k1')
-    await new Promise((r) => setTimeout(r, 20))
+    await answering // the first holds its key now
     const second = await post(s, '/slow', 'k1')
     expect(second.status).toBe(409)
     release()

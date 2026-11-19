@@ -433,6 +433,10 @@ describe('static files', () => {
 })
 
 describe('keep and the { signal } rule', () => {
+  // A stop an abort asks for is microtasks until the server is let go
+  // (keep's stopOnAbort → stop()): a macrotask comes only after them all.
+  const settled = () => new Promise((resolve) => setImmediate(resolve))
+
   test('aborting the signal given to listen() stops the server, as stop() does', async () => {
     const stop = new AbortController()
     const server = await keep({
@@ -440,7 +444,7 @@ describe('keep and the { signal } rule', () => {
     }).listen(0, { signal: stop.signal })
     expect(server.url).not.toBeNull()
     stop.abort()
-    await Bun.sleep(50)
+    await settled()
     expect(server.url).toBeNull()
   })
 
@@ -452,7 +456,7 @@ describe('keep and the { signal } rule', () => {
     await server.stop()
     await server.listen(0)
     first.abort()
-    await Bun.sleep(50)
+    await settled()
     expect(server.url).not.toBeNull()
     await server.stop()
     log.mockRestore()
