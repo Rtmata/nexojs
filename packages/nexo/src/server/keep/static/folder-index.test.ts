@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { boat } from '../../../shared/boat'
 import { keep } from '../keep'
-import { FolderWalker } from './folder-index'
+import { FolderIndex, FolderWalker } from './folder-index'
 
 let root: string
 let folder: string
@@ -48,26 +48,51 @@ describe('static files: what may be served', () => {
 })
 
 describe('static files: the index while listening', () => {
-  test('new files, also in new folders, are served; deleted ones are 404', async () => {
+  test('new files, also in new folders, are indexed; deleted ones leave it', async () => {
+    const dir = await mkdtemp(join(root, 'live-'))
+    const index = new FolderIndex(dir)
+    await index.start()
+    try {
+      await mkdir(join(dir, 'covers'))
+      await writeFile(join(dir, 'covers', 'snes.png'), 'snes')
+      await until(() => index.find('covers/snes.png') === 'covers/snes.png')
+
+      await rm(join(dir, 'covers', 'snes.png'))
+      await until(() => index.find('covers/snes.png') === undefined)
+    } finally {
+      index.stop()
+    }
+  })
+
+  test('the disk has the last word: a file deleted a moment ago is a 404', async () => {
+    const dir = await mkdtemp(join(root, 'gone-'))
+    await writeFile(join(dir, 'snes.png'), 'snes')
     const log = spyOn(console, 'log').mockImplementation(() => {})
-    const server = keep({ router: boat(), static: folder })
+    const server = keep({ router: boat(), static: dir })
     await server.listen(0)
     try {
-      await mkdir(join(folder, 'covers'))
-      await Bun.sleep(150) // the watcher sees the folder and restarts
-      await writeFile(join(folder, 'covers', 'snes.png'), 'snes')
-      await Bun.sleep(150)
-      expect(await (await get(server, '/covers/snes.png')).text()).toBe('snes')
-
-      await rm(join(folder, 'covers', 'snes.png'))
-      // Even before the index catches up, the disk has the last word.
-      expect((await get(server, '/covers/snes.png')).status).toBe(404)
+      await rm(join(dir, 'snes.png'))
+      // Indexed when listening began; nothing waits for the index to notice.
+      expect((await get(server, '/snes.png')).status).toBe(404)
     } finally {
       await server.stop()
       log.mockRestore()
     }
   })
 })
+
+/**
+ * Resolves once `settled()` holds: the index tells by its own answer
+ * (`find` is `null` while a change is being indexed). Throws after 4 s.
+ */
+async function until(settled: () => boolean): Promise<void> {
+  const deadline = performance.now() + 4000
+  while (!settled()) {
+    if (performance.now() > deadline)
+      throw new Error('the index did not settle within 4 s')
+    await Bun.sleep(5) // a turn for the watcher's events and the rebuild
+  }
+}
 
 /** inotify watches this process holds, counted the way the kernel reports them. */
 async function inotifyWatches(): Promise<number> {
