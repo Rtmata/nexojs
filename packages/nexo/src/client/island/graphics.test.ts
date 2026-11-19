@@ -205,6 +205,29 @@ test('round caps add two half circles; a corner adds its join', () => {
   expect(triangles('round')).toBeGreaterThan(5)
 })
 
+test("a stroke covers each point once where it turns, as Pixi's single strip: a see-through line isn't darker at its joins", () => {
+  // corners from gentle to sharp, both ways round, open and closed
+  const runs = [
+    { points: [0, 0, 60, 0, 60, 60], closed: false },
+    { points: [0, 0, 60, 0, 10, 30], closed: false },
+    { points: [0, 60, 30, 0, 60, 60, 90, 0], closed: false },
+    { points: [0, 0, 60, 10, 120, 0, 180, 30], closed: false },
+    { points: [0, 0, 80, 0, 80, 50, 0, 50], closed: true },
+    { points: [0, 0, 80, 20, 20, 60], closed: true },
+  ]
+  for (const join of ['miter', 'bevel', 'round'] as const)
+    for (const { points, closed } of runs) {
+      const style = { width: 10, join }
+      const triangles = strokeTriangles(points, closed, style, 0.25)
+      for (let x = -20.13; x < 200; x += 0.71)
+        for (let y = -20.37; y < 80; y += 0.73) {
+          const times = covering(triangles, x, y)
+          if (times > 1)
+            throw new Error(`${join} ${points}: (${x}, ${y}) ${times} times`)
+        }
+    }
+})
+
 test('a curve gets more segments the bigger it shows on screen', () => {
   const g = graphics()
   moveTo(g, 0, 0)
