@@ -169,7 +169,9 @@ export interface PropertyTurn {
  * Part `j` has positions `2j` to `2j + 1`; from `2j + 1` to the next
  * part's `2j + 2` its last value is held. A part whose frames don't start
  * at 0 (only where to go) starts from that held value, the first one from
- * what is under it. `place` turns a position into the frame's offset.
+ * what is under it; a sequence gives later ones where they start, so one
+ * that begins while the one before still runs starts from where that is.
+ * `place` turns a position into the frame's offset.
  *
  *   inTurn('translate', [turnA, turnB], (p) => p / 3)
  *   // A's frames over 0 to 1/3, A's end held to 2/3, B's frames over 2/3 to 1

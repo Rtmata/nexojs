@@ -682,4 +682,160 @@ describe.skipIf(!chrome)('sequences in Chrome', () => {
       '150px',
     ])
   })
+  test('a spring in the middle of one property overshoots as it would alone', async () => {
+    const { page } = await clockedPage(browser, code, '<p id="a">a</p>')
+    const seen = await page.evaluate(() => {
+      const w = window as any
+      const a = document.getElementById('a')!
+      const spring = { duration: 300, bounce: 0.5 }
+      w.room = w.theater.animate([
+        [
+          a,
+          { translate: ['0px', '100px'] },
+          { duration: 100, easing: 'linear' },
+        ],
+        [a, { translate: ['100px', '200px'] }, { spring }],
+        [
+          a,
+          { translate: ['200px', '300px'] },
+          { duration: 100, easing: 'linear' },
+        ],
+      ])
+      w.room.pause()
+      const curve = new w.theater.SpringCurve(spring)
+      const px = (ms: number) => {
+        w.room.currentTime = ms
+        return parseFloat(getComputedStyle(a).translate)
+      }
+      let peak = 0
+      let expected = 0
+      for (let ms = 0; ms <= curve.duration; ms++) {
+        peak = Math.max(peak, px(100 + ms))
+        expected = Math.max(expected, 100 + 100 * curve.at(ms))
+      }
+      return { peak, expected, after: px(100 + curve.duration + 50) }
+    })
+    expect(seen.expected).toBeGreaterThan(205) // the spring does overshoot
+    expect(Math.abs(seen.peak - seen.expected)).toBeLessThan(1)
+    expect(seen.after).toBeCloseTo(250, 0) // the next part runs from 200px
+  })
+
+  test('a back-eased middle part goes past its end as the same easing alone does', async () => {
+    const { page } = await clockedPage(
+      browser,
+      code,
+      '<p id="a">a</p><p id="b">b</p>',
+    )
+    const seen = await page.evaluate(() => {
+      const w = window as any
+      const [a, b] = ['a', 'b'].map((id) => document.getElementById(id)!)
+      const easing = 'cubic-bezier(0.34, 1.56, 0.64, 1)'
+      w.room = w.theater.animate([
+        [
+          a,
+          { translate: ['0px', '100px'] },
+          { duration: 100, easing: 'linear' },
+        ],
+        [a, { translate: ['100px', '200px'] }, { duration: 200, easing }],
+        [
+          a,
+          { translate: ['200px', '300px'] },
+          { duration: 100, easing: 'linear' },
+        ],
+      ])
+      w.room.pause()
+      const alone = b.animate(
+        { translate: ['100px', '200px'] },
+        { duration: 200, easing, fill: 'both' },
+      )
+      alone.pause()
+      const pairs: [number, number][] = []
+      for (let ms = 0; ms <= 200; ms += 10) {
+        w.room.currentTime = 100 + ms
+        alone.currentTime = ms
+        pairs.push([
+          parseFloat(getComputedStyle(a).translate),
+          parseFloat(getComputedStyle(b).translate),
+        ])
+      }
+      return pairs
+    })
+    expect(Math.max(...seen.map(([inSequence]) => inSequence))).toBeGreaterThan(
+      205,
+    )
+    for (const [inSequence, alone] of seen)
+      expect(Math.abs(inSequence - alone)).toBeLessThan(0.5)
+  })
+
+  test('a part given only where to go, starting while the one before still runs, starts from where that one is', async () => {
+    const { page } = await clockedPage(browser, code, '<p id="a">a</p>')
+    const make = (options: object) =>
+      page.evaluate((options) => {
+        const w = window as any
+        const a = document.getElementById('a')!
+        w.room?.cancel()
+        w.room = w.theater.animate(
+          [
+            [
+              a,
+              { translate: ['0px', '100px'] },
+              { duration: 100, easing: 'linear' },
+            ],
+            [
+              a,
+              { translate: '200px' },
+              { duration: 100, easing: 'linear', with: 'previous', delay: 50 },
+            ],
+          ],
+          options,
+        )
+        w.room.pause()
+      }, options)
+    const at = (ms: number) =>
+      page.evaluate((ms) => {
+        const w = window as any
+        w.room.currentTime = ms
+        return getComputedStyle(document.getElementById('a')!).translate
+      }, ms)
+    await make({ iterations: 2 })
+    // 150 ms each time through: from 50px at 50 ms, no jump to 100px
+    expect([await at(25), await at(50), await at(100)]).toEqual([
+      '25px',
+      '50px',
+      '125px',
+    ])
+    expect([await at(175), await at(200), await at(225)]).toEqual([
+      '25px',
+      '50px',
+      '87.5px',
+    ])
+    await make({ iterations: 2, direction: 'alternate' })
+    expect([await at(175), await at(260)]).toEqual(['162.5px', '40px']) // back: at 125, at 40
+  })
+
+  test('under reduced motion, parts on one property jump to the last end, a spring among them too', async () => {
+    const { page } = await clockedPage(browser, code, '<p id="a">a</p>')
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const seen = await page.evaluate(() => {
+      const w = window as any
+      const a = document.getElementById('a')!
+      w.room = w.theater.animate([
+        [
+          a,
+          { translate: ['0px', '100px'] },
+          { duration: 100, easing: 'linear' },
+        ],
+        [a, { translate: ['100px', '200px'] }, { spring: { bounce: 0.5 } }],
+        [a, { translate: '300px' }, { duration: 100, easing: 'linear' }],
+      ])
+      w.room.pause()
+      const seen: string[] = []
+      for (const ms of [0, 150, 400]) {
+        w.room.currentTime = ms
+        seen.push(getComputedStyle(a).translate)
+      }
+      return seen
+    })
+    expect(seen).toEqual(['300px', '300px', '300px'])
+  })
 })

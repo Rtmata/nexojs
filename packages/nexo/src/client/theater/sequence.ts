@@ -26,7 +26,15 @@ import {
 import { onAbortUntil } from '../settle/abort'
 import { animateElement, runningKeyframes, settle } from './element'
 import { AnimationGroup } from './group'
-import { framesOf, inTurn, propertiesOf, type Keyframes } from './keyframes'
+import {
+  framesOf,
+  inTurn,
+  propertiesOf,
+  type Keyframes,
+  type PropertyFrame,
+  type PropertyTurn,
+} from './keyframes'
+import { cssName } from '../../shared/theater/reduce'
 import { writerOf, type Playback, type ValueTarget } from './playback'
 import { speedOf } from '../motion/speed'
 import { listOf, type Targets } from './targets'
@@ -564,33 +572,60 @@ function inTurns(
   const ordered = turns
     .map((turn, i) => ({ turn, i, from: firstPassed(turn.gates, total) }))
     .sort((a, b) => a.from - b.from || a.i - b.i)
-    .map(({ turn }) => turn)
+  const exact: PropertyTurn[] = []
+  const played: PropertyTurn[] = []
+  const written: boolean[] = []
+  ordered.forEach(({ turn, from }, j) => {
+    const composite = turn.options.composite ?? 'replace'
+    let frames = framesOf(turn.keyframes, property)
+    if (j > 0 && frames[0]!.offset !== 0) {
+      // only where to go: from where the turn before is when this one starts
+      const before = ordered[j - 1]!.turn
+      const progress = progressOf(
+        before.curve,
+        valueAt(before.fractions, from, 'left'),
+      )
+      const start = valueOn(el, property, exact[j - 1]!, progress)
+      frames = [{ value: start, offset: 0 }, ...frames]
+    }
+    exact.push({ frames, composite })
+    // a curve past 0 or 1 would reach into the stretches beside it: its
+    // values are written out instead, the browser's own, and run straight
+    const leaves = leavesRange(turn.curve)
+    written.push(leaves)
+    played.push(
+      leaves
+        ? {
+            frames: sampled(el, property, exact[j]!, turn.curve),
+            composite: 'replace',
+          }
+        : exact[j]!,
+    )
+  })
   const positions = 2 * ordered.length - 1
   const place = (position: number) => roundedProgress(position / positions)
-  const frames = inTurn(
-    property,
-    ordered.map((turn) => ({
-      frames: framesOf(turn.keyframes, property),
-      composite: turn.options.composite ?? 'replace',
-    })),
-    place,
-  )
+  const frames = inTurn(property, played, place)
   const positionAt = (t: number, side: 'left' | 'right') => {
     let j = 0
-    ordered.forEach((turn, k) => {
+    ordered.forEach(({ turn }, k) => {
       if (passed(turn.gates, t, side)) j = k
     })
-    const turn = ordered[j]!
-    let progress = progressOf(turn.curve, valueAt(turn.fractions, t, side))
-    // a later turn never reaches back into the held stretch before it,
-    // nor an earlier one into the next turn's frames
-    if (j > 0) progress = Math.max(0, progress)
-    if (j < ordered.length - 1) progress = Math.min(progress, 1.999)
+    const turn = ordered[j]!.turn
+    const fraction = valueAt(turn.fractions, t, side)
+    const progress = written[j] ? fraction : progressOf(turn.curve, fraction)
     // measured between the offsets as written, so their rounding cancels
     const [from, to] = [place(2 * j), place(2 * j + 1)]
     return from + (to - from) * progress
   }
-  const easing = cssOf(sampled(ordered, total, positionAt), total, (p) => p)
+  const easing = cssOf(
+    clockOf(
+      ordered.map(({ turn }) => turn),
+      total,
+      positionAt,
+    ),
+    total,
+    (p) => p,
+  )
   return el.animate(frames, {
     duration: total,
     easing,
@@ -598,6 +633,67 @@ function inTurns(
     direction: whole.direction,
     fill: 'both',
   })
+}
+
+/** Whether a curve goes below 0 or past 1 (a spring, a back easing): looked at every ms. */
+function leavesRange(curve: Curve): boolean {
+  for (let ms = 0; ms <= curve.duration; ms++) {
+    const progress = curve.at(ms)
+    if (progress < 0 || progress > 1) return true
+  }
+  return false
+}
+
+/** One written value every 10 ms of a turn, as `cssOf` places its stops. */
+const MS_PER_VALUE = 10
+
+/**
+ * A turn's values along its curve, as frames at its own time (0 to 1):
+ * played straight, they show the curve however far past its ends it goes.
+ * Computed with composite applied, so they replace what is under them.
+ */
+function sampled(
+  el: Element,
+  property: string,
+  turn: PropertyTurn,
+  curve: Curve,
+): PropertyFrame[] {
+  const count = Math.max(1, Math.ceil(curve.duration / MS_PER_VALUE))
+  return Array.from({ length: count + 1 }, (_, s) => ({
+    value: valueOn(el, property, turn, progressOf(curve, s / count)),
+    offset: s / count,
+  }))
+}
+
+/**
+ * What `el` shows for `property` with `turn`'s frames at `progress`, as
+ * the browser works it out (past 0 or 1 it carries the end frames on, as
+ * WAAPI does): a paused animation held at that progress, read, removed.
+ */
+function valueOn(
+  el: Element,
+  property: string,
+  turn: PropertyTurn,
+  progress: number,
+): string {
+  const frames = turn.frames.map((frame) => ({
+    [property]: frame.value,
+    offset: frame.offset,
+    easing: frame.easing ?? 'linear',
+    composite: frame.composite ?? turn.composite,
+  }))
+  const at = roundedProgress(progress)
+  const probe = el.animate(frames, {
+    duration: 1,
+    easing: `linear(${at}, ${at})`,
+    fill: 'both',
+  })
+  probe.pause()
+  try {
+    return getComputedStyle(el).getPropertyValue(cssName(property))
+  } finally {
+    probe.cancel()
+  }
 }
 
 /** The first moment of `[0, total]` at which `time` reaches `value` (`total` if never). */
@@ -617,7 +713,7 @@ function firstReach(time: Clock, value: number, total: number): number {
  * every moment a turn's clock bends or one starts, its value coming from
  * before and its value from there on (a jump where they differ).
  */
-function sampled(
+function clockOf(
   turns: ElementTurn[],
   total: number,
   positionAt: (t: number, side: 'left' | 'right') => number,
