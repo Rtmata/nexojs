@@ -13,6 +13,34 @@ const bytes = (rgba: readonly number[]) => rgba.map((c) => Math.round(c * 255))
       premultiplied: bytes(premultiplied('rgb(255 0 0 / 50%)', 'island')),
     }
   },
+  /** See-through colours keep their red, green and blue exactly, alpha 0 too. */
+  seeThrough() {
+    return {
+      clear: straight('rgba(255, 94, 168, 0)', 'island'),
+      faint: straight('rgb(255 94 168 / 0.32)', 'island'),
+    }
+  },
+  /**
+   * A colour outside the legacy forms (oklch, lab, color()), opaque and
+   * see-through, beside the bytes this browser paints for it opaque.
+   */
+  wide() {
+    const ctx = new OffscreenCanvas(1, 1).getContext('2d')!
+    ctx.fillStyle = 'oklch(0.7 0.15 30)'
+    ctx.fillRect(0, 0, 1, 1)
+    const painted = [...ctx.getImageData(0, 0, 1, 1).data]
+    return {
+      painted,
+      opaque: bytes(straight('oklch(0.7 0.15 30)', 'island')),
+      half: straight('oklch(0.7 0.15 30 / 0.5)', 'island').map((c, i) =>
+        i < 3 ? Math.round(c * 255) : c,
+      ),
+      clear: straight('lab(50 40 30 / 0)', 'island').map((c, i) =>
+        i < 3 ? Math.round(c * 255) : c,
+      ),
+      labOpaque: bytes(straight('lab(50 40 30)', 'island')),
+    }
+  },
   /** Read twice: the second time is the first's own result, not a new reading. */
   cached() {
     return straight('teal', 'glass') === straight('teal', 'glass')

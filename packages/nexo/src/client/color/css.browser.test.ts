@@ -23,9 +23,6 @@ const code = await built.outputs[0]!.text()
 const play = (page: Page, name: string) =>
   page.evaluate((name) => (window as any).colorTest[name](), name)
 
-const near = (a: readonly number[], b: readonly number[]) =>
-  a.every((value, i) => Math.abs(value - b[i]!) <= 1)
-
 for (const [name, engine] of engines) {
   // Launched outside any hook or test: when a test times out,
   // bun kills every process they started.
@@ -48,9 +45,21 @@ for (const [name, engine] of engines) {
         [255, 99, 71, 255],
         [255, 99, 71, 255],
       ])
-      // a see-through pixel is kept premultiplied in 8 bits: a step off, read back
-      expect(near(read.half, [255, 99, 71, 128])).toBe(true)
-      expect(near(read.premultiplied, [128, 0, 0, 128])).toBe(true)
+      expect(read.half).toEqual([255, 99, 71, 128])
+      expect(read.premultiplied).toEqual([128, 0, 0, 128])
+    })
+
+    test('a see-through CSS colour keeps its red, green and blue, alpha 0 too', async () => {
+      const { clear, faint } = await play(page, 'seeThrough')
+      expect(clear).toEqual([1, 94 / 255, 168 / 255, 0])
+      expect(faint).toEqual([1, 94 / 255, 168 / 255, 0.32])
+    })
+
+    test('oklch, lab and color() are read as this browser paints them opaque, their alpha apart', async () => {
+      const got = await play(page, 'wide')
+      expect(got.opaque).toEqual(got.painted)
+      expect(got.half).toEqual([...got.painted.slice(0, 3), 0.5])
+      expect(got.clear).toEqual([...got.labOpaque.slice(0, 3), 0])
     })
 
     test('a CSS colour is read once: the next read is the same result', async () => {

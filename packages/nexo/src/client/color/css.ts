@@ -90,19 +90,48 @@ export function rgb(
   return [r, g, b]
 }
 
-/** The browser paints one pixel in `css`, kept for the next read; a text it can't read leaves the marker colour. */
+/**
+ * The browser reads `css` and writes it back (`fillStyle`): `#rrggbb`
+ * or `rgba(r, g, b, a)` for an sRGB colour, which keeps red, green and
+ * blue whole at any alpha, 0 too. A colour the browser keeps in its own
+ * space (`oklch(…)`, `lab(…)`, `color(…)`, in Chromium and WebKit) is
+ * painted opaque into one pixel, its alpha read from the text apart:
+ * painting it see-through would mix its red, green and blue with the
+ * alpha in 8 bits, and lose them at 0. Kept for the next read.
+ */
 function readCss(css: string, owner: string): Rgba {
   const ctx = (probe ??= onePixel())
-  ctx.clearRect(0, 0, 1, 1)
   ctx.fillStyle = MARKER
   ctx.fillStyle = css
-  if (ctx.fillStyle === MARKER && !isMarker(css))
-    throw notAColor(`"${css}"`, owner)
-  ctx.fillRect(0, 0, 1, 1)
-  const data = ctx.getImageData(0, 0, 1, 1).data
-  const made = [...data].map((c) => c / 255) as unknown as Rgba
+  const written = String(ctx.fillStyle)
+  if (written === MARKER && !isMarker(css)) throw notAColor(`"${css}"`, owner)
+  const made = fromSrgb(written) ?? painted(ctx, written)
   read.set(css, made)
   return made
+}
+
+/** `#rrggbb` or `rgba(r, g, b, a)`, as a canvas writes an sRGB colour; anything else `undefined`. */
+function fromSrgb(written: string): Rgba | undefined {
+  const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(written)
+  if (hex) {
+    const [r, g, b] = hex.slice(1).map((c) => parseInt(c, 16) / 255)
+    return [r!, g!, b!, 1]
+  }
+  const rgba = /^rgba\((\d+), (\d+), (\d+), ([\d.e-]+)\)$/.exec(written)
+  if (!rgba) return undefined
+  const [r, g, b] = rgba.slice(1, 4).map((c) => Number(c) / 255)
+  return [r!, g!, b!, Number(rgba[4])]
+}
+
+/** A colour in another space, `fn(… / alpha)`: painted without its alpha, the alpha read from the text. */
+function painted(ctx: Probe, written: string): Rgba {
+  const alpha = / \/ ([\d.e-]+)\)$/.exec(written)
+  const opaque = alpha ? written.replace(/ \/ [\d.e-]+\)$/, ')') : written
+  ctx.clearRect(0, 0, 1, 1)
+  ctx.fillStyle = opaque
+  ctx.fillRect(0, 0, 1, 1)
+  const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data
+  return [r! / 255, g! / 255, b! / 255, alpha ? Number(alpha[1]) : 1]
 }
 
 /** A 1 × 1 canvas: offscreen where the browser has it (a worker too), else one of the page. */

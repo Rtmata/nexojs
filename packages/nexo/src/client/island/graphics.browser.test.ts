@@ -85,6 +85,13 @@ for (const [name, launch, skip] of glEngines) {
       expect(Math.abs(middle[0] - middle[2])).toBeLessThan(20) // halfway: as much red as blue
     })
 
+    test('a gradient to a fully see-through CSS colour fades evenly, not through black', async () => {
+      const [top, middle, bottom] = await play(page, 'fadeToClear')
+      // pink over black fades with its alpha alone: a straight line
+      expect(Math.abs(middle! - (top! + bottom!) / 2)).toBeLessThanOrEqual(2)
+      expect(top).toBeGreaterThan(65)
+    })
+
     test('a radial gradient fades from its centre to its outer circle', async () => {
       const { centre, corner } = await play(page, 'radialFill')
       expect(centre).toBeGreaterThan(230)

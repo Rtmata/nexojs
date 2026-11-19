@@ -289,6 +289,28 @@ void main() { color = vec4(1); }`,
     }
   },
   /** A white centre fading to black at the outer circle, over a whole square. */
+  /**
+   * A gradient from pink at 0.32 to the same pink at 0, top to bottom,
+   * over black: the red down the middle column.
+   */
+  fadeToClear() {
+    const { gpu, view } = start()
+    const g = graphics()
+    rect(g, 0, 0, 20, 20)
+    fill(
+      g,
+      linearGradient({
+        start: [0, 0],
+        end: [0, 1],
+        colorStops: [
+          { offset: 0, color: 'rgba(255, 94, 168, 0.32)' },
+          { offset: 1, color: 'rgba(255, 94, 168, 0)' },
+        ],
+      }),
+    )
+    draw(view, g)
+    return [2, 10, 18].map((y) => pixel(gpu.gl, 10, y)[0]!)
+  },
   radialFill() {
     const { gpu, view } = start()
     const g = graphics()
