@@ -302,7 +302,8 @@ describe.skipIf(!chrome)('layout in Chrome', () => {
         () => (a.style.marginTop = '300px'),
         { duration: 400, easing: 'linear' },
       )
-      await new Promise((r) => setTimeout(r, 20))
+      while (a.getAnimations().length === 0)
+        await new Promise(requestAnimationFrame) // until the FLIP starts
       return {
         flipping: a.getAnimations().length,
         top: a.getBoundingClientRect().top,
@@ -362,7 +363,8 @@ describe.skipIf(!chrome)('layout in Chrome', () => {
         () => (a.style.marginTop = '300px'),
         { duration: 400, signal: stop.signal },
       )
-      await new Promise((r) => setTimeout(r, 20))
+      while (a.getAnimations().length === 0)
+        await new Promise(requestAnimationFrame) // until the FLIP starts
       stop.abort()
       return done.then(
         () => 'resolved',
