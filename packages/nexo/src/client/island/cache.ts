@@ -81,20 +81,27 @@ export function drawCached(
       // what the node holds, drawn alone into it: the frame's corner at the texture's, its own masks starting over
       drawActive(view) // what is batched before goes where it was going, first
       const { target: outer, resolution, grid: outerGrid } = view
-      const { viewport: outerViewport } = view
+      const { viewport: outerViewport, inWhole: outerWhole } = view
       const { level, inverted } = view
       const target = cached.target
       backend.clear(gpu, [0, 0, 0, 0], { target })
       const whole = { size: 1, origin: [0, 0] as const } // whole texture pixels, when the draw snaps at all
       const grid = view.grid ? whole : undefined
       const all: Box = [0, 0, width, height] // drawn once for every place it is shown: none of it is clipped
-      Object.assign(view, { target, resolution: r, grid, viewport: all })
+      const inWhole = { x: 0, y: 0, scale: 1, width, height } // shown in many places: its own texture is its whole
+      Object.assign(view, {
+        target,
+        resolution: r,
+        grid,
+        viewport: all,
+        inWhole,
+      })
       Object.assign(view, { level: 0, inverted: 0, active: null })
       content(view, [r, 0, 0, r, -frame.x * r, -frame.y * r])
       drawActive(view)
       if (antialias) backend.resolveSamples(gpu, target)
       Object.assign(view, { target: outer, resolution, grid: outerGrid })
-      view.viewport = outerViewport
+      Object.assign(view, { viewport: outerViewport, inWhole: outerWhole })
       Object.assign(view, { level, inverted, active: null })
     }
   }

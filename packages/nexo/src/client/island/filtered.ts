@@ -24,6 +24,7 @@ import {
   stencilNow,
   type Box,
   type Drawing,
+  type InWhole,
 } from './renderer'
 
 type Blend = Exclude<BlendMode, 'inherit'>
@@ -199,6 +200,7 @@ function drawFiltered(
   const content = drawnInto(view, room, () => {
     if (view.grid) view.grid = gridIn(view.grid, job)
     view.viewport = viewportIn(view.viewport, job)
+    view.inWhole = inWholeIn(view.inWhole, job)
     inside(view, placed(job), 'normal')
   })
   // the soft mask's node, drawn the same way over the same area: its picture lines up with the node's, its edges as smooth
@@ -206,6 +208,7 @@ function drawFiltered(
     ? drawnInto(view, room, () => {
         if (view.grid) view.grid = gridIn(view.grid, job)
         view.viewport = viewportIn(view.viewport, job)
+        view.inWhole = inWholeIn(view.inWhole, job)
         soft.draw(view, placed(job), 'normal')
       })
     : null
@@ -281,7 +284,7 @@ function drawnInto(
   draw: (lent: Target) => void,
 ): Target {
   drawActive(view)
-  const { target, level, inverted, grid, viewport } = view
+  const { target, level, inverted, grid, viewport, inWhole } = view
   const { size, antialias } = room
   const content = view.backend.borrow(poolOf(view), size, { antialias })
   view.backend.clear(view.gpu, [0, 0, 0, 0], { target: content })
@@ -289,7 +292,8 @@ function drawnInto(
   draw(content)
   drawActive(view)
   if (antialias) view.backend.resolveSamples(view.gpu, content)
-  Object.assign(view, { target, level, inverted, grid, viewport, active: null })
+  Object.assign(view, { target, level, inverted, grid, viewport, inWhole })
+  view.active = null
   return content
 }
 
@@ -306,7 +310,8 @@ function throughFilters(
 ): { result: Target; screened: Target[] } {
   const [backend, pool] = [view.backend, poolOf(view)]
   const resolution = view.resolution * job.scale // real pixels per scene pixel where the filters work: their distances stay scene pixels
-  const options = { pool, area: job.size, resolution }
+  const globalFrame = globalFrameOf(view.inWhole, job) // a pattern fixed to the screen finds its pixel there
+  const options = { pool, area: job.size, resolution, globalFrame }
   const through = (part: readonly FilterPlan[], input: Target) => {
     const target = backend.borrow(pool, job.size)
     backend.applyFilters(view.gpu, part, { ...options, input, target })
@@ -380,6 +385,26 @@ function viewportIn(viewport: Box, job: Job): Box {
   const [k, { x, y }] = [job.scale, job.area]
   const [left, top, right, bottom] = viewport
   return [(left - x) * k, (top - y) * k, (right - x) * k, (bottom - y) * k]
+}
+
+/** Where the target drawn into now sits in the whole one, as the lent target sees it: moved and scaled as `placed` moves the node. */
+function inWholeIn(inWhole: InWhole, job: Job): InWhole {
+  const { x, y, scale } = inWhole
+  return {
+    ...inWhole,
+    x: x + job.area.x / scale,
+    y: y + job.area.y / scale,
+    scale: scale * job.scale,
+  }
+}
+
+/** The area's corner in the whole target, and the whole's size: what the passes get as `uGlobalFrame`. */
+function globalFrameOf(
+  inWhole: InWhole,
+  job: Job,
+): [number, number, number, number] {
+  const { x, y, scale, width, height } = inWhole
+  return [x + job.area.x / scale, y + job.area.y / scale, width, height]
 }
 
 /** Where filters and pixel-perfect drawing borrow their targets, made when first needed. */

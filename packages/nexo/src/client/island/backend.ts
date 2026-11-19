@@ -155,6 +155,8 @@ export interface QuadBackend<
       pool: any
       area: { width: number; height: number }
       resolution: number
+      /** Where the area sits in the draw's whole target, and its size, in real pixels: cable's `globalFrame`, the passes' `uGlobalFrame`. */
+      globalFrame: readonly [number, number, number, number]
     },
   ): void
   /** Compiles now what `applyFilters` compiles on its first draw of `plans` (each pass's shader), drawing nothing: what `prepare` makes ahead. */

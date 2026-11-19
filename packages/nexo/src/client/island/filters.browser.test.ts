@@ -130,6 +130,17 @@ for (const [name, launch, skip] of glEngines) {
       expect(await play(page, 'inTarget')).toEqual(CYAN)
     })
 
+    test("a filter's passes find each pixel's place in the draw's whole target in uGlobalFrame: alone, inside a filtered group, drawn into a framebuffer", async () => {
+      const seen = await play(page, 'wherePixels')
+      const expected = [
+        [7, 8],
+        [14, 5],
+      ]
+      expect(seen.alone).toEqual(expected)
+      expect(seen.nested).toEqual(expected)
+      expect(seen.inTarget).toEqual(expected)
+    })
+
     test("a filter measures its distances in scene pixels at any resolution, its own or the renderer's", async () => {
       const cases = [
         { resolution: 1 },

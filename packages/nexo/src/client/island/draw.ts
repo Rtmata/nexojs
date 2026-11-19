@@ -144,7 +144,14 @@ export function drawFramed(
     const grid = gridOf(view, root)
     const { width, height } = view.backend.targetSize(view.gpu, target)
     const viewport: Box = [0, 0, width, height]
-    Object.assign(view, { target, resolution: root[0], grid, viewport })
+    const inWhole = { x: 0, y: 0, scale: 1, width, height } // this target is the whole
+    Object.assign(view, {
+      target,
+      resolution: root[0],
+      grid,
+      viewport,
+      inWhole,
+    })
   }
   if (layer === undefined) visit(view, node, parent, WHITE, 'normal')
   else drawLayer(view, node, parent, layer)

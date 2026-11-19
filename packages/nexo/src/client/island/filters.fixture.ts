@@ -196,6 +196,46 @@ const red = (gpu: any, fields = {}) =>
     draw(view, outer)
     return pixel(gpu.gl, 10, 10)
   },
+  /**
+   * Each pixel of a filtered 10 × 10 sprite at (5, 5) written as where
+   * it is in the whole target, red and green: alone, inside a filtered
+   * group (its lent target in its parent's), and drawn into a framebuffer.
+   */
+  wherePixels() {
+    const where = () =>
+      filter({
+        fragment: `in vec2 vTextureCoord;
+uniform vec4 uGlobalFrame;
+uniform vec4 uInputPixel;
+out vec4 finalColor;
+void main() {
+  vec2 p = uGlobalFrame.xy + floor(vTextureCoord * uInputPixel.xy);
+  finalColor = vec4(p / 255.0, 0.0, 1.0);
+}`,
+      })
+    const at = (gl: WebGL2RenderingContext) =>
+      [
+        [7, 8],
+        [14, 5],
+      ].map(([x, y]) => pixel(gl, x!, y!).slice(0, 2))
+    const alone = start()
+    draw(alone.view, red(alone.gpu, { filters: [where()] }))
+    const nested = start()
+    const outer = group({ filters: [passthrough()], x: 1, y: 2 })
+    add(outer, red(nested.gpu, { filters: [where()], x: 4, y: 3 }), life)
+    draw(nested.view, outer)
+    const into = start()
+    const target = framebuffer(into.gpu, { width: 20, height: 20 })
+    draw(into.view, red(into.gpu, { filters: [where()] }), { target })
+    into.gpu.gl.bindFramebuffer(into.gpu.gl.FRAMEBUFFER, target.handle)
+    const inTarget = at(into.gpu.gl)
+    into.gpu.gl.bindFramebuffer(into.gpu.gl.FRAMEBUFFER, null)
+    return {
+      alone: at(alone.gpu.gl),
+      nested: at(nested.gpu.gl),
+      inTarget,
+    }
+  },
   /** Drawn into a framebuffer, filters work there too. */
   inTarget() {
     const { gpu, view } = start()

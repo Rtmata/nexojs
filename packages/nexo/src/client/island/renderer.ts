@@ -29,6 +29,15 @@ export interface Renderer {
   curveTolerance: number
 }
 
+/** Where a target sits in the draw's whole target: see `Drawing.inWhole`. */
+export interface InWhole {
+  readonly x: number
+  readonly y: number
+  readonly scale: number
+  readonly width: number
+  readonly height: number
+}
+
 /** A renderer's inside: its batches made when first needed, and what it is drawing now. Not public. */
 export interface Drawing {
   readonly backend: QuadBackend<any, any, any, any>
@@ -73,6 +82,15 @@ export interface Drawing {
    * lent target (as Pixi clips to the root viewport).
    */
   viewport: Box
+  /**
+   * Where the target drawn into now sits in the draw's whole target (the
+   * surface, a target given to draw, a cache's texture): the whole's
+   * pixel at this target's corner (`x`, `y`), how many of this target's
+   * pixels make one of the whole's (`scale`), and the whole's size.
+   * Inside a filter's lent target it moves as `viewport` does; a filter
+   * hands it to its passes as `uGlobalFrame`.
+   */
+  inWhole: InWhole
   /**
    * How the leaves about to be drawn mix and mask; a change draws the
    * batch first. Written field by field, never replaced: every leaf
@@ -219,6 +237,7 @@ function nothingYet() {
     gradients: new Map<string, unknown>(),
     ...{ active, target: undefined, wanted: plain(), held: plain() },
     viewport: [0, 0, 0, 0] as Box, // each draw sets it
+    inWhole: { x: 0, y: 0, scale: 1, width: 0, height: 0 } as InWhole, // each draw sets it
     ...{ level: 0, inverted: 0, uncullable: 0, masking: undefined },
     ...{ measuring: null as Box | null, pool: undefined as unknown },
     recording: null as RecordingNow | null,
