@@ -41,6 +41,11 @@ export interface Cable {
 export interface Kept {
   /** One program and one white pixel for every recording on the context, not one each: made on its first `recording`; `null` before. */
   recordingParts: { readonly program: Program; readonly white: Texture } | null
+  /** The same for every smooth recording (`recordSmooth`), its own program reading its own vertices: made on its first; `null` before. */
+  smoothRecordingParts: {
+    readonly program: Program
+    readonly white: Texture
+  } | null
   /** How many times the context came back after a loss: 0 until the first (`contextRestoresOf`). */
   contextRestores: number
   /** Every resource made with it that is not freed yet, by the object you hold: how to make it again after a loss, and at which restore it last was. */
@@ -120,6 +125,7 @@ export function cable(surface: Surface, options: CableOptions): Cable {
   setUp(gl)
   const kept: Kept = {
     ...{ recordingParts: null, contextRestores: 0, remakes: new WeakMap() },
+    smoothRecordingParts: null,
     ...{
       passPrograms: new Map(),
       passQuad: null,

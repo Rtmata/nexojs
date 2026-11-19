@@ -240,7 +240,7 @@ export function replay(
 }
 
 /** Closes the draw call being recorded, if it holds anything; the next starts with no textures. */
-function cut(target: Batch, recorded: Recorded): void {
+export function cut(target: Batch, recorded: Recorded): void {
   const { start, draws } = recorded
   const { indices, vertices, textures, gradients } = target
   if (indices > start.indices) {
@@ -264,7 +264,7 @@ function cut(target: Batch, recorded: Recorded): void {
  * as fast. Measured: with two shapes, a forest of 1000 batched graphics
  * drew in 2.7 ms instead of 2.3 once recordings had been made.
  */
-function room(
+export function room(
   gpu: Cable,
   shader: Program,
   white: Texture,
@@ -322,9 +322,9 @@ export function batch(gpu: Cable, options: BatchOptions): Batch {
  * 16 to a fragment shader, so it is known without asking the GPU, which
  * can't answer while the context is lost.
  */
-const UNITS = 16
+export const UNITS = 16
 
-function whitePixel(gpu: Cable, signal?: AbortSignal): Texture {
+export function whitePixel(gpu: Cable, signal?: AbortSignal): Texture {
   const pixel = new ImageData(new Uint8ClampedArray([255, 255, 255, 255]), 1, 1)
   return texture(gpu, pixel, { scaleMode: 'nearest', signal })
 }
@@ -586,7 +586,7 @@ function roomFor(target: Batch, vertices: number, indices: number): void {
  * The unit of the texture read this way in this draw: already there, a
  * free one, or after drawing (a recording: another call) to free them all.
  */
-function slotOf(
+export function slotOf(
   target: Batch,
   texture: Texture,
   gradient: Gradient | null,
@@ -660,8 +660,8 @@ function targetUniforms(
   gl.uniform1f(rows.location, options.target?.topRowFirst ? 1 : -1) // y down onto rows bottom up, or top down
   // the pixel grid's corner and cell side; a side of 0 tells the shader not to snap
   const [x, y] = options.pixelGrid?.origin ?? [0, 0]
-  const grid = shader.uniforms.get('u_grid')!
-  gl.uniform3f(grid.location, x, y, options.pixelGrid?.size ?? 0)
+  const grid = shader.uniforms.get('u_grid') // a smooth recording's program has none: its edges are worked out where they land, not snapped
+  if (grid) gl.uniform3f(grid.location, x, y, options.pixelGrid?.size ?? 0)
 }
 
 /** The draw call, under the blend and stencil asked for, then back to the plain state. */
@@ -766,7 +766,7 @@ function indices(gl: WebGL2RenderingContext, capacity: number): WebGLBuffer {
   return handle
 }
 
-function free(
+export function free(
   gl: WebGL2RenderingContext,
   made: ReturnType<typeof buffers>,
 ): void {
@@ -829,7 +829,7 @@ void main() {
  * unit (`u_paint`, see `addTriangles`) reads its strip at the t the
  * pixel's uv gives, worked out in `GRADIENT_T`.
  */
-function fragmentHeader(units: number): string {
+export function fragmentHeader(units: number): string {
   const pick = Array.from(
     { length: units },
     (_, i) =>
