@@ -194,12 +194,33 @@ for (const [name, launch, skip] of glEngines) {
         real: [200, 100],
         ...SQUARES,
       })
+      // The canvas stays put while the page scrolls under it; every
+      // position the page passes through is kept.
+      await page.evaluate(() => {
+        Object.assign(document.querySelector('canvas')!.style, {
+          position: 'fixed',
+          top: '0',
+          left: '0',
+        })
+        scrollTo(0, 500)
+        const w = window as any
+        w.highest = scrollY
+        addEventListener(
+          'scroll',
+          () => (w.highest = Math.max(w.highest, scrollY)),
+        )
+      })
       await page.mouse.move(40, 40)
       await log(page)
-      await page.mouse.wheel(0, 120)
-      await page.waitForTimeout(100) // a scroll would land by now
-      expect(await log(page)).toEqual(['wheel:red:120'])
-      expect(await page.evaluate(() => scrollY)).toBe(0)
+      await page.mouse.wheel(0, 120) // over the red square: its handler prevents it
+      await page.mouse.move(40, 300)
+      await page.mouse.wheel(0, -50) // beside the canvas: the page scrolls up
+      // Wheels are handled in order: once the second has scrolled the page,
+      // the first had its turn, and it never took the page down.
+      await page.waitForFunction(() => scrollY <= 450)
+      const wheels = (await log(page)).filter((e) => e.startsWith('wheel'))
+      expect(wheels).toEqual(['wheel:red:120'])
+      expect(await page.evaluate(() => (window as any).highest)).toBe(500)
     })
 
     test('stopping gives the canvas its own touch-action and cursor back', async () => {
@@ -235,7 +256,9 @@ for (const [name, launch, skip] of glEngines) {
             ...SQUARES,
           })
           await page.touchscreen.tap(40, 40)
-          await page.waitForTimeout(50)
+          await page.waitForFunction(() =>
+            (window as any).eventsTest.log.includes('pointertap:red:touch'),
+          )
           const seen = await log(page)
           expect(seen).toContain('pointerdown:red:touch')
           expect(seen.filter((e) => /tap/.test(e))).toEqual([
