@@ -1,4 +1,4 @@
-import { describe, expect, mock, spyOn, test } from 'bun:test'
+import { afterEach, describe, expect, jest, mock, spyOn, test } from 'bun:test'
 import {
   batch,
   computed,
@@ -17,6 +17,13 @@ import {
 } from './index'
 
 const quiet = () => spyOn(console, 'error').mockImplementation(() => {})
+
+// A test that waits for timers runs them on bun's fake clock (Date too):
+// each wait is exact, however loaded the machine.
+afterEach(() => jest.useRealTimers())
+
+/** Every microtask has run: a macrotask comes only after them all. */
+const settled = () => new Promise((resolve) => setImmediate(resolve))
 
 describe('signal', () => {
   test('reads what was written', () => {
@@ -445,7 +452,7 @@ describe('effects that never settle', () => {
     const onError = (e: unknown) => errors.push(e)
     const stop1 = effect(() => b.set(a.get() + 1), { onError })
     const stop2 = effect(() => a.set(b.get() + 1), { onError })
-    await Bun.sleep(1)
+    await settled()
     expect(errors.length).toBeGreaterThan(0)
     stop1()
     stop2()
@@ -489,14 +496,15 @@ describe('effects that never settle', () => {
     stop()
   })
 
-  test('a scheduler that lets time pass may loop: it is an animation', async () => {
+  test('a scheduler that lets time pass may loop: it is an animation', () => {
+    jest.useFakeTimers()
     const n = signal(0)
     const errors: unknown[] = []
     const stop = effect(() => n.set(n.get() + 1), {
       scheduler: later(0),
       onError: (e) => errors.push(e),
     })
-    await Bun.sleep(30)
+    jest.advanceTimersByTime(30)
     stop()
     expect(n.get()).toBeGreaterThan(1)
     expect(errors).toEqual([])
@@ -594,19 +602,22 @@ describe('schedulers', () => {
     expect(seen).toEqual([1, 3])
   })
 
-  test('later waits', async () => {
+  test('later waits', () => {
+    jest.useFakeTimers()
     const seen = mock(() => {})
     effect(seen, { scheduler: later(5) })
+    jest.advanceTimersByTime(4)
     expect(seen).not.toHaveBeenCalled()
-    await Bun.sleep(15)
+    jest.advanceTimersByTime(1)
     expect(seen).toHaveBeenCalledTimes(1)
   })
 
-  test('disposing cancels what is waiting', async () => {
+  test('disposing cancels what is waiting', () => {
+    jest.useFakeTimers()
     const seen = mock(() => {})
     const stop = effect(seen, { scheduler: later(1) })
     stop()
-    await Bun.sleep(10)
+    jest.advanceTimersByTime(10)
     expect(seen).not.toHaveBeenCalled()
   })
 
@@ -614,16 +625,17 @@ describe('schedulers', () => {
     expect(idle.native).toBe(false) // Bun has no requestIdleCallback
   })
 
-  test('throttle runs at once, then waits its turn', async () => {
+  test('throttle runs at once, then waits its turn', () => {
+    jest.useFakeTimers()
     const s = signal(1)
     const seen: number[] = []
     effect(() => seen.push(s.get()), { scheduler: throttle(30) })
-    await Bun.sleep(5)
+    jest.advanceTimersByTime(0)
     expect(seen).toEqual([1])
     s.set(2)
-    await Bun.sleep(5)
+    jest.advanceTimersByTime(29)
     expect(seen).toEqual([1])
-    await Bun.sleep(40)
+    jest.advanceTimersByTime(1)
     expect(seen).toEqual([1, 2])
   })
 
@@ -778,6 +790,7 @@ describe('effects that return a promise', () => {
     )
 
   test('a late rejection ends only its own run', async () => {
+    jest.useFakeTimers()
     const s = signal(1)
     const runs: AbortSignal[] = []
     const errors: unknown[] = []
@@ -794,7 +807,8 @@ describe('effects that return a promise', () => {
     flush()
     s.set(2)
     flush()
-    await Bun.sleep(15)
+    jest.advanceTimersByTime(5)
+    await settled()
     expect((errors[0] as Error).message).toBe('late')
     expect(runs[1]!.aborted).toBe(false)
     stop()
@@ -810,7 +824,7 @@ describe('effects that return a promise', () => {
     s.set(2)
     flush()
     stop()
-    await Bun.sleep(1)
+    await settled()
     expect(errors).toHaveLength(0)
   })
 
@@ -824,7 +838,7 @@ describe('effects that return a promise', () => {
     flush()
     s.set(2)
     flush()
-    await Bun.sleep(1)
+    await settled()
     expect(errors).toEqual([foreign])
     stop()
   })
@@ -835,7 +849,7 @@ describe('effects that return a promise', () => {
       then: (_: unknown, reject: (e: unknown) => void) => reject('nope'),
     }
     effect(() => thenable, { scheduler: sync, onError: (e) => errors.push(e) })
-    await Bun.sleep(1)
+    await settled()
     expect(errors).toEqual(['nope'])
   })
 })

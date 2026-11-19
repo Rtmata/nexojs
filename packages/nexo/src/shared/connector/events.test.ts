@@ -1,4 +1,13 @@
-import { describe, expect, mock, spyOn, test } from 'bun:test'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  jest,
+  mock,
+  spyOn,
+  test,
+} from 'bun:test'
 import {
   changed,
   computed,
@@ -9,52 +18,56 @@ import {
   signal,
 } from './index'
 
+// Timers run on bun's fake clock: each wait is exact, however loaded the machine.
+beforeEach(() => jest.useFakeTimers())
+afterEach(() => jest.useRealTimers())
+
 describe('debounce', () => {
-  test('runs the last call once calls stop', async () => {
+  test('runs the last call once calls stop', () => {
     const fn = mock((n: number) => n)
     const d = debounce(fn, 10)
     d(1)
     d(2)
     d(3)
     expect(fn).not.toHaveBeenCalled()
-    await Bun.sleep(20)
+    jest.advanceTimersByTime(20)
     expect(fn.mock.calls).toEqual([[3]])
   })
 
-  test('each call restarts the wait', async () => {
+  test('each call restarts the wait', () => {
     const fn = mock(() => {})
     const d = debounce(fn, 15)
     d()
-    await Bun.sleep(10)
+    jest.advanceTimersByTime(10)
     d()
-    await Bun.sleep(10)
+    jest.advanceTimersByTime(10)
     expect(fn).not.toHaveBeenCalled()
-    await Bun.sleep(15)
+    jest.advanceTimersByTime(15)
     expect(fn).toHaveBeenCalledTimes(1)
   })
 
-  test('leading runs the first call too', async () => {
+  test('leading runs the first call too', () => {
     const fn = mock((n: number) => n)
     const d = debounce(fn, 10, { leading: true })
     d(1)
     expect(fn.mock.calls).toEqual([[1]])
     d(2)
-    await Bun.sleep(20)
+    jest.advanceTimersByTime(20)
     expect(fn.mock.calls).toEqual([[1], [2]])
   })
 
-  test('maxWait runs it even while calls keep coming', async () => {
+  test('maxWait runs it even while calls keep coming', () => {
     const fn = mock(() => {})
     const d = debounce(fn, 20, { maxWait: 30 })
     for (let i = 0; i < 5; i++) {
       d()
-      await Bun.sleep(10)
+      jest.advanceTimersByTime(10)
     }
     expect(fn.mock.calls.length).toBeGreaterThan(0)
     d.cancel()
   })
 
-  test('cancel, flush and pending', async () => {
+  test('cancel, flush and pending', () => {
     const fn = mock((n: number) => n)
     const d = debounce(fn, 10)
     d(1)
@@ -64,24 +77,24 @@ describe('debounce', () => {
     d(2)
     d.flush()
     expect(fn.mock.calls).toEqual([[2]])
-    await Bun.sleep(20)
+    jest.advanceTimersByTime(20)
     expect(fn).toHaveBeenCalledTimes(1)
   })
 
-  test('aborting its signal drops what waits and every later call', async () => {
+  test('aborting its signal drops what waits and every later call', () => {
     const fn = mock(() => {})
     const controller = new AbortController()
     const d = debounce(fn, 5, { signal: controller.signal })
     d()
     controller.abort()
     d()
-    await Bun.sleep(15)
+    jest.advanceTimersByTime(15)
     expect(fn).not.toHaveBeenCalled()
   })
 })
 
 describe('debouncedValue', () => {
-  test('follows its source once it stops changing, through computeds', async () => {
+  test('follows its source once it stops changing, through computeds', () => {
     const search = signal('a')
     const upper = computed(() => search.get().toUpperCase())
     const query = debouncedValue(upper, 10)
@@ -90,18 +103,18 @@ describe('debouncedValue', () => {
     search.set('abc')
     expect(query.get()).toBe('A')
     expect(query.pending.get()).toBe(true)
-    await Bun.sleep(20)
+    jest.advanceTimersByTime(20)
     expect(query.get()).toBe('ABC')
     expect(query.pending.get()).toBe(false)
     query.dispose()
   })
 
-  test('dispose stops it', async () => {
+  test('dispose stops it', () => {
     const s = signal(1)
     const value = debouncedValue(s, 5)
     value.dispose()
     s.set(2)
-    await Bun.sleep(15)
+    jest.advanceTimersByTime(15)
     expect(value.get()).toBe(1)
   })
 })
@@ -178,13 +191,13 @@ describe('event', () => {
     expect(tick.size).toBe(0)
   })
 
-  test('listeners pair with debounce', async () => {
+  test('listeners pair with debounce', () => {
     const typed = event<string>()
     const seen: string[] = []
     typed.on(debounce((v: string) => seen.push(v), 10))
     typed.emit('a')
     typed.emit('ab')
-    await Bun.sleep(20)
+    jest.advanceTimersByTime(20)
     expect(seen).toEqual(['ab'])
   })
 })
