@@ -223,7 +223,7 @@ const message = (p: Promise<unknown>) =>
     for (let i = 0; i < 10; i++) {
       ctx.fillStyle = `rgb(${i * 25},0,0)`
       ctx.fillRect(0, 0, 8, 8)
-      await new Promise((r) => setTimeout(r, 30))
+      await new Promise(requestAnimationFrame) // the stream takes a frame
     }
     recorder.stop()
     await done
