@@ -65,6 +65,13 @@ for (const [name, launch, skip] of glEngines) {
       expect(await play(page, 'inputSize')).toEqual([2, 1, 0, 255])
     })
 
+    test("uGlobalFrame is where the area sits in the whole target, and the whole's size, in real pixels: as given, in every pass of applyFilters; the pass's own target when not given", async () => {
+      const seen = await play(page, 'globalFrame')
+      expect(seen.given).toEqual([30, 40, 200, 100])
+      expect(seen.own).toEqual([0, 0, 3, 2])
+      expect(seen.filters).toEqual([30, 40, 200, 100])
+    })
+
     test('filters run in order, each reading the last', async () => {
       expect(await play(page, 'chained')).toEqual([
         [0, 255, 255, 255],

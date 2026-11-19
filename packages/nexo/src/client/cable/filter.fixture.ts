@@ -35,6 +35,11 @@ const SIZE = `uniform vec4 uInputSize;
 out vec4 finalColor;
 void main() { finalColor = vec4(uInputSize.xy / 255.0, 0.0, 1.0); }`
 
+/** Where the pass's area sits in the whole target, and the whole's size, written as colour: `uGlobalFrame`. */
+const GLOBAL = `uniform vec4 uGlobalFrame;
+out vec4 finalColor;
+void main() { finalColor = uGlobalFrame / 255.0; }`
+
 /** One pixel to the right, but never past the area: Pixi's `uInputClamp`. */
 const NEXT_CLAMPED = `${HEAD}uniform vec4 uInputSize;
 uniform vec4 uInputClamp;
@@ -119,6 +124,41 @@ function filteredStrip(filters: any[]) {
     const out = framebuffer(gpu, { width: 1, height: 1 })
     pass(gpu, { fragment: SIZE, input: strip(gpu), target: out })
     return row(gpu, out)[0]
+  },
+  /** uGlobalFrame as given, through a pass and through applyFilters; a pass's own target when not given. */
+  globalFrame() {
+    const gpu = start()
+    // a fresh target for each: the colour written is see-through, and would mix with the last
+    const out = () =>
+      framebuffer(gpu, { width: 3, height: 2 }, { topRowFirst: true })
+    const input = framebuffer(
+      gpu,
+      { width: 1, height: 1 },
+      { topRowFirst: true },
+    )
+    const globalFrame = [30, 40, 200, 100] as const
+    const first = out()
+    pass(gpu, {
+      fragment: GLOBAL,
+      input: input.texture,
+      target: first,
+      globalFrame,
+    })
+    const given = row(gpu, first)[0]
+    const second = out()
+    pass(gpu, { fragment: GLOBAL, input: input.texture, target: second })
+    const own = row(gpu, second)[0]
+    const spare = pool(gpu, life())
+    const twice = {
+      passes: [{ fragment: GLOBAL }, { fragment: GLOBAL }],
+      padding: 0,
+    }
+    const third = out()
+    applyFilters(gpu, [twice], {
+      ...{ input, target: third, pool: spare },
+      ...{ area: { width: 1, height: 1 }, globalFrame },
+    })
+    return { given, own, filters: row(gpu, third)[0] }
   },
   /** Reddened, then inverted: in that order, red turns cyan-ish. */
   chained: () =>

@@ -42,6 +42,15 @@ export interface PassOptions {
    * passes 2, and its shader measures every distance in scene pixels.
    */
   readonly resolution?: number
+  /**
+   * Where `area`'s top-left corner sits in the whole target the picture
+   * ends up in, and that whole target's size: `[x, y, width, height]` in
+   * its real pixels, given to the shader as `uGlobalFrame` (Pixi's name).
+   * A pattern fixed to the screen reads its pixel there, the same in
+   * every pass: `uGlobalFrame.xy + floor(vTextureCoord * uInputPixel.xy) + 0.5`.
+   * The pass's own target, from its corner, when left out.
+   */
+  readonly globalFrame?: readonly [number, number, number, number]
   readonly uniforms?: Readonly<Record<string, UniformValue>>
   readonly samplers?: Readonly<Record<string, Texture>>
 }
@@ -54,8 +63,9 @@ export interface PassOptions {
  * and `uOutputTexture` (`target`'s size) in the same units, so a
  * distance in the shader is in those units at any resolution, as Pixi's
  * points; `uInputPixel` (the input's size in real pixels, for maths on
- * single texels) and `uInputClamp` (the last texture coordinates inside
- * `area`, half a real pixel in, to read no further). It reads `input` as `uTexture` and `filterInput` as
+ * single texels), `uInputClamp` (the last texture coordinates inside
+ * `area`, half a real pixel in, to read no further) and `uGlobalFrame`
+ * (where `area` sits in the whole target, in real pixels: `globalFrame`). It reads `input` as `uTexture` and `filterInput` as
  * `uFilterInput`, each only when the shader declares it. Each fragment
  * is compiled once per context.
  *
@@ -119,6 +129,7 @@ function pixiUniforms(options: PassOptions, out: Size, rowsSign: number) {
     uInputClamp: [0.5 / w, 0.5 / h, (aw - 0.5) / w, (ah - 0.5) / h],
     uOutputFrame: [0, 0, aw / k, ah / k],
     uOutputTexture: [out.width / k, out.height / k, rowsSign, 0],
+    uGlobalFrame: options.globalFrame ?? [0, 0, out.width, out.height],
   }
 }
 
