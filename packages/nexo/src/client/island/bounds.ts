@@ -2,6 +2,7 @@ import type { Rect } from '../line/nodes'
 import { pathTo } from './coordinates'
 import { layoutBitmap } from './font/bitmap-text'
 import { IDENTITY, local, moved, scaleOf, times, type Matrix } from './matrix'
+import { smoothTrianglesOf } from './vector/smooth'
 import type { Node } from './nodes'
 import { drawScaleOf, type Renderer } from './renderer'
 import { particleCorners } from './particles-draw'
@@ -179,6 +180,10 @@ function ownOrChildren(node: Node, world: Matrix, tolerance: number): Box {
     case 'graphics': // curves flattened at their size on screen, as drawn
       for (const mesh of meshesOf(node, scaleOf(world), tolerance))
         grow(box, placed(mesh, world))
+      return box
+    case 'smoothGraphics': // its shapes as graphics' (a pixel line `width` units of this space wide, as graphics' is one)
+      for (const triangles of smoothTrianglesOf(node, world, tolerance, 1))
+        grow(box, triangles)
       return box
     case 'triangles':
     case 'pathStrip':

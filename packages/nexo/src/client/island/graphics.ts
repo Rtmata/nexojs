@@ -63,6 +63,49 @@ export interface Graphics extends Common {
 }
 
 /**
+ * Shapes as a graphics node holds them, drawn with smooth edges worked
+ * out on the GPU, as Pixi's `SmoothGraphics`: each edge of a fill or
+ * stroke gets about one pixel of coverage where it lands, so it is
+ * smooth without multisampling (a surface or framebuffer made without
+ * `antialias`), at any size. Written with the same calls as `graphics`
+ * (`rect`, `fill`, `stroke`, `svg`…). It is always kept on the GPU, its
+ * shapes recorded once for each size its curves are made at (and each
+ * resolution, for a `pixelLine`) and drawn under its matrix and tint: a
+ * draw call of its own. A stroke's `pixelLine` keeps its `width` in
+ * screen pixels whatever the node's scale, with its joins and caps.
+ */
+export interface SmoothGraphics extends Common {
+  readonly kind: 'smoothGraphics'
+  path: Command[]
+  drawn: Drawn[]
+  version: number
+  /** As a graphics node's: how far its curves' segments may stray from them on screen; `null` takes the renderer's. */
+  curveTolerance: number | null
+}
+
+/**
+ * An empty smooth graphics node: drawn with the same calls as `graphics`.
+ *
+ *   const badge = smoothGraphics({ x: 50 })
+ *   circle(badge, 0, 0, 40)
+ *   fill(badge, 0xde3249)
+ *   stroke(badge, { width: 2, fill: 'white' })
+ */
+export function smoothGraphics(
+  fields: Partial<Common & Pick<SmoothGraphics, 'curveTolerance'>> = {},
+): SmoothGraphics {
+  return {
+    ...COMMON(),
+    curveTolerance: null,
+    ...fields,
+    kind: 'smoothGraphics',
+    path: [],
+    drawn: [],
+    version: 0,
+  }
+}
+
+/**
  * An empty graphics node: write a path, then `fill` or `stroke` it.
  *
  *   const g = graphics({ x: 50 })
@@ -85,24 +128,35 @@ export function graphics(
 }
 
 /** Adds commands to the path being written: what every path function does (and `svgPath`). */
-export function write(g: Graphics, ...commands: Command[]): void {
+export function write(
+  g: Graphics | SmoothGraphics,
+  ...commands: Command[]
+): void {
   g.path.push(...commands)
   g.version++
 }
 
 /** Starts a new run of the path at (x, y). */
-export function moveTo(g: Graphics, x: number, y: number): void {
+export function moveTo(
+  g: Graphics | SmoothGraphics,
+  x: number,
+  y: number,
+): void {
   write(g, { op: 'move', x, y })
 }
 
 /** A straight line to (x, y). */
-export function lineTo(g: Graphics, x: number, y: number): void {
+export function lineTo(
+  g: Graphics | SmoothGraphics,
+  x: number,
+  y: number,
+): void {
   write(g, { op: 'line', x, y })
 }
 
 /** A curve to (x, y) bent towards one control point. */
 export function quadraticTo(
-  g: Graphics,
+  g: Graphics | SmoothGraphics,
   cx: number,
   cy: number,
   x: number,
@@ -113,7 +167,7 @@ export function quadraticTo(
 
 /** A curve to (x, y) bent by two control points. */
 export function bezierTo(
-  g: Graphics,
+  g: Graphics | SmoothGraphics,
   c1x: number,
   c1y: number,
   c2x: number,
@@ -126,7 +180,7 @@ export function bezierTo(
 
 /** An arc round (x, y), from `start` to `end` in radians, clockwise unless `anticlockwise` (y down, as Canvas 2D). */
 export function arc(
-  g: Graphics,
+  g: Graphics | SmoothGraphics,
   x: number,
   y: number,
   radius: number,
@@ -138,13 +192,13 @@ export function arc(
 }
 
 /** Back to where the run started: the run closes on itself. */
-export function closePath(g: Graphics): void {
+export function closePath(g: Graphics | SmoothGraphics): void {
   write(g, { op: 'close' })
 }
 
 /** A rectangle, as its own closed run. */
 export function rect(
-  g: Graphics,
+  g: Graphics | SmoothGraphics,
   x: number,
   y: number,
   width: number,
@@ -155,7 +209,7 @@ export function rect(
 
 /** A circle, as its own closed run. */
 export function circle(
-  g: Graphics,
+  g: Graphics | SmoothGraphics,
   x: number,
   y: number,
   radius: number,
@@ -177,7 +231,7 @@ function turn(
 
 /** An ellipse, as its own closed run. */
 export function ellipse(
-  g: Graphics,
+  g: Graphics | SmoothGraphics,
   x: number,
   y: number,
   rx: number,
@@ -188,7 +242,7 @@ export function ellipse(
 
 /** A run through `points` (`[x0, y0, x1, y1, …]`), closed unless `close` is false. */
 export function poly(
-  g: Graphics,
+  g: Graphics | SmoothGraphics,
   points: readonly number[],
   close = true,
 ): void {
@@ -206,7 +260,7 @@ export function poly(
 
 /** A rectangle with round corners of `radius` (no more than half its sides). */
 export function roundRect(
-  g: Graphics,
+  g: Graphics | SmoothGraphics,
   x: number,
   y: number,
   width: number,
@@ -228,7 +282,7 @@ export function roundRect(
  * `rotation`, corners going clockwise: Pixi's `star`.
  */
 export function star(
-  g: Graphics,
+  g: Graphics | SmoothGraphics,
   x: number,
   y: number,
   points: number,
@@ -252,7 +306,7 @@ export function star(
  * others going anticlockwise: Pixi's `regularPoly`.
  */
 export function regularPoly(
-  g: Graphics,
+  g: Graphics | SmoothGraphics,
   x: number,
   y: number,
   radius: number,
@@ -274,7 +328,7 @@ export function regularPoly(
  * `regularPoly`), going clockwise: Pixi's `roundPoly`.
  */
 export function roundPoly(
-  g: Graphics,
+  g: Graphics | SmoothGraphics,
   x: number,
   y: number,
   radius: number,
@@ -327,7 +381,7 @@ export interface RoundCorner {
  * shortened. Fewer than 3 points draw nothing. Pixi's `roundShape`.
  */
 export function roundShape(
-  g: Graphics,
+  g: Graphics | SmoothGraphics,
   points: readonly RoundCorner[],
   radius: number,
   useQuadratic = false,
@@ -415,7 +469,7 @@ export function roundShape(
  * Pixi's `filletRect`.
  */
 export function filletRect(
-  g: Graphics,
+  g: Graphics | SmoothGraphics,
   x: number,
   y: number,
   width: number,
@@ -445,7 +499,7 @@ export function filletRect(
  * `chamferRect`.
  */
 export function chamferRect(
-  g: Graphics,
+  g: Graphics | SmoothGraphics,
   x: number,
   y: number,
   width: number,
@@ -485,7 +539,7 @@ export function chamferRect(
 }
 
 /** Where the path's pen is: the end of its last command, or null before any. */
-function penOf(g: Graphics): readonly [number, number] | null {
+function penOf(g: Graphics | SmoothGraphics): readonly [number, number] | null {
   const last = g.path.at(-1)
   if (!last) return null
   if (last.op === 'close') {
@@ -514,7 +568,7 @@ function penOf(g: Graphics): readonly [number, number] | null {
  * with no pen yet, the path starts at (x1, y1). Pixi's `arcTo`.
  */
 export function arcTo(
-  g: Graphics,
+  g: Graphics | SmoothGraphics,
   x1: number,
   y1: number,
   x2: number,
@@ -558,7 +612,7 @@ export function arcTo(
  * The same arc as `svgPath`'s `A`. Pixi's `arcToSvg`.
  */
 export function arcToSvg(
-  g: Graphics,
+  g: Graphics | SmoothGraphics,
   rx: number,
   ry: number,
   xAxisRotation: number,
@@ -591,7 +645,7 @@ export function arcToSvg(
  *   fill(g, [1, 0, 0, 0.5]) // half-transparent red
  *   fill(g, sky) // a gradient
  */
-export function fill(g: Graphics, style: FillStyle): void {
+export function fill(g: Graphics | SmoothGraphics, style: FillStyle): void {
   const kept = keptStyle(style, 'fill')
   const path = pathToPaint(g, 'fill')
   g.drawn.push({ kind: 'fill', path, ...kept, holes: [] })
@@ -606,7 +660,7 @@ export function fill(g: Graphics, style: FillStyle): void {
  *   stroke(g, { width: 2, fill: sky }) // a gradient
  */
 export function stroke(
-  g: Graphics,
+  g: Graphics | SmoothGraphics,
   style: StrokeStyle & { readonly fill: FillStyle },
 ): void {
   const { fill: paint, ...line } = style
@@ -642,7 +696,7 @@ function keptStyle(
 }
 
 /** Takes the path written since the last fill, stroke or cut out of the last fill: a hole. */
-export function cut(g: Graphics): void {
+export function cut(g: Graphics | SmoothGraphics): void {
   const last = g.drawn.at(-1)
   if (last?.kind !== 'fill')
     throw new Error(
@@ -652,7 +706,7 @@ export function cut(g: Graphics): void {
 }
 
 /** Empties the node: no path, nothing drawn, to draw again. */
-export function erase(g: Graphics): void {
+export function erase(g: Graphics | SmoothGraphics): void {
   g.path = []
   g.drawn = []
   g.version++
@@ -663,7 +717,7 @@ export function erase(g: Graphics): void {
  * or stroke, or, with nothing written since, that one's again. Holes cut
  * since count as written, as Pixi counts them.
  */
-function pathToPaint(g: Graphics, use: string): Command[] {
+function pathToPaint(g: Graphics | SmoothGraphics, use: string): Command[] {
   const last = g.drawn.at(-1)
   const nothingSince =
     g.path.length === 0 &&
@@ -675,7 +729,7 @@ function pathToPaint(g: Graphics, use: string): Command[] {
 }
 
 /** The path written so far, taken for one use; none is a mistake worth saying. */
-function taken(g: Graphics, use: string): Command[] {
+function taken(g: Graphics | SmoothGraphics, use: string): Command[] {
   if (g.path.length === 0)
     throw new Error(
       `island: ${use} has no path; draw a shape (rect, circle, lineTo…) first`,

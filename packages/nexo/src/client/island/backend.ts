@@ -48,6 +48,17 @@ export interface QuadBackend<
   recording(gpu: Gpu, options: { signal?: AbortSignal }): any
   /** Copies a recording to the GPU, once. */
   seal(recording: any): void
+  /**
+   * Smooth shapes recorded on the GPU, sealed: each point a joint placed
+   * where it lands, its edges' coverage worked out there (Pixi's
+   * SmoothGraphics). Drawn with `replay`; freed with `signal`; after the
+   * context comes back it is recorded again.
+   */
+  recordSmooth(
+    gpu: Gpu,
+    shapes: readonly SmoothShape<Picture>[],
+    options: { signal?: AbortSignal },
+  ): any
   /** Draws a sealed recording as a flush would, its points moved by `matrix` and its tints multiplied by `tint` (premultiplied). */
   replay(gpu: Gpu, recording: any, options?: Replay): void
   /** A texture from pixels the browser drew (text, a font atlas, a gradient); `wrap`: how it is read past its edges. */
@@ -230,6 +241,28 @@ export interface Quad {
   /** `[u0, v0, u1, v1]` from 0 to 1: which part of the texture (all of it by default). */
   readonly uv?: readonly number[]
   readonly tint?: readonly [number, number, number, number]
+}
+
+/**
+ * One run of a smooth fill or stroke as island hands it over: nine
+ * numbers a vertex (previous point, the segment's two, next point or a
+ * fill edge's bisector, in the node's own pixels, and Pixi's `16 × joint
+ * + vertex number`) and the triangles over them; the stroke's width (in
+ * its pixels, or in target pixels for a `pixelLine`; 0 for a fill), its
+ * miter limit, its premultiplied colour, and its paint: a texture read
+ * at `uv` (`[a, b, c, d, tx, ty]` from the node's pixels), as a
+ * gradient when `gradient` says.
+ */
+export interface SmoothShape<Picture = TextureLike> {
+  readonly vertices: readonly number[]
+  readonly indices: readonly number[]
+  readonly width: number
+  readonly pixelLine: boolean
+  readonly miterLimit: number
+  readonly tint: readonly [number, number, number, number]
+  readonly texture: Picture | null
+  readonly uv: readonly [number, number, number, number, number, number]
+  readonly gradient?: TriangleSet['gradient']
 }
 
 /** Triangles as the backend draws them: every three points one, in surface pixels (y down). */

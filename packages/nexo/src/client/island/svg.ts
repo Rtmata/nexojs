@@ -17,6 +17,7 @@ import {
   stroke,
   write,
   type Graphics,
+  type SmoothGraphics,
 } from './graphics'
 import { apply, IDENTITY, scaleOf, times, type Matrix } from './matrix'
 import { pathCommands } from './svg-path'
@@ -87,7 +88,7 @@ const QUIET = new Set([
  *
  *   svg(logo, await (await fetch('/logo.svg')).text())
  */
-export function svg(g: Graphics, text: string): void {
+export function svg(g: Graphics | SmoothGraphics, text: string): void {
   if (typeof DOMParser === 'undefined')
     throw new Error('island: svg needs a page: in a worker, use svgPath')
   const file = new DOMParser().parseFromString(text, 'image/svg+xml')

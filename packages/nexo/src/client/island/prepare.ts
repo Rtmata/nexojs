@@ -1,4 +1,4 @@
-import { DRAWERS, prepareKept, prepareRenderGroup } from './draw'
+import { DRAWERS, prepareKept, prepareRenderGroup, prepareSmooth } from './draw'
 import { WHITE } from './tint'
 import { plansDrawn } from './filtered'
 import { local, times, type Matrix } from './matrix'
@@ -146,6 +146,8 @@ function workOf(renderer: Renderer, node: Node): (() => void)[] {
       const curves = probe.curveTolerance
       if (at.kind === 'graphics')
         work.push(() => prepareKept(view, at, world, curves)) // by the renderer itself, not the probe: its recording is copied to the GPU now
+      if (at.kind === 'smoothGraphics' && !shape)
+        work.push(() => prepareSmooth(view, at, world, curves, k)) // recorded by the renderer itself, at the draw's resolution
     }
     if (mask?.soft) walk(mask.node, world, 'normal', 'normal', false)
     if (plans.length > 0) work.push(() => real.prepareFilters(view.gpu, plans)) // compiling one is the longest stall of a first draw

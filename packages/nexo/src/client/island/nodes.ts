@@ -6,7 +6,7 @@ import type {
   Mask as LineMask,
   TextureLike,
 } from '../line/nodes'
-import type { Graphics } from './graphics'
+import type { Graphics, SmoothGraphics } from './graphics'
 import type { BitmapText } from './font/bitmap-text'
 import type { Particles } from './particles'
 import type { Text } from './text'
@@ -139,6 +139,7 @@ export type Node =
   | Tiling
   | NineSlice
   | Graphics
+  | SmoothGraphics
   | Triangles
   | PathStrip
   | Text

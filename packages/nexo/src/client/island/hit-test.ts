@@ -28,6 +28,7 @@ import {
 } from './renderer'
 import { boxOf, cornersOf, sizeOf } from './shapes'
 import { flat } from './strip'
+import { smoothTrianglesOf } from './vector/smooth'
 
 /** island's probe: the pointer in scene pixels, the transform from the space it is in to the scene, and the cached node it is in. */
 export interface Probe {
@@ -78,6 +79,7 @@ export const hitTest: HitTest<Probe> = {
     containsPoint(node as Node, probe.world, probe.global, {
       grid: undefined,
       tolerance: DEFAULT_CURVE_TOLERANCE,
+      pixel: 1,
     }),
 }
 
@@ -127,6 +129,7 @@ export function hitTestOf(view: Renderer): HitTest<Probe> {
       return containsPoint(node as Node, world, drawn.point, {
         grid: drawn.grid,
         tolerance,
+        pixel: drawn.root[0], // target pixels per scene pixel: a smooth pixel line's width
       })
     },
   }
@@ -249,6 +252,8 @@ function containsPoint(
   drawn: {
     readonly grid: PixelGrid | undefined
     readonly tolerance: number
+    /** Units of `world`'s space per screen pixel: how wide a smooth `pixelLine` is there. */
+    readonly pixel: number
   },
 ): boolean {
   const grid = drawn.grid
@@ -274,6 +279,10 @@ function containsPoint(
       const meshes = meshesOf(node, scaleOf(world), drawn.tolerance)
       return meshes.some((mesh) => on(placed(mesh, world)))
     }
+    case 'smoothGraphics': // its shapes, without the coverage at their edges, as Pixi's
+      return smoothTrianglesOf(node, world, drawn.tolerance, drawn.pixel).some(
+        on,
+      )
     case 'triangles':
     case 'pathStrip':
       return on(moved(flat(node).positions, world))

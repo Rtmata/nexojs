@@ -24,7 +24,7 @@ import type { PixelGrid, StencilStep, TriangleSet } from './backend'
 import { drawBitmapText, drawText } from './text-draw'
 import { drawParticles } from './particles-draw'
 import { IDENTITY, local, moved, scaleOf, times, type Matrix } from './matrix'
-import type { Graphics } from './graphics'
+import type { Graphics, SmoothGraphics } from './graphics'
 import { gradientStrip, radialSpaceOf, type Paint } from './fills'
 import { straight } from '../color/css'
 import type { BlendMode, Group, Mask, Node } from './nodes'
@@ -37,6 +37,11 @@ import {
 } from './vector/mesh'
 import { cornersOf, piecesOf, type Leaf } from './shapes'
 import { flat } from './strip'
+import {
+  smoothPartsOf,
+  smoothTrianglesOf,
+  type SmoothPart,
+} from './vector/smooth'
 import { premultipliedTint, tintOf, WHITE, type Tint } from './tint'
 import type { PathStrip, Triangles } from './triangles'
 
@@ -421,9 +426,10 @@ const CULLABLE_INSIDE =
  * A child a render group draws live, in its place between its
  * recordings: what is drawn apart (a mask, filters, an advanced blend,
  * a cache), drawn under its own blend, drawn by its own path
- * (particles, signed-distance text), a render group of its own, or
- * graphics with a pixel line (a pixel wide where it lands, so it can't
- * be recorded in the group's space and moved with it).
+ * (particles, signed-distance text, smooth graphics, whose edges are
+ * worked out where they land), a render group of its own, or graphics
+ * with a pixel line (a pixel wide where it lands, so it can't be
+ * recorded in the group's space and moved with it).
  */
 function drawnLive(node: Node): boolean {
   if (node.mask || node.cacheAsTexture || node.blendMode !== 'inherit')
@@ -435,7 +441,7 @@ function drawnLive(node: Node): boolean {
       (d) => d.kind === 'stroke' && d.style.pixelLine === true,
     )
   if (node.kind === 'bitmapText') return node.font.distanceRange !== null
-  return node.kind === 'particles'
+  return node.kind === 'particles' || node.kind === 'smoothGraphics'
 }
 
 /**
@@ -495,6 +501,7 @@ export const DRAWERS: Record<Exclude<Node['kind'], 'group'>, Drawer> = {
   tiling: drawLeaf,
   nineSlice: drawLeaf,
   graphics: drawGraphics,
+  smoothGraphics: drawSmooth,
   triangles: drawMesh,
   pathStrip: drawMesh,
   text: drawText,
@@ -651,6 +658,122 @@ function recordingOf(
     }
     backend.seal(recorded)
     kept.byMeshes.set(meshes, recorded)
+  }
+  return recorded
+}
+
+/**
+ * A smooth graphics node: its shapes recorded on the GPU with their
+ * edges' coverage worked out there (cable's `recordSmooth`), replayed
+ * under its matrix and tint, after what is batched before, so the order
+ * holds. Writing a mask, or measuring, takes its shapes as plain
+ * triangles: the stencil and a box have no coverage to keep.
+ */
+function drawSmooth(
+  view: Drawing,
+  node: SmoothGraphics,
+  world: Matrix,
+  tint: Tint,
+): void {
+  if (tint[3] <= 0) return
+  const shade = premultipliedTint(tint)
+  if (view.masking || view.measuring) {
+    const triangles = smoothTrianglesOf(
+      node,
+      world,
+      view.curveTolerance,
+      view.resolution,
+    )
+    for (const positions of triangles)
+      view.backend.addTriangles(batchFor(view, 'plain'), null, {
+        positions,
+        tint: shade,
+      })
+    return
+  }
+  const parts = smoothPartsOf(node, scaleOf(world), view.curveTolerance)
+  const recorded = smoothRecordingOf(view, node, parts, view.resolution)
+  drawActive(view) // what is batched before draws first
+  view.active = null
+  const { blend, stencil } = view.wanted
+  view.backend.replay(view.gpu, recorded, {
+    ...{ target: view.target, blend, stencil },
+    matrix: world,
+    tint: shade,
+  })
+}
+
+/**
+ * What `prepare` makes of a smooth graphics node: its recording at the
+ * size `world` draws it and the draw's `resolution`, so its first draw
+ * only replays it.
+ */
+export function prepareSmooth(
+  view: Drawing,
+  node: SmoothGraphics,
+  world: Matrix,
+  tolerance: number,
+  resolution: number,
+): void {
+  const parts = smoothPartsOf(node, scaleOf(world), tolerance)
+  smoothRecordingOf(view, node, parts, resolution)
+}
+
+/** A smooth node's recordings in one renderer: for which version and restore of the context, by its parts and the draw's resolution, and their life. */
+interface SmoothKept {
+  readonly version: number
+  readonly restores: number
+  readonly byParts: Map<readonly SmoothPart[], Map<number, unknown>>
+  readonly life: AbortController
+}
+
+/**
+ * The node's parts for this size (`parts`, made once for each by
+ * `smoothPartsOf`), recorded on the GPU: made on their first draw,
+ * kept while the node is unchanged and the context isn't lost, every
+ * size drawn kept, all freed by a change. A `pixelLine` is recorded for
+ * the draw's `resolution` too (its width is in screen pixels, the
+ * recording's in target pixels), so a cache drawn at another one has
+ * its own.
+ */
+function smoothRecordingOf(
+  view: Drawing,
+  node: SmoothGraphics,
+  parts: readonly SmoothPart[],
+  resolution: number,
+): unknown {
+  const { backend, gpu } = view
+  const restores = backend.contextRestoresOf(gpu)
+  let kept = view.made.get(node) as SmoothKept | undefined
+  if (kept?.version !== node.version || kept.restores !== restores) {
+    // another shape, or a context that came back without them: start over, the old ones freed
+    kept?.life.abort()
+    const life = new AbortController()
+    kept = { version: node.version, restores, byParts: new Map(), life }
+    view.made.set(node, kept)
+  }
+  const at = parts.some((part) => part.pixelLine) ? resolution : 0 // only a pixel line's width depends on it
+  let byResolution = kept.byParts.get(parts)
+  if (!byResolution) {
+    byResolution = new Map()
+    kept.byParts.set(parts, byResolution)
+  }
+  let recorded = byResolution.get(at)
+  if (recorded === undefined) {
+    const signal = AbortSignal.any([view.signal, kept.life.signal])
+    const shapes = parts.map((part) => {
+      const { texture, gradient } = paintOf(view, part.paint)
+      const width = part.pixelLine ? part.width * resolution : part.width
+      return {
+        ...{ vertices: part.vertices, indices: part.indices, width },
+        ...{ pixelLine: part.pixelLine, miterLimit: part.miterLimit },
+        ...{ tint: part.color, texture, uv: part.uv },
+        ...(gradient && { gradient }),
+      }
+    })
+    recorded = backend.recordSmooth(gpu, shapes, { signal })
+    counted(view, 'recordings', signal)
+    byResolution.set(at, recorded)
   }
   return recorded
 }

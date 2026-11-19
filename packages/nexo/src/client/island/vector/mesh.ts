@@ -1,5 +1,5 @@
 import { uvsOf, type Paint } from '../fills'
-import type { Color, Drawn, Graphics } from '../graphics'
+import type { Color, Drawn, Graphics, SmoothGraphics } from '../graphics'
 import { fillTriangles } from './fill'
 import { flatten, type Command, type Contour } from './path'
 import { pixelSegments, strokeTriangles, type StrokeStyle } from './stroke'
@@ -58,7 +58,7 @@ export function checkedCurveTolerance(tolerance: number): number {
  * version, whose triangles the same shapes painted anew take again.
  */
 const made = new WeakMap<
-  Graphics,
+  Graphics | SmoothGraphics,
   {
     version: number
     byTolerance: Map<number, Mesh[]>
@@ -80,14 +80,11 @@ const made = new WeakMap<
  * costs no triangulation.
  */
 export function meshesOf(
-  g: Graphics,
+  g: Graphics | SmoothGraphics,
   scale: number,
   tolerance: number,
 ): Mesh[] {
-  const onScreen = checkedCurveTolerance(g.curveTolerance ?? tolerance)
-  // the next doubling up, never down: a node shown between two strays at most the tolerance, not √2 times it
-  const bucket = 2 ** Math.ceil(Math.log2(Math.max(scale, 1e-6)))
-  const own = onScreen / bucket // the same in the node's own pixels: equal ones make equal triangles
+  const own = ownTolerance(g, scale, tolerance)
   let known = made.get(g)
   if (known?.version !== g.version) {
     const before = known?.byTolerance ?? null
@@ -105,6 +102,23 @@ export function meshesOf(
   })
   known.byTolerance.set(own, fresh)
   return fresh
+}
+
+/**
+ * How far a node's curve segments may stray, in its own pixels, drawn at
+ * `scale`: its `curveTolerance`, or else `tolerance` (the renderer's),
+ * over the next doubling up of the scale, never down: a node shown
+ * between two strays at most the tolerance, not √2 times it. Equal ones
+ * make equal triangles, so a node keeps one set per doubling.
+ */
+export function ownTolerance(
+  g: { readonly curveTolerance: number | null },
+  scale: number,
+  tolerance: number,
+): number {
+  const onScreen = checkedCurveTolerance(g.curveTolerance ?? tolerance)
+  const bucket = 2 ** Math.ceil(Math.log2(Math.max(scale, 1e-6)))
+  return onScreen / bucket
 }
 
 /**
@@ -261,7 +275,9 @@ const banded = (style: StrokeStyle): StrokeStyle => ({
 })
 
 /** The box around every point of the contours, `[left, top, width, height]`. */
-function boxOf(contours: readonly Contour[]): [number, number, number, number] {
+export function boxOf(
+  contours: readonly Contour[],
+): [number, number, number, number] {
   let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity]
   for (const { points } of contours)
     for (let i = 0; i < points.length; i += 2) {
@@ -273,7 +289,7 @@ function boxOf(contours: readonly Contour[]): [number, number, number, number] {
   return [left, top, right - left, bottom - top]
 }
 
-function holesOf(
+export function holesOf(
   drawn: Extract<Drawn, { kind: 'fill' }>,
   tolerance: number,
 ): Contour[] {
@@ -285,7 +301,7 @@ function holesOf(
  * a hole touching the outline can start on its edge, which reads as
  * outside.
  */
-function holesIn(outline: Contour, holes: Contour[]): number[][] {
+export function holesIn(outline: Contour, holes: Contour[]): number[][] {
   const within = ({ points }: Contour) => {
     for (let i = 0; i + 1 < points.length; i += 2)
       if (contains(outline.points, points[i]!, points[i + 1]!)) return true

@@ -1,4 +1,4 @@
-import { write, type Graphics } from './graphics'
+import { write, type Graphics, type SmoothGraphics } from './graphics'
 import { arcCurves, type Command } from './vector/path'
 
 /**
@@ -10,7 +10,7 @@ import { arcCurves, type Command } from './vector/path'
  *   svgPath(icon, 'M10 10 H 90 V 90 H 10 Z')
  *   fill(icon, 'gold')
  */
-export function svgPath(g: Graphics, d: string): void {
+export function svgPath(g: Graphics | SmoothGraphics, d: string): void {
   write(g, ...pathCommands(d))
 }
 
