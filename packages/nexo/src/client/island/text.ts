@@ -17,6 +17,14 @@ export interface TextStyle {
   wordWrapWidth: number
   /** In CSS pixels; 0 is the font's own. */
   lineHeight: number
+  /**
+   * CSS pixels between letters, as CSS's and Pixi's (negative closes
+   * them up): 0 by default. The browser's Canvas 2D spaces them (Chrome
+   * 99, Firefox 115, Safari 18.4); without it, a spacing other than 0
+   * throws. The text's width counts the gaps between letters, not one
+   * after the last, as Pixi's.
+   */
+  letterSpacing: number
   stroke: { color: ColorSource; width: number } | null
   /** `distance` in CSS pixels along `angle` (radians). */
   dropShadow: {
@@ -57,6 +65,7 @@ const DEFAULT_STYLE: TextStyle = {
   wordWrap: false,
   wordWrapWidth: 100,
   lineHeight: 0,
+  letterSpacing: 0,
   stroke: null,
   dropShadow: null,
 }
@@ -152,7 +161,10 @@ const cssSize = (width: number, height: number, resolution: number) => ({
 /** Lines, the block they make, and the room stroke and shadow need around it, measured on `ctx` (its font set). */
 export function laidOut(node: Text, ctx: Context2d) {
   const { style } = node
-  const measure = (s: string) => ctx.measureText(s).width
+  spaced(ctx, style)
+  // Canvas 2D adds the spacing after every letter, the last too: a line is as wide as its letters and the gaps between them
+  const measure = (s: string) =>
+    s ? ctx.measureText(s).width - style.letterSpacing : 0
   const wrapAt = style.wordWrap ? style.wordWrapWidth : undefined
   const lines = wrapLines(node.content, measure, wrapAt)
   const widths = lines.map(measure)
@@ -172,6 +184,21 @@ function lineOf(ctx: Context2d, style: TextStyle) {
 }
 
 type Layout = ReturnType<typeof laidOut>
+
+/** The style's letter spacing on `ctx`, which measures and paints with it. */
+function spaced(ctx: Context2d, style: TextStyle): void {
+  const { letterSpacing } = style
+  if (!Number.isFinite(letterSpacing))
+    throw new Error(
+      `island: a text's letterSpacing is ${letterSpacing}; it's a number of CSS pixels`,
+    )
+  if (letterSpacing === 0 && !('letterSpacing' in ctx)) return
+  if (!('letterSpacing' in ctx))
+    throw new Error(
+      `island: a text's letterSpacing needs the browser's Canvas 2D letterSpacing (Chrome 99, Firefox 115, Safari 18.4); this browser has none`,
+    )
+  ctx.letterSpacing = `${letterSpacing}px`
+}
 
 /** Room around the block for the stroke and the shadow. */
 function padOf(style: TextStyle): number {
@@ -195,7 +222,7 @@ function drawLine(
   ctx.fillText(line, x, y)
 }
 
-/** Font, colours and shadow on a canvas just sized (sizing clears them). */
+/** Font, spacing, colours and shadow on a canvas just sized (sizing clears them). */
 function prepare(ctx: Context2d, style: TextStyle, resolution: number): void {
   ctx.scale(resolution, resolution)
   Object.assign(ctx, {
@@ -203,6 +230,7 @@ function prepare(ctx: Context2d, style: TextStyle, resolution: number): void {
     fillStyle: canvasColor(style.fill),
     textBaseline: 'alphabetic',
   })
+  spaced(ctx, style)
   if (style.stroke) outline(ctx, style.stroke)
   if (style.dropShadow) shadow(ctx, style.dropShadow, resolution)
 }

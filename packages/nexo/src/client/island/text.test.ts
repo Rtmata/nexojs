@@ -148,3 +148,29 @@ test('bitmap text: a kerning pair moves the second character, scaled, and the wi
   expect(layout.glyphs.map((g) => g.rect[0])).toEqual([0, 12 + 2, 32 + 4])
   expect(layout.width).toBe(60 - 8 + 4)
 })
+
+test("bitmap text: letterSpacing adds that many CSS pixels after every character, as Pixi; its width counts the last one; a line breaks only when it's over the width without it", () => {
+  const layout = layoutBitmap(
+    bitmapText(font, 'aab', { fontSize: 40, letterSpacing: 3 }),
+  )
+  expect(layout.glyphs.map((g) => g.rect[0])).toEqual([0, 23, 46 + 2]) // b's own offset 1, scaled
+  expect(layout.width).toBe(60 + 9)
+  const lines = (width: number) =>
+    layoutBitmap(
+      bitmapText(font, 'a a', {
+        letterSpacing: 3,
+        wordWrap: true,
+        wordWrapWidth: width,
+      }),
+    ).height / 24
+  expect([lines(31), lines(30)]).toEqual([1, 2]) // 'a a' is 25 + 3 × 3 = 34 wide: 31 without the last spacing
+})
+
+test("a text's letterSpacing is 0 by default, as Pixi's; one that isn't a number throws", () => {
+  expect(text('Arcade').style.letterSpacing).toBe(0)
+  expect(() =>
+    layoutBitmap(bitmapText(font, 'ab', { letterSpacing: Number.NaN })),
+  ).toThrow(
+    "island: a bitmap text's letterSpacing is NaN; it's a number of CSS pixels",
+  )
+})

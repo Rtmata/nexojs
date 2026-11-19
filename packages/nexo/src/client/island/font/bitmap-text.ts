@@ -17,6 +17,12 @@ export interface BitmapText extends Common {
   wordWrapWidth: number
   /** In CSS pixels; 0 is the font's own, scaled. */
   lineHeight: number
+  /**
+   * CSS pixels added after every character (negative closes them up), as
+   * Pixi's: 0 by default. Its width counts the last one too, as Pixi's; a
+   * line breaks when it is over `wordWrapWidth` without it.
+   */
+  letterSpacing: number
   anchor: [number, number]
   /** Its size in CSS pixels, measured when it is drawn: read, don't set. */
   width: number
@@ -53,6 +59,7 @@ const DEFAULTS = (font: BitmapFont) => ({
   wordWrap: false,
   wordWrapWidth: 100,
   lineHeight: 0,
+  letterSpacing: 0,
   anchor: [0, 0] as [number, number],
   width: 0,
   height: 0,
@@ -93,10 +100,21 @@ export function layoutBitmap(node: BitmapText): Layout {
 
 /** The lines, each one's width and the block's, the line height, the scale, and how wide a run is, in the node's pixels. */
 export function linesOf(node: BitmapText) {
+  const { letterSpacing } = node
+  if (!Number.isFinite(letterSpacing))
+    throw new Error(
+      `island: a bitmap text's letterSpacing is ${letterSpacing}; it's a number of CSS pixels`,
+    )
   const scale = node.fontSize / node.font.fontSize
-  const measure = (s: string) => widthOf(node.font, s) * scale
+  const measure = (s: string) =>
+    widthOf(node.font, s) * scale + [...s].length * letterSpacing
   const wrapAt = node.wordWrap ? node.wordWrapWidth : undefined
-  const lines = wrapLines(node.content, measure, wrapAt)
+  // a line fits while it is no wider than the wrap width without its last spacing, as Pixi checks
+  const lines = wrapLines(
+    node.content,
+    (s) => measure(s) - (s ? letterSpacing : 0),
+    wrapAt,
+  )
   const widths = lines.map(measure)
   const lineHeight = node.lineHeight || node.font.lineHeight * scale
   const width = Math.max(0, ...widths)
@@ -137,7 +155,7 @@ function placeLine(
     if (!glyph) reportMissing(node.font, character)
     if (glyph && glyph.rect[2] > 0)
       placed.push(placedGlyph(node.font, glyph, [x, start[1]], scale))
-    x += (glyph?.advance ?? 0) * scale
+    x += (glyph?.advance ?? 0) * scale + node.letterSpacing
   }
   return placed
 }

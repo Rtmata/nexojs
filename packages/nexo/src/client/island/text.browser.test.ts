@@ -49,6 +49,15 @@ for (const [name, launch, skip] of glEngines) {
         expect(after[i]! - before[i]!).toBeWithin(0, 1)
     })
 
+    test('letterSpacing widens a text by each gap between its letters, none after the last, as Pixi; splitText places its letters with it', async () => {
+      const { wider, moved, thrown } = await play(page, 'spaced')
+      expect(wider).toBeWithin(9, 11) // the painted canvas is whole pixels: within one
+      expect(moved).toBeCloseTo(10, 6)
+      expect(thrown).toBe(
+        "island: a text's letterSpacing is NaN; it's a number of CSS pixels",
+      )
+    })
+
     test('a text changed since its last draw is measured at its new size', async () => {
       const { stale, changed, drawn } = await play(page, 'measuredAfterChange')
       expect(changed).toBeGreaterThan(stale * 2)

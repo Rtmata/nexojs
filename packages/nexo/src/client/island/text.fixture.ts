@@ -8,9 +8,11 @@ import {
   draw,
   group,
   renderer,
+  splitText,
   sprite,
   text,
 } from './index'
+import { textSize } from './text'
 import { add } from '../line/index'
 
 const life = { signal: new AbortController().signal }
@@ -294,6 +296,33 @@ const block = () =>
       unchanged,
       before: [before.x, before.width, before.height],
       after: [after.x, after.width, after.height],
+    }
+  },
+  /**
+   * letterSpacing: how much wider it makes a text of two letters (one
+   * gap between them, none after the last), how far splitText moves the
+   * second letter, and what a spacing that isn't a number says.
+   */
+  spaced() {
+    const { view } = start(300, 80)
+    const stage = group()
+    const plain = text('AB', { fontSize: 30 })
+    const spaced = text('AB', { fontSize: 30, letterSpacing: 10 })
+    add(stage, plain, life)
+    add(stage, spaced, life)
+    draw(view, stage)
+    const second = (node: typeof plain) =>
+      splitText(node, { add, ...life }).chars[1]!.x // both letters in one word: x is from the word's start
+    let thrown = 'no error'
+    try {
+      textSize(text('AB', { letterSpacing: Number.NaN }))
+    } catch (error) {
+      thrown = (error as Error).message
+    }
+    return {
+      wider: spaced.width - plain.width,
+      moved: second(spaced) - second(plain),
+      thrown,
     }
   },
   /** A drawn text made longer: measured at its new size before the next draw. */
