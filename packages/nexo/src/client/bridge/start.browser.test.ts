@@ -69,9 +69,12 @@ for (const [name, engine] of engines) {
       const asked = page.waitForRequest('**/hang**')
       await page.evaluate(() => (window as any).bridgeHang.begin())
       await asked
+      const failed = page.waitForEvent('requestfailed', (r) =>
+        r.url().includes('/hang'),
+      )
       await page.evaluate(() => (window as any).bridgeHang.stop())
-      await held!().catch(() => {}) // the request was aborted: nobody is waiting for it
-      await page.waitForTimeout(200)
+      await failed // the page gave the request up: no answer can reach it
+      await held!().catch(() => {}) // nobody is waiting for it
       expect(await page.textContent('#mark')).toBe('old')
       expect(
         await page.evaluate(() => (window as any).bridgeHang.swapped()),
