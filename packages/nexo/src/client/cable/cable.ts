@@ -41,7 +41,7 @@ export interface Cable {
 export interface Kept {
   /** One program and one white pixel for every recording on the context, not one each: made on its first `recording`; `null` before. */
   recordingParts: { readonly program: Program; readonly white: Texture } | null
-  /** The same for every smooth recording (`recordSmooth`), its own program reading its own vertices: made on its first; `null` before. */
+  /** The same for every smooth recording and smooth batch (`recordSmooth`, `smoothBatch`), its own program reading its own vertices: made on its first; `null` before. */
   smoothRecordingParts: {
     readonly program: Program
     readonly white: Texture

@@ -1,13 +1,15 @@
-import { current, keep, stale, type Cable } from './cable'
+import { current, keep, type Cable } from './cable'
 import type { Color } from './clear'
 import {
-  cut,
   fragmentHeader,
   free,
   room,
+  roomFor,
+  seal,
   slotOf,
   UNITS,
   whitePixel,
+  type Batch,
   type Recorded,
   type Recording,
   type TrianglesOptions,
@@ -48,6 +50,14 @@ export interface SmoothShape {
 /** Numbers per vertex as the GPU reads them: the nine of the joint, then width, scale mode, miter limit, tint (4), texture, and the uv's two rows (3 each). */
 const FLOATS = 23
 
+/** Where a shape's points go and the tint over them, as `addSmooth` takes them: no change and white by default. */
+export interface SmoothPlace {
+  /** `[a, b, c, d, tx, ty]`: a point (x, y) of the shape lands at (a·x + c·y + tx, b·x + d·y + ty). */
+  readonly matrix?: readonly [number, number, number, number, number, number]
+  /** Multiplies every shape's tint, premultiplied as every colour. */
+  readonly tint?: Color
+}
+
 /**
  * Shapes recorded once, on the GPU, with smooth edges: Pixi's
  * SmoothGraphics. Each point of a fill or stroke is a joint the vertex
@@ -68,24 +78,31 @@ export function recordSmooth(
   shapes: readonly SmoothShape[],
   options: { readonly signal?: AbortSignal } = {},
 ): Recording {
-  // one program and white pixel for all of this gpu's smooth recordings, made on its first: freed with it, made again after a lost context as all cable keeps
-  gpu.kept.smoothRecordingParts ??= {
-    program: program(gpu, {
-      vertex: VERTEX,
-      fragment: fragmentHeader(UNITS) + FRAGMENT_MAIN,
-    }),
-    white: whitePixel(gpu),
-  }
-  const { program: shader, white } = gpu.kept.smoothRecordingParts
-  current(gpu, shader) // made again first if the context came back since: made while it was gone, it knew none of its attributes
+  const made = smoothRecording(gpu, options)
+  addSmooth(made, shapes)
+  seal(made)
+  return made
+}
+
+/**
+ * An empty recording of smooth shapes, as `recording` is of triangles:
+ * `addSmooth` writes into it (each shape where its `matrix` puts it),
+ * `seal` copies it to the GPU, `replay` draws it. What a render group
+ * records its smooth leaves into, each moved into the group's space.
+ */
+export function smoothRecording(
+  gpu: Cable,
+  options: { readonly signal?: AbortSignal } = {},
+): Recording {
+  const { program: shader, white } = smoothParts(gpu)
   const recorded: Recorded = {
     start: { indices: 0, vertices: 0 },
     draws: [],
     sealed: false,
   }
-  const parts = buffers(gpu, shader.attributes)
-  const sizes = { capacity: 0, vertices: 0, indices: 0 } // its numbers are gathered below and copied once: nothing is added to it as to a batch
-  const made = room(gpu, shader, white, parts, sizes, recorded) as Recording
+  const parts = buffers(gpu, shader.attributes, 0) // empty: `seal` fills them
+  const sizes = { capacity: RECORDED_QUADS, vertices: 256, indices: 512 } // to start with: they double as they fill
+  const made = room(gpu, shader, white, parts, sizes, recorded, FLOATS)
   keep(gpu, made, {
     remake: () => {
       throw staleSmooth()
@@ -93,54 +110,198 @@ export function recordSmooth(
     free: () => free(gpu.gl, made),
     signal: options.signal,
   })
-  {
-    // every shape's vertices and indices into one run, each draw call holding up to 16 textures
-    const data: number[] = []
-    const indexData: number[] = []
-    for (const shape of shapes) {
-      checked(shape)
-      const slot = slotOf(made, shape.texture ?? white, shape.gradient ?? null) // a full set of units cuts a draw call first
-      const base = made.vertices
-      const { vertices, width, pixelLine, miterLimit, tint, uv } = shape
-      const [a, b, c, d, tx, ty] = uv
-      for (let i = 0; i < vertices.length; i += 9) {
-        for (let k = 0; k < 9; k++) data.push(vertices[i + k]!)
-        data.push(width, pixelLine ? 0 : 1, miterLimit, ...tint, slot)
-        data.push(a, c, tx, b, d, ty)
-      }
-      for (const index of shape.indices) indexData.push(base + index)
-      made.vertices += vertices.length / 9
-      made.indices += shape.indices.length
-    }
-    cut(made, recorded) // the last draw call
-    if (stale(gpu, made)) throw staleSmooth()
-    const { gl } = gpu
-    gl.bindVertexArray(made.vertexArray)
-    gl.bindBuffer(gl.ARRAY_BUFFER, made.vertexBuffer)
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW)
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, made.indexBuffer)
-    const indices = new Uint32Array(indexData)
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW)
-    gl.bindVertexArray(null)
-  }
-  recorded.sealed = true
+  return made as Recording
+}
+
+/**
+ * Room for many small smooth shapes moved on the CPU and drawn in one
+ * call, as `batch` is for quads: `addSmooth` writes each where its
+ * matrix puts it, `flush` draws them and empties it. For shapes that
+ * change place every frame and are too small to be worth a draw call
+ * each; a large one is better recorded once (`recordSmooth`) and
+ * replayed. Room for `capacity` quads' worth of vertices (4 each) and
+ * indices (6 each); made again on its first use after a lost context
+ * comes back, freed with `signal` or the context.
+ *
+ *   const smooth = smoothBatch(gpu, { capacity: 10_000, signal })
+ *   addSmooth(smooth, shapes, { matrix, tint })
+ *   flush(smooth)
+ */
+export function smoothBatch(
+  gpu: Cable,
+  options: { readonly capacity: number; readonly signal?: AbortSignal },
+): Batch {
+  const { program: shader, white } = smoothParts(gpu)
+  const { capacity } = options
+  const parts = () => buffers(gpu, shader.attributes, capacity)
+  const sizes = { capacity, vertices: capacity * 4, indices: capacity * 6 }
+  const made = room(gpu, shader, white, parts(), sizes, null, FLOATS)
+  keep(gpu, made, {
+    remake: () => Object.assign(made, parts()),
+    free: () => free(gpu.gl, made),
+    signal: options.signal,
+  })
   return made
 }
+
+/**
+ * Adds smooth shapes to a smooth batch or recording, each moved by
+ * `matrix` and its tint multiplied by `tint` on the way in: the joints'
+ * points, a fill edge's bisector (turned, its length kept), a stroke's
+ * width (scaled as the GPU scales it, unless `pixelLine`) and where its
+ * paint is read. A batch draws what it holds first when they don't fit;
+ * one shape larger than the whole batch throws (record it instead).
+ */
+export function addSmooth(
+  target: Batch,
+  shapes: readonly SmoothShape[],
+  place: SmoothPlace = {},
+): void {
+  if (target.floats !== FLOATS)
+    throw new Error(
+      'cable: addSmooth: this batch holds quads and triangles; smooth shapes go into a smoothBatch or a smoothRecording',
+    )
+  const [a, b, c, d, tx, ty] = place.matrix ?? IDENTITY
+  const tint = place.tint ?? WHITE
+  {
+    // the matrix's inverse, for where a landed point reads its paint; none when it is flat (the GPU reads the paint's corner then too)
+    const det = a * d - b * c
+    inverse[0] = det === 0 ? 0 : d / det
+    inverse[1] = det === 0 ? 0 : -b / det
+    inverse[2] = det === 0 ? 0 : -c / det
+    inverse[3] = det === 0 ? 0 : a / det
+    inverse[4] = det === 0 ? 0 : (c * ty - d * tx) / det
+    inverse[5] = det === 0 ? 0 : (b * tx - a * ty) / det
+  }
+  const widthScale = Math.sqrt(((a + c) ** 2 + (b + d) ** 2) * 0.5) // the vertex shader's getScale, so a width moved here is the one it would have made
+  const [ia, ib, ic, id, itx, ity] = inverse
+  for (const shape of shapes) {
+    checked(shape)
+    const count = shape.vertices.length / 9
+    if (target.recorded === null && count > target.capacity * 4)
+      throw new Error(
+        `cable: addSmooth: a shape of ${count} vertices is larger than this batch (${target.capacity * 4}); record it with recordSmooth instead`,
+      )
+    roomFor(target, count, shape.indices.length)
+    const slot = slotOf(
+      target,
+      shape.texture ?? target.white,
+      shape.gradient ?? null,
+    ) // a full set of units draws (or, recording, cuts a draw call) first
+    const base = target.vertices
+    const width = shape.pixelLine ? shape.width : shape.width * widthScale
+    const scaleMode = shape.pixelLine ? 0 : 1
+    const red = shape.tint[0] * tint[0]
+    const green = shape.tint[1] * tint[1]
+    const blue = shape.tint[2] * tint[2]
+    const alpha = shape.tint[3] * tint[3]
+    const miterLimit = shape.miterLimit
+    const [ua, ub, uc, ud, utx, uty] = shape.uv
+    // where a landed point reads its paint: the shape's uv after the inverse
+    const uA = ua * ia + uc * ib
+    const uC = ua * ic + uc * id
+    const uT = ua * itx + uc * ity + utx
+    const vA = ub * ia + ud * ib
+    const vC = ub * ic + ud * id
+    const vT = ub * itx + ud * ity + uty
+    const v = shape.vertices
+    const o = target.data
+    for (let i = 0; i < count; i++) {
+      const k = i * 9
+      const w = (base + i) * FLOATS
+      const joint = v[k + 8]!
+      // the four points, moved; a fill edge's "next" is its bisector, a direction: turned, its length kept, as the shader does
+      for (let p = 0; p < 6; p += 2) {
+        const x = v[k + p]!
+        const y = v[k + p + 1]!
+        o[w + p] = a * x + c * y + tx
+        o[w + p + 1] = b * x + d * y + ty
+      }
+      const nx = v[k + 6]!
+      const ny = v[k + 7]!
+      if (fillExpand(joint)) {
+        let mx = a * nx + c * ny
+        let my = b * nx + d * ny
+        const length = Math.sqrt(nx * nx + ny * ny)
+        const turned = Math.sqrt(mx * mx + my * my)
+        if (length > 0.01 && turned > 0) {
+          mx = (mx / turned) * length
+          my = (my / turned) * length
+        }
+        o[w + 6] = mx
+        o[w + 7] = my
+      } else {
+        o[w + 6] = a * nx + c * ny + tx
+        o[w + 7] = b * nx + d * ny + ty
+      }
+      o[w + 8] = joint
+      o[w + 9] = width
+      o[w + 10] = scaleMode
+      o[w + 11] = miterLimit
+      o[w + 12] = red
+      o[w + 13] = green
+      o[w + 14] = blue
+      o[w + 15] = alpha
+      o[w + 16] = slot
+      o[w + 17] = uA
+      o[w + 18] = uC
+      o[w + 19] = uT
+      o[w + 20] = vA
+      o[w + 21] = vC
+      o[w + 22] = vT
+    }
+    const at = target.indices
+    const indices = shape.indices
+    for (let i = 0; i < indices.length; i++)
+      target.indexData[at + i] = base + indices[i]!
+    target.vertices += count
+    target.indices += indices.length
+  }
+}
+
+const IDENTITY = [1, 0, 0, 1, 0, 0] as const
+const WHITE: Color = [1, 1, 1, 1]
+/** The matrix's inverse, written in place per call: no array per call. */
+const inverse = [1, 0, 0, 1, 0, 0]
+
+/** Whether a joint is a fill edge's fringe, whose "next" is a direction: decoded as the vertex shader does. */
+function fillExpand(joint: number): boolean {
+  let type = Math.floor(joint / 16)
+  type -= Math.floor(type / 32) * 32
+  return type >= 24 && type < 31.5
+}
+
+/** The program and white pixel all of this gpu's smooth batches and recordings share: made on the first, freed with it, made again after a lost context as all cable keeps. */
+function smoothParts(gpu: Cable) {
+  gpu.kept.smoothRecordingParts ??= {
+    program: program(gpu, {
+      vertex: VERTEX,
+      fragment: fragmentHeader(UNITS) + FRAGMENT_MAIN,
+    }),
+    white: whitePixel(gpu),
+  }
+  const parts = gpu.kept.smoothRecordingParts
+  current(gpu, parts.program) // made again first if the context came back since: made while it was gone, it knew none of its attributes
+  return parts
+}
+
+/** One draw call's room in a smooth recording, as a recording's (`RECORDED_QUADS` in batch). */
+const RECORDED_QUADS = 16_384
 
 function checked(shape: SmoothShape): void {
   if (shape.vertices.length % 9 !== 0)
     throw new Error(
-      `cable: recordSmooth got ${shape.vertices.length} vertex numbers; a smooth shape's vertices come nine by nine`,
+      `cable: addSmooth got ${shape.vertices.length} vertex numbers; a smooth shape's vertices come nine by nine`,
     )
   if (shape.indices.length % 3 !== 0)
     throw new Error(
-      `cable: recordSmooth got ${shape.indices.length} indices; triangles come three by three`,
+      `cable: addSmooth got ${shape.indices.length} indices; triangles come three by three`,
     )
   const count = shape.vertices.length / 9
   for (const index of shape.indices)
     if (!(index >= 0 && index < count && Number.isInteger(index)))
       throw new Error(
-        `cable: recordSmooth got index ${index} for a shape of ${count} vertices`,
+        `cable: addSmooth got index ${index} for a shape of ${count} vertices`,
       )
 }
 
@@ -149,13 +310,19 @@ const staleSmooth = () =>
     'cable: this smooth recording was made before the context was lost, and it keeps no copy to make again; record it again',
   )
 
-/** The vertex array, with each attribute's place in a vertex, and its two buffers, filled once. */
-function buffers(gpu: Cable, attributes: ReadonlyMap<string, number>) {
+/** The vertex array, with each attribute's place in a vertex, and its two buffers: empty for a recording (`seal` fills them), room for `capacity` quads' worth for a batch, rewritten on each flush. */
+function buffers(
+  gpu: Cable,
+  attributes: ReadonlyMap<string, number>,
+  capacity: number,
+) {
   const { gl } = gpu
   const vertexArray = gl.createVertexArray()!
   gl.bindVertexArray(vertexArray)
   const vertexBuffer = gl.createBuffer()!
   gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer)
+  if (capacity > 0)
+    gl.bufferData(gl.ARRAY_BUFFER, capacity * 4 * FLOATS * 4, gl.DYNAMIC_DRAW)
   for (const [name, size, offset] of LAYOUT) {
     const location = attributes.get(name)
     if (location === undefined) continue // one the shader leaves unread is left out of the program
@@ -171,6 +338,8 @@ function buffers(gpu: Cable, attributes: ReadonlyMap<string, number>) {
   }
   const indexBuffer = gl.createBuffer()!
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer)
+  if (capacity > 0)
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, capacity * 6 * 4, gl.DYNAMIC_DRAW)
   gl.bindVertexArray(null)
   return { vertexArray, vertexBuffer, indexBuffer }
 }

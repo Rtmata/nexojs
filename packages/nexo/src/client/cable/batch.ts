@@ -46,6 +46,8 @@ export interface Batch {
   indices: number
   /** A recording's own state (`recording`); `null` in a batch. */
   readonly recorded: Recorded | null
+  /** Numbers per vertex: 9 for quads and triangles, more for smooth shapes (`smoothBatch`), which only `addSmooth` writes. */
+  readonly floats: number
 }
 
 export interface BatchOptions {
@@ -156,7 +158,10 @@ export function seal(recording: Recording): void {
     const { gl } = gpu
     gl.bindVertexArray(recording.vertexArray)
     gl.bindBuffer(gl.ARRAY_BUFFER, recording.vertexBuffer)
-    const data = recording.data.subarray(0, recording.vertices * FLOATS)
+    const data = recording.data.subarray(
+      0,
+      recording.vertices * recording.floats,
+    )
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW)
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, recording.indexBuffer)
     const indexData = recording.indexData.subarray(0, recording.indices)
@@ -272,6 +277,7 @@ export function room(
   parts: ReturnType<typeof buffers>,
   sizes: { capacity: number; vertices: number; indices: number },
   recorded: Recorded | null,
+  floats = FLOATS,
 ): Batch {
   return {
     gpu,
@@ -280,13 +286,14 @@ export function room(
     white,
     ...parts,
     capacity: sizes.capacity,
-    data: new Float32Array(sizes.vertices * FLOATS),
+    data: new Float32Array(sizes.vertices * floats),
     indexData: new Uint32Array(sizes.indices),
     textures: [],
     gradients: [],
     vertices: 0,
     indices: 0,
     recorded,
+    floats,
   }
 }
 
@@ -352,6 +359,7 @@ export function addQuad(
   texture: Texture,
   quad: QuadOptions,
 ): void {
+  if (target.floats !== FLOATS) throw smoothOnly('addQuad')
   roomFor(target, VERTICES_PER_QUAD, INDICES_PER_QUAD)
   const slot = slotOf(target, texture, null)
   const uv = quad.uv ?? WHOLE
@@ -456,6 +464,7 @@ export function addTriangles(
   texture: Texture | null,
   triangles: TrianglesOptions,
 ): void {
+  if (target.floats !== FLOATS) throw smoothOnly('addTriangles')
   const points = triangles.positions.length / 2
   if (points % 3 !== 0) throw notTriangles(points)
   const step = Math.floor((target.capacity * VERTICES_PER_QUAD) / 3) * 3 // the most points one draw holds
@@ -474,6 +483,11 @@ export function addTriangles(
       Math.min(step, points - first),
     ])
 }
+
+const smoothOnly = (call: string) =>
+  new Error(
+    `cable: ${call}: this batch holds smooth shapes, and only addSmooth writes them; draw quads and triangles with a batch of their own`,
+  )
 
 const notTriangles = (points: number) =>
   new Error(
@@ -556,7 +570,11 @@ export function flush(source: Batch, options: FlushOptions = {}): void {
  * wouldn't fit. A recording starts another draw call past one call's
  * room, and grows (doubling) to hold them.
  */
-function roomFor(target: Batch, vertices: number, indices: number): void {
+export function roomFor(
+  target: Batch,
+  vertices: number,
+  indices: number,
+): void {
   const { recorded } = target
   if (recorded === null) {
     const full =
@@ -568,7 +586,7 @@ function roomFor(target: Batch, vertices: number, indices: number): void {
   if (recorded.sealed) throw sealedAlready()
   const inCall = target.vertices - recorded.start.vertices + vertices
   if (inCall > target.capacity * VERTICES_PER_QUAD) cut(target, recorded)
-  const floats = (target.vertices + vertices) * FLOATS
+  const floats = (target.vertices + vertices) * target.floats
   if (floats > target.data.length) {
     const data = new Float32Array(Math.max(floats, 2 * target.data.length))
     data.set(target.data)
@@ -619,7 +637,7 @@ export function slotOf(
 }
 
 function upload(gl: WebGL2RenderingContext, source: Batch): void {
-  const vertices = source.data.subarray(0, source.vertices * FLOATS)
+  const vertices = source.data.subarray(0, source.vertices * source.floats)
   gl.bindBuffer(gl.ARRAY_BUFFER, source.vertexBuffer)
   gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices)
   const indices = source.indexData.subarray(0, source.indices)
