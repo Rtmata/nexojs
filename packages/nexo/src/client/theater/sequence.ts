@@ -177,7 +177,7 @@ class ValuePart implements Part {
   private readonly direction: PlaybackDirection
 
   constructor(
-    private readonly keyframes: number[],
+    keyframes: number[],
     private readonly target: ValueTarget<number>,
     private readonly options: AnimateOptions,
     private readonly speed: number,
@@ -197,12 +197,10 @@ class ValuePart implements Part {
       direction: this.direction,
     }
     const fractions = compose(clock, runClock(run, span))
-    const track = new PlacedTrack(
-      fractions,
-      this.track,
-      this.keyframes[0]!,
-      whole.length,
-    )
+    // before its place in this time through, it writes nothing: the value
+    // is left as the parts before it left it (two parts may move one value)
+    const waiting = (ms: number) => valueAt(clock, ms) < start
+    const track = new PlacedTrack(fractions, this.track, waiting, whole.length)
     // The whole sequence's timing: the part's own is in its clock.
     const timing = {
       ...this.options,
@@ -211,33 +209,35 @@ class ValuePart implements Part {
     }
     const place = { delay: 0, endDelay: 0 }
     const write = writerOf(this.target)
-    return [startValue(track, write, timing, this.speed, place)]
+    const written = (value: number) => {
+      if (!Number.isNaN(value)) write(value)
+    }
+    return [startValue(track, written, timing, this.speed, place)]
   }
 }
 
 /**
  * A value's track read through its clock: one time through the whole
- * sequence, the value waiting at its first state before its place and
- * holding its last after.
+ * sequence, holding its last state after its run. Before its place it
+ * has no value (NaN), and nothing is written.
  */
 class PlacedTrack implements Track {
   constructor(
     private readonly fractions: Clock,
     private readonly own: Track,
-    private readonly first: number,
+    private readonly waiting: (ms: number) => boolean,
     readonly duration: number,
   ) {}
 
   valueAt(ms: number): number {
+    if (this.waiting(ms)) return NaN
     const fraction = valueAt(this.fractions, ms)
-    if (this.own.duration > 0)
-      return this.own.valueAt(fraction * this.own.duration)
-    return fraction >= 1 ? this.own.valueAt(0) : this.first
+    return this.own.valueAt(fraction * this.own.duration) // no length: its end
   }
 
   velocityAt(ms: number): number {
     const slope = slopeAt(this.fractions, ms)
-    if (slope === 0 || this.own.duration === 0) return 0
+    if (this.waiting(ms) || slope === 0 || this.own.duration === 0) return 0
     const fraction = valueAt(this.fractions, ms)
     const own = this.own.duration
     return this.own.velocityAt(fraction * own) * slope * own

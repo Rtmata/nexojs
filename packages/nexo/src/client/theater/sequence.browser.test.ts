@@ -308,6 +308,39 @@ describe.skipIf(!chrome)('sequences in Chrome', () => {
     expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
   })
 
+  test('two parts moving one value: each writes from its place on, so the later one waits without undoing the first', async () => {
+    const { page, clock } = await clockedPage(browser, code, '')
+    await page.evaluate(() => {
+      const w = window as any
+      w.room = w.theater.animate(
+        [
+          [
+            [0, 10],
+            (v: number) => (w.value = v),
+            { duration: 100, easing: 'linear' },
+          ],
+          [
+            [10, 20],
+            (v: number) => (w.value = v),
+            { duration: 100, easing: 'linear', delay: 100 },
+          ],
+        ],
+        { iterations: 2 },
+      )
+      w.room.pause()
+    })
+    const at = (ms: number) =>
+      page.evaluate((ms) => {
+        const w = window as any
+        w.room.currentTime = ms
+        return Math.round(w.value)
+      }, ms)
+    // 300 ms each time through: the first part, a wait, the second
+    expect([await at(50), await at(150), await at(250)]).toEqual([5, 10, 15])
+    expect([await at(350), await at(450), await at(550)]).toEqual([5, 10, 15])
+    await clock.advance(0)
+  })
+
   test("direction 'alternate' plays every other time through backwards", async () => {
     const { page, clock } = await clockedPage(browser, code, PAIR)
     await page.evaluate(() => {
