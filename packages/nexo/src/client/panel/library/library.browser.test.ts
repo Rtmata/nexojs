@@ -1,6 +1,7 @@
 /** The built-in panels in real engines, with real keys (Playwright). */
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -26,6 +27,34 @@ const entry = new URL('./library.fixture.ts', import.meta.url).pathname
 const built = await Bun.build({ entrypoints: [entry], format: 'esm' })
 if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
 const code = await built.outputs[0]!.text()
+
+/**
+ * Stops the page's clock (Playwright's, installed before the page's code)
+ * a moment ahead, so it isn't past that moment when the call lands: from
+ * then on its timers move only by `runFor`, exactly, however loaded the
+ * machine is. Stopped before the panel under test starts its timers; each
+ * describe that stops it lets it go in `afterEach`.
+ */
+const stopClock = async (page: Page) =>
+  page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100)
+
+/** A page with the library loaded, its clock installed first. */
+async function clockedLibrary(
+  browser: Browser,
+  body = '<body></body>',
+  options: Parameters<Browser['newPage']>[0] = {},
+): Promise<Page> {
+  const page = await browser.newPage(options)
+  await page.clock.install()
+  await page.setContent(`<!doctype html><title>library</title>${body}`)
+  await page.evaluate(async (code) => {
+    const url = URL.createObjectURL(
+      new Blob([code], { type: 'text/javascript' }),
+    )
+    ;(window as any).library = await import(url)
+  }, code)
+  return page
+}
 
 const toolbar = (attrs: string, extra = '') => `
   <button id="before">before</button>
@@ -430,27 +459,25 @@ for (const [name, engine] of engines) {
         ([f, a]) => (window as any).library[f as string](...(a as unknown[])),
         [fn, args] as const,
       )
+    /** A press held `ms` on the page's clock, then let go and its click's time run out. */
     const hold = async (selector: string, ms: number, drift = 0) => {
       const box = (await page.locator(selector).boundingBox())!
       await page.mouse.move(box.x + 10, box.y + 10)
       await page.mouse.down()
       if (drift) await page.mouse.move(box.x + 10 + drift, box.y + 10)
-      await page.waitForTimeout(ms)
+      await page.clock.runFor(ms)
       await page.mouse.up()
-      await page.waitForTimeout(50)
+      await page.clock.runFor(300) // press-hold waits this long for the click
     }
 
     beforeAll(async () => {
-      page = await browser.newPage()
-      await page.setContent(
-        '<!doctype html><title>library</title><body></body>',
-      )
-      await page.evaluate(async (code) => {
-        const url = URL.createObjectURL(
-          new Blob([code], { type: 'text/javascript' }),
-        )
-        ;(window as any).library = await import(url)
-      }, code)
+      page = await clockedLibrary(browser)
+    })
+    beforeEach(async () => {
+      await stopClock(page)
+    })
+    afterEach(async () => {
+      await page.clock.resume()
     })
     afterAll(async () => {
       await browser?.close()
@@ -498,7 +525,7 @@ for (const [name, engine] of engines) {
       await call('record')
       await page.focus('#del')
       await page.keyboard.down(' ')
-      await page.waitForTimeout(400)
+      await page.clock.runFor(400)
       await page.keyboard.up(' ')
       expect(await call('events')).toEqual(['confirm-on-hold:confirm'])
       await call('record')
@@ -524,7 +551,11 @@ for (const [name, engine] of engines) {
         ([f, a]) => (window as any).library[f as string](...(a as unknown[])),
         [fn, args] as const,
       )
-    /** A drag of `steps` moves, `pause` ms apart: Playwright's own steps take no time. */
+    /**
+     * A drag of `steps` moves, at least `pause` ms apart: Playwright's own
+     * steps take no time. Real time, on purpose: a swipe's speed is read
+     * from the events' own timeStamp, which no page clock moves.
+     */
     const drag = async (dx: number, dy: number, steps: number, pause = 0) => {
       await page.mouse.move(100, 100)
       await page.mouse.down()
@@ -536,16 +567,12 @@ for (const [name, engine] of engines) {
     }
 
     beforeAll(async () => {
-      page = await browser.newPage({ viewport: { width: 800, height: 600 } })
-      await page.setContent(
-        '<!doctype html><title>library</title><body style="margin:0"></body>',
-      )
-      await page.evaluate(async (code) => {
-        const url = URL.createObjectURL(
-          new Blob([code], { type: 'text/javascript' }),
-        )
-        ;(window as any).library = await import(url)
-      }, code)
+      page = await clockedLibrary(browser, '<body style="margin:0"></body>', {
+        viewport: { width: 800, height: 600 },
+      })
+    })
+    afterEach(async () => {
+      await page.clock.resume()
     })
     afterAll(async () => {
       await browser?.close()
@@ -593,19 +620,20 @@ for (const [name, engine] of engines) {
     })
 
     test('hover-intent: a mouse that stays, then leaves; one passing through means nothing', async () => {
+      await stopClock(page)
       await call(
         'setup',
         '<div id="card" data-panel="hover-intent" style="width:200px;height:200px"></div>',
       )
       await call('record')
       await page.mouse.move(50, 50)
-      await page.waitForTimeout(350)
+      await page.clock.runFor(350)
       await page.mouse.move(500, 500)
-      await page.waitForTimeout(250)
+      await page.clock.runFor(250)
       await page.mouse.move(50, 50)
-      await page.waitForTimeout(60)
+      await page.clock.runFor(60)
       await page.mouse.move(500, 500)
-      await page.waitForTimeout(350)
+      await page.clock.runFor(350)
       const events = (await call('events')) as string[]
       expect(events).toEqual(['hover-intent:enter', 'hover-intent:leave'])
     })
@@ -676,16 +704,12 @@ for (const [name, engine] of engines) {
       )
 
     beforeAll(async () => {
-      page = await browser.newPage({ viewport: { width: 800, height: 600 } })
-      await page.setContent(
-        '<!doctype html><title>library</title><body style="margin:0"></body>',
-      )
-      await page.evaluate(async (code) => {
-        const url = URL.createObjectURL(
-          new Blob([code], { type: 'text/javascript' }),
-        )
-        ;(window as any).library = await import(url)
-      }, code)
+      page = await clockedLibrary(browser, '<body style="margin:0"></body>', {
+        viewport: { width: 800, height: 600 },
+      })
+    })
+    afterEach(async () => {
+      await page.clock.resume()
     })
     afterAll(async () => {
       await browser?.close()
@@ -809,13 +833,20 @@ for (const [name, engine] of engines) {
         `<style>@keyframes grow { to { scale: 2 } }</style>
          <button id="r" data-panel="replay" data-replay-on="click" style="animation: grow 2s">r</button>`,
       )
-      await page.waitForTimeout(400)
+      // A CSS animation runs on the document's real timeline: until it is past 300 ms.
+      await page.waitForFunction(
+        () =>
+          Number(
+            document.getElementById('r')!.getAnimations()[0]!.currentTime,
+          ) > 300,
+      )
       expect(await call('animationTime', '#r')).toBeGreaterThan(300)
       await page.click('#r')
       expect(await call('animationTime', '#r')).toBeLessThan(150)
     })
 
     test('activity: active, idle after the timeout, active again on a stir', async () => {
+      await stopClock(page)
       await call('record')
       await call(
         'setup',
@@ -824,7 +855,7 @@ for (const [name, engine] of engines) {
       expect(await call('attributes', '#here', ['data-activity'])).toEqual({
         'data-activity': 'active',
       })
-      await page.waitForTimeout(300)
+      await page.clock.runFor(300)
       await page.mouse.move(50, 50)
       await page.mouse.move(60, 60)
       expect(await call('events')).toEqual([
@@ -835,12 +866,13 @@ for (const [name, engine] of engines) {
     })
 
     test('typewriter: types for the eye, the whole text for assistive technology', async () => {
+      await stopClock(page)
       await call('record')
       await call(
         'setup',
         '<p id="p" data-panel="typewriter" data-typewriter-interval="40">Hello there</p>',
       )
-      await page.waitForTimeout(100)
+      await page.clock.runFor(100)
       const during = (await call('texts', '#p')) as {
         spoken: string
         shown: string
@@ -848,7 +880,7 @@ for (const [name, engine] of engines) {
       expect(during.spoken).toBe('Hello there')
       expect(during.shown.length).toBeGreaterThan(0)
       expect(during.shown.length).toBeLessThan(11)
-      await page.waitForTimeout(600)
+      await page.clock.runFor(600)
       expect(await call('texts', '#p')).toEqual({
         spoken: 'Hello there',
         shown: null,
@@ -857,12 +889,13 @@ for (const [name, engine] of engines) {
     })
 
     test('decode: scrambled with spaces kept, then the text; reduced motion shows it at once', async () => {
+      await stopClock(page)
       await call('record')
       await call(
         'setup',
         '<p id="p" data-panel="decode" data-decode-duration="300" data-decode-charset="#">ab cd</p>',
       )
-      await page.waitForTimeout(30)
+      await page.clock.runFor(30)
       const during = (await call('texts', '#p')) as {
         spoken: string
         shown: string
@@ -870,7 +903,7 @@ for (const [name, engine] of engines) {
       expect(during.spoken).toBe('ab cd')
       expect(during.shown).toMatch(/^[a-d#]{2} [a-d#]{2}$/)
       expect(during.shown).toContain('#')
-      await page.waitForTimeout(500)
+      await page.clock.runFor(500)
       expect(await call('texts', '#p')).toEqual({
         spoken: 'ab cd',
         shown: null,
@@ -885,13 +918,14 @@ for (const [name, engine] of engines) {
     })
 
     test('decode follows the page speed, as typewriter does', async () => {
+      await stopClock(page)
       await page.emulateMedia({ reducedMotion: 'no-preference' })
       await call('record')
       await call(
         'setup',
         '<div style="--theater-speed: 4"><p data-panel="decode" data-decode-duration="800">ab</p></div>',
       )
-      await page.waitForTimeout(400) // 800 ms at four times the speed: done at 200
+      await page.clock.runFor(400) // 800 ms at four times the speed: done at 200
       expect(await call('events')).toEqual(['decode:done'])
     })
 
@@ -1394,6 +1428,17 @@ for (const [name, engine] of engines) {
       )
     const open = async () =>
       ((await call('tipState')) as { open: boolean }).open
+    /** Until the tooltip is `shown` (or hidden): the delays are the browser's own where it has interestfor. */
+    const until = (shown: boolean) =>
+      page.waitForFunction(
+        (shown) => (window as any).library.tipState().open === shown,
+        shown,
+      )
+    /**
+     * Real time that must pass with nothing changing. Where the browser
+     * has interestfor its own timers decide, and no page clock moves them.
+     */
+    const meanwhile = (ms: number) => page.waitForTimeout(ms)
     const tip = (content: string) => `
       <button id="info" interestfor="tip" style="position:fixed;left:0;top:0;width:60px;height:30px">i</button>
       <div id="tip" popover="hint" data-panel="tooltip" style="position:fixed;inset:auto;left:300px;top:300px;margin:0;width:100px;height:40px">${content}</div>
@@ -1420,16 +1465,14 @@ for (const [name, engine] of engines) {
       await call('record')
       await call('setup', tip('Released in 1987'))
       await page.mouse.move(30, 15)
-      await page.waitForTimeout(200)
+      await meanwhile(200) // not yet: it waits a moment
       expect(await open()).toBe(false)
-      await page.waitForTimeout(600)
-      expect(await open()).toBe(true)
+      await until(true)
       await page.mouse.move(350, 320)
-      await page.waitForTimeout(600)
+      await meanwhile(600) // longer than the delay to lose it
       expect(await open()).toBe(true)
       await page.mouse.move(700, 100)
-      await page.waitForTimeout(600)
-      expect(await open()).toBe(false)
+      await until(false)
       expect(await call('events')).toEqual(['interest', 'loseinterest'])
     })
 
@@ -1437,10 +1480,14 @@ for (const [name, engine] of engines) {
       await page.mouse.move(700, 100)
       await call('setup', tip('Released in 1987'))
       await page.focus('#info')
-      await page.waitForTimeout(800)
-      expect(await open()).toBe(true)
+      await until(true)
       await page.keyboard.press('Escape')
-      await page.waitForTimeout(20)
+      await page.evaluate(
+        () =>
+          new Promise((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(done)),
+          ),
+      ) // at once: gone by the next frame
       expect(await open()).toBe(false)
     })
 
@@ -1449,7 +1496,7 @@ for (const [name, engine] of engines) {
       const plain = await call('tipState')
       await call('setup', tip('Released in 1987. <a href="#more">More</a>'))
       await page.focus('#info')
-      await page.waitForTimeout(800)
+      await until(true)
       const rich = await call('tipState')
       if (await call('nativeInterest')) {
         expect(plain).toMatchObject({ describedby: null, role: null })
@@ -1486,19 +1533,19 @@ for (const [name, engine] of engines) {
       <button id="away" style="position:fixed;left:0;top:0">away</button>
       <div id="page" data-panel="toast" aria-label="Avisos" data-toast-close="Cerrar" ${attrs}
           style="position:fixed;right:0;bottom:0;width:300px;min-height:100px;margin:0">${inside}</div>`
-    const later = (ms: number) => page.waitForTimeout(ms)
+    /** Time on the page's clock, stopped before each test. */
+    const later = (ms: number) => page.clock.runFor(ms)
 
     beforeAll(async () => {
-      page = await browser.newPage({ viewport: { width: 800, height: 600 } })
-      await page.setContent(
-        '<!doctype html><title>library</title><body></body>',
-      )
-      await page.evaluate(async (code) => {
-        const url = URL.createObjectURL(
-          new Blob([code], { type: 'text/javascript' }),
-        )
-        ;(window as any).library = await import(url)
-      }, code)
+      page = await clockedLibrary(browser, '<body></body>', {
+        viewport: { width: 800, height: 600 },
+      })
+    })
+    beforeEach(async () => {
+      await stopClock(page)
+    })
+    afterEach(async () => {
+      await page.clock.resume()
     })
     afterAll(async () => {
       await browser?.close()
@@ -2084,16 +2131,12 @@ for (const [name, engine] of engines) {
       </div>`
 
     beforeAll(async () => {
-      page = await browser.newPage({ viewport: { width: 800, height: 600 } })
-      await page.setContent(
-        '<!doctype html><title>library</title><body style="margin:0"></body>',
-      )
-      await page.evaluate(async (code) => {
-        const url = URL.createObjectURL(
-          new Blob([code], { type: 'text/javascript' }),
-        )
-        ;(window as any).library = await import(url)
-      }, code)
+      page = await clockedLibrary(browser, '<body style="margin:0"></body>', {
+        viewport: { width: 800, height: 600 },
+      })
+    })
+    afterEach(async () => {
+      await page.clock.resume()
     })
     afterAll(async () => {
       await browser?.close()
@@ -2147,23 +2190,34 @@ for (const [name, engine] of engines) {
 
     test('carousel: rotation advances, pauses under the pointer, the toggle stops it for good', async () => {
       await page.mouse.move(700, 500)
+      await stopClock(page)
       await call('setup', screens('data-carousel-interval="150"'))
       expect(await call('carouselState')).toMatchObject({
         toggle: 'Stop slide rotation',
         live: 'off',
       })
-      await page.waitForTimeout(220)
-      expect(await call('carouselState')).toMatchObject({ current: 1 })
+      // A tick scrolls; the current slide follows the scroll, on the browser's own frames.
+      const reaches = (n: number) =>
+        page.waitForFunction(
+          (n) => (window as any).library.carouselState().current === n,
+          n,
+        )
+      await page.clock.runFor(220)
+      await reaches(1)
       await page.mouse.move(150, 60)
-      await page.waitForTimeout(350)
-      expect(await call('carouselState')).toMatchObject({ current: 1 })
+      await page.clock.runFor(350)
+      // A tick would have scrolled at once, before the current slide follows.
+      expect(await call('carouselState')).toMatchObject({
+        current: 1,
+        scrollLeft: 300,
+      })
       await page.mouse.move(700, 500)
-      await page.waitForTimeout(220)
-      expect(await call('carouselState')).toMatchObject({ current: 2 })
+      await page.clock.runFor(220)
+      await reaches(2)
       await page.click('[data-carousel-toggle]')
       const stopped = (await call('carouselState')) as { current: number }
       await page.mouse.move(700, 500)
-      await page.waitForTimeout(350)
+      await page.clock.runFor(350)
       expect(await call('carouselState')).toMatchObject({
         current: stopped.current, // a tick may have landed before the click; none after it
         toggle: 'Start slide rotation',
@@ -2408,16 +2462,12 @@ for (const [name, engine] of engines) {
       )
 
     beforeAll(async () => {
-      page = await browser.newPage({ viewport: { width: 800, height: 600 } })
-      await page.setContent(
-        '<!doctype html><title>library</title><body style="margin:0"></body>',
-      )
-      await page.evaluate(async (code) => {
-        const url = URL.createObjectURL(
-          new Blob([code], { type: 'text/javascript' }),
-        )
-        ;(window as any).library = await import(url)
-      }, code)
+      page = await clockedLibrary(browser, '<body style="margin:0"></body>', {
+        viewport: { width: 800, height: 600 },
+      })
+    })
+    afterEach(async () => {
+      await page.clock.resume()
     })
     afterAll(async () => {
       await browser?.close()
@@ -2440,6 +2490,7 @@ for (const [name, engine] of engines) {
     })
 
     test('press-hold: letting go outside cancels (WCAG 2.5.2); confirm-on-hold never fires after the panel ended', async () => {
+      await stopClock(page)
       await call('record')
       await call(
         'setup',
@@ -2450,7 +2501,7 @@ for (const [name, engine] of engines) {
       await page.mouse.down()
       await page.mouse.move(500, 500, { steps: 2 })
       await page.mouse.up()
-      await page.waitForTimeout(250)
+      await page.clock.runFor(250)
       expect(
         ((await call('events')) as string[]).filter((e) =>
           e.startsWith('press'),
@@ -2459,7 +2510,7 @@ for (const [name, engine] of engines) {
       await page.mouse.move(50, 320)
       await page.mouse.down()
       await call('endPanels')
-      await page.waitForTimeout(250)
+      await page.clock.runFor(250)
       await page.mouse.up()
       expect(
         ((await call('events')) as string[]).filter((e) =>
@@ -2546,14 +2597,15 @@ for (const [name, engine] of engines) {
     })
 
     test('typewriter: inline markup survives; characters are whole graphemes', async () => {
+      await stopClock(page)
       await call(
         'setup',
         '<p id="p" data-panel="typewriter" data-typewriter-interval="20">🎮 <a href="#x">Ys</a></p>',
       )
-      await page.waitForTimeout(30)
+      await page.clock.runFor(30)
       const during = (await call('texts', '#p')) as { shown: string }
       expect(during.shown).not.toContain('\uFFFD')
-      await page.waitForTimeout(200)
+      await page.clock.runFor(200)
       expect(
         await page.evaluate(() => document.querySelector('#p')!.innerHTML),
       ).toBe('🎮 <a href="#x">Ys</a>')
@@ -2584,6 +2636,7 @@ for (const [name, engine] of engines) {
     })
 
     test('hover-intent: crossing a child does not count as leaving', async () => {
+      await stopClock(page)
       await call('record')
       await call(
         'setup',
@@ -2591,10 +2644,10 @@ for (const [name, engine] of engines) {
       )
       await page.mouse.move(700, 500)
       await page.mouse.move(20, 20)
-      await page.waitForTimeout(120)
+      await page.clock.runFor(120)
       await page.mouse.move(150, 100)
       await page.mouse.move(20, 20)
-      await page.waitForTimeout(120)
+      await page.clock.runFor(120)
       expect(
         ((await call('events')) as string[]).filter((e) =>
           e.startsWith('hover'),
@@ -2750,7 +2803,9 @@ for (const [name, engine] of engines) {
          <div id="tip" popover="hint" data-panel="tooltip" style="position:fixed;inset:auto;left:300px;top:300px;margin:0">Rich <a href="#r">more</a></div>`,
       )
       await page.focus('#info')
-      await page.waitForTimeout(800)
+      await page.waitForFunction(
+        () => (window as any).library.tipState().open === true,
+      )
       expect(await call('tipState')).toMatchObject({ open: true })
       await page.evaluate(() =>
         (document.querySelector('#tip') as HTMLElement).hidePopover(),
