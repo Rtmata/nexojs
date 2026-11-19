@@ -85,6 +85,13 @@ for (const [name, launch, skip] of glEngines) {
       expect(Math.abs(middle[0] - middle[2])).toBeLessThan(20) // halfway: as much red as blue
     })
 
+    test('image draws a texture as a sprite with the same place and tint does', async () => {
+      const { differ, corner } = await play(page, 'imageAsSprite')
+      expect(differ).toBe(0)
+      // the texture's red corner, tinted: drawn, not left black
+      expect(corner!.slice(0, 3)).toEqual([255, 0, 0])
+    })
+
     test('a gradient to a fully see-through CSS colour fades evenly, not through black', async () => {
       const [top, middle, bottom] = await play(page, 'fadeToClear')
       // pink over black fades with its alpha alone: a straight line

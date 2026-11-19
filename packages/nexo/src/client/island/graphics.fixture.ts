@@ -11,6 +11,7 @@ import {
   fill,
   graphics,
   group,
+  image,
   linearGradient,
   lineTo,
   moveTo,
@@ -289,6 +290,33 @@ void main() { color = vec4(1); }`,
     }
   },
   /** A white centre fading to black at the outer circle, over a whole square. */
+  /**
+   * A 2 × 2 texture (red, green, blue, white) drawn by `image` at
+   * (2, 3), 12 × 8 and tinted, and by a sprite with the same place and
+   * tint: every pixel of the two canvases.
+   */
+  imageAsSprite() {
+    const pixels = new Uint8ClampedArray([
+      255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+    ])
+    const picture = (how: 'image' | 'sprite') => {
+      const { gpu, view } = start()
+      const tex = texture(gpu, new ImageData(pixels, 2, 2), { scaleMode: 'nearest' })
+      const place = { x: 2, y: 3, width: 12, height: 8 }
+      if (how === 'sprite') {
+        draw(view, sprite(tex, { ...place, tint: 0xffcc88 }))
+      } else {
+        const g = graphics()
+        image(g, tex, { ...place, tint: 0xffcc88 })
+        draw(view, g)
+      }
+      const out = new Uint8Array(20 * 20 * 4)
+      gpu.gl.readPixels(0, 0, 20, 20, gpu.gl.RGBA, gpu.gl.UNSIGNED_BYTE, out)
+      return [...out]
+    }
+    const [a, b] = [picture('image'), picture('sprite')]
+    return { differ: a.filter((v, i) => v !== b[i]).length, corner: a.slice((16 * 20 + 2) * 4, (16 * 20 + 2) * 4 + 4) }
+  },
   /**
    * A gradient from pink at 0.32 to the same pink at 0, top to bottom,
    * over black: the red down the middle column.

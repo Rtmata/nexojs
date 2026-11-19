@@ -5,6 +5,7 @@ import {
   erase,
   fill,
   graphics,
+  image,
   lineTo,
   moveTo,
   rect,
@@ -794,4 +795,35 @@ test("a pixel line isn't kept on the GPU even with batchMode 'no-batch': its tri
   g.scaleX = 2
   draw(view, g)
   expect(drawn).toEqual([2, 2])
+})
+
+test('image adds the texture as a filled rectangle of its own, its own size at 0, 0 by default; the path being written stays', () => {
+  const panda = { width: 40, height: 30 }
+  const g = graphics()
+  moveTo(g, 1, 1)
+  lineTo(g, 5, 5)
+  image(g, panda)
+  image(g, panda, { x: 10, y: 20, width: 8, height: 4, tint: [1, 0, 0] })
+  expect(g.path).toEqual([
+    { op: 'move', x: 1, y: 1 },
+    { op: 'line', x: 5, y: 5 },
+  ])
+  const [whole, small] = g.drawn as Extract<Graphics['drawn'][number], { kind: 'fill' }>[]
+  expect(whole!.path).toEqual([
+    { op: 'move', x: 0, y: 0 },
+    { op: 'line', x: 40, y: 0 },
+    { op: 'line', x: 40, y: 30 },
+    { op: 'line', x: 0, y: 30 },
+    { op: 'close' },
+  ])
+  expect(whole!.color).toEqual([1, 1, 1, 1])
+  expect(whole!.paint).toMatchObject({ kind: 'texture', texture: panda, textureSpace: 'local' })
+  expect(small!.path[2]).toEqual({ op: 'line', x: 18, y: 24 })
+  expect(small!.color).toEqual([1, 0, 0, 1])
+})
+
+test('image takes finite numbers only', () => {
+  expect(() => image(graphics(), { width: 4, height: 4 }, { x: NaN })).toThrow(
+    'island: image takes finite x, y, width and height, not NaN, 0, 4 and 4',
+  )
 })

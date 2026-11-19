@@ -1,6 +1,7 @@
 import { premultiplied } from '../color/css'
 import { checkPlacing, type FillStyle, type Paint } from './fills'
 import { IDENTITY } from './matrix'
+import type { ColorSource, TextureLike } from '../line/nodes'
 import { COMMON, type Common } from './nodes'
 import { arcCurves, sweepOf, type Command } from './vector/path'
 import type { StrokeStyle } from './vector/stroke'
@@ -664,6 +665,50 @@ export function fill(g: Graphics | SmoothGraphics, style: FillStyle): void {
   const kept = keptStyle(style, 'fill')
   const path = pathToPaint(g, 'fill')
   g.drawn.push({ kind: 'fill', path, ...kept, holes: [] })
+}
+
+/** Where `image` puts a texture, and what it multiplies it by. */
+export interface ImageOptions {
+  /** Multiplies the texture: any `ColorSource`, white (none) by default. */
+  readonly tint?: ColorSource
+  readonly x?: number
+  readonly y?: number
+  /** The texture's own size by default. */
+  readonly width?: number
+  readonly height?: number
+}
+
+/**
+ * A texture as a rectangle of its own, `width` × `height` at (x, y) (its
+ * own size at 0, 0 by default), multiplied by `tint`: a fill with the
+ * texture stretched over it, as Pixi's `GraphicsContext.texture`. The
+ * path being written is left as it is; the rectangle is a fill like any
+ * other (`cut` cuts a hole in it, `stroke` with nothing written since
+ * outlines it). To move, turn or scale it, place the node, or a child.
+ *
+ *   image(g, panda, { x: 20, y: 20, width: 100, height: 100 })
+ */
+export function image(
+  g: Graphics | SmoothGraphics,
+  texture: TextureLike,
+  options: ImageOptions = {},
+): void {
+  const { tint, x = 0, y = 0 } = options
+  const { width = texture.width, height = texture.height } = options
+  if (![x, y, width, height].every(Number.isFinite))
+    throw new Error(
+      `island: image takes finite x, y, width and height, not ${x}, ${y}, ${width} and ${height}`,
+    )
+  const kept = keptStyle({ texture, color: tint }, 'image')
+  const path: Command[] = [
+    { op: 'move', x, y },
+    { op: 'line', x: x + width, y },
+    { op: 'line', x: x + width, y: y + height },
+    { op: 'line', x, y: y + height },
+    { op: 'close' },
+  ]
+  g.drawn.push({ kind: 'fill', path, ...kept, holes: [] })
+  g.version++
 }
 
 /**

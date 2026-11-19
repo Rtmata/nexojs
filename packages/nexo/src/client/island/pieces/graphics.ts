@@ -13,6 +13,7 @@ export {
   fill,
   filletRect,
   graphics,
+  image,
   lineTo,
   moveTo,
   poly,
@@ -30,6 +31,7 @@ export type {
   Color,
   Drawn,
   Graphics,
+  ImageOptions,
   RoundCorner,
   SmoothGraphics,
 } from '../graphics'
