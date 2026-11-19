@@ -542,6 +542,8 @@ Scenes draw on an `OffscreenCanvas` in a worker as on the page: sprites from lin
 - **Pixi, blend modes:** all of Pixi's names, the GPU ones with its factors; the advanced ones mix as W3C's, so Pixi's `linear-light`, `vivid-light` (dividing by 0) and saturation modes differ from the W3C formulas used here.
 - **Pixi, masks:** grey masks: `channel: 'luminance'` (or `'red'`). `channel: 'red'` is exactly Pixi's default mask: the red times the alpha, so a see-through red picture (a blurred red circle drawn into a texture) masks as its alpha squared, as there; `channel: 'alpha'` is island's default. A particle with no alpha covers nothing, not even a mask's stencil.
 - **Pixi, events:** they differ as line lists (enter and leave as the DOM, a fresh event per dispatch, `wheel` not passive, …). In island's hit test, inverse masks and whole mask groups count.
+- **Pixi, text placement:** the lines of a `text` and of a font `bitmapFont` draws are placed by the font's own ascent and descent (Canvas 2D's `fontBoundingBox`, what CSS lays the same font out with), so they line up with the page's text. Pixi measures the ink of `'|ÉqÅM'` instead, so a line may sit a pixel apart from Pixi's.
+- **Pixi, generated sizes:** `generateTexture` and `cacheAsTexture` round a fractional size up, so the whole picture is kept (230.4 pixels make 231). Pixi cuts it down to 230 and loses the last edge; with `anchor` 0.5 the picture may sit half a pixel apart from Pixi's.
 - **Pixi, particles:** the benchmark runs Pixi's two cases; Pixi takes about 3.9 and 7.7 ms for them on the same machine.
 - **Unity:** `pixelPerfect` is Unity's Pixel Perfect Camera, with Unity's names for `referenceResolution`, `cropFrame`, `gridSnapping` and `filterMode`.
 
