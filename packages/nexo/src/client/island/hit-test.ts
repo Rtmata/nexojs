@@ -305,13 +305,26 @@ function snapped(positions: readonly number[], grid: PixelGrid): number[] {
   })
 }
 
-/** Whether (x, y) is in any of the triangles, three points each, edges included; one with no area covers nothing. */
+/**
+ * Whether (x, y) is in any of the triangles, three points each, as the
+ * GPU decides which pixels a triangle paints (the top-left rule): a
+ * point on an edge is in the triangle that holds it nudged a hair right,
+ * or, along a vertical edge, a hair down. So a left or top edge is in, a
+ * right or bottom one out, and the edge two triangles share is in one of
+ * them: what is hit is what is drawn. One with no area covers nothing.
+ */
 function inTriangles(
   positions: readonly number[],
   x: number,
   y: number,
 ): boolean {
   const at = (i: number) => positions[i]!
+  // which side of the edge from (px, py) to (qx, qy) the point is on; on it, the side it is nudged to: right (x's part), or down along a vertical edge (y's part)
+  const side = (px: number, py: number, qx: number, qy: number) => {
+    const [a, b] = [py - qy, qx - px] // how the edge's value grows with x and with y
+    const value = a * (x - px) + b * (y - py)
+    return value !== 0 ? value : a !== 0 ? a : b
+  }
   for (let i = 0; i + 5 < positions.length; i += 6) {
     const [ax, ay, bx, by, cx, cy] = [
       at(i),
@@ -321,15 +334,16 @@ function inTriangles(
       at(i + 4),
       at(i + 5),
     ]
-    // a triangle with no area covers no pixel: every point would be on its edges' line
-    if ((bx - ax) * (cy - ay) === (by - ay) * (cx - ax)) continue
-    // which side of each edge the point is on: all the same side (or on an edge) is inside
-    const d1 = (x - bx) * (ay - by) - (ax - bx) * (y - by)
-    const d2 = (x - cx) * (by - cy) - (bx - cx) * (y - cy)
-    const d3 = (x - ax) * (cy - ay) - (cx - ax) * (y - ay)
-    const negative = d1 < 0 || d2 < 0 || d3 < 0
-    const positive = d1 > 0 || d2 > 0 || d3 > 0
-    if (!(negative && positive)) return true
+    // the side the triangle's inside is on; none when it has no area: it covers no pixel
+    const area = (by - ay) * (ax - cx) + (bx - ax) * (cy - ay)
+    if (area === 0) continue
+    const inside = (v: number) => (area > 0 ? v > 0 : v < 0)
+    if (
+      inside(side(ax, ay, bx, by)) &&
+      inside(side(bx, by, cx, cy)) &&
+      inside(side(cx, cy, ax, ay))
+    )
+      return true
   }
   return false
 }

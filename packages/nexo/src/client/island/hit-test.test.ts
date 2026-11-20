@@ -58,6 +58,24 @@ describe('island: what each node is hit by', () => {
     ]).toEqual([true, false, false])
   })
 
+  test('an edge is hit as the GPU paints it, the top-left rule: a point on a left or top edge hits, on a right or bottom one misses, on the edge its two triangles share it hits', () => {
+    const card = sprite(box, { x: 20, y: 20 }) // 20 to 30 each way
+    const tile = graphics({ x: 20, y: 20 })
+    rect(tile, 0, 0, 10, 10)
+    fill(tile, [1, 0, 0, 1])
+    for (const node of [card, tile])
+      expect([
+        hits(node, 20, 25), // left edge
+        hits(node, 25, 20), // top edge
+        hits(node, 20, 20), // top left corner
+        hits(node, 25, 25), // the diagonal both triangles share
+        hits(node, 30, 25), // right edge
+        hits(node, 25, 30), // bottom edge
+        hits(node, 30, 30), // bottom right corner
+        hits(node, 30, 20), // top right corner
+      ]).toEqual([true, true, true, true, false, false, false, false])
+  })
+
   test('a sprite scaled to nothing covers no pixel, so nothing hits it, even on the line it shrank to', () => {
     const flat = sprite(box, { x: 50, y: 50, scaleX: 0 })
     const gone = sprite(box, { x: 50, y: 50, scaleX: 0, scaleY: 0 })
