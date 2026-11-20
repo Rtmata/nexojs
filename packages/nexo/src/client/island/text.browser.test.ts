@@ -138,6 +138,12 @@ for (const [name, launch, skip] of glEngines) {
       )
     })
 
+    test("a font island draws keeps its kerning pairs, each in its order, measured by the browser: its words are as wide as the browser's", async () => {
+      const { font, browser, pairs } = await play(page, 'kerning')
+      expect(pairs).toBeGreaterThan(0)
+      expect(Math.abs(font - browser)).toBeLessThanOrEqual(1)
+    })
+
     test('a signed-distance text four times its size keeps a hard edge', async () => {
       const { inside, outside, ramp, width } = await play(page, 'crisp')
       expect(width).toBeGreaterThan(0)

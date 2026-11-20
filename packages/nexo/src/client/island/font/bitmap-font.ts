@@ -27,14 +27,16 @@ const ATLAS_WIDTH = 512
 /**
  * A font's characters drawn once by the browser and kept as signed
  * distances, so `bitmapText` stays sharp at any size and is cheap to
- * change. No kerning pairs; right-to-left scripts belong to `text`.
+ * change. Every pair of its characters keeps the kerning the browser
+ * gives it, in its order (n² measures, once). Right-to-left scripts
+ * belong to `text`.
  *
  *   const digits = bitmapFont({ fontFamily: 'Inter', characters: '0123456789:', signal })
  */
 export function bitmapFont(options: BitmapFontOptions): BitmapFont {
   const fontSize = options.fontSize ?? 64
   const padding = options.padding ?? Math.ceil(fontSize / 8)
-  const { cells, lineHeight } = drawnCells(options, fontSize, padding)
+  const { cells, lineHeight, kernings } = drawnCells(options, fontSize, padding)
   const { fontFamily, signal } = options
   const atlas = freedWith(packed(cells), signal)
   // its glyphs sit from the line's top already: base at the bottom moves no line
@@ -46,10 +48,10 @@ export function bitmapFont(options: BitmapFontOptions): BitmapFont {
     origin: 'drawn' as const,
   }
   const glyphs = glyphsOf(cells)
-  return { atlas, glyphs, kernings: {}, ...sizes, fontFamily, signal }
+  return { atlas, glyphs, kernings, ...sizes, fontFamily, signal }
 }
 
-/** Every character measured and turned into distances, and the font's line height. */
+/** Every character measured and turned into distances, the font's line height, and its kerning pairs. */
 function drawnCells(
   options: BitmapFontOptions,
   fontSize: number,
@@ -65,7 +67,28 @@ function drawnCells(
   const { ascent, lineHeight } = lineMetrics(ctx)
   const characters = [...new Set(options.characters)]
   const cells = characters.map((c) => cellOf(ctx, c, padding, ascent))
-  return { cells, lineHeight }
+  return { cells, lineHeight, kernings: kerningsOf(ctx, characters) }
+}
+
+/**
+ * How much the browser moves the second character of each pair, in its
+ * order: the pair's width less its two characters' (`first + second`,
+ * keyed as `bitmapText` reads it). Pairs it doesn't move are left out.
+ */
+function kerningsOf(
+  ctx: Context2d,
+  characters: readonly string[],
+): Record<string, number> {
+  const widths = new Map(characters.map((c) => [c, ctx.measureText(c).width]))
+  const kernings: Record<string, number> = {}
+  for (const first of characters)
+    for (const second of characters) {
+      const pair = first + second
+      const amount =
+        ctx.measureText(pair).width - widths.get(first)! - widths.get(second)!
+      if (amount !== 0) kernings[pair] = amount
+    }
+  return kernings
 }
 
 /** The atlas canvas, emptied when `signal` aborts (its pixels are the font's memory). */

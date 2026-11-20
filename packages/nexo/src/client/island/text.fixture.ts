@@ -468,6 +468,22 @@ const block = () =>
     })()
     return { differing, colours, tall }
   },
+  /** A word with kerning pairs from a font island draws and from the browser, at one size: their widths, and how many pairs the font kept. */
+  kerning() {
+    const style = { fontFamily: 'serif', fontSize: 64 }
+    const font = bitmapFont({ ...style, characters: 'AVTowaye.', ...life })
+    const word = 'AVAToway.'
+    const fromFont = bitmapText(font, word, { fontSize: 64 })
+    const { gpu, view } = start(10, 10)
+    draw(view, fromFont)
+    const browser = textSize(text(word, style))
+    void gpu
+    return {
+      font: fromFont.width,
+      browser: browser.width,
+      pairs: Object.keys(font.kernings).length,
+    }
+  },
   /** A signed-distance block drawn at four times its size: solid inside, black outside, a narrow edge. */
   crisp() {
     const { gpu, view } = start(220, 220)
