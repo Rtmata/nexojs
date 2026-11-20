@@ -166,6 +166,65 @@ const block = () =>
       stroke: [stroked.width - plain.width, stroked.height - plain.height],
     }
   },
+  /** The same word drawn upright, in italics and in small capitals, by the browser and from a font island draws: how many pixels each differs from the upright one by. */
+  fontStyles() {
+    const shown = (
+      make: (style: {
+        fontStyle?: 'italic'
+        fontVariant?: 'small-caps'
+      }) => Parameters<typeof add>[1],
+      style: { fontStyle?: 'italic'; fontVariant?: 'small-caps' },
+    ) => {
+      const { gpu, view } = start(200, 60)
+      const stage = group()
+      add(stage, make(style), life)
+      draw(view, stage)
+      return everyPixel(gpu.gl)
+    }
+    const differing = (a: Uint8Array, b: Uint8Array) =>
+      a.filter((value, i) => value !== b[i]).length
+    const looks = [
+      {},
+      { fontStyle: 'italic' as const },
+      { fontVariant: 'small-caps' as const },
+    ]
+    const browser = looks.map((style) =>
+      shown(
+        (style) =>
+          text('Habla', {
+            fontFamily: 'serif',
+            fontSize: 36,
+            fill: 'white',
+            x: 4,
+            y: 4,
+            ...style,
+          }),
+        style,
+      ),
+    )
+    const fromFont = looks.map((style) =>
+      shown(
+        (style) =>
+          bitmapText(
+            bitmapFont({
+              fontFamily: 'serif',
+              characters: 'HablABL',
+              ...style,
+              ...life,
+            }),
+            'Habla',
+            { fontSize: 36, x: 4, y: 4 },
+          ),
+        style,
+      ),
+    )
+    return {
+      text: browser.slice(1).map((pixels) => differing(pixels, browser[0]!)),
+      bitmap: fromFont
+        .slice(1)
+        .map((pixels) => differing(pixels, fromFont[0]!)),
+    }
+  },
   /** A signed-distance block drawn at four times its size: solid inside, black outside, a narrow edge. */
   crisp() {
     const { gpu, view } = start(220, 220)

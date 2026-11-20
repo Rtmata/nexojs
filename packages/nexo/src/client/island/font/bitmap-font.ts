@@ -9,6 +9,10 @@ export interface BitmapFontOptions {
   /** The size glyphs are drawn at, apart from the size they're shown at: 64 by default, sharp at any size. */
   readonly fontSize?: number
   readonly fontWeight?: string | number
+  /** As a text's: `'normal'`, `'italic'` or `'oblique'`; `'normal'` by default. */
+  readonly fontStyle?: 'normal' | 'italic' | 'oblique'
+  /** As a text's: `'normal'` or `'small-caps'`; `'normal'` by default. */
+  readonly fontVariant?: 'normal' | 'small-caps'
   /** Every character the text will use; a missing one is reported and skipped when drawn. */
   readonly characters: string
   /** Frees the atlas and its textures: nothing else would. */
@@ -52,7 +56,12 @@ function drawnCells(
   padding: number,
 ) {
   const ctx = context2d(1, 1)
-  ctx.font = fontOf({ fontWeight: 'normal', ...options, fontSize })
+  const plain = {
+    fontWeight: 'normal',
+    fontStyle: 'normal',
+    fontVariant: 'normal',
+  } as const
+  ctx.font = fontOf({ ...plain, ...options, fontSize })
   const { ascent, lineHeight } = lineMetrics(ctx)
   const characters = [...new Set(options.characters)]
   const cells = characters.map((c) => cellOf(ctx, c, padding, ascent))

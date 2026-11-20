@@ -90,6 +90,12 @@ for (const [name, launch, skip] of glEngines) {
       expect(stroke).toEqual([4, 4])
     })
 
+    test('italics and small capitals draw other letters, in a text and in a font island draws', async () => {
+      const { text, bitmap } = await play(page, 'fontStyles')
+      for (const differing of [...text, ...bitmap])
+        expect(differing).toBeGreaterThan(100)
+    })
+
     test('a signed-distance text four times its size keeps a hard edge', async () => {
       const { inside, outside, ramp, width } = await play(page, 'crisp')
       expect(width).toBeGreaterThan(0)

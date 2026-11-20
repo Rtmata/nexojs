@@ -9,6 +9,10 @@ export interface TextStyle {
   /** In CSS pixels. */
   fontSize: number
   fontWeight: string | number
+  /** Italic or oblique letters, as CSS's and Pixi's `fontStyle`: `'normal'` by default. */
+  fontStyle: 'normal' | 'italic' | 'oblique'
+  /** Small capitals, as CSS's and Pixi's `fontVariant`: `'normal'` by default. */
+  fontVariant: 'normal' | 'small-caps'
   /** `'#e63946'`, `'white'`, `0xe63946`, `[0.9, 0.22, 0.27]`. */
   fill: ColorSource
   align: 'left' | 'center' | 'right'
@@ -60,6 +64,8 @@ const DEFAULT_STYLE: TextStyle = {
   fontFamily: 'Arial',
   fontSize: 26,
   fontWeight: 'normal',
+  fontStyle: 'normal',
+  fontVariant: 'normal',
   fill: 'black',
   align: 'left',
   wordWrap: false,
@@ -113,11 +119,15 @@ function omit<T extends object>(from: T, keys: readonly string[]): Partial<T> {
   ) as Partial<T>
 }
 
-/** The CSS `font` a style draws with: `bold 26px Arial`. */
+/** The CSS `font` a style draws with, in CSS's order: `italic normal bold 26px Arial`. */
 export function fontOf(
-  style: Pick<TextStyle, 'fontFamily' | 'fontSize' | 'fontWeight'>,
+  style: Pick<
+    TextStyle,
+    'fontFamily' | 'fontSize' | 'fontWeight' | 'fontStyle' | 'fontVariant'
+  >,
 ): string {
-  return `${style.fontWeight} ${style.fontSize}px ${style.fontFamily}`
+  const { fontStyle, fontVariant, fontWeight, fontSize, fontFamily } = style
+  return `${fontStyle} ${fontVariant} ${fontWeight} ${fontSize}px ${fontFamily}`
 }
 
 /**

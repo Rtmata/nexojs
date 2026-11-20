@@ -54,7 +54,22 @@ test("a text's style: Pixi's names and defaults, its fields beside it", () => {
     wordWrap: false,
   })
   expect([title.x, title.anchor]).toEqual([20, [0.5, 0]])
-  expect(fontOf(title.style)).toBe('normal 32px Arial')
+  expect(fontOf(title.style)).toBe('normal normal normal 32px Arial')
+})
+
+test("a text's fontStyle and fontVariant: Pixi's and CSS's names, normal by default, first in the font as CSS writes it", () => {
+  const plain = text('Arcade')
+  expect([plain.style.fontStyle, plain.style.fontVariant]).toEqual([
+    'normal',
+    'normal',
+  ])
+  const fancy = text('Arcade', {
+    fontStyle: 'italic',
+    fontVariant: 'small-caps',
+    fontWeight: 'bold',
+    fontSize: 20,
+  })
+  expect(fontOf(fancy.style)).toBe('italic small-caps bold 20px Arial')
 })
 
 /** A font of two 10-pixel glyphs in a 100×20 atlas, and a space. */
