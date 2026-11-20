@@ -90,8 +90,8 @@ const made = new WeakMap<
  * version and per doubling of size, as graphics' triangles are. A fill
  * or stroke whose geometry is what it was in the version before, in the
  * same place in the list, keeps its joints and only takes its colour,
- * paint and dashes anew: `setDash`, or a node erased and drawn again
- * with other dashes, builds no joints.
+ * paint and dashes anew: a node erased and drawn again with other
+ * colours or dashes builds no joints.
  */
 export function smoothPartsOf(
   g: SmoothGraphics,

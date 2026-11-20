@@ -14,7 +14,6 @@ import {
   moveTo,
   rect,
   renderer,
-  setDash,
   roundRect,
   smoothGraphics,
   star,
@@ -159,7 +158,7 @@ function square(make: () => Graphics | SmoothGraphics) {
       add(outer, node(20), life)
       add(outer, node(55, { dash: 4, gap: 3 }), life)
       const given = node(90)
-      setDash(given, { dash: 2, gap: 2 })
+      given.dash = { dash: 2, gap: 2 }
       add(outer, given, life)
       add(outer, node(55), life)
       draw(view, outer)
@@ -399,8 +398,8 @@ function square(make: () => Graphics | SmoothGraphics) {
     return runs
   },
 
-  /** The same shapes dashed 3 and 2 (a pixel line among them), drawn at `resolution`, then given dashes 7 and 4 by setDash, or erased and drawn again with them: whether the two pictures are the same, and how much they light. */
-  setDashLikeRedrawn({
+  /** The same shapes dashed 3 and 2 (a pixel line among them), drawn at `resolution`, then given dashes 7 and 4 by its `dash` field, or erased and drawn again with them: whether the two pictures are the same, and how much they light. */
+  dashFieldLikeRedrawn({
     batchMode = 'batch',
     resolution = 1,
   }: { batchMode?: SmoothGraphics['batchMode']; resolution?: number } = {}) {
@@ -416,12 +415,12 @@ function square(make: () => Graphics | SmoothGraphics) {
       lineTo(g, 75, 12)
       stroke(g, { width: 1, fill: 0x0000ff, pixelLine: true, dash })
     }
-    const pictures = ['setDash', 'redrawn'].map((how) => {
+    const pictures = ['field', 'redrawn'].map((how) => {
       const { gpu, view } = start(80)
       const g = smoothGraphics({ batchMode, rotation: 0.1 })
       shapes(g, { dash: 3, gap: 2 })
       draw(view, g, { resolution })
-      if (how === 'setDash') setDash(g, { dash: 7, gap: 4 })
+      if (how === 'field') g.dash = { dash: 7, gap: 4 }
       else {
         erase(g)
         shapes(g, { dash: 7, gap: 4 })

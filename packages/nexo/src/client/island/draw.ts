@@ -710,7 +710,14 @@ function drawSmooth(
   const recording = view.recording
   const size = recording ? times(recording.outer, world) : world // inside a render group, `world` is the group's space: curves are rounded for where the group is
   const parts = smoothPartsOf(node, scaleOf(size), view.curveTolerance)
-  // setDash's dashes, given at the draw as the tint is: no shape built or recorded again
+  // the node's dashes, given at the draw as the tint is: no shape built or recorded again
+  if (node.dash) {
+    const { dash, gap } = node.dash
+    if (!(dash >= 0 && gap >= 0 && Number.isFinite(dash + gap)))
+      throw new Error(
+        `island: a smooth graphics node's dash takes dash and gap of 0 or more, not ${dash} and ${gap}`,
+      )
+  }
   const dash = node.dash
     ? { ...node.dash, resolution: view.resolution }
     : undefined
@@ -761,7 +768,7 @@ function drawSmooth(
  */
 const KEPT_SMOOTH_VERTICES = 140
 
-/** Whether the node draws dashes (setDash's, or a stroke's own): what has them goes into a smooth batch or recording made with them, the rest into one that pays nothing for them. */
+/** Whether the node draws dashes (its `dash`, or a stroke's own): what has them goes into a smooth batch or recording made with them, the rest into one that pays nothing for them. */
 function dashedSmooth(
   node: SmoothGraphics,
   parts: readonly SmoothPart[],
@@ -819,8 +826,8 @@ interface SmoothKept {
  * size drawn kept, all freed by a change. A `pixelLine` is recorded for
  * the draw's `resolution` too (its width is in screen pixels, the
  * recording's in target pixels), so a cache drawn at another one has
- * its own. With `dashes` it is recorded with them: `setDash` on a solid
- * node records it once more, and keeps both.
+ * its own. With `dashes` it is recorded with them: a solid node given a
+ * `dash` is recorded once more, and keeps both.
  */
 function smoothRecordingOf(
   view: Drawing,

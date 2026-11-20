@@ -94,10 +94,10 @@ for (const [name, launch, skip] of glEngines) {
       for (const run of runs) expect(Math.abs(run - 4)).toBeLessThanOrEqual(1)
     })
 
-    test("setDash draws what erasing and drawing again with the dashes draws, batched or kept, a pixel line's dashes in screen pixels at any resolution", async () => {
+    test("the node's dash draws what erasing and drawing again with the dashes draws, batched or kept, a pixel line's dashes in screen pixels at any resolution", async () => {
       for (const mode of ['batch', 'no-batch'])
         for (const resolution of [1, 2]) {
-          const { differ, lit } = await play('setDashLikeRedrawn', {
+          const { differ, lit } = await play('dashFieldLikeRedrawn', {
             batchMode: mode,
             resolution,
           })

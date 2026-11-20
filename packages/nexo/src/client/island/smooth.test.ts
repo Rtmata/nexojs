@@ -13,7 +13,6 @@ import {
   erase,
   poly,
   rect,
-  setDash,
   smoothGraphics,
   stroke,
 } from './graphics'
@@ -394,15 +393,15 @@ function dashed(fields: Parameters<typeof smoothGraphics>[0] = {}) {
   return g
 }
 
-test('setDash keeps the dashes on the node: its version, parts and shapes stay as they were', () => {
+test("the node's dash changes nothing built: its version, parts and shapes stay as they were", () => {
   const g = dashed()
   const before = smoothPartsOf(g, 1, 0.25)
   const version = g.version
-  setDash(g, { dash: 8, gap: 3 })
+  g.dash = { dash: 8, gap: 3 }
   expect(g.dash).toEqual({ dash: 8, gap: 3 })
   expect(g.version).toBe(version)
   expect(smoothPartsOf(g, 1, 0.25)).toBe(before)
-  setDash(g, null)
+  g.dash = null
   expect(g.dash).toBeNull()
 })
 
@@ -421,13 +420,13 @@ test('erased and drawn again with the same shapes and other dashes, its joints a
   expect(after[1]!.vertices).toBe(before[1]!.vertices)
 })
 
-test('after setDash a kept node is replayed with the dashes, not recorded again; a batched one is moved into the batch with them; null gives each stroke its own again', () => {
+test('given a dash, a kept node is replayed with the dashes, not recorded again; a batched one is moved into the batch with them; null gives each stroke its own again', () => {
   const kept = counting()
   const g = dashed({ batchMode: 'no-batch' })
   draw(kept.view, g)
-  setDash(g, { dash: 8, gap: 3 })
+  g.dash = { dash: 8, gap: 3 }
   draw(kept.view, g)
-  setDash(g, null)
+  g.dash = null
   draw(kept.view, g)
   expect(kept.recorded.length).toBe(1)
   const replayed = kept.replays as unknown as { dash?: unknown }[]
@@ -439,7 +438,7 @@ test('after setDash a kept node is replayed with the dashes, not recorded again;
   const batched = counting()
   const b = dashed({ batchMode: 'batch' })
   draw(batched.view, b)
-  setDash(b, { dash: 8, gap: 3 })
+  b.dash = { dash: 8, gap: 3 }
   draw(batched.view, b, { resolution: 2 })
   const added = batched.added as unknown as { dash?: unknown }[]
   expect(added.map((a) => a.dash)).toEqual([
@@ -448,16 +447,16 @@ test('after setDash a kept node is replayed with the dashes, not recorded again;
   ])
 })
 
-test('a solid node goes into the smooth batch made without dashes; one with a dashed stroke, or given dashes by setDash, into the one made with them', () => {
+test('a solid node goes into the smooth batch made without dashes; one with a dashed stroke, or given a dash on the node, into the one made with them', () => {
   const { view, added, smoothBatch, dashedBatch } = counting()
   const solid = smoothGraphics({ batchMode: 'batch' })
   rect(solid, 0, 0, 10, 10)
   stroke(solid, { width: 2, fill: 0xffffff })
   draw(view, solid)
   draw(view, dashed({ batchMode: 'batch' }))
-  setDash(solid, { dash: 4, gap: 2 })
+  solid.dash = { dash: 4, gap: 2 }
   draw(view, solid)
-  setDash(solid, null)
+  solid.dash = null
   draw(view, solid)
   expect(added.map((a) => a.target)).toEqual([
     smoothBatch,
@@ -467,16 +466,16 @@ test('a solid node goes into the smooth batch made without dashes; one with a da
   ])
 })
 
-test('a kept solid node is recorded without dashes; setDash records it once more with them and keeps both', () => {
+test('a kept solid node is recorded without dashes; a dash on the node records it once more with them and keeps both', () => {
   const { view, recorded, replays } = counting()
   const solid = smoothGraphics({ batchMode: 'no-batch' })
   rect(solid, 0, 0, 10, 10)
   stroke(solid, { width: 2, fill: 0xffffff })
   draw(view, solid)
-  setDash(solid, { dash: 4, gap: 2 })
+  solid.dash = { dash: 4, gap: 2 }
   draw(view, solid)
   draw(view, solid)
-  setDash(solid, null)
+  solid.dash = null
   draw(view, solid)
   expect(recorded.map((r) => r.dashes)).toEqual([false, true])
   expect(replays.map((r) => r.recording)).toEqual([
@@ -504,9 +503,8 @@ test('in a render group, smooth leaves with dashes are a run of their own betwee
   expect(smoothRecordings.map((r) => r.dashes)).toEqual([false, true, false])
 })
 
-test('setDash takes dashes of 0 or more, on a smooth graphics node only', () => {
-  expect(() => setDash(dashed(), { dash: -1, gap: 2 })).toThrow('dash')
-  expect(() => setDash(graphics() as never, { dash: 4, gap: 2 })).toThrow(
-    'smoothGraphics',
-  )
+test("a node's dash below 0 throws when drawn, saying so", () => {
+  const { view } = counting()
+  const g = dashed({ dash: { dash: -1, gap: 2 } })
+  expect(() => draw(view, g)).toThrow("smooth graphics node's dash")
 })

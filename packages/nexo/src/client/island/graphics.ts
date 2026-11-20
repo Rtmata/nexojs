@@ -95,11 +95,14 @@ export interface SmoothGraphics extends Common {
    */
   batchMode: 'auto' | 'batch' | 'no-batch'
   /**
-   * What `setDash` gave every stroke over its own dashes; `null`, each
-   * stroke its own. Read at each draw, as `tint` is: changing it builds
-   * and records nothing again.
+   * Dashes `dash` long, `gap` apart for every stroke of the node over its
+   * own (as `stroke`'s `dash`), its solid ones too; `null`, the default,
+   * each stroke its own. Read at each draw, as `tint` is: changing it
+   * builds and records nothing again, so dashes can change every frame.
+   *
+   *   routes.dash = { dash: 12 + Math.sin(t) * 8, gap: 6 }
    */
-  readonly dash: { readonly dash: number; readonly gap: number } | null
+  dash: { readonly dash: number; readonly gap: number } | null
 }
 
 /**
@@ -112,19 +115,19 @@ export interface SmoothGraphics extends Common {
  */
 export function smoothGraphics(
   fields: Partial<
-    Common & Pick<SmoothGraphics, 'curveTolerance' | 'batchMode'>
+    Common & Pick<SmoothGraphics, 'curveTolerance' | 'batchMode' | 'dash'>
   > = {},
 ): SmoothGraphics {
   return {
     ...COMMON(),
     curveTolerance: null,
     batchMode: 'auto',
+    dash: null,
     ...fields,
     kind: 'smoothGraphics',
     path: [],
     drawn: [],
     version: 0,
-    dash: null,
   }
 }
 
@@ -742,24 +745,6 @@ export function stroke(
     : line
   const path = pathToPaint(g, 'stroke')
   g.drawn.push({ kind: 'stroke', path, ...kept, style: drawnLine })
-}
-
-/**
- * Gives every stroke of a smooth graphics node `dash` long dashes `gap`
- * apart (as `stroke`'s `dash`) over its own, its solid ones too; `null`
- * gives each stroke its own again. A value of the draw, as `tint`: its
- * shapes are not built or recorded again, so dashes can change every
- * frame. Inside a render group or a cached node it shows after
- * `updateRenderGroup` or `updateCacheTexture`, as any change there.
- *
- *   setDash(routes, { dash: 12 + Math.sin(t) * 8, gap: 6 })
- */
-export function setDash(
-  g: SmoothGraphics,
-  dash: NonNullable<StrokeStyle['dash']> | null,
-): void {
-  const given = dash && dashOf(g, dash, 'setDash')
-  ;(g as { dash: SmoothGraphics['dash'] }).dash = given
 }
 
 /** A stroke's dashes, checked and copied. They are worked out where each pixel lands, by smooth graphics' shader: a graphics node has none to give, so it says so instead of drawing a solid line. */
