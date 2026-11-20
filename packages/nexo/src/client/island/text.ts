@@ -124,7 +124,8 @@ export function fontOf(
  * The text drawn on a canvas, `resolution` real pixels per CSS pixel:
  * the canvas's size in CSS pixels, how far it reaches past the text's
  * box at its left and top (the room its shadow is painted in), and the
- * box itself, what `textSize` measures.
+ * box itself: what `textSize` measures, rounded up to the canvas's
+ * pixels.
  */
 export interface Painted {
   readonly canvas: OffscreenCanvas | HTMLCanvasElement
@@ -143,13 +144,11 @@ export function paintText(node: Text, resolution: number): Painted {
   resize(ctx, layout.width + room, layout.height + room, resolution)
   prepare(ctx, node.style, resolution)
   layout.lines.forEach((line, i) => drawLine(ctx, node.style, layout, line, i))
-  const [width, height] = [ctx.canvas.width, ctx.canvas.height]
-  return {
-    canvas: ctx.canvas,
-    ...cssSize(width, height, resolution),
-    margin: layout.pad - layout.inset,
-    box: boxOfLayout(layout),
-  }
+  const css = cssSize(ctx.canvas.width, ctx.canvas.height, resolution)
+  // the box in whole pixels of the painted canvas, as Pixi sizes a text by its texture: placed by its anchor, the picture lands on the pixel grid
+  const margin = layout.pad - layout.inset
+  const box = { width: css.width - 2 * margin, height: css.height - 2 * margin }
+  return { canvas: ctx.canvas, ...css, margin, box }
 }
 
 /**
