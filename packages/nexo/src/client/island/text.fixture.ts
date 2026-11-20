@@ -560,6 +560,21 @@ const block = () =>
       ),
     }
   },
+  /** A word wider than its wrap width, with and without breakWords: each one's size, and one line's height. */
+  brokenWord() {
+    const style = {
+      fontFamily: 'sans-serif',
+      fontSize: 20,
+      wordWrap: true,
+      wordWrapWidth: 60,
+    }
+    const kept = textSize(text('incomprehensibilities', style))
+    const broken = textSize(
+      text('incomprehensibilities', { ...style, breakWords: true }),
+    )
+    const line = textSize(text('x', style)).height
+    return { kept, broken, line }
+  },
   /** A signed-distance block drawn at four times its size: solid inside, black outside, a narrow edge. */
   crisp() {
     const { gpu, view } = start(220, 220)

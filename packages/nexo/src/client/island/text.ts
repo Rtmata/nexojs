@@ -5,7 +5,7 @@ import {
   type RadialGradient,
 } from './fills'
 import type { ColorSource } from '../line/nodes'
-import { alignedX } from './lines'
+import { alignedX, wrapUnits } from './lines'
 import { COMMON, type Common } from './nodes'
 
 /** How a `text` looks: Pixi's `TextStyle` names; colours are any `ColorSource`, as everywhere. */
@@ -29,6 +29,8 @@ export interface TextStyle {
   align: 'left' | 'center' | 'right'
   /** Wraps lines at `wordWrapWidth`. */
   wordWrap: boolean
+  /** With `wordWrap`, a word wider than the line is cut where it stops fitting, as Pixi's `breakWords`; false by default: it keeps a line of its own. */
+  breakWords: boolean
   wordWrapWidth: number
   /** In CSS pixels; 0 is the font's own. */
   lineHeight: number
@@ -135,6 +137,7 @@ const DEFAULT_STYLE: TextStyle = {
   fill: 'black',
   align: 'left',
   wordWrap: false,
+  breakWords: false,
   wordWrapWidth: 100,
   lineHeight: 0,
   letterSpacing: 0,
@@ -403,7 +406,9 @@ export function laidOut(node: Text): Layout {
   const lineChars =
     wrapAt === undefined
       ? paragraphs
-      : paragraphs.flatMap((line) => wrappedChars(line, measure, wrapAt))
+      : paragraphs.flatMap((line) =>
+          wrapUnits(line, measure, wrapAt, base.breakWords, isSpace),
+        )
   // each line: its pieces placed one after another, as high as its tallest font
   const metrics = new Map<TextStyle, { ascent: number; descent: number }>()
   const metricsOf = (style: TextStyle) => {
@@ -461,35 +466,7 @@ function piecesOf(chars: readonly Char[]): { text: string; s: number }[] {
   return pieces
 }
 
-/**
- * A paragraph's characters in lines no wider than `width`, words moved
- * to the next line as `wrapLines` moves them (a word longer than the
- * width keeps a line of its own): words are cut at spaces, whatever run
- * they are in, and a word may cross runs.
- */
-function wrappedChars(
-  line: readonly Char[],
-  measure: (chars: readonly Char[]) => number,
-  width: number,
-): Char[][] {
-  const words: Char[][] = [[]]
-  const gaps: Char[] = []
-  for (const char of line)
-    if (char.ch === ' ') {
-      gaps.push(char)
-      words.push([])
-    } else words[words.length - 1]!.push(char)
-  const lines: Char[][] = []
-  let current: Char[] = []
-  words.forEach((word, i) => {
-    const tried = current.length ? [...current, gaps[i - 1]!, ...word] : word
-    if (current.length && measure(tried) > width) {
-      lines.push(current)
-      current = word
-    } else current = tried
-  })
-  return [...lines, current]
-}
+const isSpace = (char: Char) => char.ch === ' '
 
 /** Every piece of every line, where it is in the painted canvas: `x` its start, `y` its line's baseline. */
 function placedPieces(layout: Layout): (Piece & { readonly y: number })[] {

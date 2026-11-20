@@ -14,6 +14,8 @@ export interface BitmapText extends Common {
   fill: ColorSource
   align: 'left' | 'center' | 'right'
   wordWrap: boolean
+  /** With `wordWrap`, a word wider than the line is cut where it stops fitting, as Pixi's `breakWords`; false by default: it keeps a line of its own. */
+  breakWords: boolean
   wordWrapWidth: number
   /** In CSS pixels; 0 is the font's own, scaled. */
   lineHeight: number
@@ -57,6 +59,7 @@ const DEFAULTS = (font: BitmapFont) => ({
   fill: 'white',
   align: 'left' as const,
   wordWrap: false,
+  breakWords: false,
   wordWrapWidth: 100,
   lineHeight: 0,
   letterSpacing: 0,
@@ -114,6 +117,7 @@ export function linesOf(node: BitmapText) {
     node.content,
     (s) => measure(s) - (s ? letterSpacing : 0),
     wrapAt,
+    node.breakWords,
   )
   const widths = lines.map(measure)
   const lineHeight = node.lineHeight || node.font.lineHeight * scale

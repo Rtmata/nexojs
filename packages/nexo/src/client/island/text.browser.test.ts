@@ -157,6 +157,14 @@ for (const [name, launch, skip] of glEngines) {
       expect(linearText.short).toBeGreaterThan(10)
     })
 
+    test('breakWords cuts a word wider than the wrap width over several lines, each no wider than it; without it the word keeps one line', async () => {
+      const { kept, broken, line } = await play(page, 'brokenWord')
+      expect(kept.height).toBe(line)
+      expect(kept.width).toBeGreaterThan(60)
+      expect(broken.width).toBeLessThanOrEqual(61)
+      expect(broken.height).toBeGreaterThanOrEqual(line * 3)
+    })
+
     test('a signed-distance text four times its size keeps a hard edge', async () => {
       const { inside, outside, ramp, width } = await play(page, 'crisp')
       expect(width).toBeGreaterThan(0)

@@ -16,6 +16,39 @@ test('lines: own breaks kept; words wrapped at the width; a long word keeps a li
   ])
 })
 
+test('lines with breakWords: a word wider than the line is cut where it stops fitting, on lines of its own, as Pixi cuts it; a word that fits still moves whole', () => {
+  expect(wrapLines('abcdefghij', tenEach, 35, true)).toEqual([
+    'abc',
+    'def',
+    'ghi',
+    'j',
+  ])
+  expect(wrapLines('to abcdefgh', tenEach, 35, true)).toEqual([
+    'to',
+    'abc',
+    'def',
+    'gh',
+  ])
+  expect(wrapLines('to be or not', tenEach, 50, true)).toEqual([
+    'to be',
+    'or',
+    'not',
+  ])
+})
+
+test("a bitmap text and a text take breakWords, false by default, as Pixi's", () => {
+  expect(text('x').style.breakWords).toBe(false)
+  expect(text('x', { breakWords: true }).style.breakWords).toBe(true)
+  // the test font below: 10 pixels a glyph at its own size, lines 24 high
+  const node = bitmapText(font, 'aaaaaaab', {
+    fontSize: 20,
+    wordWrap: true,
+    wordWrapWidth: 35,
+    breakWords: true,
+  })
+  expect(layoutBitmap(node).height).toBe(72) // aaa, aaa, ab
+})
+
 test('align: where a line starts in its block', () => {
   expect([
     alignedX('left', 30, 100),
