@@ -144,6 +144,19 @@ for (const [name, launch, skip] of glEngines) {
       expect(Math.abs(font - browser)).toBeLessThanOrEqual(1)
     })
 
+    test("a plain font island draws (distance: false) and a text with scaleMode 'nearest' scale their pixels as blocks; the defaults smooth them", async () => {
+      const { plainFont, distanceFont, nearestText, linearText } = await play(
+        page,
+        'nearest',
+      )
+      for (const picture of [plainFont, distanceFont, nearestText, linearText])
+        expect(picture.lit).toBeGreaterThan(10)
+      expect(plainFont.short).toBe(0)
+      expect(nearestText.short).toBe(0)
+      expect(distanceFont.short).toBeGreaterThan(10)
+      expect(linearText.short).toBeGreaterThan(10)
+    })
+
     test('a signed-distance text four times its size keeps a hard edge', async () => {
       const { inside, outside, ramp, width } = await play(page, 'crisp')
       expect(width).toBeGreaterThan(0)

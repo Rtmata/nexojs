@@ -13,6 +13,8 @@ interface Made {
   texture: unknown
   life: AbortController
   size: [number, number]
+  /** How the texture is read: a text's `scaleMode` when it was made. */
+  scaleMode: Text['scaleMode']
   /** The painted canvas in CSS pixels, and where the text's box is in it. */
   painted: { width: number; height: number; box: Box }
 }
@@ -38,7 +40,8 @@ export function drawText(
 
 function textTexture(view: Drawing, node: Text): Made {
   const resolution = checkedResolution(node.resolution ?? view.resolution) // the text's own, or the draw's
-  const key = JSON.stringify([node.content, node.style, resolution])
+  const { scaleMode } = node
+  const key = JSON.stringify([node.content, node.style, resolution, scaleMode])
   const made = view.made.get(node) as Made | undefined
   if (made?.key === key) return made
   const painted = paintText(node, resolution)
@@ -49,7 +52,11 @@ function textTexture(view: Drawing, node: Text): Made {
     box: painted.box,
   }
   const size: [number, number] = [painted.canvas.width, painted.canvas.height]
-  if (made && made.size[0] === size[0] && made.size[1] === size[1]) {
+  const same =
+    made?.scaleMode === scaleMode &&
+    made.size[0] === size[0] &&
+    made.size[1] === size[1]
+  if (made && same) {
     reuse(view, made, painted.canvas, key)
     made.painted = placed
     return made
@@ -83,14 +90,13 @@ function fresh(
   next.made?.life.abort()
   const life = new AbortController()
   const signal = AbortSignal.any([view.signal, life.signal])
-  const texture = view.backend.texture(view.gpu, canvas, {
-    scaleMode: 'linear',
-    signal,
-  })
+  const { scaleMode } = node
+  const texture = view.backend.texture(view.gpu, canvas, { scaleMode, signal })
   counted(view, 'textures', signal)
   const made = {
     key: next.key,
     size: next.size,
+    scaleMode,
     texture,
     life,
     painted: next.painted,

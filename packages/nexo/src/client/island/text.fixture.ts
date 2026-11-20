@@ -484,6 +484,82 @@ const block = () =>
       pairs: Object.keys(font.kernings).length,
     }
   },
+  /**
+   * A plain font island draws (`distance: false`) and a text with
+   * `scaleMode: 'nearest'`, each scaled 4 at whole pixels, beside the
+   * same in their defaults: how many runs of one lit value along a row
+   * are shorter than 4 pixels (0 when every pixel of the atlas or
+   * texture shows as 4 wide), and how many runs are lit at all.
+   */
+  nearest() {
+    // scaled 4 and read nearest, every pixel of the atlas or texture is 4 pixels wide wherever it lands: no run of one lit value shorter than 4
+    const blocky = (make: () => Parameters<typeof add>[1]) => {
+      const { gpu, view } = start(240, 160)
+      const stage = group()
+      add(stage, make(), life)
+      draw(view, stage)
+      const all = everyPixel(gpu.gl)
+      let [short, lit] = [0, 0]
+      for (let y = 0; y < 160; y++) {
+        let [value, length] = [-1, 0]
+        for (let x = 0; x <= 240; x++) {
+          const here = x < 240 ? all[at0(gpu.gl, x, y)]! : -1
+          if (here === value) {
+            length++
+            continue
+          }
+          if (value > 0 && length < 4) short++
+          if (value > 0) lit++
+          ;[value, length] = [here, 1]
+        }
+      }
+      return { short, lit }
+    }
+    const font = (distance: boolean) =>
+      bitmapFont({
+        fontFamily: 'sans-serif',
+        fontSize: 16,
+        characters: 'Hi',
+        distance,
+        ...life,
+      })
+    const scaled = { x: 8, y: 8, scaleX: 4, scaleY: 4 }
+    return {
+      plainFont: blocky(() =>
+        bitmapText(font(false), 'Hi', {
+          fontSize: 16,
+          fill: 'white',
+          ...scaled,
+        }),
+      ),
+      distanceFont: blocky(() =>
+        bitmapText(font(true), 'Hi', {
+          fontSize: 16,
+          fill: 'white',
+          ...scaled,
+        }),
+      ),
+      nearestText: blocky(() =>
+        text('Hi', {
+          fontFamily: 'sans-serif',
+          fontSize: 16,
+          fill: 'white',
+          scaleMode: 'nearest',
+          resolution: 1,
+          ...scaled,
+        }),
+      ),
+      linearText: blocky(() =>
+        text('Hi', {
+          fontFamily: 'sans-serif',
+          fontSize: 16,
+          fill: 'white',
+          resolution: 1,
+          ...scaled,
+        }),
+      ),
+    }
+  },
   /** A signed-distance block drawn at four times its size: solid inside, black outside, a narrow edge. */
   crisp() {
     const { gpu, view } = start(220, 220)

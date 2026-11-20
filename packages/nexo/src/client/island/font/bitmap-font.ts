@@ -17,8 +17,15 @@ export interface BitmapFontOptions {
   readonly characters: string
   /** Frees the atlas and its textures: nothing else would. */
   readonly signal: AbortSignal
-  /** Distance kept around each glyph, in pixels: 8 by default, an eighth of the default size. */
+  /** Room kept around each glyph, in pixels: an eighth of `fontSize` by default (8 at 64), the distance a glyph's edge is smoothed over; 1 for a plain font. */
   readonly padding?: number
+  /**
+   * True (the default): the glyphs are kept as signed distances, sharp
+   * and smooth at any size. False: as the browser drew them, plain
+   * pixels drawn `nearest`, as Pixi's `textureStyle: { scaleMode:
+   * 'nearest' }`: a pixel font scaled up shows its pixels as blocks.
+   */
+  readonly distance?: boolean
 }
 
 /** How wide the atlas is; it grows down as glyphs need. */
@@ -35,16 +42,22 @@ const ATLAS_WIDTH = 512
  */
 export function bitmapFont(options: BitmapFontOptions): BitmapFont {
   const fontSize = options.fontSize ?? 64
-  const padding = options.padding ?? Math.ceil(fontSize / 8)
-  const { cells, lineHeight, kernings } = drawnCells(options, fontSize, padding)
+  const distance = options.distance ?? true
+  const padding = options.padding ?? (distance ? Math.ceil(fontSize / 8) : 1)
+  const { cells, lineHeight, kernings } = drawnCells(
+    options,
+    fontSize,
+    padding,
+    distance,
+  )
   const { fontFamily, signal } = options
-  const atlas = freedWith(packed(cells), signal)
+  const atlas = freedWith(packed(cells, distance), signal)
   // its glyphs sit from the line's top already: base at the bottom moves no line
   const sizes = {
     fontSize,
     lineHeight,
     base: lineHeight,
-    distanceRange: padding,
+    distanceRange: distance ? padding : null, // none: plain pixels, drawn nearest
     origin: 'drawn' as const,
   }
   const glyphs = glyphsOf(cells)
@@ -56,6 +69,7 @@ function drawnCells(
   options: BitmapFontOptions,
   fontSize: number,
   padding: number,
+  distance: boolean,
 ) {
   const ctx = context2d(1, 1)
   const plain = {
@@ -66,7 +80,7 @@ function drawnCells(
   ctx.font = fontOf({ ...plain, ...options, fontSize })
   const { ascent, lineHeight } = lineMetrics(ctx)
   const characters = [...new Set(options.characters)]
-  const cells = characters.map((c) => cellOf(ctx, c, padding, ascent))
+  const cells = characters.map((c) => cellOf(ctx, c, padding, ascent, distance))
   return { cells, lineHeight, kernings: kerningsOf(ctx, characters) }
 }
 
@@ -114,7 +128,7 @@ function lineMetrics(ctx: Context2d) {
 /** One character's distances, measured and computed before it is packed. */
 interface Cell {
   readonly character: string
-  /** Its signed distances as greys, row by row. */
+  /** Its signed distances as greys, or for a plain font its coverage, row by row. */
   readonly distances: Uint8ClampedArray
   readonly offset: [number, number]
   readonly advance: number
@@ -127,9 +141,11 @@ function cellOf(
   character: string,
   padding: number,
   ascent: number,
+  distance: boolean,
 ): Cell {
   const { size, origin, advance } = measured(ctx, character, padding)
-  const draw = () => drawnDistances(ctx.font, character, size, origin, padding)
+  const draw = () =>
+    drawnDistances(ctx.font, character, size, origin, padding, distance)
   const distances = size[0] === 0 ? new Uint8ClampedArray(0) : draw()
   const offset: [number, number] = [-origin[0], ascent - origin[1]]
   return { character, distances, offset, advance, rect: [0, 0, ...size] }
@@ -166,6 +182,7 @@ function drawnDistances(
   [width, height]: [number, number],
   origin: [number, number],
   padding: number,
+  distance: boolean,
 ): Uint8ClampedArray {
   const ctx = context2d(width, height)
   Object.assign(ctx, { font, fillStyle: 'white', textBaseline: 'alphabetic' })
@@ -175,6 +192,7 @@ function drawnDistances(
     { length: width * height },
     (_, i) => rgba[i * 4 + 3]!,
   )
+  if (!distance) return alpha
   return greys(coverageDistances(alpha, width, height), padding)
 }
 
@@ -187,11 +205,14 @@ function greys(distances: Float64Array, padding: number): Uint8ClampedArray {
 }
 
 /** The cells placed in rows on one canvas, distances written as grey (0.5 at the edge). */
-function packed(cells: Cell[]): OffscreenCanvas | HTMLCanvasElement {
+function packed(
+  cells: Cell[],
+  distance: boolean,
+): OffscreenCanvas | HTMLCanvasElement {
   const height = Math.max(1, place(cells))
   const ctx = context2d(ATLAS_WIDTH, height)
   const image = ctx.createImageData(ATLAS_WIDTH, height)
-  for (const cell of cells) writeCell(image, cell)
+  for (const cell of cells) writeCell(image, cell, distance)
   ctx.putImageData(image, 0, 0)
   return ctx.canvas
 }
@@ -208,11 +229,13 @@ function place(cells: Cell[]): number {
   return y + row
 }
 
-function writeCell(image: ImageData, cell: Cell): void {
+/** A cell's values into the atlas: distances as opaque greys, a plain font's coverage as white of that alpha. */
+function writeCell(image: ImageData, cell: Cell, distance: boolean): void {
   const [left, top, width] = cell.rect
-  cell.distances.forEach((grey, i) => {
+  cell.distances.forEach((value, i) => {
     const [x, y] = [left + (i % width), top + Math.floor(i / width)]
-    image.data.set([grey, grey, grey, 255], (y * image.width + x) * 4)
+    const pixel = distance ? [value, value, value, 255] : [255, 255, 255, value]
+    image.data.set(pixel, (y * image.width + x) * 4)
   })
 }
 

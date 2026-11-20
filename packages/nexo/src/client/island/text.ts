@@ -116,6 +116,13 @@ export interface Text extends Common {
    * A change paints it again on the next draw.
    */
   resolution: number | null
+  /**
+   * How its texture is read when it is drawn larger or smaller than it
+   * was painted, as Pixi's `textureStyle.scaleMode`: `'linear'` (the
+   * default) smooths it; `'nearest'` keeps its pixels as blocks, for
+   * pixel fonts scaled up. A change makes its texture again.
+   */
+  scaleMode: 'linear' | 'nearest'
 }
 
 /** Pixi's defaults. */
@@ -156,6 +163,7 @@ export function text(
     width: 0,
     height: 0,
     resolution: null,
+    scaleMode: 'linear' as const,
   }
   return {
     ...COMMON(),
