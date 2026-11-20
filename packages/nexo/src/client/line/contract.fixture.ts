@@ -13,6 +13,7 @@ export type LineNode = Common & { readonly kind: string }
 
 /** line's shared fields as every new node has them. */
 export const SHARED_DEFAULTS: Common = {
+  label: null,
   x: 0,
   y: 0,
   rotation: 0,

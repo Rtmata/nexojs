@@ -278,6 +278,8 @@ export interface HitArea {
 
 /** What every node has, in every module: its place, how see-through, whether drawn, its order and how it mixes. */
 export interface Common extends Placement {
+  /** A name of your own for it, as Pixi's `label`: in logs, or to find it by a walk of your own. `null` by default; nothing reads it. */
+  label: string | null
   /** 0 to 1, multiplied down the tree. */
   alpha: number
   visible: boolean

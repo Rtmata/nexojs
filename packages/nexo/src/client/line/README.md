@@ -67,6 +67,7 @@ line imports no other module, and no module imports line's code. The graphics mo
 
 | Field                 | Default   | What it does                                                                                         |
 | --------------------- | --------- | ---------------------------------------------------------------------------------------------------- |
+| `label`               | `null`    | A name of your own for it, as Pixi's `label`: for logs, or to find it by a walk of your own. Nothing reads it. |
 | `x`, `y`              | 0         | Where it is, in its parent's space. 2D runs y down; 3D (a later phase) runs y up.                    |
 | `rotation`            | 0         | Radians, about Z: the only turn on a screen, so 2D and 3D mean the same. `radians(45)` from degrees. |
 | `scaleX`, `scaleY`    | 1         |                                                                                                      |

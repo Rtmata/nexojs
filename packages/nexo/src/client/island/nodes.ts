@@ -147,6 +147,7 @@ export type Node =
   | Particles
 
 export const COMMON = (): Common => ({
+  label: null,
   x: 0,
   y: 0,
   rotation: 0,
