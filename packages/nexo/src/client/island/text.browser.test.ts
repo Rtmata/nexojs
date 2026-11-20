@@ -79,6 +79,17 @@ for (const [name, launch, skip] of glEngines) {
       expect(differing).toEqual([0, 0])
     })
 
+    test("a text's shadow stays out of its size: its letters, size and bounds are where they are without it, at any anchor; a stroke adds its width", async () => {
+      const { anchored, stroke } = await play(page, 'shadowKeptOut')
+      for (const { plain, shadowed } of anchored) {
+        expect(plain.red[1]).toBeGreaterThan(plain.red[0]) // something red was drawn
+        expect(shadowed.red).toEqual(plain.red)
+        expect(shadowed.size).toEqual(plain.size)
+        expect(shadowed.bounds).toEqual(plain.bounds)
+      }
+      expect(stroke).toEqual([4, 4])
+    })
+
     test('a signed-distance text four times its size keeps a hard edge', async () => {
       const { inside, outside, ramp, width } = await play(page, 'crisp')
       expect(width).toBeGreaterThan(0)

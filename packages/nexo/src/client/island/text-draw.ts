@@ -13,6 +13,8 @@ interface Made {
   texture: unknown
   life: AbortController
   size: [number, number]
+  /** The painted canvas in CSS pixels, and how far it reaches past the text's box at its left and top. */
+  painted: { width: number; height: number; margin: number }
 }
 
 /** Draws a `text`: painted by the browser when it changed, then one quad. */
@@ -22,26 +24,37 @@ export function drawText(
   world: Matrix,
   tint: Tint,
 ): void {
-  const texture = textTexture(view, node)
+  const { texture, painted } = textTexture(view, node)
   if (tint[3] <= 0) return
-  const rect = boxOf(node.anchor, node.width, node.height)
+  // the box is the letters' (the anchor's); the picture reaches past it by its margin, where the shadow is
+  const [left, top] = boxOf(node.anchor, node.width, node.height)
+  const [x, y] = [left - painted.margin, top - painted.margin]
+  const rect = [x, y, x + painted.width, y + painted.height] as const
   view.backend.addQuad(batchFor(view, 'plain'), texture, {
     corners: cornersOf(rect, world),
     tint: premultipliedTint(tint),
   })
 }
 
-function textTexture(view: Drawing, node: Text): unknown {
+function textTexture(view: Drawing, node: Text): Made {
   const resolution = checkedResolution(node.resolution ?? view.resolution) // the text's own, or the draw's
   const key = JSON.stringify([node.content, node.style, resolution])
   const made = view.made.get(node) as Made | undefined
-  if (made?.key === key) return made.texture
+  if (made?.key === key) return made
   const painted = paintText(node, resolution)
-  Object.assign(node, { width: painted.width, height: painted.height })
+  Object.assign(node, { width: painted.box.width, height: painted.box.height })
+  const placed = {
+    width: painted.width,
+    height: painted.height,
+    margin: painted.margin,
+  }
   const size: [number, number] = [painted.canvas.width, painted.canvas.height]
-  if (made && made.size[0] === size[0] && made.size[1] === size[1])
-    return reuse(view, made, painted.canvas, key)
-  return fresh(view, node, painted.canvas, { key, size, made })
+  if (made && made.size[0] === size[0] && made.size[1] === size[1]) {
+    reuse(view, made, painted.canvas, key)
+    made.painted = placed
+    return made
+  }
+  return fresh(view, node, painted.canvas, { key, size, made, painted: placed })
 }
 
 /** Same size: the texture keeps its place and takes the new pixels. */
@@ -50,10 +63,9 @@ function reuse(
   made: Made,
   canvas: TexImageSource,
   key: string,
-): unknown {
+): void {
   view.backend.upload(view.gpu, made.texture, canvas)
   made.key = key
-  return made.texture
 }
 
 /** Another size: a new texture; the old one is freed. */
@@ -61,8 +73,13 @@ function fresh(
   view: Drawing,
   node: Text,
   canvas: TexImageSource,
-  next: { key: string; size: [number, number]; made?: Made },
-): unknown {
+  next: {
+    key: string
+    size: [number, number]
+    made?: Made
+    painted: Made['painted']
+  },
+): Made {
   next.made?.life.abort()
   const life = new AbortController()
   const signal = AbortSignal.any([view.signal, life.signal])
@@ -71,8 +88,15 @@ function fresh(
     signal,
   })
   counted(view, 'textures', signal)
-  view.made.set(node, { key: next.key, size: next.size, texture, life })
-  return texture
+  const made = {
+    key: next.key,
+    size: next.size,
+    texture,
+    life,
+    painted: next.painted,
+  }
+  view.made.set(node, made)
+  return made
 }
 
 /** Draws a `bitmapText`: its glyphs as quads, in the signed-distance batch or, for a font of plain pixels, the plain one. */

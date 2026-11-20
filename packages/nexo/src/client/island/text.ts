@@ -120,11 +120,18 @@ export function fontOf(
   return `${style.fontWeight} ${style.fontSize}px ${style.fontFamily}`
 }
 
-/** The text drawn on a canvas, `resolution` real pixels per CSS pixel; its size in CSS pixels. */
+/**
+ * The text drawn on a canvas, `resolution` real pixels per CSS pixel:
+ * the canvas's size in CSS pixels, how far it reaches past the text's
+ * box at its left and top (the room its shadow is painted in), and the
+ * box itself, what `textSize` measures.
+ */
 export interface Painted {
   readonly canvas: OffscreenCanvas | HTMLCanvasElement
   readonly width: number
   readonly height: number
+  readonly margin: number
+  readonly box: { readonly width: number; readonly height: number }
 }
 
 /** Draws the text the browser's way: lines wrapped and aligned, with stroke and shadow. */
@@ -137,20 +144,29 @@ export function paintText(node: Text, resolution: number): Painted {
   prepare(ctx, node.style, resolution)
   layout.lines.forEach((line, i) => drawLine(ctx, node.style, layout, line, i))
   const [width, height] = [ctx.canvas.width, ctx.canvas.height]
-  return { canvas: ctx.canvas, ...cssSize(width, height, resolution) }
+  return {
+    canvas: ctx.canvas,
+    ...cssSize(width, height, resolution),
+    margin: layout.pad - layout.inset,
+    box: boxOfLayout(layout),
+  }
 }
 
 /**
- * The size `paintText` would give the text, in CSS pixels, measured
- * without painting: the lines laid out with the browser's metrics, and
- * the room stroke and shadow need around them.
+ * A text's size in CSS pixels, measured without painting: its lines
+ * laid out with the browser's metrics, and half its stroke around them,
+ * as Pixi counts it. Its shadow stays out, as CSS's `text-shadow` stays
+ * out of layout: what its anchor, bounds and hit test take.
  */
 export function textSize(node: Text): { width: number; height: number } {
   const ctx = context2d(1, 1)
   ctx.font = fontOf(node.style)
-  const layout = laidOut(node, ctx)
-  const room = layout.pad * 2
-  return { width: layout.width + room, height: layout.height + room }
+  return boxOfLayout(laidOut(node, ctx))
+}
+
+function boxOfLayout(layout: Layout): { width: number; height: number } {
+  const edge = layout.inset * 2
+  return { width: layout.width + edge, height: layout.height + edge }
 }
 
 const cssSize = (width: number, height: number, resolution: number) => ({
@@ -158,7 +174,7 @@ const cssSize = (width: number, height: number, resolution: number) => ({
   height: height / resolution,
 })
 
-/** Lines, the block they make, and the room stroke and shadow need around it, measured on `ctx` (its font set). */
+/** Lines, the block they make, half the stroke around it (`inset`, inside the text's box) and the room stroke and shadow are painted in (`pad`), measured on `ctx` (its font set). */
 export function laidOut(node: Text, ctx: Context2d) {
   const { style } = node
   spaced(ctx, style)
@@ -170,7 +186,11 @@ export function laidOut(node: Text, ctx: Context2d) {
   const widths = lines.map(measure)
   const { ascent, lineHeight } = lineOf(ctx, style)
   const [width, height] = [Math.max(0, ...widths), lines.length * lineHeight]
-  return { lines, widths, width, height, lineHeight, ascent, pad: padOf(style) }
+  const inset = style.stroke ? style.stroke.width / 2 : 0
+  return {
+    ...{ lines, widths, width, height, lineHeight, ascent },
+    ...{ inset, pad: padOf(style) },
+  }
 }
 
 /** The font's ascent, and the line height: the style's, else the font's own. */

@@ -106,6 +106,66 @@ const block = () =>
       red: red.length,
     }
   },
+  /**
+   * A red H (its ink inside the line) with and without a blue shadow, anchored at its top
+   * left, middle and bottom right: where its red is (left, right, top,
+   * bottom columns and rows), its size and its bounds. And the size a
+   * 4-pixel stroke adds.
+   */
+  shadowKeptOut() {
+    const run = (anchor: [number, number], shadowed: boolean) => {
+      const { gpu, view } = start(240, 160)
+      const stage = group()
+      const node = text('H', {
+        fontFamily: 'monospace',
+        fontSize: 40,
+        fill: 'rgb(255, 0, 0)',
+        anchor,
+        x: 120,
+        y: 80,
+        ...(shadowed && {
+          dropShadow: { color: 'blue', blur: 3, distance: 12, angle: 0.6 },
+        }),
+      })
+      add(stage, node, life)
+      draw(view, stage)
+      const all = everyPixel(gpu.gl)
+      const { drawingBufferWidth: w, drawingBufferHeight: h } = gpu.gl
+      let [left, right, top, bottom] = [w, -1, h, -1]
+      for (let row = 0; row < h; row++)
+        for (let x = 0; x < w; x++) {
+          const at = ((h - 1 - row) * w + x) * 4
+          if (all[at]! < 200) continue
+          left = Math.min(left, x)
+          right = Math.max(right, x)
+          top = Math.min(top, row)
+          bottom = Math.max(bottom, row)
+        }
+      const bounds = boundsOf(node, { root: stage })
+      return {
+        red: [left, right, top, bottom],
+        size: [node.width, node.height],
+        bounds: [bounds.x, bounds.y, bounds.width, bounds.height],
+      }
+    }
+    const anchors: [number, number][] = [
+      [0, 0],
+      [0.5, 0.5],
+      [1, 1],
+    ]
+    const style = { fontFamily: 'monospace', fontSize: 40 }
+    const plain = textSize(text('█', style))
+    const stroked = textSize(
+      text('█', { ...style, stroke: { color: 'lime', width: 4 } }),
+    )
+    return {
+      anchored: anchors.map((anchor) => ({
+        plain: run(anchor, false),
+        shadowed: run(anchor, true),
+      })),
+      stroke: [stroked.width - plain.width, stroked.height - plain.height],
+    }
+  },
   /** A signed-distance block drawn at four times its size: solid inside, black outside, a narrow edge. */
   crisp() {
     const { gpu, view } = start(220, 220)

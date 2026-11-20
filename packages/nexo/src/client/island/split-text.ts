@@ -45,7 +45,7 @@ export function splitText(
   const layout = laidOut(node, ctx)
   return assembled(node, options, {
     block: textSize(node),
-    pad: layout.pad,
+    pad: layout.inset,
     lineHeight: layout.lineHeight,
     lines: layout.lines.map((line, i) => ({
       content: line,
@@ -97,9 +97,9 @@ export function splitBitmapText(
 
 /** What both kinds of text tell `assembled`: their block, lines and pad, how wide a run is, and a node for a character. */
 interface Laid<C> {
-  /** The whole node's size, padding included: what its anchor is taken of. */
+  /** The whole node's size, what its anchor is taken of: a `text`'s letters and half its stroke. */
   readonly block: { readonly width: number; readonly height: number }
-  /** Room around the glyphs inside every block (a `text`'s stroke and shadow): a character's node has it too. */
+  /** Room around the glyphs inside every block (half a `text`'s stroke): a character's node has it too. */
   readonly pad: number
   readonly lineHeight: number
   /** Each line's text, where it starts in the block (past `pad`) and how wide it is. */
