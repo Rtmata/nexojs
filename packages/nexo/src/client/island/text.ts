@@ -40,6 +40,14 @@ export interface TextStyle {
    * after the last, as Pixi's.
    */
   letterSpacing: number
+  /**
+   * Cuts the text to its ink, as Pixi's `trim`: its width, height,
+   * anchor and bounds are the letters' own ink (and half the stroke
+   * around it), measured by the browser (`measureText`'s
+   * `actualBoundingBox`), rather than the font's whole line. Its shadow
+   * stays out, as always. False by default.
+   */
+  trim: boolean
   /** Its colour any `ColorSource`, or a gradient placed as `fill`'s. */
   stroke: { color: TextPaint; width: number } | null
   /** `distance` in CSS pixels along `angle` (radians). */
@@ -87,6 +95,7 @@ const DEFAULT_STYLE: TextStyle = {
   wordWrapWidth: 100,
   lineHeight: 0,
   letterSpacing: 0,
+  trim: false,
   stroke: null,
   dropShadow: null,
 }
@@ -147,17 +156,24 @@ export function fontOf(
 
 /**
  * The text drawn on a canvas, `resolution` real pixels per CSS pixel:
- * the canvas's size in CSS pixels, how far it reaches past the text's
- * box at its left and top (the room its shadow is painted in), and the
- * box itself: what `textSize` measures, rounded up to the canvas's
- * pixels.
+ * the canvas's size in CSS pixels, and the text's box in it (`x`, `y`
+ * from the canvas's top left, CSS pixels): what `textSize` measures,
+ * its anchor and bounds. Past the box, the room its shadow is painted
+ * in, and with `trim` the rest of its line.
  */
 export interface Painted {
   readonly canvas: OffscreenCanvas | HTMLCanvasElement
   readonly width: number
   readonly height: number
-  readonly margin: number
-  readonly box: { readonly width: number; readonly height: number }
+  readonly box: Box
+}
+
+/** A text's box in its painted canvas, CSS pixels. */
+export interface Box {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
 }
 
 /** Draws the text the browser's way: lines wrapped and aligned, with stroke and shadow. */
@@ -168,7 +184,7 @@ export function paintText(node: Text, resolution: number): Painted {
   const room = layout.pad * 2
   resize(ctx, layout.width + room, layout.height + room, resolution)
   prepare(ctx, node.style, resolution)
-  const margin = layout.pad - layout.inset
+  const box = boxIn(layout, resolution)
   const { fill, stroke } = node.style
   if (!isGradient(fill) && !(stroke && isGradient(stroke.color)))
     layout.lines.forEach((line, i) =>
@@ -188,12 +204,7 @@ export function paintText(node: Text, resolution: number): Painted {
       if (isGradient(paint)) {
         const { width, height } = layer.canvas
         const colours = context2d(width, height)
-        const place = gradientPlace(
-          layout,
-          margin,
-          resolution,
-          paint.textureSpace,
-        )
+        const place = gradientPlace(layout, box, resolution, paint.textureSpace)
         const pixels = gradientPixels(paint, width, height, place)
         colours.putImageData(new ImageData(pixels, width, height), 0, 0)
         layer.setTransform(1, 0, 0, 1, 0, 0)
@@ -206,10 +217,11 @@ export function paintText(node: Text, resolution: number): Painted {
       ctx.restore()
     }
   }
-  const css = cssSize(ctx.canvas.width, ctx.canvas.height, resolution)
-  // the box in whole pixels of the painted canvas, as Pixi sizes a text by its texture: placed by its anchor, the picture lands on the pixel grid
-  const box = { width: css.width - 2 * margin, height: css.height - 2 * margin }
-  return { canvas: ctx.canvas, ...css, margin, box }
+  return {
+    canvas: ctx.canvas,
+    ...cssSize(ctx.canvas.width, ctx.canvas.height, resolution),
+    box,
+  }
 }
 
 /**
@@ -221,12 +233,34 @@ export function paintText(node: Text, resolution: number): Painted {
 export function textSize(node: Text): { width: number; height: number } {
   const ctx = context2d(1, 1)
   ctx.font = fontOf(node.style)
-  return boxOfLayout(laidOut(node, ctx))
+  const { width, height } = boxIn(laidOut(node, ctx), node.resolution ?? 1)
+  return { width, height }
 }
 
-function boxOfLayout(layout: Layout): { width: number; height: number } {
-  const edge = layout.inset * 2
-  return { width: layout.width + edge, height: layout.height + edge }
+/**
+ * Where the text's box is in the canvas it is painted on: its letters'
+ * block (or, with `trim`, their ink) and half the stroke around it,
+ * pushed out to whole pixels of the canvas, as Pixi sizes a text by its
+ * texture: placed by its anchor, the picture lands on the pixel grid.
+ */
+function boxIn(layout: Layout, resolution: number): Box {
+  const { pad, inset } = layout
+  const [left, top, right, bottom] = layout.ink ?? [
+    0,
+    0,
+    layout.width,
+    layout.height,
+  ]
+  const out = (v: number, round: (n: number) => number) =>
+    round(v * resolution) / resolution
+  const x = out(pad + left - inset, Math.floor)
+  const y = out(pad + top - inset, Math.floor)
+  return {
+    x,
+    y,
+    width: out(pad + right + inset, Math.ceil) - x,
+    height: out(pad + bottom + inset, Math.ceil) - y,
+  }
 }
 
 const cssSize = (width: number, height: number, resolution: number) => ({
@@ -247,10 +281,41 @@ export function laidOut(node: Text, ctx: Context2d) {
   const { ascent, lineHeight } = lineOf(ctx, style)
   const [width, height] = [Math.max(0, ...widths), lines.length * lineHeight]
   const inset = style.stroke ? style.stroke.width / 2 : 0
+  const ink = style.trim
+    ? inkOf(ctx, style, lines, widths, width, lineHeight, ascent)
+    : null
   return {
     ...{ lines, widths, width, height, lineHeight, ascent },
-    ...{ inset, pad: padOf(style) },
+    ...{ inset, pad: padOf(style), ink },
   }
+}
+
+/**
+ * Where the letters' ink is in the block, `[left, top, right, bottom]`
+ * in CSS pixels: each line's `actualBoundingBox` where the line is
+ * placed, together; `null` when nothing is drawn.
+ */
+function inkOf(
+  ctx: Context2d,
+  style: TextStyle,
+  lines: readonly string[],
+  widths: readonly number[],
+  width: number,
+  lineHeight: number,
+  ascent: number,
+): [number, number, number, number] | null {
+  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity]
+  lines.forEach((line, i) => {
+    if (!line) return
+    const m = ctx.measureText(line)
+    const x = alignedX(style.align, widths[i]!, width)
+    const baseline = i * lineHeight + ascent
+    left = Math.min(left, x - m.actualBoundingBoxLeft)
+    right = Math.max(right, x + m.actualBoundingBoxRight)
+    top = Math.min(top, baseline - m.actualBoundingBoxAscent)
+    bottom = Math.max(bottom, baseline + m.actualBoundingBoxDescent)
+  })
+  return left < right ? [left, top, right, bottom] : null
 }
 
 /** The font's ascent, and the line height: the style's, else the font's own. */
@@ -312,29 +377,27 @@ function isGradient(
 
 /**
  * Where a real pixel of the painted canvas is in a gradient's
- * `textureSpace`: the text's box starts `margin` CSS pixels in; `local`
- * is 0 to 1 over the band of the line the pixel is in (the box's whole
- * width, one line high; the stroke above the first line and below the
- * last belongs to them), `global` the box's own pixels.
+ * `textureSpace`: `local` is 0 to 1 over the band of the line the pixel
+ * is in (the block's whole width and half the stroke each side, one line
+ * high; the stroke above the first line and below the last belongs to
+ * them), `global` the pixels of the text's box from its top left.
  */
 function gradientPlace(
   layout: Layout,
-  margin: number,
+  box: Box,
   resolution: number,
   space: 'local' | 'global',
 ) {
-  const width = layout.width + 2 * layout.inset || 1
-  const { lineHeight, inset } = layout
+  const { lineHeight, inset, pad } = layout
+  const width = layout.width + 2 * inset || 1
   const last = layout.lines.length - 1
   return (x: number, y: number): readonly [number, number] => {
-    const [bx, by] = [x / resolution - margin, y / resolution - margin]
-    if (space === 'global') return [bx, by]
-    const line = Math.min(
-      Math.max(Math.floor((by - inset) / lineHeight), 0),
-      last,
-    )
-    const top = inset + line * lineHeight
-    return [bx / width, (by - top) / (lineHeight || 1)]
+    const [cx, cy] = [x / resolution, y / resolution]
+    if (space === 'global') return [cx - box.x, cy - box.y]
+    // in the block's own pixels: its letters start at the pad
+    const [bx, by] = [cx - pad, cy - pad]
+    const line = Math.min(Math.max(Math.floor(by / lineHeight), 0), last)
+    return [(bx + inset) / width, (by - line * lineHeight) / (lineHeight || 1)]
   }
 }
 

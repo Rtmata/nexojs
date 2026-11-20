@@ -4,7 +4,7 @@ import type { Matrix } from './matrix'
 import { batchFor, checkedResolution, counted, type Drawing } from './renderer'
 import { premultiplied } from '../color/css'
 import { boxOf, cornersOf } from './shapes'
-import { paintText, type Text } from './text'
+import { paintText, type Box, type Text } from './text'
 import { premultipliedTint, type Tint } from './tint'
 
 /** A browser-drawn text's texture, made again only when what it shows changed. */
@@ -13,8 +13,8 @@ interface Made {
   texture: unknown
   life: AbortController
   size: [number, number]
-  /** The painted canvas in CSS pixels, and how far it reaches past the text's box at its left and top. */
-  painted: { width: number; height: number; margin: number }
+  /** The painted canvas in CSS pixels, and where the text's box is in it. */
+  painted: { width: number; height: number; box: Box }
 }
 
 /** Draws a `text`: painted by the browser when it changed, then one quad. */
@@ -26,9 +26,9 @@ export function drawText(
 ): void {
   const { texture, painted } = textTexture(view, node)
   if (tint[3] <= 0) return
-  // the box is the letters' (the anchor's); the picture reaches past it by its margin, where the shadow is
+  // the box is the letters' (the anchor's); the picture reaches past it, where the shadow and a trimmed line are
   const [left, top] = boxOf(node.anchor, node.width, node.height)
-  const [x, y] = [left - painted.margin, top - painted.margin]
+  const [x, y] = [left - painted.box.x, top - painted.box.y]
   const rect = [x, y, x + painted.width, y + painted.height] as const
   view.backend.addQuad(batchFor(view, 'plain'), texture, {
     corners: cornersOf(rect, world),
@@ -46,7 +46,7 @@ function textTexture(view: Drawing, node: Text): Made {
   const placed = {
     width: painted.width,
     height: painted.height,
-    margin: painted.margin,
+    box: painted.box,
   }
   const size: [number, number] = [painted.canvas.width, painted.canvas.height]
   if (made && made.size[0] === size[0] && made.size[1] === size[1]) {

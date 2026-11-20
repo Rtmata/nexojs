@@ -108,6 +108,25 @@ for (const [name, launch, skip] of glEngines) {
       expect(outline.left[1]).toBeLessThan(20)
     })
 
+    test("trim cuts a text to its ink, as Pixi's: its size, anchor and bounds are the ink's, give or take a pixel, its outline included", async () => {
+      const { whole, trimmed, outlined } = await play(page, 'trimmed')
+      expect(trimmed.size[1]).toBeLessThan(whole.size[1] - 10) // capitals: no room above them or below the line
+      for (const { size, bounds, ink } of [trimmed, outlined]) {
+        // the box holds the ink, top to bottom exactly
+        expect(Math.abs(ink[2] - 20)).toBeLessThanOrEqual(1)
+        expect(Math.abs(ink[3] + 1 - 20 - size[1])).toBeLessThanOrEqual(2)
+        expect(ink[0]).toBeGreaterThanOrEqual(20)
+        expect(ink[1] + 1).toBeLessThanOrEqual(20 + size[0] + 1)
+        // side to side too, where measureText gives the ink: WebKit's actualBoundingBoxLeft and Right are the letters' advance
+        if (name !== 'webkit') {
+          expect(Math.abs(ink[0] - 20)).toBeLessThanOrEqual(1)
+          expect(Math.abs(ink[1] + 1 - 20 - size[0])).toBeLessThanOrEqual(2)
+        }
+        expect(bounds).toEqual([20, 20, size[0], size[1]])
+      }
+      expect(outlined.size[0]).toBeGreaterThan(trimmed.size[0] + 4) // the outline counts
+    })
+
     test('a signed-distance text four times its size keeps a hard edge', async () => {
       const { inside, outside, ramp, width } = await play(page, 'crisp')
       expect(width).toBeGreaterThan(0)

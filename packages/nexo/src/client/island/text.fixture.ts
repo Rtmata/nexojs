@@ -341,6 +341,49 @@ const block = () =>
     })()
     return { most, lines, outline }
   },
+  /**
+   * The same word whole and trimmed to its ink, anchored at its top
+   * left at (20, 20), and trimmed with an outline: each one's size,
+   * bounds, and where its red is (left, right, top, bottom).
+   */
+  trimmed() {
+    const run = (fields: Partial<Parameters<typeof text>[1]>) => {
+      const { gpu, view } = start(300, 140)
+      const stage = group()
+      const node = text('TRIM', {
+        fontFamily: 'sans-serif',
+        fontSize: 60,
+        fill: 'rgb(255, 0, 0)',
+        x: 20,
+        y: 20,
+        ...fields,
+      })
+      add(stage, node, life)
+      draw(view, stage)
+      const all = everyPixel(gpu.gl)
+      let [left, right, top, bottom] = [300, -1, 140, -1]
+      for (let y = 0; y < 140; y++)
+        for (let x = 0; x < 300; x++) {
+          const at = at0(gpu.gl, x, y)
+          if (all[at]! + all[at + 1]! < 120) continue // red or green past half: ink or outline
+          left = Math.min(left, x)
+          right = Math.max(right, x)
+          top = Math.min(top, y)
+          bottom = Math.max(bottom, y)
+        }
+      const b = boundsOf(node, { root: stage })
+      return {
+        size: [node.width, node.height],
+        bounds: [b.x, b.y, b.width, b.height],
+        ink: [left, right, top, bottom],
+      }
+    }
+    return {
+      whole: run({}),
+      trimmed: run({ trim: true }),
+      outlined: run({ trim: true, stroke: { color: 0x00ff00, width: 6 } }),
+    }
+  },
   /** A signed-distance block drawn at four times its size: solid inside, black outside, a narrow edge. */
   crisp() {
     const { gpu, view } = start(220, 220)
