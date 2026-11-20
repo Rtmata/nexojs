@@ -714,8 +714,15 @@ function drawSmooth(
   const dash = node.dash
     ? { ...node.dash, resolution: view.resolution }
     : undefined
+  const dashes = dashedSmooth(node, parts)
   if (!recording && keptSmooth(node, parts)) {
-    const recorded = smoothRecordingOf(view, node, parts, view.resolution)
+    const recorded = smoothRecordingOf(
+      view,
+      node,
+      parts,
+      view.resolution,
+      dashes,
+    )
     drawActive(view) // what is batched before draws first
     view.active = null
     const { blend, stencil } = view.wanted
@@ -736,7 +743,8 @@ function drawSmooth(
     number,
     number,
   ]
-  view.backend.addSmooth(batchFor(view, 'smooth'), shapes, {
+  const kind = dashes ? 'dashedSmooth' : 'smooth'
+  view.backend.addSmooth(batchFor(view, kind), shapes, {
     matrix,
     tint: shade,
     dash,
@@ -752,6 +760,16 @@ function drawSmooth(
  * circle or a line has 4 to 84: batched.
  */
 const KEPT_SMOOTH_VERTICES = 140
+
+/** Whether the node draws dashes (setDash's, or a stroke's own): what has them goes into a smooth batch or recording made with them, the rest into one that pays nothing for them. */
+function dashedSmooth(
+  node: SmoothGraphics,
+  parts: readonly SmoothPart[],
+): boolean {
+  if (node.dash) return true
+  for (const part of parts) if (part.dash) return true
+  return false
+}
 
 function keptSmooth(
   node: SmoothGraphics,
@@ -777,15 +795,20 @@ export function prepareSmooth(
   resolution: number,
 ): void {
   const parts = smoothPartsOf(node, scaleOf(world), tolerance)
-  if (keptSmooth(node, parts)) smoothRecordingOf(view, node, parts, resolution)
-  else batchOf(view, 'smooth') // the smooth batch and its shader, so its first draw doesn't compile them
+  const dashes = dashedSmooth(node, parts)
+  if (keptSmooth(node, parts))
+    smoothRecordingOf(view, node, parts, resolution, dashes)
+  else batchOf(view, dashes ? 'dashedSmooth' : 'smooth') // the smooth batch and its shader, so its first draw doesn't compile them
 }
 
-/** A smooth node's recordings in one renderer: for which version and restore of the context, by its parts and the draw's resolution, and their life. */
+/** A smooth node's recordings in one renderer: for which version and restore of the context, by its parts and the draw's resolution, solid or with dashes, and their life. */
 interface SmoothKept {
   readonly version: number
   readonly restores: number
-  readonly byParts: Map<readonly SmoothPart[], Map<number, unknown>>
+  readonly byParts: Map<
+    readonly SmoothPart[],
+    Map<number, { solid?: unknown; dashed?: unknown }>
+  >
   readonly life: AbortController
 }
 
@@ -796,13 +819,15 @@ interface SmoothKept {
  * size drawn kept, all freed by a change. A `pixelLine` is recorded for
  * the draw's `resolution` too (its width is in screen pixels, the
  * recording's in target pixels), so a cache drawn at another one has
- * its own.
+ * its own. With `dashes` it is recorded with them: `setDash` on a solid
+ * node records it once more, and keeps both.
  */
 function smoothRecordingOf(
   view: Drawing,
   node: SmoothGraphics,
   parts: readonly SmoothPart[],
   resolution: number,
+  dashes: boolean,
 ): unknown {
   const { backend, gpu } = view
   const restores = backend.contextRestoresOf(gpu)
@@ -820,13 +845,19 @@ function smoothRecordingOf(
     kept.byParts.set(parts, byResolution)
   }
   const at = pixelLineAt(parts, resolution)
-  let recorded = byResolution.get(at)
+  let both = byResolution.get(at)
+  if (!both) {
+    both = {}
+    byResolution.set(at, both)
+  }
+  const which = dashes ? 'dashed' : 'solid'
+  let recorded = both[which]
   if (recorded === undefined) {
     const signal = AbortSignal.any([view.signal, kept.life.signal])
     const shapes = smoothShapesOf(view, parts, resolution)
-    recorded = backend.recordSmooth(gpu, shapes, { signal })
+    recorded = backend.recordSmooth(gpu, shapes, { signal, dashes })
     counted(view, 'recordings', signal)
-    byResolution.set(at, recorded)
+    both[which] = recorded
   }
   return recorded
 }

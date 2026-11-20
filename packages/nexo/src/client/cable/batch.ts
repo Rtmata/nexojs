@@ -193,9 +193,9 @@ export interface ReplayOptions extends Omit<FlushOptions, 'uniforms'> {
   /** Multiplies every vertex's tint, premultiplied as every colour: white by default. */
   readonly tint?: Color
   /**
-   * A smooth recording only (another throws): every stroke drawn with
-   * these dashes instead of its own, as `addSmooth`'s `dash`. Its own by
-   * default.
+   * A smooth recording made with `dashes` only (another throws): every
+   * stroke drawn with these dashes instead of its own, as `addSmooth`'s
+   * `dash`. Its own by default.
    */
   readonly dash?: StrokeDash
 }
@@ -255,7 +255,7 @@ export function replay(
   if (options.dash) {
     if (!dashes)
       throw new Error(
-        'cable: replay: dash is for a smooth recording (recordSmooth, smoothRecording); this one holds quads and triangles',
+        'cable: replay: dash is for a smooth recording made with { dashes: true }; this one has no dashes to give',
       )
     const { dash, gap, resolution } = checkedDash(options.dash, 'replay')
     gl.uniform4f(dashes, 1, dash, gap, resolution)

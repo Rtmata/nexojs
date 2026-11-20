@@ -145,6 +145,86 @@ function square(make: () => Graphics | SmoothGraphics) {
     }
   },
 
+  /** Solid, dashed and solid smooth nodes in a render group (three runs) and drawn as they are, the group moved and turned. */
+  dashedAmongSolidInRenderGroup() {
+    const node = (x: number, dash?: { dash: number; gap: number }) => {
+      const g = smoothGraphics({ x, y: 20 })
+      circle(g, 0, 20, 14)
+      stroke(g, { width: 3, fill: 0xff0000, ...(dash && { dash }) })
+      return g
+    }
+    const pictures = [true, false].map((renderGroup) => {
+      const { gpu, view } = start(120)
+      const outer = group({ renderGroup, x: 4, y: 6, rotation: 0.05 })
+      add(outer, node(20), life)
+      add(outer, node(55, { dash: 4, gap: 3 }), life)
+      const given = node(90)
+      setDash(given, { dash: 2, gap: 2 })
+      add(outer, given, life)
+      add(outer, node(55), life)
+      draw(view, outer)
+      return readPixels(gpu)
+    })
+    return {
+      ...compare(pictures[0]!, pictures[1]!),
+      lit: coverage(pictures[0]!).sum,
+    }
+  },
+
+  /** What cable says when dashes reach a smooth batch or recording made without them. */
+  dashesWithoutDashes() {
+    const { gpu } = start(10)
+    const shape = {
+      vertices: [
+        0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0,
+        1, 0, 2,
+      ],
+      travel: [0, 0, 0],
+      indices: [0, 1, 2],
+      dash: { dash: 1, gap: 1 },
+      width: 1,
+      pixelLine: false,
+      miterLimit: 10,
+      texture: null,
+      tint: [1, 1, 1, 1] as [number, number, number, number],
+      uv: [0, 0, 0, 0, 0, 0] as [
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+      ],
+    }
+    const errorOf = (run: () => void) => {
+      try {
+        run()
+        return null
+      } catch (error) {
+        return (error as Error).message
+      }
+    }
+    const solidBatch = cable.smoothBatch(gpu, { capacity: 16, ...life })
+    const solidRecording = cable.recordSmooth(
+      gpu,
+      [{ ...shape, dash: null }],
+      life,
+    )
+    const dashedRecording = cable.recordSmooth(gpu, [shape], {
+      ...life,
+      dashes: true,
+    })
+    const dash = { dash: 2, gap: 2, resolution: 1 }
+    return {
+      shapeIntoSolid: errorOf(() => cable.addSmooth(solidBatch, [shape])),
+      dashIntoSolid: errorOf(() =>
+        cable.addSmooth(solidBatch, [{ ...shape, dash: null }], { dash }),
+      ),
+      replaySolid: errorOf(() => cable.replay(gpu, solidRecording, { dash })),
+      replayDashed: errorOf(() => cable.replay(gpu, dashedRecording, { dash })),
+    }
+  },
+
   /** On a surface without antialias: what a smooth square and a graphics one cover, and how many of their pixels are partly covered. */
   squareWithoutMsaa() {
     const out: Record<string, { sum: number; partial: number }> = {}

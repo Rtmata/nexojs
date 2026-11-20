@@ -5,8 +5,8 @@ import type { Node } from './nodes'
 import { framingOf, type PixelPerfect } from './pixel-perfect'
 import { checkedCurveTolerance, DEFAULT_CURVE_TOLERANCE } from './vector/mesh'
 
-/** The batches a scene draws with: plain textures, signed-distance text, and small smooth graphics moved into one. */
-export type BatchKind = 'plain' | 'sdf' | 'smooth'
+/** The batches a scene draws with: plain textures, signed-distance text, and small smooth graphics moved into one, those with dashes into one of their own (its vertices and pixels carry them), so solid ones don't pay for them. */
+export type BatchKind = 'plain' | 'sdf' | 'smooth' | 'dashedSmooth'
 
 /** What draws scenes on one GPU: what you gave it. Its drawing state is island's own, kept apart. */
 export interface Renderer {
@@ -129,8 +129,8 @@ export interface Drawing {
 /** A render group's recording under way (see `Drawing.recording`). */
 export interface RecordingNow {
   current: unknown
-  /** What `current` records: triangles, or smooth shapes (each kind its own run). */
-  kind: 'plain' | 'smooth' | null
+  /** What `current` records: triangles, or smooth shapes, solid or with dashes (each kind its own run). */
+  kind: 'plain' | 'smooth' | 'dashedSmooth' | null
   /** Seals `current` as a run of the group and starts none: what another kind of leaf, or one drawn live, does first. */
   readonly cut: () => void
   readonly signal: AbortSignal
@@ -305,15 +305,19 @@ export function batchFor(view: Drawing, kind: BatchKind): unknown {
   const now = view.recording
   if (now) {
     // a render group's leaves go into its recording, drawn later under the group's blend and mask; smooth shapes into one of their own, a run apart
-    const recorded = kind === 'smooth' ? 'smooth' : 'plain'
+    const recorded =
+      kind === 'smooth' || kind === 'dashedSmooth' ? kind : 'plain'
     if (now.current !== null && now.kind !== recorded) now.cut()
     if (now.current === null) {
       const { backend, gpu } = view
       const options = { signal: now.signal }
       now.current =
-        recorded === 'smooth'
-          ? backend.smoothRecording(gpu, options)
-          : backend.recording(gpu, options)
+        recorded === 'plain'
+          ? backend.recording(gpu, options)
+          : backend.smoothRecording(gpu, {
+              ...options,
+              dashes: recorded === 'dashedSmooth',
+            })
       now.kind = recorded
       counted(view, 'recordings', now.signal)
     }
@@ -351,8 +355,13 @@ export function drawActive(view: Drawing): void {
 
 function madeBatch(view: Drawing, kind: BatchKind): unknown {
   const { capacity, signal } = view
-  if (kind === 'smooth') {
-    const made = view.backend.smoothBatch(view.gpu, { capacity, signal })
+  if (kind === 'smooth' || kind === 'dashedSmooth') {
+    const dashes = kind === 'dashedSmooth'
+    const made = view.backend.smoothBatch(view.gpu, {
+      capacity,
+      signal,
+      dashes,
+    })
     view.batches.set(kind, made)
     return made
   }

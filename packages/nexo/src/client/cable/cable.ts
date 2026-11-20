@@ -46,6 +46,11 @@ export interface Kept {
     readonly program: Program
     readonly white: Texture
   } | null
+  /** The same for those made with `dashes`: the program that also works dashes out. */
+  dashedSmoothRecordingParts: {
+    readonly program: Program
+    readonly white: Texture
+  } | null
   /** How many times the context came back after a loss: 0 until the first (`contextRestoresOf`). */
   contextRestores: number
   /** Every resource made with it that is not freed yet, by the object you hold: how to make it again after a loss, and at which restore it last was. */
@@ -126,6 +131,7 @@ export function cable(surface: Surface, options: CableOptions): Cable {
   const kept: Kept = {
     ...{ recordingParts: null, contextRestores: 0, remakes: new WeakMap() },
     smoothRecordingParts: null,
+    dashedSmoothRecordingParts: null,
     ...{
       passPrograms: new Map(),
       passQuad: null,

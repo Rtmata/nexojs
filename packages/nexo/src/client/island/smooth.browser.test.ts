@@ -106,6 +106,22 @@ for (const [name, launch, skip] of glEngines) {
         }
     })
 
+    test('solid and dashed smooth nodes in a render group draw as they do walked', async () => {
+      const { differ, most, lit } = await play('dashedAmongSolidInRenderGroup')
+      expect(lit).toBeGreaterThan(100)
+      // as inRenderGroup: an edge pixel may land a level apart (64-bit floats on the CPU, 32 on the GPU)
+      expect(most).toBeLessThanOrEqual(1)
+      expect(differ).toBeLessThan(20)
+    })
+
+    test('dashes into a smooth batch or recording made without them throw, saying how to make one with them', async () => {
+      const said = await play('dashesWithoutDashes')
+      expect(said.shapeIntoSolid).toContain('{ dashes: true }')
+      expect(said.dashIntoSolid).toContain('{ dashes: true }')
+      expect(said.replaySolid).toContain('{ dashes: true }')
+      expect(said.replayDashed).toBeNull()
+    })
+
     test('after a lost context comes back it is drawn the same, batched or recorded again', async () => {
       for (const mode of ['batch', 'no-batch']) {
         const { differ, lit } = await play('afterContextLoss', mode)

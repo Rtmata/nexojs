@@ -58,8 +58,22 @@ export interface SmoothShape {
   readonly gradient?: TrianglesOptions['gradient']
 }
 
-/** Numbers per vertex as the GPU reads them: the nine of the joint, then width, scale mode, miter limit, tint (4), texture, the uv's two rows (3 each), how far along, and the dash and gap. */
-const FLOATS = 26
+/** Numbers per vertex as the GPU reads them: the nine of the joint, then width, scale mode, miter limit, tint (4), texture and the uv's two rows (3 each). */
+const FLOATS = 23
+/** With dashes, three more: how far along, and the dash and gap. */
+const DASHED_FLOATS = 26
+
+/**
+ * Whether a smooth batch or recording draws dashes: with them, each
+ * vertex carries three numbers more and its pixels work dashes out;
+ * without, a stroke with dashes (or `dash` given) throws. Solid by
+ * default: dashes cost about a tenth more per shape, so only what has
+ * them pays (as Pixi's DashLineShader is a shader of its own).
+ */
+export interface SmoothOptions {
+  readonly dashes?: boolean
+  readonly signal?: AbortSignal
+}
 
 /** Where a shape's points go and the tint over them, as `addSmooth` takes them: no change and white by default. */
 export interface SmoothPlace {
@@ -89,7 +103,7 @@ export interface SmoothPlace {
 export function recordSmooth(
   gpu: Cable,
   shapes: readonly SmoothShape[],
-  options: { readonly signal?: AbortSignal } = {},
+  options: SmoothOptions = {},
 ): Recording {
   const made = smoothRecording(gpu, options)
   addSmooth(made, shapes)
@@ -105,17 +119,19 @@ export function recordSmooth(
  */
 export function smoothRecording(
   gpu: Cable,
-  options: { readonly signal?: AbortSignal } = {},
+  options: SmoothOptions = {},
 ): Recording {
-  const { program: shader, white } = smoothParts(gpu)
+  const dashes = options.dashes ?? false
+  const { program: shader, white } = smoothParts(gpu, dashes)
   const recorded: Recorded = {
     start: { indices: 0, vertices: 0 },
     draws: [],
     sealed: false,
   }
-  const parts = buffers(gpu, shader.attributes, 0) // empty: `seal` fills them
+  const floats = dashes ? DASHED_FLOATS : FLOATS
+  const parts = buffers(gpu, shader.attributes, 0, floats) // empty: `seal` fills them
   const sizes = { capacity: RECORDED_QUADS, vertices: 256, indices: 512 } // to start with: they double as they fill
-  const made = room(gpu, shader, white, parts, sizes, recorded, FLOATS)
+  const made = room(gpu, shader, white, parts, sizes, recorded, floats)
   keep(gpu, made, {
     remake: () => {
       throw staleSmooth()
@@ -142,13 +158,15 @@ export function smoothRecording(
  */
 export function smoothBatch(
   gpu: Cable,
-  options: { readonly capacity: number; readonly signal?: AbortSignal },
+  options: SmoothOptions & { readonly capacity: number },
 ): Batch {
-  const { program: shader, white } = smoothParts(gpu)
+  const dashes = options.dashes ?? false
+  const { program: shader, white } = smoothParts(gpu, dashes)
   const { capacity } = options
-  const parts = () => buffers(gpu, shader.attributes, capacity)
+  const floats = dashes ? DASHED_FLOATS : FLOATS
+  const parts = () => buffers(gpu, shader.attributes, capacity, floats)
   const sizes = { capacity, vertices: capacity * 4, indices: capacity * 6 }
-  const made = room(gpu, shader, white, parts(), sizes, null, FLOATS)
+  const made = room(gpu, shader, white, parts(), sizes, null, floats)
   keep(gpu, made, {
     remake: () => Object.assign(made, parts()),
     free: () => free(gpu.gl, made),
@@ -163,20 +181,24 @@ export function smoothBatch(
  * points, a fill edge's bisector (turned, its length kept), a stroke's
  * width (scaled as the GPU scales it, unless `pixelLine`) and where its
  * paint is read. A batch draws what it holds first when they don't fit;
- * one shape larger than the whole batch throws (record it instead).
+ * one shape larger than the whole batch throws (record it instead), and
+ * so does a stroke with dashes, or `dash`, in one made without `dashes`.
  */
 export function addSmooth(
   target: Batch,
   shapes: readonly SmoothShape[],
   place: SmoothPlace = {},
 ): void {
-  if (target.floats !== FLOATS)
+  const floats = target.floats
+  if (floats !== FLOATS && floats !== DASHED_FLOATS)
     throw new Error(
       'cable: addSmooth: this batch holds quads and triangles; smooth shapes go into a smoothBatch or a smoothRecording',
     )
+  const dashed = floats === DASHED_FLOATS
   const [a, b, c, d, tx, ty] = place.matrix ?? IDENTITY
   const tint = place.tint ?? WHITE
   const over = place.dash ? checkedDash(place.dash, 'addSmooth') : null
+  if (over && !dashed) throw undashed()
   {
     // the matrix's inverse, for where a landed point reads its paint; none when it is flat (the GPU reads the paint's corner then too)
     const det = a * d - b * c
@@ -191,6 +213,7 @@ export function addSmooth(
   const [ia, ib, ic, id, itx, ity] = inverse
   for (const shape of shapes) {
     checked(shape)
+    if (shape.dash && !dashed) throw undashed()
     const count = shape.vertices.length / 9
     if (target.recorded === null && count > target.capacity * 4)
       throw new Error(
@@ -231,7 +254,7 @@ export function addSmooth(
     const o = target.data
     for (let i = 0; i < count; i++) {
       const k = i * 9
-      const w = (base + i) * FLOATS
+      const w = (base + i) * floats
       const joint = v[k + 8]!
       // the four points, moved; a fill edge's "next" is its bisector, a direction: turned, its length kept, as the shader does
       for (let p = 0; p < 6; p += 2) {
@@ -272,9 +295,11 @@ export function addSmooth(
       o[w + 20] = vA
       o[w + 21] = vC
       o[w + 22] = vT
-      o[w + 23] = along[i]! * widthScale
-      o[w + 24] = dash
-      o[w + 25] = gap
+      if (dashed) {
+        o[w + 23] = along[i]! * widthScale
+        o[w + 24] = dash
+        o[w + 25] = gap
+      }
     }
     const at = target.indices
     const indices = shape.indices
@@ -297,16 +322,24 @@ function fillExpand(joint: number): boolean {
   return type >= 24 && type < 31.5
 }
 
-/** The program and white pixel all of this gpu's smooth batches and recordings share: made on the first, freed with it, made again after a lost context as all cable keeps. */
-function smoothParts(gpu: Cable) {
-  gpu.kept.smoothRecordingParts ??= {
+const undashed = () =>
+  new Error(
+    'cable: addSmooth: a stroke with dashes goes into a smooth batch or recording made with { dashes: true }',
+  )
+
+/** The program and white pixel all of this gpu's smooth batches and recordings share, with or without dashes: made on the first, freed with it, made again after a lost context as all cable keeps. */
+function smoothParts(gpu: Cable, dashes: boolean) {
+  const kept = gpu.kept
+  const key = dashes ? 'dashedSmoothRecordingParts' : 'smoothRecordingParts'
+  const define = dashes ? '#define DASHES\n' : '' // the dashes' lines of both shaders are kept between #ifdef DASHES and #endif
+  kept[key] ??= {
     program: program(gpu, {
-      vertex: VERTEX,
-      fragment: fragmentHeader(UNITS) + FRAGMENT_MAIN,
+      vertex: VERTEX.replace('#version 300 es\n', `#version 300 es\n${define}`),
+      fragment: fragmentHeader(UNITS) + define + FRAGMENT_MAIN,
     }),
     white: whitePixel(gpu),
   }
-  const parts = gpu.kept.smoothRecordingParts
+  const parts = kept[key]
   current(gpu, parts.program) // made again first if the context came back since: made while it was gone, it knew none of its attributes
   return parts
 }
@@ -352,6 +385,7 @@ function buffers(
   gpu: Cable,
   attributes: ReadonlyMap<string, number>,
   capacity: number,
+  floats: number,
 ) {
   const { gl } = gpu
   const vertexArray = gl.createVertexArray()!
@@ -359,17 +393,17 @@ function buffers(
   const vertexBuffer = gl.createBuffer()!
   gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer)
   if (capacity > 0)
-    gl.bufferData(gl.ARRAY_BUFFER, capacity * 4 * FLOATS * 4, gl.DYNAMIC_DRAW)
+    gl.bufferData(gl.ARRAY_BUFFER, capacity * 4 * floats * 4, gl.DYNAMIC_DRAW)
   for (const [name, size, offset] of LAYOUT) {
     const location = attributes.get(name)
-    if (location === undefined) continue // one the shader leaves unread is left out of the program
+    if (location === undefined) continue // one the shader leaves unread (the dashes', without them) is left out of the program
     gl.enableVertexAttribArray(location)
     gl.vertexAttribPointer(
       location,
       size,
       gl.FLOAT,
       false,
-      FLOATS * 4,
+      floats * 4,
       offset * 4,
     )
   }
@@ -425,7 +459,9 @@ uniform vec2 u_resolution;
 uniform mat3 u_matrix;
 uniform vec4 u_tint;
 uniform float u_ySign;
+#ifdef DASHES
 uniform vec4 u_dash; // replay's dashes for every stroke: on (x), dash, gap, a pixel line's resolution
+#endif
 in vec2 a_prev;
 in vec2 a_point1;
 in vec2 a_point2;
@@ -438,8 +474,10 @@ in vec4 a_tint;
 in float a_texture;
 in vec3 a_uvU;
 in vec3 a_uvV;
+#ifdef DASHES
 in float a_travel;
 in vec2 a_dash;
+#endif
 out highp vec4 v_line1;
 out highp vec4 v_line2;
 out highp vec4 v_arc;
@@ -447,8 +485,10 @@ out highp float v_type;
 out highp vec2 v_uv;
 out vec4 v_tint;
 flat out int v_texture;
+#ifdef DASHES
 out highp vec2 v_travel;
 flat out highp vec2 v_dash;
+#endif
 
 vec2 doBisect(vec2 norm, float len, vec2 norm2, float len2, float dy, float inner) {
   vec2 bisect = (norm + norm2) / 2.0;
@@ -502,7 +542,9 @@ void main() {
   v_line1 = vec4(0.0, 10.0, 1.0, 0.0);
   v_line2 = vec4(0.0, 10.0, 1.0, 0.0);
   v_arc = vec4(0.0);
+#ifdef DASHES
   v_travel = vec2(0.0);
+#endif
   if (type == FILL) {
     pos = pointA;
     v_type = 0.0;
@@ -682,13 +724,17 @@ void main() {
     v_line2.xy = vec2(dy2, v_line2.y) * resolution;
     v_arc = v_arc * resolution;
     // how far along the run this pixel is, in target pixels, and what the dashes are multiplied by: Pixi's vTravel; along is always scaled to the target, a pixel line's dashes are in it already
+#ifdef DASHES
     float along = getScale(worldMatrix, 1.0);
     v_travel = vec2(a_travel * along + dot(pos - pointA, forward), a_scaleMode > 0.5 ? along : 1.0);
+#endif
   }
   // replay's dashes over a stroke's own, sized as addSmooth sizes them: a pixel line's from screen to target pixels, the rest scaled with v_travel
+#ifdef DASHES
   v_dash = u_dash.x > 0.5 && a_width > 0.0
     ? u_dash.yz * (a_scaleMode > 0.5 ? 1.0 : u_dash.w)
     : a_dash;
+#endif
 
   // where the vertex landed, back in the shape's own pixels: what its paint is placed by
   vec2 rel = pos - worldMatrix[2].xy;
@@ -710,8 +756,10 @@ const FRAGMENT_MAIN = `in highp vec4 v_line1;
 in highp vec4 v_line2;
 in highp vec4 v_arc;
 in highp float v_type;
+#ifdef DASHES
 in highp vec2 v_travel;
 flat in highp vec2 v_dash;
+#endif
 highp float pixelLine(highp float x) { return clamp(x + 0.5, 0.0, 1.0); }
 void main() {
   highp float alpha = 1.0;
@@ -752,6 +800,7 @@ void main() {
     alpha = a2 * b2 - a1 * b1;
     alpha *= clamp(v_arc.z + 0.5, 0.0, 1.0);
   }
+#ifdef DASHES
   if (v_dash.x >= 0.0) {
     // Pixi's DashLineShader: each dash and gap a pixel of coverage at its ends
     highp float dd = v_dash.x * v_travel.y;
@@ -769,6 +818,7 @@ void main() {
       alpha = 0.0;
     }
   }
+#endif
   color = sampleTexture(v_uv) * v_tint * alpha;
 }
 `

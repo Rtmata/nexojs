@@ -30,13 +30,17 @@ const life = { signal: new AbortController().signal }
 /** A renderer whose backend keeps every smooth recording asked for, every replay, the triangles added to batches, the smooth shapes added (and where to), and the draws of the smooth batch. */
 function counting() {
   const restores = { count: 0 }
-  const recorded: { shapes: readonly SmoothShape[]; signal?: AbortSignal }[] =
-    []
+  const recorded: {
+    shapes: readonly SmoothShape[]
+    signal?: AbortSignal
+    dashes?: boolean
+  }[] = []
   const replays: { recording: unknown; matrix: number[]; tint: number[] }[] = []
   const triangles: number[][] = []
   const smoothBatch = { smooth: 'batch' }
+  const dashedBatch = { smooth: 'dashed batch' }
   const added: { target: unknown; matrix: number[]; tint: number[] }[] = []
-  const smoothRecordings: { smooth: 'recording' }[] = []
+  const smoothRecordings: { smooth: 'recording'; dashes?: boolean }[] = []
   const flushes: unknown[] = []
   const backend = {
     ...WITHOUT_GPU_FILTERS,
@@ -47,9 +51,10 @@ function counting() {
       void triangles.push(t.positions),
     flush: (batch: unknown) => void flushes.push(batch),
     recording: () => ({ plain: 'recording' }),
-    smoothBatch: () => smoothBatch,
-    smoothRecording: () => {
-      const made = { smooth: 'recording' as const }
+    smoothBatch: (_gpu: unknown, options: { dashes?: boolean }) =>
+      options.dashes ? dashedBatch : smoothBatch,
+    smoothRecording: (_gpu: unknown, options: { dashes?: boolean }) => {
+      const made = { smooth: 'recording' as const, dashes: options.dashes }
       smoothRecordings.push(made)
       return made
     },
@@ -64,9 +69,9 @@ function counting() {
     recordSmooth: (
       _gpu: unknown,
       shapes: readonly SmoothShape[],
-      options: { signal?: AbortSignal },
+      options: { signal?: AbortSignal; dashes?: boolean },
     ) => {
-      const made = { shapes, signal: options.signal }
+      const made = { shapes, signal: options.signal, dashes: options.dashes }
       recorded.push(made)
       return made
     },
@@ -80,7 +85,7 @@ function counting() {
   const smoothDraws = () => flushes.filter((b) => b === smoothBatch).length
   return {
     ...{ view, recorded, replays, triangles, restores },
-    ...{ added, smoothBatch, smoothRecordings, smoothDraws },
+    ...{ added, smoothBatch, dashedBatch, smoothRecordings, smoothDraws },
   }
 }
 
@@ -221,10 +226,12 @@ test('prepare makes the smooth batch a batched one is moved into', () => {
   let made = 0
   const { view } = counting()
   const backend = (
-    view as unknown as { backend: { smoothBatch: () => unknown } }
+    view as unknown as {
+      backend: { smoothBatch: (gpu: unknown, options: unknown) => unknown }
+    }
   ).backend
   const own = backend.smoothBatch
-  backend.smoothBatch = () => (made++, own())
+  backend.smoothBatch = (gpu, options) => (made++, own(gpu, options))
   prepare(view, badge())
   expect(made).toBe(1)
 })
@@ -439,6 +446,62 @@ test('after setDash a kept node is replayed with the dashes, not recorded again;
     undefined,
     { dash: 8, gap: 3, resolution: 2 },
   ])
+})
+
+test('a solid node goes into the smooth batch made without dashes; one with a dashed stroke, or given dashes by setDash, into the one made with them', () => {
+  const { view, added, smoothBatch, dashedBatch } = counting()
+  const solid = smoothGraphics({ batchMode: 'batch' })
+  rect(solid, 0, 0, 10, 10)
+  stroke(solid, { width: 2, fill: 0xffffff })
+  draw(view, solid)
+  draw(view, dashed({ batchMode: 'batch' }))
+  setDash(solid, { dash: 4, gap: 2 })
+  draw(view, solid)
+  setDash(solid, null)
+  draw(view, solid)
+  expect(added.map((a) => a.target)).toEqual([
+    smoothBatch,
+    dashedBatch,
+    dashedBatch,
+    smoothBatch,
+  ])
+})
+
+test('a kept solid node is recorded without dashes; setDash records it once more with them and keeps both', () => {
+  const { view, recorded, replays } = counting()
+  const solid = smoothGraphics({ batchMode: 'no-batch' })
+  rect(solid, 0, 0, 10, 10)
+  stroke(solid, { width: 2, fill: 0xffffff })
+  draw(view, solid)
+  setDash(solid, { dash: 4, gap: 2 })
+  draw(view, solid)
+  draw(view, solid)
+  setDash(solid, null)
+  draw(view, solid)
+  expect(recorded.map((r) => r.dashes)).toEqual([false, true])
+  expect(replays.map((r) => r.recording)).toEqual([
+    recorded[0],
+    recorded[1],
+    recorded[1],
+    recorded[0],
+  ])
+})
+
+test('in a render group, smooth leaves with dashes are a run of their own between solid ones', () => {
+  const { view, smoothRecordings } = counting()
+  const outer = group({ renderGroup: true })
+  const solid = () => {
+    const g = smoothGraphics()
+    rect(g, 0, 0, 10, 10)
+    stroke(g, { width: 2, fill: 0xffffff })
+    return g
+  }
+  add(outer, solid(), life)
+  add(outer, solid(), life)
+  add(outer, dashed(), life)
+  add(outer, solid(), life)
+  draw(view, outer)
+  expect(smoothRecordings.map((r) => r.dashes)).toEqual([false, true, false])
 })
 
 test('setDash takes dashes of 0 or more, on a smooth graphics node only', () => {

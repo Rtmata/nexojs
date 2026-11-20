@@ -57,7 +57,7 @@ export interface QuadBackend<
   recordSmooth(
     gpu: Gpu,
     shapes: readonly SmoothShape<Picture>[],
-    options: { signal?: AbortSignal },
+    options: { signal?: AbortSignal; dashes?: boolean },
   ): any
   /**
    * Room for many small smooth shapes moved on the CPU and drawn in one
@@ -65,10 +65,13 @@ export interface QuadBackend<
    */
   smoothBatch(
     gpu: Gpu,
-    options: { capacity: number; signal?: AbortSignal },
+    options: { capacity: number; signal?: AbortSignal; dashes?: boolean },
   ): Batch
   /** An empty recording of smooth shapes, filled with `addSmooth`, then `seal`ed and drawn with `replay`: a render group's smooth leaves. */
-  smoothRecording(gpu: Gpu, options: { signal?: AbortSignal }): any
+  smoothRecording(
+    gpu: Gpu,
+    options: { signal?: AbortSignal; dashes?: boolean },
+  ): any
   /**
    * Smooth shapes into a smooth batch or recording, moved by `matrix`
    * (points, widths, where their paint is read) and tinted by `tint`
