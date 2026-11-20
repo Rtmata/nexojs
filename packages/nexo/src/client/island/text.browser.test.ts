@@ -127,6 +127,17 @@ for (const [name, launch, skip] of glEngines) {
       expect(outlined.size[0]).toBeGreaterThan(trimmed.size[0] + 4) // the outline counts
     })
 
+    test('runs: in one style they draw what one string draws, wrapped alike; each its own colour; a line as high as its tallest font, every run on one baseline', async () => {
+      const { differing, colours, tall } = await play(page, 'runs')
+      expect(differing).toBe(0)
+      expect(colours.left).toEqual([255, 0, 0, 255])
+      expect(colours.right).toEqual([0, 0, 255, 255])
+      expect(tall.heights[0]).toBe(tall.heights[1])
+      expect(Math.abs(tall.bottoms[0]! - tall.bottoms[1]!)).toBeLessThanOrEqual(
+        1,
+      )
+    })
+
     test('a signed-distance text four times its size keeps a hard edge', async () => {
       const { inside, outside, ramp, width } = await play(page, 'crisp')
       expect(width).toBeGreaterThan(0)

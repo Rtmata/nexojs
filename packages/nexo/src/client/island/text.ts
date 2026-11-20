@@ -5,7 +5,7 @@ import {
   type RadialGradient,
 } from './fills'
 import type { ColorSource } from '../line/nodes'
-import { alignedX, wrapLines } from './lines'
+import { alignedX } from './lines'
 import { COMMON, type Common } from './nodes'
 
 /** How a `text` looks: Pixi's `TextStyle` names; colours are any `ColorSource`, as everywhere. */
@@ -62,10 +62,46 @@ export interface TextStyle {
 /** What a text's letters or outline are painted with: a colour, or a gradient as graphics' fills take. */
 export type TextPaint = ColorSource | LinearGradient | RadialGradient
 
+/**
+ * A run of a text's content in style fields of its own, over the text's
+ * style: a word in bold, a name in another colour. What `tagged` makes
+ * of Pixi's tags.
+ */
+export interface TextRun {
+  readonly text: string
+  readonly style?: RunStyle
+}
+
+/**
+ * What a run may change: its letters' font, colours, outline and
+ * spacing. The lines, their wrap, alignment and height rule, the shadow
+ * and `trim` stay the text's.
+ */
+export type RunStyle = Partial<
+  Pick<
+    TextStyle,
+    | 'fontFamily'
+    | 'fontSize'
+    | 'fontWeight'
+    | 'fontStyle'
+    | 'fontVariant'
+    | 'fill'
+    | 'stroke'
+    | 'letterSpacing'
+  >
+>
+
 /** Text the browser draws (every script it knows, right-to-left included), shown as a texture. */
 export interface Text extends Common {
   readonly kind: 'text'
-  content: string
+  /**
+   * What it says: a string in its style, or runs of it, each in its own
+   * style fields over the text's (`tagged` writes them from Pixi's
+   * tags). A line holds runs of any size: it is as high as its tallest
+   * font's ascent and descent together, as Pixi's, unless `lineHeight`
+   * says.
+   */
+  content: string | readonly TextRun[]
   style: TextStyle
   /** The point that sits at x, y, from 0 to 1. */
   anchor: [number, number]
@@ -110,7 +146,7 @@ const STYLE_KEYS = Object.keys(DEFAULT_STYLE) as (keyof TextStyle)[]
  *   const title = text('Arcade', { fontFamily: 'Inter', fontSize: 32, fill: 'white', x: 20 })
  */
 export function text(
-  content: string,
+  content: string | readonly TextRun[],
   options: Partial<TextStyle> &
     Partial<Omit<Text, 'kind' | 'content' | 'style'>> = {},
 ): Text {
@@ -176,40 +212,59 @@ export interface Box {
   readonly height: number
 }
 
-/** Draws the text the browser's way: lines wrapped and aligned, with stroke and shadow. */
+/** Draws the text the browser's way: lines wrapped and aligned, each run in its style, with stroke and shadow. */
 export function paintText(node: Text, resolution: number): Painted {
-  const ctx = context2d(1, 1)
-  ctx.font = fontOf(node.style)
-  const layout = laidOut(node, ctx)
+  const layout = laidOut(node)
   const room = layout.pad * 2
+  const ctx = context2d(1, 1)
   resize(ctx, layout.width + room, layout.height + room, resolution)
-  prepare(ctx, node.style, resolution)
+  ctx.scale(resolution, resolution)
+  ctx.textBaseline = 'alphabetic'
+  const { dropShadow } = node.style
+  if (dropShadow) shadow(ctx, dropShadow, resolution)
   const box = boxIn(layout, resolution)
-  const { fill, stroke } = node.style
-  if (!isGradient(fill) && !(stroke && isGradient(stroke.color)))
-    layout.lines.forEach((line, i) =>
-      drawLine(ctx, node.style, layout, line, i),
-    )
+  const placed = placedPieces(layout)
+  const gradient = placed.some(
+    ({ style }) =>
+      isGradient(style.fill) ||
+      (style.stroke !== null && isGradient(style.stroke.color)),
+  )
+  if (!gradient)
+    // every outline first, then every letter, each casting the shadow
+    for (const part of ['stroke', 'fill'] as const)
+      for (const piece of placed) drawPiece(ctx, piece, part, null)
   else {
-    // a gradient is painted on a layer of its own: the letters (or outline) in white, the gradient kept where they are; the outline first, then the letters, each casting the shadow
+    // a gradient is painted on a layer of its own: the letters (or outline) in white, the gradient kept where they are; the outlines first, then the letters, each part casting the shadow
+    const { width, height } = ctx.canvas
     for (const part of ['stroke', 'fill'] as const) {
-      const paint = part === 'fill' ? fill : stroke?.color
-      if (paint === undefined) continue
-      const layer = context2d(ctx.canvas.width, ctx.canvas.height)
-      prepare(layer, { ...node.style, dropShadow: null }, resolution)
-      if (isGradient(paint)) layer.fillStyle = layer.strokeStyle = 'white'
-      layout.lines.forEach((line, i) =>
-        drawLine(layer, node.style, layout, line, i, part),
-      )
-      if (isGradient(paint)) {
-        const { width, height } = layer.canvas
+      const layer = scaledLayer(width, height, resolution)
+      const byGradient = new Map<LinearGradient | RadialGradient, Context2d>()
+      for (const piece of placed) {
+        const paint = paintOf(piece.style, part)
+        if (paint === null) continue
+        if (!isGradient(paint)) {
+          drawPiece(layer, piece, part, null)
+          continue
+        }
+        let own = byGradient.get(paint)
+        if (!own) {
+          own = scaledLayer(width, height, resolution)
+          byGradient.set(paint, own)
+        }
+        drawPiece(own, piece, part, 'white')
+      }
+      for (const [paint, own] of byGradient) {
         const colours = context2d(width, height)
         const place = gradientPlace(layout, box, resolution, paint.textureSpace)
         const pixels = gradientPixels(paint, width, height, place)
         colours.putImageData(new ImageData(pixels, width, height), 0, 0)
+        own.setTransform(1, 0, 0, 1, 0, 0)
+        own.globalCompositeOperation = 'source-in'
+        own.drawImage(colours.canvas, 0, 0)
+        layer.save()
         layer.setTransform(1, 0, 0, 1, 0, 0)
-        layer.globalCompositeOperation = 'source-in'
-        layer.drawImage(colours.canvas, 0, 0)
+        layer.drawImage(own.canvas, 0, 0)
+        layer.restore()
       }
       ctx.save()
       ctx.setTransform(1, 0, 0, 1, 0, 0) // the layer is in real pixels already; the shadow's offset is too
@@ -224,6 +279,14 @@ export function paintText(node: Text, resolution: number): Painted {
   }
 }
 
+/** An empty canvas the size of the painted one, scaled as it is. */
+function scaledLayer(width: number, height: number, resolution: number) {
+  const layer = context2d(width, height)
+  layer.scale(resolution, resolution)
+  layer.textBaseline = 'alphabetic'
+  return layer
+}
+
 /**
  * A text's size in CSS pixels, measured without painting: its lines
  * laid out with the browser's metrics, and half its stroke around them,
@@ -231,9 +294,7 @@ export function paintText(node: Text, resolution: number): Painted {
  * out of layout: what its anchor, bounds and hit test take.
  */
 export function textSize(node: Text): { width: number; height: number } {
-  const ctx = context2d(1, 1)
-  ctx.font = fontOf(node.style)
-  const { width, height } = boxIn(laidOut(node, ctx), node.resolution ?? 1)
+  const { width, height } = boxIn(laidOut(node), node.resolution ?? 1)
   return { width, height }
 }
 
@@ -268,70 +329,214 @@ const cssSize = (width: number, height: number, resolution: number) => ({
   height: height / resolution,
 })
 
-/** Lines, the block they make, half the stroke around it (`inset`, inside the text's box) and the room stroke and shadow are painted in (`pad`), measured on `ctx` (its font set). */
-export function laidOut(node: Text, ctx: Context2d) {
-  const { style } = node
-  spaced(ctx, style)
-  // Canvas 2D adds the spacing after every letter, the last too: a line is as wide as its letters and the gaps between them
-  const measure = (s: string) =>
-    s ? ctx.measureText(s).width - style.letterSpacing : 0
-  const wrapAt = style.wordWrap ? style.wordWrapWidth : undefined
-  const lines = wrapLines(node.content, measure, wrapAt)
-  const widths = lines.map(measure)
-  const { ascent, lineHeight } = lineOf(ctx, style)
-  const [width, height] = [Math.max(0, ...widths), lines.length * lineHeight]
-  const inset = style.stroke ? style.stroke.width / 2 : 0
-  const ink = style.trim
-    ? inkOf(ctx, style, lines, widths, width, lineHeight, ascent)
-    : null
-  return {
-    ...{ lines, widths, width, height, lineHeight, ascent },
-    ...{ inset, pad: padOf(style), ink },
+/** A character of a text and the style it is written in (the index of its run's). */
+interface Char {
+  readonly ch: string
+  readonly s: number
+}
+
+/** A piece of a line in one style: its text, where it starts in the line and how wide it is (the spacing after its last letter included). */
+interface Piece {
+  readonly text: string
+  readonly style: TextStyle
+  readonly x: number
+  readonly width: number
+}
+
+/** A line: its pieces, how wide its letters are, where its top is in the block, its ascent and height. */
+interface Line {
+  readonly pieces: readonly Piece[]
+  readonly width: number
+  readonly top: number
+  readonly ascent: number
+  readonly height: number
+}
+
+/**
+ * The text's lines, each its pieces in their styles, measured on the
+ * browser's canvas: the block they make, half the widest stroke around
+ * it (`inset`, inside the text's box), the room stroke and shadow are
+ * painted in (`pad`), and with `trim` where the letters' ink is.
+ */
+export function laidOut(node: Text): Layout {
+  const base = node.style
+  const runs: readonly TextRun[] =
+    typeof node.content === 'string' ? [{ text: node.content }] : node.content
+  const styles = runs.map((run) =>
+    run.style ? { ...base, ...run.style } : base,
+  )
+  const ctx = context2d(1, 1)
+  let using: TextStyle | null = null
+  const use = (style: TextStyle) => {
+    if (using === style) return
+    ctx.font = fontOf(style)
+    spaced(ctx, style)
+    using = style
   }
+  // Canvas 2D adds the spacing after every letter, the last too: a line is as wide as its letters and the gaps between them
+  const measure = (chars: readonly Char[]) => {
+    const pieces = piecesOf(chars)
+    let width = 0
+    for (const { text, s } of pieces) {
+      use(styles[s]!)
+      width += ctx.measureText(text).width
+    }
+    const last = pieces[pieces.length - 1]
+    return last ? width - styles[last.s]!.letterSpacing : 0
+  }
+  const chars: Char[] = runs.flatMap((run, s) =>
+    [...run.text].map((ch) => ({ ch, s })),
+  )
+  const paragraphs: Char[][] = [[]]
+  for (const char of chars)
+    if (char.ch === '\n') paragraphs.push([])
+    else paragraphs[paragraphs.length - 1]!.push(char)
+  const wrapAt = base.wordWrap ? base.wordWrapWidth : undefined
+  const lineChars =
+    wrapAt === undefined
+      ? paragraphs
+      : paragraphs.flatMap((line) => wrappedChars(line, measure, wrapAt))
+  // each line: its pieces placed one after another, as high as its tallest font
+  const metrics = new Map<TextStyle, { ascent: number; descent: number }>()
+  const metricsOf = (style: TextStyle) => {
+    let known = metrics.get(style)
+    if (!known) {
+      use(style)
+      const m = ctx.measureText('Mg')
+      known = {
+        ascent: m.fontBoundingBoxAscent,
+        descent: m.fontBoundingBoxDescent,
+      }
+      metrics.set(style, known)
+    }
+    return known
+  }
+  let top = 0
+  const lines: Line[] = lineChars.map((line) => {
+    let x = 0
+    const pieces = piecesOf(line).map(({ text, s }) => {
+      const style = styles[s]!
+      use(style)
+      const width = ctx.measureText(text).width
+      const piece = { text, style, x, width }
+      x += width
+      return piece
+    })
+    const fonts = pieces.length ? pieces.map((p) => p.style) : [base]
+    const ascent = Math.max(...fonts.map((f) => metricsOf(f).ascent))
+    const descent = Math.max(...fonts.map((f) => metricsOf(f).descent))
+    const height = base.lineHeight || ascent + descent
+    const placed = { pieces, width: measure(line), top, ascent, height }
+    top += height
+    return placed
+  })
+  const width = Math.max(0, ...lines.map((line) => line.width))
+  const inset = Math.max(
+    ...styles.map((s) => (s.stroke ? s.stroke.width / 2 : 0)),
+  )
+  const pad = Math.max(
+    ...styles.map((s) => padOf({ ...s, dropShadow: base.dropShadow })),
+  )
+  const layout = { lines, width, height: top, inset, pad, align: base.align }
+  const ink = base.trim ? inkOf(ctx, layout, use) : null
+  return { ...layout, ink }
+}
+
+/** Characters as pieces of one style each: each run of neighbours written in the same. */
+function piecesOf(chars: readonly Char[]): { text: string; s: number }[] {
+  const pieces: { text: string; s: number }[] = []
+  for (const { ch, s } of chars) {
+    const last = pieces[pieces.length - 1]
+    if (last && last.s === s) last.text += ch
+    else pieces.push({ text: ch, s })
+  }
+  return pieces
+}
+
+/**
+ * A paragraph's characters in lines no wider than `width`, words moved
+ * to the next line as `wrapLines` moves them (a word longer than the
+ * width keeps a line of its own): words are cut at spaces, whatever run
+ * they are in, and a word may cross runs.
+ */
+function wrappedChars(
+  line: readonly Char[],
+  measure: (chars: readonly Char[]) => number,
+  width: number,
+): Char[][] {
+  const words: Char[][] = [[]]
+  const gaps: Char[] = []
+  for (const char of line)
+    if (char.ch === ' ') {
+      gaps.push(char)
+      words.push([])
+    } else words[words.length - 1]!.push(char)
+  const lines: Char[][] = []
+  let current: Char[] = []
+  words.forEach((word, i) => {
+    const tried = current.length ? [...current, gaps[i - 1]!, ...word] : word
+    if (current.length && measure(tried) > width) {
+      lines.push(current)
+      current = word
+    } else current = tried
+  })
+  return [...lines, current]
+}
+
+/** Every piece of every line, where it is in the painted canvas: `x` its start, `y` its line's baseline. */
+function placedPieces(layout: Layout): (Piece & { readonly y: number })[] {
+  return layout.lines.flatMap((line) => {
+    const start = layout.pad + alignedX(layout.align, line.width, layout.width)
+    const y = layout.pad + line.top + line.ascent
+    return line.pieces.map((piece) => ({
+      ...piece,
+      x: start + piece.x,
+      y,
+    }))
+  })
 }
 
 /**
  * Where the letters' ink is in the block, `[left, top, right, bottom]`
- * in CSS pixels: each line's `actualBoundingBox` where the line is
- * placed, together; `null` when nothing is drawn.
+ * in CSS pixels: each piece's `actualBoundingBox` where it is placed,
+ * together; `null` when nothing is drawn.
  */
 function inkOf(
   ctx: Context2d,
-  style: TextStyle,
-  lines: readonly string[],
-  widths: readonly number[],
-  width: number,
-  lineHeight: number,
-  ascent: number,
+  layout: Omit<Layout, 'ink'>,
+  use: (style: TextStyle) => void,
 ): [number, number, number, number] | null {
   let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity]
-  lines.forEach((line, i) => {
-    if (!line) return
-    const m = ctx.measureText(line)
-    const x = alignedX(style.align, widths[i]!, width)
-    const baseline = i * lineHeight + ascent
-    left = Math.min(left, x - m.actualBoundingBoxLeft)
-    right = Math.max(right, x + m.actualBoundingBoxRight)
-    top = Math.min(top, baseline - m.actualBoundingBoxAscent)
-    bottom = Math.max(bottom, baseline + m.actualBoundingBoxDescent)
-  })
+  for (const line of layout.lines) {
+    const start = alignedX(layout.align, line.width, layout.width)
+    const baseline = line.top + line.ascent
+    for (const piece of line.pieces) {
+      if (!piece.text) continue
+      use(piece.style)
+      const m = ctx.measureText(piece.text)
+      const x = start + piece.x
+      left = Math.min(left, x - m.actualBoundingBoxLeft)
+      right = Math.max(right, x + m.actualBoundingBoxRight)
+      top = Math.min(top, baseline - m.actualBoundingBoxAscent)
+      bottom = Math.max(bottom, baseline + m.actualBoundingBoxDescent)
+    }
+  }
   return left < right ? [left, top, right, bottom] : null
 }
 
-/** The font's ascent, and the line height: the style's, else the font's own. */
-function lineOf(ctx: Context2d, style: TextStyle) {
-  const metrics = ctx.measureText('Mg')
-  const ascent = metrics.fontBoundingBoxAscent
-  return {
-    ascent,
-    lineHeight: style.lineHeight || ascent + metrics.fontBoundingBoxDescent,
-  }
+/** A text laid out: its lines, the block they make (CSS pixels), half the widest stroke (`inset`), the room stroke and shadow are painted in (`pad`), its alignment, and with `trim` its ink, `[left, top, right, bottom]` in the block. */
+interface Layout {
+  readonly lines: readonly Line[]
+  readonly width: number
+  readonly height: number
+  readonly inset: number
+  readonly pad: number
+  readonly align: TextStyle['align']
+  readonly ink: readonly [number, number, number, number] | null
 }
 
-type Layout = ReturnType<typeof laidOut>
-
 /** The style's letter spacing on `ctx`, which measures and paints with it. */
-function spaced(ctx: Context2d, style: TextStyle): void {
+export function spaced(ctx: Context2d, style: TextStyle): void {
   const { letterSpacing } = style
   if (!Number.isFinite(letterSpacing))
     throw new Error(
@@ -354,19 +559,36 @@ function padOf(style: TextStyle): number {
   return Math.ceil(stroke + shadow)
 }
 
-/** One line's outline and letters, or only one of them (`only`): what a gradient's layer paints. */
-function drawLine(
+/** A piece's outline or letters in its style, in its own colour or in `colour` (a gradient's white). */
+function drawPiece(
   ctx: Context2d,
-  style: TextStyle,
-  layout: Layout,
-  line: string,
-  i: number,
-  only?: 'stroke' | 'fill',
+  piece: Piece & { readonly y: number },
+  part: 'stroke' | 'fill',
+  colour: string | null,
 ): void {
-  const x = layout.pad + alignedX(style.align, layout.widths[i]!, layout.width)
-  const y = layout.pad + i * layout.lineHeight + layout.ascent
-  if (style.stroke && only !== 'fill') ctx.strokeText(line, x, y)
-  if (only !== 'stroke') ctx.fillText(line, x, y)
+  const { style, text, x, y } = piece
+  const paint = paintOf(style, part)
+  if (paint === null || !text) return
+  const shown = colour ?? (isGradient(paint) ? 'white' : canvasColor(paint))
+  ctx.font = fontOf(style)
+  spaced(ctx, style)
+  if (part === 'stroke') {
+    Object.assign(ctx, {
+      strokeStyle: shown,
+      lineWidth: style.stroke!.width,
+      lineJoin: 'round',
+    })
+    ctx.strokeText(text, x, y)
+  } else {
+    ctx.fillStyle = shown
+    ctx.fillText(text, x, y)
+  }
+}
+
+/** What a style paints its letters (`fill`) or its outline (`stroke`) with; `null`: no outline. */
+function paintOf(style: TextStyle, part: 'stroke' | 'fill'): TextPaint | null {
+  if (part === 'fill') return style.fill
+  return style.stroke ? style.stroke.color : null
 }
 
 function isGradient(
@@ -378,9 +600,10 @@ function isGradient(
 /**
  * Where a real pixel of the painted canvas is in a gradient's
  * `textureSpace`: `local` is 0 to 1 over the band of the line the pixel
- * is in (the block's whole width and half the stroke each side, one line
- * high; the stroke above the first line and below the last belongs to
- * them), `global` the pixels of the text's box from its top left.
+ * is in (the block's whole width and half the stroke each side, the
+ * line's height; the stroke above the first line and below the last
+ * belongs to them), `global` the pixels of the text's box from its top
+ * left.
  */
 function gradientPlace(
   layout: Layout,
@@ -388,41 +611,18 @@ function gradientPlace(
   resolution: number,
   space: 'local' | 'global',
 ) {
-  const { lineHeight, inset, pad } = layout
+  const { lines, inset, pad } = layout
   const width = layout.width + 2 * inset || 1
-  const last = layout.lines.length - 1
   return (x: number, y: number): readonly [number, number] => {
     const [cx, cy] = [x / resolution, y / resolution]
     if (space === 'global') return [cx - box.x, cy - box.y]
     // in the block's own pixels: its letters start at the pad
     const [bx, by] = [cx - pad, cy - pad]
-    const line = Math.min(Math.max(Math.floor(by / lineHeight), 0), last)
-    return [(bx + inset) / width, (by - line * lineHeight) / (lineHeight || 1)]
+    let line = lines[0]
+    for (const each of lines) if (by >= each.top) line = each
+    const [top, height] = line ? [line.top, line.height] : [0, 1]
+    return [(bx + inset) / width, (by - top) / (height || 1)]
   }
-}
-
-/** Font, spacing, colours and shadow on a canvas just sized (sizing clears them). */
-function prepare(ctx: Context2d, style: TextStyle, resolution: number): void {
-  ctx.scale(resolution, resolution)
-  Object.assign(ctx, {
-    font: fontOf(style),
-    fillStyle: isGradient(style.fill) ? 'white' : canvasColor(style.fill),
-    textBaseline: 'alphabetic',
-  })
-  spaced(ctx, style)
-  if (style.stroke) outline(ctx, style.stroke)
-  if (style.dropShadow) shadow(ctx, style.dropShadow, resolution)
-}
-
-function outline(
-  ctx: Context2d,
-  stroke: NonNullable<TextStyle['stroke']>,
-): void {
-  Object.assign(ctx, {
-    strokeStyle: isGradient(stroke.color) ? 'white' : canvasColor(stroke.color),
-    lineWidth: stroke.width,
-    lineJoin: 'round',
-  })
 }
 
 /** The shadow's offset and blur are not scaled with the canvas: in real pixels. */

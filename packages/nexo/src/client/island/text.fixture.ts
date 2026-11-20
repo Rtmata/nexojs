@@ -384,6 +384,90 @@ const block = () =>
       outlined: run({ trim: true, stroke: { color: 0x00ff00, width: 6 } }),
     }
   },
+  /**
+   * Runs: the same words as runs in one style and as one string,
+   * wrapped (how many bytes differ); two blocks in two colours (the
+   * colour of each); a small run beside a big one (the line's height
+   * against the big one's alone, and where each one's ink ends below).
+   */
+  runs() {
+    const pictureOf = (content: Parameters<typeof text>[0]) => {
+      const { gpu, view } = start(200, 160)
+      const node = text(content, {
+        fontFamily: 'sans-serif',
+        fontSize: 24,
+        fill: 'white',
+        wordWrap: true,
+        wordWrapWidth: 120,
+        x: 4,
+        y: 4,
+      })
+      draw(view, node)
+      return everyPixel(gpu.gl)
+    }
+    const whole = pictureOf('to be or not to be, that is the question')
+    const asRuns = pictureOf([
+      { text: 'to be or no' },
+      { text: 't to be, that is ' },
+      { text: 'the question' },
+    ])
+    const differing = whole.filter((value, i) => value !== asRuns[i]).length
+
+    const colours = (() => {
+      const { gpu, view } = start(200, 80)
+      const node = text(
+        [{ text: '██' }, { text: '██', style: { fill: 'rgb(0, 0, 255)' } }],
+        {
+          fontFamily: 'monospace',
+          fontSize: 40,
+          fill: 'rgb(255, 0, 0)',
+          x: 0,
+          y: 0,
+        },
+      )
+      draw(view, node)
+      return {
+        left: pixel(gpu.gl, node.width * 0.2, node.height / 2),
+        right: pixel(gpu.gl, node.width * 0.8, node.height / 2),
+      }
+    })()
+
+    const tall = (() => {
+      const { gpu, view } = start(200, 120)
+      const style = {
+        fontFamily: 'sans-serif',
+        fill: 'rgb(255, 0, 0)',
+        x: 0,
+        y: 0,
+      }
+      const big = text('H', { ...style, fontSize: 60 })
+      const mixed = text(
+        [{ text: 'H' }, { text: 'H', style: { fontSize: 60 } }],
+        {
+          ...style,
+          fontSize: 20,
+        },
+      )
+      draw(view, mixed)
+      const all = everyPixel(gpu.gl)
+      // the lowest red row of each H: the small one's columns first, then the big one's
+      const lowest = (from: number, to: number) => {
+        let found = -1
+        for (let y = 0; y < 120; y++)
+          for (let x = from; x < to; x++)
+            if (all[at0(gpu.gl, x, y)]! > 128) found = y
+        return found
+      }
+      const smallWidth = text('H', { ...style, fontSize: 20 })
+      draw(view, smallWidth) // measured by drawing
+      const split = Math.round(smallWidth.width) - 1
+      return {
+        heights: [mixed.height, (draw(view, big), big.height)],
+        bottoms: [lowest(0, split), lowest(split + 2, 120)],
+      }
+    })()
+    return { differing, colours, tall }
+  },
   /** A signed-distance block drawn at four times its size: solid inside, black outside, a narrow edge. */
   crisp() {
     const { gpu, view } = start(220, 220)

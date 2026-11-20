@@ -2,7 +2,15 @@ import { bitmapText, layoutBitmap, linesOf } from './font/bitmap-text'
 import type { BitmapText } from './font/bitmap-text'
 import { alignedX } from './lines'
 import { COMMON, group, type Common, type Group, type Node } from './nodes'
-import { context2d, fontOf, laidOut, text, textSize, type Text } from './text'
+import {
+  context2d,
+  fontOf,
+  laidOut,
+  spaced,
+  text,
+  textSize,
+  type Text,
+} from './text'
 
 /**
  * How a split puts its parts in their groups: line's `add`, given as a
@@ -40,17 +48,22 @@ export function splitText(
   node: Text,
   options: SplitOptions,
 ): { group: Group; chars: Text[]; words: Group[]; lines: Group[] } {
+  if (typeof node.content !== 'string')
+    throw new Error(
+      'island: splitText cuts a text written in one style; this one is written in runs, each in its own: split the text of each run instead',
+    )
   const ctx = context2d(1, 1)
   ctx.font = fontOf(node.style)
-  const layout = laidOut(node, ctx)
+  spaced(ctx, node.style)
+  const layout = laidOut(node)
   return assembled(node, options, {
     block: textSize(node),
     pad: layout.inset,
-    lineHeight: layout.lineHeight,
-    lines: layout.lines.map((line, i) => ({
-      content: line,
-      x: alignedX(node.style.align, layout.widths[i]!, layout.width),
-      width: layout.widths[i]!,
+    lineHeight: layout.lines[0]?.height ?? 0, // one style: every line as high
+    lines: layout.lines.map((line) => ({
+      content: line.pieces.map((piece) => piece.text).join(''),
+      x: alignedX(node.style.align, line.width, layout.width),
+      width: line.width,
     })),
     measure: (run) => ctx.measureText(run).width,
     char: (character, anchor) => {
