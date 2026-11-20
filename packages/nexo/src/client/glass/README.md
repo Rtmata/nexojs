@@ -76,6 +76,8 @@ glass imports no other module's code; its filters have line's `Filter` shape (`i
 | `padding`        | `0`       | Room around the node, in scene pixels. A filter that needs more (a blur's reach) gets the larger of the two. |
 | `uniforms`       | `{}`      | Values given to every pass. A name the filter also sets itself, in its plan or a pass, throws on the draw.   |
 
+A colour goes into a uniform through `vec3Of(color)` (red, green and blue, 0 to 1; a colour with an alpha of its own throws, as glass's own filters do) or `vec4Of(color)` (with its alpha, straight): `uniforms: { uColor: vec3Of(0xed427c) }`, where Pixi passes a `Color`.
+
 ## Your own filters
 
 `filter({ fragment, vertex, uniforms, samplers, padding, …options })` makes a filter from one fragment shader; `filter({ passes: [...] })` from several, run one after another. Shaders are GLSL ES 3.00, reading `uTexture` at `vTextureCoord` and writing `finalColor`. Each pass also gets `uInputSize`, `uOutputFrame` and `uOutputTexture` in scene pixels (so a distance in the shader is one too), `uInputPixel` (the input's size in real pixels, for a shader that reads the very next texel, as `fxaa`), `uInputClamp`, `uGlobalFrame` (where the filter's area sits in the draw's whole target, in real pixels: a pattern fixed to the screen, as `crossHatch`'s lines and `noise`'s grain, reads its pixel at `uGlobalFrame.xy + floor(vTextureCoord * uInputPixel.xy) + 0.5`, in any pass and inside other filters), and, when it declares it, `uFilterInput`: what the filter received before its first pass, so a later pass can lay the node back over what the earlier ones drew (the name is provisional). Its `padding` is the room around the node it spreads into, in scene pixels.
