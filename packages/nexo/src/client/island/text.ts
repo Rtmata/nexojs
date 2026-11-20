@@ -1,4 +1,9 @@
 import { straight } from '../color/css'
+import {
+  gradientPixels,
+  type LinearGradient,
+  type RadialGradient,
+} from './fills'
 import type { ColorSource } from '../line/nodes'
 import { alignedX, wrapLines } from './lines'
 import { COMMON, type Common } from './nodes'
@@ -13,8 +18,14 @@ export interface TextStyle {
   fontStyle: 'normal' | 'italic' | 'oblique'
   /** Small capitals, as CSS's and Pixi's `fontVariant`: `'normal'` by default. */
   fontVariant: 'normal' | 'small-caps'
-  /** `'#e63946'`, `'white'`, `0xe63946`, `[0.9, 0.22, 0.27]`. */
-  fill: ColorSource
+  /**
+   * `'#e63946'`, `'white'`, `0xe63946`, `[0.9, 0.22, 0.27]`, or a
+   * `linearGradient` or `radialGradient` as graphics takes them: `local`,
+   * 0 to 1 over each line's band of the text's box (its whole width,
+   * one line high), so every line has the whole gradient; `global`, in
+   * the text's own pixels from its box's top left.
+   */
+  fill: TextPaint
   align: 'left' | 'center' | 'right'
   /** Wraps lines at `wordWrapWidth`. */
   wordWrap: boolean
@@ -29,7 +40,8 @@ export interface TextStyle {
    * after the last, as Pixi's.
    */
   letterSpacing: number
-  stroke: { color: ColorSource; width: number } | null
+  /** Its colour any `ColorSource`, or a gradient placed as `fill`'s. */
+  stroke: { color: TextPaint; width: number } | null
   /** `distance` in CSS pixels along `angle` (radians). */
   dropShadow: {
     color: ColorSource
@@ -38,6 +50,9 @@ export interface TextStyle {
     angle: number
   } | null
 }
+
+/** What a text's letters or outline are painted with: a colour, or a gradient as graphics' fills take. */
+export type TextPaint = ColorSource | LinearGradient | RadialGradient
 
 /** Text the browser draws (every script it knows, right-to-left included), shown as a texture. */
 export interface Text extends Common {
@@ -153,10 +168,46 @@ export function paintText(node: Text, resolution: number): Painted {
   const room = layout.pad * 2
   resize(ctx, layout.width + room, layout.height + room, resolution)
   prepare(ctx, node.style, resolution)
-  layout.lines.forEach((line, i) => drawLine(ctx, node.style, layout, line, i))
+  const margin = layout.pad - layout.inset
+  const { fill, stroke } = node.style
+  if (!isGradient(fill) && !(stroke && isGradient(stroke.color)))
+    layout.lines.forEach((line, i) =>
+      drawLine(ctx, node.style, layout, line, i),
+    )
+  else {
+    // a gradient is painted on a layer of its own: the letters (or outline) in white, the gradient kept where they are; the outline first, then the letters, each casting the shadow
+    for (const part of ['stroke', 'fill'] as const) {
+      const paint = part === 'fill' ? fill : stroke?.color
+      if (paint === undefined) continue
+      const layer = context2d(ctx.canvas.width, ctx.canvas.height)
+      prepare(layer, { ...node.style, dropShadow: null }, resolution)
+      if (isGradient(paint)) layer.fillStyle = layer.strokeStyle = 'white'
+      layout.lines.forEach((line, i) =>
+        drawLine(layer, node.style, layout, line, i, part),
+      )
+      if (isGradient(paint)) {
+        const { width, height } = layer.canvas
+        const colours = context2d(width, height)
+        const place = gradientPlace(
+          layout,
+          margin,
+          resolution,
+          paint.textureSpace,
+        )
+        const pixels = gradientPixels(paint, width, height, place)
+        colours.putImageData(new ImageData(pixels, width, height), 0, 0)
+        layer.setTransform(1, 0, 0, 1, 0, 0)
+        layer.globalCompositeOperation = 'source-in'
+        layer.drawImage(colours.canvas, 0, 0)
+      }
+      ctx.save()
+      ctx.setTransform(1, 0, 0, 1, 0, 0) // the layer is in real pixels already; the shadow's offset is too
+      ctx.drawImage(layer.canvas, 0, 0)
+      ctx.restore()
+    }
+  }
   const css = cssSize(ctx.canvas.width, ctx.canvas.height, resolution)
   // the box in whole pixels of the painted canvas, as Pixi sizes a text by its texture: placed by its anchor, the picture lands on the pixel grid
-  const margin = layout.pad - layout.inset
   const box = { width: css.width - 2 * margin, height: css.height - 2 * margin }
   return { canvas: ctx.canvas, ...css, margin, box }
 }
@@ -238,17 +289,53 @@ function padOf(style: TextStyle): number {
   return Math.ceil(stroke + shadow)
 }
 
+/** One line's outline and letters, or only one of them (`only`): what a gradient's layer paints. */
 function drawLine(
   ctx: Context2d,
   style: TextStyle,
   layout: Layout,
   line: string,
   i: number,
+  only?: 'stroke' | 'fill',
 ): void {
   const x = layout.pad + alignedX(style.align, layout.widths[i]!, layout.width)
   const y = layout.pad + i * layout.lineHeight + layout.ascent
-  if (style.stroke) ctx.strokeText(line, x, y)
-  ctx.fillText(line, x, y)
+  if (style.stroke && only !== 'fill') ctx.strokeText(line, x, y)
+  if (only !== 'stroke') ctx.fillText(line, x, y)
+}
+
+function isGradient(
+  paint: TextPaint,
+): paint is LinearGradient | RadialGradient {
+  return typeof paint === 'object' && 'kind' in paint
+}
+
+/**
+ * Where a real pixel of the painted canvas is in a gradient's
+ * `textureSpace`: the text's box starts `margin` CSS pixels in; `local`
+ * is 0 to 1 over the band of the line the pixel is in (the box's whole
+ * width, one line high; the stroke above the first line and below the
+ * last belongs to them), `global` the box's own pixels.
+ */
+function gradientPlace(
+  layout: Layout,
+  margin: number,
+  resolution: number,
+  space: 'local' | 'global',
+) {
+  const width = layout.width + 2 * layout.inset || 1
+  const { lineHeight, inset } = layout
+  const last = layout.lines.length - 1
+  return (x: number, y: number): readonly [number, number] => {
+    const [bx, by] = [x / resolution - margin, y / resolution - margin]
+    if (space === 'global') return [bx, by]
+    const line = Math.min(
+      Math.max(Math.floor((by - inset) / lineHeight), 0),
+      last,
+    )
+    const top = inset + line * lineHeight
+    return [bx / width, (by - top) / (lineHeight || 1)]
+  }
 }
 
 /** Font, spacing, colours and shadow on a canvas just sized (sizing clears them). */
@@ -256,7 +343,7 @@ function prepare(ctx: Context2d, style: TextStyle, resolution: number): void {
   ctx.scale(resolution, resolution)
   Object.assign(ctx, {
     font: fontOf(style),
-    fillStyle: canvasColor(style.fill),
+    fillStyle: isGradient(style.fill) ? 'white' : canvasColor(style.fill),
     textBaseline: 'alphabetic',
   })
   spaced(ctx, style)
@@ -269,7 +356,7 @@ function outline(
   stroke: NonNullable<TextStyle['stroke']>,
 ): void {
   Object.assign(ctx, {
-    strokeStyle: canvasColor(stroke.color),
+    strokeStyle: isGradient(stroke.color) ? 'white' : canvasColor(stroke.color),
     lineWidth: stroke.width,
     lineJoin: 'round',
   })

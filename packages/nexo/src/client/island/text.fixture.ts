@@ -6,7 +6,11 @@ import {
   bitmapText,
   boundsOf,
   draw,
+  fill,
+  graphics,
   group,
+  linearGradient,
+  rect,
   renderer,
   splitText,
   sprite,
@@ -224,6 +228,118 @@ const block = () =>
         .slice(1)
         .map((pixels) => differing(pixels, fromFont[0]!)),
     }
+  },
+  /**
+   * Gradients in a text: a block filled with a global gradient beside a
+   * rectangle of graphics with the same gradient over the same pixels
+   * (the most any colour differs, along the block's middle row); two
+   * lines with a local, top-to-bottom gradient (the most a pixel of the
+   * first line differs from the one a line below); and an outline with
+   * a gradient around red letters (whether the letters stay red and the
+   * outline changes colour along it).
+   */
+  gradientText() {
+    const stops = [
+      { offset: 0, color: 0xff0000 },
+      { offset: 1, color: 0x0000ff },
+    ]
+    const style = { fontFamily: 'monospace', fontSize: 60 }
+    const across = linearGradient({
+      start: [0, 0],
+      end: [120, 0],
+      colorStops: stops,
+      textureSpace: 'global',
+    })
+    const blockRow = (make: 'text' | 'graphics') => {
+      const { gpu, view } = start(160, 100)
+      const stage = group()
+      const block = text('█', { ...style, fill: across, x: 10, y: 10 })
+      add(stage, block, life)
+      draw(view, stage)
+      const { width, height } = block
+      if (make === 'graphics') {
+        clear(gpu, [0, 0, 0, 1])
+        const g = graphics({ x: 10, y: 10 })
+        rect(g, 0, 0, width, height)
+        fill(g, across)
+        draw(view, g)
+      }
+      const all = everyPixel(gpu.gl)
+      const row = Math.round(10 + height / 2)
+      const out: number[][] = []
+      for (let x = Math.ceil(10 + 4); x < 10 + width - 4; x++) {
+        const at = ((gpu.gl.drawingBufferHeight - 1 - row) * 160 + x) * 4
+        out.push([all[at]!, all[at + 1]!, all[at + 2]!])
+      }
+      return out
+    }
+    const fromText = blockRow('text')
+    const fromGraphics = blockRow('graphics')
+    let most = 0
+    fromText.forEach((rgb, i) =>
+      rgb.forEach(
+        (c, k) => (most = Math.max(most, Math.abs(c - fromGraphics[i]![k]!))),
+      ),
+    )
+
+    const down = linearGradient({
+      start: [0, 0],
+      end: [0, 1],
+      colorStops: stops,
+    })
+    const lines = (() => {
+      const { gpu, view } = start(120, 200)
+      const node = text('█\n█', { ...style, fill: down, x: 10, y: 10 })
+      draw(view, node)
+      const all = everyPixel(gpu.gl)
+      const lineHeight = node.height / 2
+      const x = Math.round(10 + node.width / 2)
+      let worst = 0
+      for (let y = 14; y < 10 + lineHeight - 4; y++) {
+        const at = (row: number) =>
+          ((gpu.gl.drawingBufferHeight - 1 - row) * 120 + x) * 4
+        const [a, b] = [at(y), at(Math.round(y + lineHeight))]
+        for (let c = 0; c < 3; c++)
+          worst = Math.max(worst, Math.abs(all[a + c]! - all[b + c]!))
+      }
+      return {
+        worst,
+        topRed: all[at0(gpu.gl, x, 14)]!,
+        bottomBlue: all[at0(gpu.gl, x, Math.round(10 + lineHeight - 5)) + 2]!,
+      }
+    })()
+
+    const outline = (() => {
+      const { gpu, view } = start(200, 100)
+      const node = text('H', {
+        ...style,
+        fill: 0x00ff00,
+        stroke: { color: across, width: 8 },
+        x: 10,
+        y: 10,
+      })
+      draw(view, node)
+      const all = everyPixel(gpu.gl)
+      const midRow = Math.round(10 + node.height / 2)
+      // the H's crossbar: green inside; the outline's leftmost and rightmost pixels on the row
+      let [first, last] = [-1, -1]
+      for (let x = 0; x < 200; x++) {
+        const at = at0(gpu.gl, x, midRow)
+        const lit = all[at]! + all[at + 1]! + all[at + 2]! > 200
+        if (lit && first < 0) first = x
+        if (lit) last = x
+      }
+      const left = all.slice(
+        at0(gpu.gl, first, midRow),
+        at0(gpu.gl, first, midRow) + 3,
+      )
+      const right = all.slice(
+        at0(gpu.gl, last, midRow),
+        at0(gpu.gl, last, midRow) + 3,
+      )
+      return { left: [...left], right: [...right] }
+    })()
+    return { most, lines, outline }
   },
   /** A signed-distance block drawn at four times its size: solid inside, black outside, a narrow edge. */
   crisp() {
@@ -489,6 +605,11 @@ const block = () =>
 }
 
 /** The whole drawing buffer at once: one read, not one per pixel. */
+/** Where pixel (x, y), counted from the top, starts in `everyPixel`'s bytes. */
+function at0(gl: WebGL2RenderingContext, x: number, y: number): number {
+  return ((gl.drawingBufferHeight - 1 - y) * gl.drawingBufferWidth + x) * 4
+}
+
 function everyPixel(gl: WebGL2RenderingContext): Uint8Array {
   const { drawingBufferWidth: w, drawingBufferHeight: h } = gl
   const out = new Uint8Array(w * h * 4)

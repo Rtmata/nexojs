@@ -353,6 +353,101 @@ export function radialSpaceOf(gradient: RadialGradient): {
 }
 
 /**
+ * A gradient's colours, pixel by pixel, worked out on the CPU as the GPU
+ * works them out for graphics: placed by its matrix, `t` along its line
+ * or its cone (`gradientT`), spread past its ends by its `wrapMode`, read
+ * from its strip between the two nearest pixels' middles. `at` says where
+ * a pixel's middle (x + 0.5, y + 0.5) is in the gradient's
+ * `textureSpace`: 0 to 1 over its box (local), or pixels (global).
+ * Straight RGBA bytes, `width × height`, top row first; transparent where
+ * a radial gradient's cone passes no circle. What a text's gradient
+ * paints with, once each time it is painted.
+ */
+export function gradientPixels(
+  gradient: LinearGradient | RadialGradient,
+  width: number,
+  height: number,
+  at: (x: number, y: number) => readonly [number, number],
+): Uint8ClampedArray<ArrayBuffer> {
+  const strip = gradientStrip(gradient.colorStops)
+  const out = new Uint8ClampedArray(width * height * 4)
+  const linear = gradient.kind === 'linearGradient'
+  const space = linear ? null : radialSpaceOf(gradient)
+  const back = space
+    ? times(space.matrix, inverse(gradient.matrix))
+    : inverse(gradient.matrix)
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const [u, v] = at(x + 0.5, y + 0.5)
+      const [gx, gy] = apply(back, u, v)
+      let t: number | null
+      if (linear) {
+        // how far along the line from start to end, as uvsOf says
+        const [sx, sy] = gradient.start
+        const [dx, dy] = [gradient.end[0] - sx, gradient.end[1] - sy]
+        t = ((gx - sx) * dx + (gy - sy) * dy) / (dx * dx + dy * dy)
+      } else t = gradientT(space!, gx, gy)
+      if (t === null) continue // no circle passes: transparent
+      const along = spread(t, gradient.wrapMode)
+      // the strip read as a linear texture is: between the two pixels whose middles are nearest
+      const position = Math.min(
+        Math.max(along * STRIP_WIDTH - 0.5, 0),
+        STRIP_WIDTH - 1,
+      )
+      const left = Math.floor(position)
+      const right = Math.min(left + 1, STRIP_WIDTH - 1)
+      const k = position - left
+      const o = (y * width + x) * 4
+      for (let c = 0; c < 4; c++)
+        out[o + c] = strip[left * 4 + c]! * (1 - k) + strip[right * 4 + c]! * k
+    }
+  return out
+}
+
+/**
+ * Where along a radial gradient's cone the point (x, y) of its own space
+ * (`radialSpaceOf`) is: the t of the largest circle through it whose
+ * radius is above 0, as Canvas 2D says and as the GPU's `gradientT`
+ * works it out (the same steps, so both give one answer); `null` where
+ * none passes.
+ */
+export function gradientT(
+  space: {
+    readonly kind: 'radial' | 'concentric'
+    readonly r0: number
+    readonly dr: number
+  },
+  x: number,
+  y: number,
+): number | null {
+  const d = space.kind === 'radial' ? 1 : 0
+  const { r0, dr } = space
+  const a = d - dr * dr
+  const b = x * d + r0 * dr
+  const c = x * x + y * y - r0 * r0
+  if (a === 0 || (d === 1 && Math.abs(a) < 1e-6)) {
+    if (b === 0) return null
+    const t = c / (2 * b)
+    return r0 + t * dr <= 0 ? null : t
+  }
+  const disc = b * b - a * c
+  if (disc < 0) return null
+  const q = b + (b < 0 ? -Math.sqrt(disc) : Math.sqrt(disc))
+  const one = q / a
+  const other = q === 0 ? one : c / q
+  let t = Math.max(one, other)
+  if (r0 + t * dr <= 0) t = Math.min(one, other)
+  return r0 + t * dr <= 0 ? null : t
+}
+
+/** `t` spread past 0 and 1 as the GPU spreads it: kept at the ends, started again, or gone back. */
+function spread(t: number, wrapMode: 'clamp' | 'repeat' | 'mirror'): number {
+  if (wrapMode === 'clamp') return Math.min(Math.max(t, 0), 1)
+  if (wrapMode === 'repeat') return t - Math.floor(t)
+  return 1 - Math.abs(t - 2 * Math.floor(t / 2) - 1)
+}
+
+/**
  * Where each point of a shape's triangles (`[x0, y0, …]` in the node's
  * pixels) is in its paint. Each paint is placed by its matrix; then a
  * linear gradient gives how far along its line, 0 to 1 (and 0.5: its

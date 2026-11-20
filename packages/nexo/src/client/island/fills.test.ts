@@ -1,6 +1,7 @@
 /** Fills without a GPU: gradients and patterns as frozen values, and where each point reads them. */
 import { expect, test } from 'bun:test'
 import {
+  gradientPixels,
   gradientStrip,
   linearGradient,
   pattern,
@@ -471,4 +472,90 @@ test('two stops at one offset make a hard edge, the later one after it; out of o
     [0, 0, 255, 255],
     [0, 0, 255, 255],
   ])
+})
+
+/** The strip read where the GPU reads it, between its two nearest pixels' middles. */
+function stripAt(strip: Uint8ClampedArray, t: number): number[] {
+  const at = Math.min(Math.max(t * 1024 - 0.5, 0), 1023)
+  const [i, k] = [Math.floor(at), at - Math.floor(at)]
+  const j = Math.min(i + 1, 1023)
+  return [0, 1, 2, 3].map(
+    (c) => strip[i * 4 + c]! * (1 - k) + strip[j * 4 + c]! * k,
+  )
+}
+
+test('gradientPixels colours each pixel where uvsOf puts its middle along a linear gradient, the strip read as the GPU reads it', () => {
+  const gradient = linearGradient({
+    start: [0, 0],
+    end: [1, 0.5],
+    colorStops: [
+      { offset: 0, color: 0xff0000 },
+      { offset: 1, color: 0x0000ff },
+    ],
+    matrix: [1, 0.2, -0.1, 1, 0.05, 0],
+  })
+  const [width, height] = [8, 4]
+  const box = [0, 0, width, height] as const
+  const pixels = gradientPixels(gradient, width, height, (x, y) => [
+    x / width,
+    y / height,
+  ])
+  const strip = gradientStrip(gradient.colorStops)
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const [t] = uvsOf([x + 0.5, y + 0.5], gradient, box)
+      const want = stripAt(strip, Math.min(Math.max(t!, 0), 1))
+      const got = [
+        ...pixels.slice((y * width + x) * 4, (y * width + x) * 4 + 4),
+      ]
+      for (let c = 0; c < 4; c++)
+        expect(Math.abs(got[c]! - want[c]!)).toBeLessThanOrEqual(1)
+    }
+})
+
+test('gradientPixels spreads a gradient past its ends as the GPU does: clamp keeps the end colour, repeat starts again, mirror goes back', () => {
+  const colorStops = [
+    { offset: 0, color: 0x000000 },
+    { offset: 1, color: 0xffffff },
+  ]
+  const at = (wrapMode: 'clamp' | 'repeat' | 'mirror') =>
+    gradientPixels(
+      linearGradient({
+        start: [0, 0],
+        end: [4, 0],
+        colorStops,
+        textureSpace: 'global',
+        wrapMode,
+      }),
+      8,
+      1,
+      (x, y) => [x, y],
+    )
+  const red = (pixels: Uint8ClampedArray, x: number) => pixels[x * 4]!
+  // pixel 5's middle is at t = 5.5 / 4 = 1.375
+  expect(red(at('clamp'), 5)).toBe(255)
+  expect(
+    Math.abs(red(at('repeat'), 5) - red(at('clamp'), 1)),
+  ).toBeLessThanOrEqual(1) // 0.375
+  expect(
+    Math.abs(red(at('mirror'), 5) - red(at('clamp'), 2)),
+  ).toBeLessThanOrEqual(1) // 0.625
+})
+
+test('gradientPixels leaves a radial gradient transparent where no circle of its cone passes, as Canvas 2D and the GPU', () => {
+  const gradient = radialGradient({
+    center: [0, 0],
+    innerRadius: 1,
+    outerCenter: [10, 0],
+    outerRadius: 2,
+    colorStops: [
+      { offset: 0, color: 0xff0000 },
+      { offset: 1, color: 0x0000ff },
+    ],
+    textureSpace: 'global',
+  })
+  const pixels = gradientPixels(gradient, 20, 20, (x, y) => [x - 10, y - 10])
+  const alpha = (x: number, y: number) => pixels[(y * 20 + x) * 4 + 3]!
+  expect(alpha(10, 10)).toBe(255) // inside the start circle
+  expect(alpha(0, 0)).toBe(0) // behind the start circle, outside the cone
 })

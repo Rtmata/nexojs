@@ -96,6 +96,18 @@ for (const [name, launch, skip] of glEngines) {
         expect(differing).toBeGreaterThan(100)
     })
 
+    test("a text's fill or outline takes graphics' gradients: global ones paint the colours graphics paints; a local one runs over each line; an outline's runs along it and the letters keep theirs", async () => {
+      const { most, lines, outline } = await play(page, 'gradientText')
+      expect(most).toBeLessThanOrEqual(2)
+      expect(lines.worst).toBeLessThanOrEqual(2)
+      expect(lines.topRed).toBeGreaterThan(200)
+      expect(lines.bottomBlue).toBeGreaterThan(150)
+      // along the outline, from red on the left toward blue on the right; no green: the letters' own colour stays inside
+      expect(outline.left[0]).toBeGreaterThan(outline.right[0])
+      expect(outline.right[2]).toBeGreaterThan(outline.left[2])
+      expect(outline.left[1]).toBeLessThan(20)
+    })
+
     test('a signed-distance text four times its size keeps a hard edge', async () => {
       const { inside, outside, ramp, width } = await play(page, 'crisp')
       expect(width).toBeGreaterThan(0)
