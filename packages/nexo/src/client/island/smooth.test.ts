@@ -10,8 +10,10 @@ import {
   graphics,
   lineTo,
   moveTo,
+  erase,
   poly,
   rect,
+  setDash,
   smoothGraphics,
   stroke,
 } from './graphics'
@@ -309,4 +311,139 @@ test('bounds and hit test take its shapes; a pixel line is its width wide whatev
   const hit = (x: number, y: number) =>
     hitPath<Node>(stage, x, y, hitTest).path.at(-1) === filled
   expect([hit(5, 5), hit(15, 5)]).toEqual([true, false])
+})
+
+test("a stroke's vertices say how far along its line their segment starts, from 0 at each run, as Pixi's", () => {
+  const g = smoothGraphics()
+  moveTo(g, 0, 0)
+  lineTo(g, 10, 0)
+  lineTo(g, 10, 6)
+  stroke(g, { width: 2, fill: 0xffffff, dash: { dash: 4, gap: 2 } })
+  moveTo(g, 0, 20)
+  lineTo(g, 5, 20)
+  stroke(g, { width: 2, fill: 0xffffff, dash: { dash: 4, gap: 2 } })
+  const [first, second] = smoothPartsOf(g, 1, 0.25)
+  expect(first!.travel.length).toBe(first!.vertices.length / 9)
+  expect(new Set(first!.travel)).toEqual(new Set([0, 10])) // the first segment starts at 0, the second 10 along
+  expect(new Set(second!.travel)).toEqual(new Set([0])) // another run starts again
+  expect(first!.dash).toEqual({ dash: 4, gap: 2 })
+})
+
+test('a fill and an undashed stroke have no dash', () => {
+  const g = smoothGraphics()
+  rect(g, 0, 0, 10, 10)
+  fill(g, 0xff0000)
+  stroke(g, { width: 2, fill: 0xffffff })
+  expect(smoothPartsOf(g, 1, 0.25).map((part) => part.dash)).toEqual([
+    null,
+    null,
+  ])
+})
+
+test("dashes are smooth graphics' alone; a dash or gap that isn't a number of 0 or more throws", () => {
+  const g = graphics()
+  moveTo(g, 0, 0)
+  lineTo(g, 10, 0)
+  expect(() =>
+    stroke(g, { width: 2, fill: 0xffffff, dash: { dash: 4, gap: 2 } }),
+  ).toThrow('dash')
+  const s = smoothGraphics()
+  for (const dash of [
+    { dash: -1, gap: 2 },
+    { dash: 4, gap: Number.NaN },
+  ]) {
+    moveTo(s, 0, 0)
+    lineTo(s, 10, 0)
+    expect(() => stroke(s, { width: 2, fill: 0xffffff, dash })).toThrow('dash')
+  }
+})
+
+test("a pixel line's dashes are in screen pixels, as its width: recorded at the draw's resolution", () => {
+  const { view, recorded } = counting()
+  view.resolution = 2
+  const g = smoothGraphics({ batchMode: 'no-batch' })
+  moveTo(g, 0, 0)
+  lineTo(g, 10, 0)
+  stroke(g, {
+    width: 1,
+    fill: 0xffffff,
+    pixelLine: true,
+    dash: { dash: 4, gap: 2 },
+  })
+  draw(view, g)
+  expect(recorded[0]!.shapes[0]!.dash).toEqual({ dash: 8, gap: 4 })
+  expect(recorded[0]!.shapes[0]!.travel.length).toBeGreaterThan(0)
+})
+
+/** A filled square outlined with dashes, and a dashed line beside it. */
+function dashed(fields: Parameters<typeof smoothGraphics>[0] = {}) {
+  const g = smoothGraphics(fields)
+  rect(g, 0, 0, 10, 10)
+  fill(g, 0xff0000)
+  stroke(g, { width: 2, fill: 0xffffff, dash: { dash: 4, gap: 2 } })
+  moveTo(g, 0, 20)
+  lineTo(g, 30, 20)
+  stroke(g, { width: 2, fill: 0xffffff })
+  return g
+}
+
+test('setDash keeps the dashes on the node: its version, parts and shapes stay as they were', () => {
+  const g = dashed()
+  const before = smoothPartsOf(g, 1, 0.25)
+  const version = g.version
+  setDash(g, { dash: 8, gap: 3 })
+  expect(g.dash).toEqual({ dash: 8, gap: 3 })
+  expect(g.version).toBe(version)
+  expect(smoothPartsOf(g, 1, 0.25)).toBe(before)
+  setDash(g, null)
+  expect(g.dash).toBeNull()
+})
+
+test('erased and drawn again with the same shapes and other dashes, its joints are not built again either', () => {
+  const g = dashed()
+  const before = smoothPartsOf(g, 1, 0.25)
+  erase(g)
+  rect(g, 0, 0, 10, 10)
+  fill(g, 0xff0000)
+  stroke(g, { width: 2, fill: 0xffffff, dash: { dash: 1, gap: 1 } })
+  moveTo(g, 0, 20)
+  lineTo(g, 30, 20)
+  stroke(g, { width: 2, fill: 0xffffff })
+  const after = smoothPartsOf(g, 1, 0.25)
+  expect(after[1]!.dash).toEqual({ dash: 1, gap: 1 })
+  expect(after[1]!.vertices).toBe(before[1]!.vertices)
+})
+
+test('after setDash a kept node is replayed with the dashes, not recorded again; a batched one is moved into the batch with them; null gives each stroke its own again', () => {
+  const kept = counting()
+  const g = dashed({ batchMode: 'no-batch' })
+  draw(kept.view, g)
+  setDash(g, { dash: 8, gap: 3 })
+  draw(kept.view, g)
+  setDash(g, null)
+  draw(kept.view, g)
+  expect(kept.recorded.length).toBe(1)
+  const replayed = kept.replays as unknown as { dash?: unknown }[]
+  expect(replayed.map((r) => r.dash)).toEqual([
+    undefined,
+    { dash: 8, gap: 3, resolution: 1 },
+    undefined,
+  ])
+  const batched = counting()
+  const b = dashed({ batchMode: 'batch' })
+  draw(batched.view, b)
+  setDash(b, { dash: 8, gap: 3 })
+  draw(batched.view, b, { resolution: 2 })
+  const added = batched.added as unknown as { dash?: unknown }[]
+  expect(added.map((a) => a.dash)).toEqual([
+    undefined,
+    { dash: 8, gap: 3, resolution: 2 },
+  ])
+})
+
+test('setDash takes dashes of 0 or more, on a smooth graphics node only', () => {
+  expect(() => setDash(dashed(), { dash: -1, gap: 2 })).toThrow('dash')
+  expect(() => setDash(graphics() as never, { dash: 4, gap: 2 })).toThrow(
+    'smoothGraphics',
+  )
 })

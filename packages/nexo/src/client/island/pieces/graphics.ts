@@ -25,6 +25,7 @@ export {
   roundShape,
   smoothGraphics,
   star,
+  setDash,
   stroke,
 } from '../graphics'
 export type {

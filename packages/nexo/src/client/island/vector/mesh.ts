@@ -236,6 +236,22 @@ function repainted(
   return { color, paint, positions, pixelLine, uvs, shape }
 }
 
+/**
+ * Whether two fills or strokes have the same geometry: kind, path, holes
+ * and stroke style but its dashes. What smooth graphics compare to keep
+ * a shape's joints from one version to the next.
+ */
+export function sameGeometry(a: Drawn, b: Drawn): boolean {
+  const shape: Shape = {
+    kind: a.kind,
+    path: a.path,
+    holes: a.kind === 'fill' ? a.holes : [],
+    style: a.kind === 'stroke' ? a.style : null,
+    runs: [],
+  }
+  return sameShape(shape, b)
+}
+
 /** Whether `drawn` would make the triangles `shape` made: the same kind, path, holes and stroke style. */
 function sameShape(shape: Shape, drawn: Drawn): boolean {
   if (shape.kind !== drawn.kind || !samePath(shape.path, drawn.path))

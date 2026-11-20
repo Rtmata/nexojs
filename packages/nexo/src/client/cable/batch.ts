@@ -192,6 +192,24 @@ export interface ReplayOptions extends Omit<FlushOptions, 'uniforms'> {
   readonly matrix?: readonly [number, number, number, number, number, number]
   /** Multiplies every vertex's tint, premultiplied as every colour: white by default. */
   readonly tint?: Color
+  /**
+   * A smooth recording only (another throws): every stroke drawn with
+   * these dashes instead of its own, as `addSmooth`'s `dash`. Its own by
+   * default.
+   */
+  readonly dash?: StrokeDash
+}
+
+/**
+ * Dashes `dash` long, `gap` apart, given to every stroke of smooth
+ * shapes over their own, at the draw: in the shapes' own pixels, scaled
+ * with them; a `pixelLine`'s in screen pixels, `resolution` target
+ * pixels each, as its width.
+ */
+export interface StrokeDash {
+  readonly dash: number
+  readonly gap: number
+  readonly resolution: number
 }
 
 /**
@@ -233,6 +251,15 @@ export function replay(
       options.tint ?? WHITE,
     )
   }
+  const dashes = shader.uniforms.get('u_dash')?.location ?? null
+  if (options.dash) {
+    if (!dashes)
+      throw new Error(
+        'cable: replay: dash is for a smooth recording (recordSmooth, smoothRecording); this one holds quads and triangles',
+      )
+    const { dash, gap, resolution } = checkedDash(options.dash, 'replay')
+    gl.uniform4f(dashes, 1, dash, gap, resolution)
+  }
   useBlend(gl, options.blend)
   useStencil(gl, options.stencil)
   gl.bindVertexArray(recording.vertexArray)
@@ -242,7 +269,23 @@ export function replay(
     gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, first * 4) // bytes into the indices
   }
   gl.bindVertexArray(null)
+  // the program is shared with smooth batches, which read their dashes from their vertices: off again
+  if (options.dash) gl.uniform4f(dashes, 0, 0, 0, 0)
   resetState(gl)
+}
+
+/** `dash` checked: dash and gap of 0 or more, a resolution above 0. */
+export function checkedDash(dash: StrokeDash, use: string): StrokeDash {
+  const { dash: long, gap, resolution } = dash
+  if (!(long >= 0 && gap >= 0 && Number.isFinite(long + gap)))
+    throw new Error(
+      `cable: ${use}: dash takes dash and gap of 0 or more, not ${long} and ${gap}`,
+    )
+  if (!(resolution > 0 && Number.isFinite(resolution)))
+    throw new Error(
+      `cable: ${use}: dash's resolution is above 0, not ${resolution}`,
+    )
+  return dash
 }
 
 /** Closes the draw call being recorded, if it holds anything; the next starts with no textures. */

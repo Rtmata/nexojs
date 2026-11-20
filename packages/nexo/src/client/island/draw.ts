@@ -710,6 +710,10 @@ function drawSmooth(
   const recording = view.recording
   const size = recording ? times(recording.outer, world) : world // inside a render group, `world` is the group's space: curves are rounded for where the group is
   const parts = smoothPartsOf(node, scaleOf(size), view.curveTolerance)
+  // setDash's dashes, given at the draw as the tint is: no shape built or recorded again
+  const dash = node.dash
+    ? { ...node.dash, resolution: view.resolution }
+    : undefined
   if (!recording && keptSmooth(node, parts)) {
     const recorded = smoothRecordingOf(view, node, parts, view.resolution)
     drawActive(view) // what is batched before draws first
@@ -719,6 +723,7 @@ function drawSmooth(
       ...{ target: view.target, blend, stencil },
       matrix: world,
       tint: shade,
+      dash,
     })
     return
   }
@@ -734,6 +739,7 @@ function drawSmooth(
   view.backend.addSmooth(batchFor(view, 'smooth'), shapes, {
     matrix,
     tint: shade,
+    dash,
   })
 }
 
@@ -851,9 +857,16 @@ function smoothShapesOf(
   if (!shapes) {
     shapes = parts.map((part) => {
       const { texture, gradient } = paintOf(view, part.paint)
+      // a pixel line's width and dashes are in screen pixels; the shapes' in target pixels
       const width = part.pixelLine ? part.width * resolution : part.width
+      const k = part.pixelLine ? resolution : 1
+      const dash = part.dash && {
+        dash: part.dash.dash * k,
+        gap: part.dash.gap * k,
+      }
       return {
         ...{ vertices: part.vertices, indices: part.indices, width },
+        ...{ travel: part.travel, dash },
         ...{ pixelLine: part.pixelLine, miterLimit: part.miterLimit },
         ...{ tint: part.color, texture, uv: part.uv },
         ...(gradient && { gradient }),

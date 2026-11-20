@@ -94,6 +94,12 @@ export interface SmoothGraphics extends Common {
    * frame costs more than a draw call of its own.
    */
   batchMode: 'auto' | 'batch' | 'no-batch'
+  /**
+   * What `setDash` gave every stroke over its own dashes; `null`, each
+   * stroke its own. Read at each draw, as `tint` is: changing it builds
+   * and records nothing again.
+   */
+  readonly dash: { readonly dash: number; readonly gap: number } | null
 }
 
 /**
@@ -118,6 +124,7 @@ export function smoothGraphics(
     path: [],
     drawn: [],
     version: 0,
+    dash: null,
   }
 }
 
@@ -728,9 +735,49 @@ export function stroke(
     throw new Error(
       'island: stroke needs fill (a colour, gradient, pattern or texture)',
     )
+  // the dash copied, as a texture fill is: a later change to the object doesn't reach the drawn line
   const kept = keptStyle(paint, 'stroke')
+  const drawnLine = line.dash
+    ? { ...line, dash: dashOf(g, line.dash, 'stroke dash') }
+    : line
   const path = pathToPaint(g, 'stroke')
-  g.drawn.push({ kind: 'stroke', path, ...kept, style: line })
+  g.drawn.push({ kind: 'stroke', path, ...kept, style: drawnLine })
+}
+
+/**
+ * Gives every stroke of a smooth graphics node `dash` long dashes `gap`
+ * apart (as `stroke`'s `dash`) over its own, its solid ones too; `null`
+ * gives each stroke its own again. A value of the draw, as `tint`: its
+ * shapes are not built or recorded again, so dashes can change every
+ * frame. Inside a render group or a cached node it shows after
+ * `updateRenderGroup` or `updateCacheTexture`, as any change there.
+ *
+ *   setDash(routes, { dash: 12 + Math.sin(t) * 8, gap: 6 })
+ */
+export function setDash(
+  g: SmoothGraphics,
+  dash: NonNullable<StrokeStyle['dash']> | null,
+): void {
+  const given = dash && dashOf(g, dash, 'setDash')
+  ;(g as { dash: SmoothGraphics['dash'] }).dash = given
+}
+
+/** A stroke's dashes, checked and copied. They are worked out where each pixel lands, by smooth graphics' shader: a graphics node has none to give, so it says so instead of drawing a solid line. */
+function dashOf(
+  g: Graphics | SmoothGraphics,
+  dash: NonNullable<StrokeStyle['dash']>,
+  use: string,
+): NonNullable<StrokeStyle['dash']> {
+  if (g.kind !== 'smoothGraphics')
+    throw new Error(
+      `island: ${use}: dashes are drawn by smoothGraphics; this is a graphics node`,
+    )
+  const { dash: long, gap } = dash
+  if (!(long >= 0 && gap >= 0 && Number.isFinite(long + gap)))
+    throw new Error(
+      `island: ${use} takes dash and gap of 0 or more, not ${long} and ${gap}`,
+    )
+  return { dash: long, gap }
 }
 
 /** A colour premultiplied; a gradient or pattern as it is (frozen), over white; a texture fill copied, so a later change to it doesn't reach the shape. */

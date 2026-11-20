@@ -1,7 +1,15 @@
 import { uvsOf, type Paint } from '../fills'
 import type { Color, Drawn, SmoothGraphics } from '../graphics'
 import { fillTriangles } from './fill'
-import { boxOf, holesIn, holesOf, meshesOf, ownTolerance, placed } from './mesh'
+import {
+  boxOf,
+  holesIn,
+  holesOf,
+  meshesOf,
+  ownTolerance,
+  placed,
+  sameGeometry,
+} from './mesh'
 import { flatten, type Contour } from './path'
 import {
   strokeTriangles,
@@ -22,7 +30,11 @@ import { moved, scaleOf, type Matrix } from '../matrix'
 export interface SmoothPart {
   /** Nine numbers a vertex: previous point, the segment's two, next point (or a fill edge's bisector), and Pixi's `16 × joint + vertex number`. */
   readonly vertices: number[]
+  /** One number a vertex: how far along its run (in the node's own pixels) its segment starts, as Pixi's packer counts it; what dashes are measured by. */
+  readonly travel: number[]
   readonly indices: number[]
+  /** A stroke's dashes, in its own pixels (a pixel line's in screen pixels); `null` for a fill or a solid line. */
+  readonly dash: { readonly dash: number; readonly gap: number } | null
   /** A stroke's width, sign dropped (the same band either way, as graphics'); 0 for a fill. */
   readonly width: number
   readonly pixelLine: boolean
@@ -31,6 +43,8 @@ export interface SmoothPart {
   readonly paint: Paint | null
   /** Where a point of the node's own pixels reads its paint, `[a, b, c, d, tx, ty]`: what `uvsOf` gives, which is affine. */
   readonly uv: readonly [number, number, number, number, number, number]
+  /** The box a `local` paint is laid over: this run's, a stroke's grown by its width. */
+  readonly box: readonly [number, number, number, number]
 }
 
 /** Pixi's joint types (graphics-smooth const.ts): what the vertex shader does with a vertex. */
@@ -55,15 +69,29 @@ const EPS = 1e-4
 /** A fill edge's bisector is at most this long, as Pixi's MAX_BISECTOR: a sharp corner's fringe stays near it. */
 const MAX_BISECTOR = 3
 
+/** A version's parts, and which fill or stroke each came from, so the next version can keep those whose geometry didn't change. */
+interface Built {
+  readonly parts: SmoothPart[]
+  readonly byDrawn: readonly { drawn: Drawn; parts: SmoothPart[] }[]
+}
+
 const made = new WeakMap<
   SmoothGraphics,
-  { version: number; byTolerance: Map<number, SmoothPart[]> }
+  {
+    version: number
+    byTolerance: Map<number, Built>
+    before: Map<number, Built> | null
+  }
 >()
 
 /**
  * The node's parts for its size on screen (`scale`), its curves within
  * the node's `curveTolerance` or else `tolerance`: made once per
- * version and per doubling of size, as graphics' triangles are.
+ * version and per doubling of size, as graphics' triangles are. A fill
+ * or stroke whose geometry is what it was in the version before, in the
+ * same place in the list, keeps its joints and only takes its colour,
+ * paint and dashes anew: `setDash`, or a node erased and drawn again
+ * with other dashes, builds no joints.
  */
 export function smoothPartsOf(
   g: SmoothGraphics,
@@ -73,16 +101,34 @@ export function smoothPartsOf(
   const own = ownTolerance(g, scale, tolerance)
   let known = made.get(g)
   if (known?.version !== g.version) {
-    known = { version: g.version, byTolerance: new Map() }
+    const before = known?.byTolerance ?? null
+    known = { version: g.version, byTolerance: new Map(), before }
     made.set(g, known)
   }
-  let parts = known.byTolerance.get(own)
-  if (!parts) {
-    parts = g.drawn.flatMap((drawn) => partsOf(drawn, own))
-    known.byTolerance.set(own, parts)
-  }
+  const built = known.byTolerance.get(own)
+  if (built) return built.parts
+  const was = known.before?.get(own)?.byDrawn
+  const byDrawn = g.drawn.map((drawn, i) => {
+    const old = was?.[i]
+    const parts =
+      old && sameGeometry(old.drawn, drawn)
+        ? old.parts.map((part) => restyled(part, drawn))
+        : partsOf(drawn, own)
+    return { drawn, parts }
+  })
+  const parts = byDrawn.flatMap((d) => d.parts)
+  known.byTolerance.set(own, { parts, byDrawn })
   return parts
 }
+
+/** A part with its joints kept and its colour, paint and dashes taken from `drawn`. */
+function restyled(part: SmoothPart, drawn: Drawn): SmoothPart {
+  const uv = drawn.paint ? affineUv(drawn.paint, part.box) : NO_UV
+  const dash = drawn.kind === 'stroke' ? (drawn.style.dash ?? null) : null
+  return { ...part, color: drawn.color, paint: drawn.paint, uv, dash }
+}
+
+const NO_UV = [0, 0, 0, 0, 0, 0] as const
 
 /** A fill's or stroke's parts, one per contour. */
 function partsOf(drawn: Drawn, tolerance: number): SmoothPart[] {
@@ -95,7 +141,7 @@ function partsOf(drawn: Drawn, tolerance: number): SmoothPart[] {
       const inner = holesIn(contour, holes).map((h) => [...h])
       fillJoints([...contour.points], inner, joints)
     } else strokeJoints(contour, drawn.style, joints)
-    const { vertices, indices } = packed(joints)
+    const { vertices, travel, indices } = packed(joints)
     if (indices.length === 0) continue
     const style = drawn.kind === 'stroke' ? drawn.style : null
     const width = style ? Math.abs(style.width) : 0
@@ -106,13 +152,16 @@ function partsOf(drawn: Drawn, tolerance: number): SmoothPart[] {
     const box = [left - grow, top - grow, w + 2 * grow, h + 2 * grow] as const
     parts.push({
       vertices,
+      travel,
       indices,
+      dash: style?.dash ?? null,
       width,
       pixelLine,
       miterLimit: style?.miterLimit ?? 10,
       color: drawn.color,
       paint: drawn.paint,
-      uv: drawn.paint ? affineUv(drawn.paint, box) : [0, 0, 0, 0, 0, 0],
+      uv: drawn.paint ? affineUv(drawn.paint, box) : NO_UV,
+      box,
     })
   }
   return parts
@@ -472,11 +521,14 @@ const FILL_BASES = [
 /** Pixi's packInterleavedGeometry, without the distance along the line (no dashes yet): nine numbers a vertex, and the triangles over them. */
 function packed({ verts, joints }: Joints): {
   vertices: number[]
+  travel: number[]
   indices: number[]
 } {
   const vertices: number[] = []
+  const travel: number[] = []
   const indices: number[] = []
   let index = 0
+  let along = 0 // how far along the run each segment starts, as Pixi's packer counts it
   for (let j = 0; j < joints.length; j++) {
     const full = joints[j]!
     const prevCap = full & ~31
@@ -491,6 +543,7 @@ function packed({ verts, joints }: Joints): {
           ...[verts[(j + 3 + i) * 2]!, verts[(j + 3 + i) * 2 + 1]!],
           16 * joint + bases[i]!,
         )
+        travel.push(along)
       }
       indices.push(index, index + 1, index + 2)
       index += 3
@@ -504,19 +557,24 @@ function packed({ verts, joints }: Joints): {
       verts[j * 2 + 2]!,
       verts[j * 2 + 3]!,
     ]
+    const length = Math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2)
+    if (VERTS_BY_JOINT[joint] === 0) along -= length // a cap alone: its segment was counted already
     const [prevX, prevY] = [verts[j * 2 - 2]!, verts[j * 2 - 1]!]
     const [nextX, nextY] =
       (joint & ~2) !== JOINT_CAP_BUTT
         ? [verts[j * 2 + 4]!, verts[j * 2 + 5]!]
         : [x1, y1]
-    for (let i = 0; i < vs; i++)
+    for (let i = 0; i < vs; i++) {
       vertices.push(prevX, prevY, x1, y1, x2, y2, nextX, nextY, 16 * full + i)
+      travel.push(along)
+    }
+    along += length
     indices.push(index, index + 1, index + 2, index, index + 2, index + 3)
     for (let k = 5; k + 1 < vs; k++)
       indices.push(index + 4, index + k, index + k + 1)
     index += vs
   }
-  return { vertices, indices }
+  return { vertices, travel, indices }
 }
 
 /**

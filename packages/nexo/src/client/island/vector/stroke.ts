@@ -15,6 +15,14 @@ export interface StrokeStyle {
    * and `miterLimit` are left out. False by default.
    */
   readonly pixelLine?: boolean
+  /**
+   * Dashes along the line: `dash` long, `gap` apart, in the node's own
+   * pixels (a `pixelLine`'s in screen pixels, as its width), starting
+   * again at each run of the path, as Pixi's DashLineShader. Drawn by
+   * `smoothGraphics` alone, its edges smooth as the rest; a `dash` of 0
+   * draws nothing, a `gap` of 0 the whole line.
+   */
+  readonly dash?: { readonly dash: number; readonly gap: number }
 }
 
 type Point = [number, number]

@@ -80,6 +80,7 @@ export interface QuadBackend<
     place: {
       matrix?: readonly [number, number, number, number, number, number]
       tint?: readonly [number, number, number, number]
+      dash?: StrokeDash
     },
   ): void
   /** Draws a sealed recording as a flush would, its points moved by `matrix` and its tints multiplied by `tint` (premultiplied). */
@@ -242,6 +243,19 @@ export interface Replay extends Flush {
   /** `[a, b, c, d, tx, ty]`, as island's matrices. */
   readonly matrix?: readonly [number, number, number, number, number, number]
   readonly tint?: readonly [number, number, number, number]
+  /** A smooth recording's strokes drawn with these dashes over their own. */
+  readonly dash?: StrokeDash
+}
+
+/**
+ * Dashes given to every stroke of smooth shapes at the draw: in the
+ * shapes' own pixels; a pixel line's in screen pixels, `resolution`
+ * target pixels each.
+ */
+export interface StrokeDash {
+  readonly dash: number
+  readonly gap: number
+  readonly resolution: number
 }
 
 /** A grid's cell side and one of its corners, in target pixels. */
@@ -272,15 +286,20 @@ export interface Quad {
  * One run of a smooth fill or stroke as island hands it over: nine
  * numbers a vertex (previous point, the segment's two, next point or a
  * fill edge's bisector, in the node's own pixels, and Pixi's `16 × joint
- * + vertex number`) and the triangles over them; the stroke's width (in
+ * + vertex number`), how far along its run each vertex's segment
+ * starts, and the triangles over them; the stroke's width (in
  * its pixels, or in target pixels for a `pixelLine`; 0 for a fill), its
  * miter limit, its premultiplied colour, and its paint: a texture read
  * at `uv` (`[a, b, c, d, tx, ty]` from the node's pixels), as a
- * gradient when `gradient` says.
+ * gradient when `gradient` says; and its dashes.
  */
 export interface SmoothShape<Picture = TextureLike> {
   readonly vertices: readonly number[]
+  /** One number a vertex: how far along its run its segment starts, in the node's pixels. */
+  readonly travel: readonly number[]
   readonly indices: readonly number[]
+  /** Dashes `dash` long, `gap` apart along the run (in its pixels, or target pixels for a `pixelLine`); `null`: solid. */
+  readonly dash: { readonly dash: number; readonly gap: number } | null
   readonly width: number
   readonly pixelLine: boolean
   readonly miterLimit: number

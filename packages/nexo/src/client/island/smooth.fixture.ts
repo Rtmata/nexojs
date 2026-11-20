@@ -5,6 +5,7 @@ import { add } from '../line/index'
 import {
   circle,
   draw,
+  erase,
   fill,
   graphics,
   group,
@@ -13,6 +14,7 @@ import {
   moveTo,
   rect,
   renderer,
+  setDash,
   roundRect,
   smoothGraphics,
   star,
@@ -85,6 +87,10 @@ function variety(batchMode: SmoothGraphics['batchMode']) {
     lineTo(g, -4, -14)
     lineTo(g, 6, -18)
     stroke(g, { width: 2, fill: 0xff00ff, join: 'bevel', cap: 'square' })
+    moveTo(g, 16, -14)
+    lineTo(g, 22, 0)
+    lineTo(g, 16, 14)
+    stroke(g, { width: 2, fill: 0x80ffff, dash: { dash: 3, gap: 2 } })
     add(root, g, life)
   }
   return root
@@ -215,6 +221,139 @@ function square(make: () => Graphics | SmoothGraphics) {
       ...pixels.subarray((20 * 40 + x) * 4, (20 * 40 + x) * 4 + 4),
     ]
     return { left: at(1), right: at(38) }
+  },
+
+  /**
+   * A horizontal line 4 wide from x 10 to 110 on row 20, dashes 10 long 5
+   * apart, on a surface without antialias: the red of each pixel along
+   * its middle row, and Pixi's DashLineShader's coverage at each pixel's
+   * centre (its formula, worked out here), batched or kept.
+   */
+  dashedRow(batchMode: SmoothGraphics['batchMode'] = 'batch') {
+    const { gpu, view } = start(128)
+    const g = smoothGraphics({ batchMode })
+    moveTo(g, 10, 20)
+    lineTo(g, 110, 20)
+    stroke(g, { width: 4, fill: 0xff0000, dash: { dash: 10, gap: 5 } })
+    draw(view, g)
+    const pixels = readPixels(gpu)
+    const [dd, gg] = [10, 5]
+    const red: number[] = []
+    const expected: number[] = []
+    for (let x = 0; x < 128; x++) {
+      red.push(pixels[(20 * 128 + x) * 4]!)
+      const along = x + 0.5 - 10
+      const ends =
+        Math.min(Math.max(x + 0.5 - 10 + 0.5, 0), 1) *
+        Math.min(Math.max(110 - (x + 0.5) + 0.5, 0), 1) // the butt ends' pixel of coverage
+      const t = ((along % (dd + gg)) + dd + gg) % (dd + gg)
+      const dash =
+        t < dd
+          ? Math.min(0.5 * dd + 0.5 - Math.abs(t - 0.5 * dd), 1)
+          : Math.max(Math.abs(t - 0.5 * gg - dd) - 0.5 * gg + 0.5, 0)
+      expected.push(Math.round(255 * ends * dash))
+    }
+    return { red, expected }
+  },
+
+  /** A circle of radius 30 stroked 2 wide, dashes 6 long 6 apart: what it covers, against the solid one. */
+  dashedCircle() {
+    const lit = [null, { dash: 6, gap: 6 }].map((dash) => {
+      const { gpu, view } = start(80)
+      const g = smoothGraphics()
+      circle(g, 40, 40, 30)
+      stroke(g, { width: 2, fill: 0xff0000, ...(dash && { dash }) })
+      draw(view, g)
+      return coverage(readPixels(gpu)).sum
+    })
+    return { solid: lit[0]!, dashed: lit[1]! }
+  },
+
+  /** The same line drawn with dashes 4 and 4, then erased and drawn again with 8 and 2: what each covers, and whether the pictures differ. */
+  dashChanged() {
+    const { gpu, view } = start(80)
+    const g = smoothGraphics()
+    const pictures = [
+      { dash: 4, gap: 4 },
+      { dash: 8, gap: 2 },
+    ].map((dash) => {
+      erase(g)
+      moveTo(g, 5, 40)
+      lineTo(g, 75, 40)
+      stroke(g, { width: 2, fill: 0xff0000, dash })
+      clear(gpu, [0, 0, 0, 1])
+      draw(view, g)
+      return readPixels(gpu)
+    })
+    return {
+      ...compare(pictures[0]!, pictures[1]!),
+      lit: pictures.map((p) => coverage(p).sum),
+    }
+  },
+
+  /** A pixel line dashed 4 and 4 in a node scaled 4: the lengths of its lit runs along it, in screen pixels. */
+  dashedPixelLine() {
+    const { gpu, view } = start(100)
+    const g = smoothGraphics({ x: 5, y: 10, scaleX: 4, scaleY: 4 })
+    moveTo(g, 0, 5.125)
+    lineTo(g, 20, 5.125)
+    stroke(g, {
+      width: 1,
+      fill: 0xff0000,
+      pixelLine: true,
+      dash: { dash: 4, gap: 4 },
+    })
+    draw(view, g)
+    const pixels = readPixels(gpu)
+    const row = 30 // y 10 + 5.125 × 4 = 30.5: the middle of row 30
+    const runs: number[] = []
+    let run = 0
+    for (let x = 0; x < 100; x++) {
+      const on = pixels[(row * 100 + x) * 4]! > 127
+      if (on) run++
+      else if (run > 0) {
+        runs.push(run)
+        run = 0
+      }
+    }
+    return runs
+  },
+
+  /** The same shapes dashed 3 and 2 (a pixel line among them), drawn at `resolution`, then given dashes 7 and 4 by setDash, or erased and drawn again with them: whether the two pictures are the same, and how much they light. */
+  setDashLikeRedrawn({
+    batchMode = 'batch',
+    resolution = 1,
+  }: { batchMode?: SmoothGraphics['batchMode']; resolution?: number } = {}) {
+    const shapes = (g: SmoothGraphics, dash: { dash: number; gap: number }) => {
+      circle(g, 30, 30, 20)
+      fill(g, 0x202020)
+      stroke(g, { width: 3, fill: 0xff0000, dash })
+      moveTo(g, 5, 60)
+      lineTo(g, 40, 70)
+      lineTo(g, 75, 55)
+      stroke(g, { width: 2, fill: 0x00ff00, join: 'round', dash })
+      moveTo(g, 5, 10)
+      lineTo(g, 75, 12)
+      stroke(g, { width: 1, fill: 0x0000ff, pixelLine: true, dash })
+    }
+    const pictures = ['setDash', 'redrawn'].map((how) => {
+      const { gpu, view } = start(80)
+      const g = smoothGraphics({ batchMode, rotation: 0.1 })
+      shapes(g, { dash: 3, gap: 2 })
+      draw(view, g, { resolution })
+      if (how === 'setDash') setDash(g, { dash: 7, gap: 4 })
+      else {
+        erase(g)
+        shapes(g, { dash: 7, gap: 4 })
+      }
+      clear(gpu, [0, 0, 0, 1])
+      draw(view, g, { resolution })
+      return readPixels(gpu)
+    })
+    return {
+      ...compare(pictures[0]!, pictures[1]!),
+      lit: coverage(pictures[0]!).sum,
+    }
   },
 
   /** Drawn (batched, or kept), the context lost and given back, drawn again: whether the two pictures are the same. */

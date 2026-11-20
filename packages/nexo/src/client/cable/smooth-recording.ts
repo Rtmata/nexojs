@@ -1,6 +1,7 @@
 import { current, keep, type Cable } from './cable'
 import type { Color } from './clear'
 import {
+  checkedDash,
   fragmentHeader,
   free,
   room,
@@ -12,6 +13,7 @@ import {
   type Batch,
   type Recorded,
   type Recording,
+  type StrokeDash,
   type TrianglesOptions,
 } from './batch'
 import { program } from './program'
@@ -30,8 +32,17 @@ export interface SmoothShape {
    * (Pixi's `16 × joint type + vertex number`).
    */
   readonly vertices: readonly number[]
+  /** One number a vertex: how far along its run (in the shape's own pixels) its segment starts, as Pixi's packer counts it. What dashes are measured by; 0s when there are none. */
+  readonly travel: readonly number[]
   /** Every three indices one triangle, from 0 at this shape's first vertex. */
   readonly indices: readonly number[]
+  /**
+   * Dashes `dash` long, `gap` apart along each run, worked out where each
+   * pixel lands with the same one pixel of coverage at their ends (Pixi's
+   * DashLineShader): in the shape's own pixels, scaled with it, or in
+   * target pixels with `pixelLine`. `null`: a solid line, or a fill.
+   */
+  readonly dash: { readonly dash: number; readonly gap: number } | null
   /** A stroke's width: in the shape's own pixels, or, with `pixelLine`, in target pixels. 0 for a fill. */
   readonly width: number
   /** The width stays in target pixels whatever the matrix: a stroke as Pixi's `pixelLine` (a fill's edges are always so). */
@@ -47,8 +58,8 @@ export interface SmoothShape {
   readonly gradient?: TrianglesOptions['gradient']
 }
 
-/** Numbers per vertex as the GPU reads them: the nine of the joint, then width, scale mode, miter limit, tint (4), texture, and the uv's two rows (3 each). */
-const FLOATS = 23
+/** Numbers per vertex as the GPU reads them: the nine of the joint, then width, scale mode, miter limit, tint (4), texture, the uv's two rows (3 each), how far along, and the dash and gap. */
+const FLOATS = 26
 
 /** Where a shape's points go and the tint over them, as `addSmooth` takes them: no change and white by default. */
 export interface SmoothPlace {
@@ -56,6 +67,8 @@ export interface SmoothPlace {
   readonly matrix?: readonly [number, number, number, number, number, number]
   /** Multiplies every shape's tint, premultiplied as every colour. */
   readonly tint?: Color
+  /** Every stroke's dashes instead of its own (a fill keeps none): what changes them every frame without building a shape again. Its own by default. */
+  readonly dash?: StrokeDash
 }
 
 /**
@@ -163,6 +176,7 @@ export function addSmooth(
     )
   const [a, b, c, d, tx, ty] = place.matrix ?? IDENTITY
   const tint = place.tint ?? WHITE
+  const over = place.dash ? checkedDash(place.dash, 'addSmooth') : null
   {
     // the matrix's inverse, for where a landed point reads its paint; none when it is flat (the GPU reads the paint's corner then too)
     const det = a * d - b * c
@@ -197,6 +211,15 @@ export function addSmooth(
     const alpha = shape.tint[3] * tint[3]
     const miterLimit = shape.miterLimit
     const [ua, ub, uc, ud, utx, uty] = shape.uv
+    // how far along, and the dashes, in target pixels once the GPU's matrix has scaled them (a batch's has none: scaled here); a pixel line's dashes are already
+    const along = shape.travel
+    const stroked = shape.width > 0
+    const own = shape.pixelLine ? 1 : widthScale // a shape's own pixel line dashes are in target pixels already
+    const given = shape.pixelLine ? (over?.resolution ?? 1) : widthScale
+    const dashes = over && stroked ? over : shape.dash
+    const dashScale = over && stroked ? given : own
+    const dash = dashes ? dashes.dash * dashScale : -1 // below 0: solid
+    const gap = dashes ? dashes.gap * dashScale : 0
     // where a landed point reads its paint: the shape's uv after the inverse
     const uA = ua * ia + uc * ib
     const uC = ua * ic + uc * id
@@ -249,6 +272,9 @@ export function addSmooth(
       o[w + 20] = vA
       o[w + 21] = vC
       o[w + 22] = vT
+      o[w + 23] = along[i]! * widthScale
+      o[w + 24] = dash
+      o[w + 25] = gap
     }
     const at = target.indices
     const indices = shape.indices
@@ -298,6 +324,17 @@ function checked(shape: SmoothShape): void {
       `cable: addSmooth got ${shape.indices.length} indices; triangles come three by three`,
     )
   const count = shape.vertices.length / 9
+  if (shape.travel.length !== count)
+    throw new Error(
+      `cable: addSmooth got ${shape.travel.length} travel numbers for ${count} vertices; one a vertex`,
+    )
+  if (shape.dash) {
+    const { dash, gap } = shape.dash
+    if (!(dash >= 0 && gap >= 0 && Number.isFinite(dash + gap)))
+      throw new Error(
+        `cable: addSmooth got dash ${dash} and gap ${gap}; both are 0 or more`,
+      )
+  }
   for (const index of shape.indices)
     if (!(index >= 0 && index < count && Number.isInteger(index)))
       throw new Error(
@@ -357,6 +394,8 @@ const LAYOUT: [name: string, size: number, offset: number][] = [
   ['a_texture', 1, 16],
   ['a_uvU', 3, 17],
   ['a_uvV', 3, 20],
+  ['a_travel', 1, 23],
+  ['a_dash', 2, 24],
 ]
 
 /**
@@ -386,6 +425,7 @@ uniform vec2 u_resolution;
 uniform mat3 u_matrix;
 uniform vec4 u_tint;
 uniform float u_ySign;
+uniform vec4 u_dash; // replay's dashes for every stroke: on (x), dash, gap, a pixel line's resolution
 in vec2 a_prev;
 in vec2 a_point1;
 in vec2 a_point2;
@@ -398,6 +438,8 @@ in vec4 a_tint;
 in float a_texture;
 in vec3 a_uvU;
 in vec3 a_uvV;
+in float a_travel;
+in vec2 a_dash;
 out highp vec4 v_line1;
 out highp vec4 v_line2;
 out highp vec4 v_arc;
@@ -405,6 +447,8 @@ out highp float v_type;
 out highp vec2 v_uv;
 out vec4 v_tint;
 flat out int v_texture;
+out highp vec2 v_travel;
+flat out highp vec2 v_dash;
 
 vec2 doBisect(vec2 norm, float len, vec2 norm2, float len2, float dy, float inner) {
   vec2 bisect = (norm + norm2) / 2.0;
@@ -458,6 +502,7 @@ void main() {
   v_line1 = vec4(0.0, 10.0, 1.0, 0.0);
   v_line2 = vec4(0.0, 10.0, 1.0, 0.0);
   v_arc = vec4(0.0);
+  v_travel = vec2(0.0);
   if (type == FILL) {
     pos = pointA;
     v_type = 0.0;
@@ -636,7 +681,14 @@ void main() {
     v_line1.xy = vec2(dy, v_line1.y) * resolution;
     v_line2.xy = vec2(dy2, v_line2.y) * resolution;
     v_arc = v_arc * resolution;
+    // how far along the run this pixel is, in target pixels, and what the dashes are multiplied by: Pixi's vTravel; along is always scaled to the target, a pixel line's dashes are in it already
+    float along = getScale(worldMatrix, 1.0);
+    v_travel = vec2(a_travel * along + dot(pos - pointA, forward), a_scaleMode > 0.5 ? along : 1.0);
   }
+  // replay's dashes over a stroke's own, sized as addSmooth sizes them: a pixel line's from screen to target pixels, the rest scaled with v_travel
+  v_dash = u_dash.x > 0.5 && a_width > 0.0
+    ? u_dash.yz * (a_scaleMode > 0.5 ? 1.0 : u_dash.w)
+    : a_dash;
 
   // where the vertex landed, back in the shape's own pixels: what its paint is placed by
   vec2 rel = pos - worldMatrix[2].xy;
@@ -658,6 +710,8 @@ const FRAGMENT_MAIN = `in highp vec4 v_line1;
 in highp vec4 v_line2;
 in highp vec4 v_arc;
 in highp float v_type;
+in highp vec2 v_travel;
+flat in highp vec2 v_dash;
 highp float pixelLine(highp float x) { return clamp(x + 0.5, 0.0, 1.0); }
 void main() {
   highp float alpha = 1.0;
@@ -697,6 +751,23 @@ void main() {
     highp float b2 = pixelLine(v_line2.y - v_line2.x);
     alpha = a2 * b2 - a1 * b1;
     alpha *= clamp(v_arc.z + 0.5, 0.0, 1.0);
+  }
+  if (v_dash.x >= 0.0) {
+    // Pixi's DashLineShader: each dash and gap a pixel of coverage at its ends
+    highp float dd = v_dash.x * v_travel.y;
+    if (dd > 0.0) {
+      highp float gg = v_dash.y * v_travel.y;
+      if (gg > 0.0) {
+        highp float t = mod(v_travel.x, dd + gg);
+        alpha *= mix(
+          min(0.5 * dd + 0.5 - abs(t - 0.5 * dd), 1.0),
+          max(abs(t - 0.5 * gg - dd) - 0.5 * gg + 0.5, 0.0),
+          step(dd, t)
+        );
+      }
+    } else {
+      alpha = 0.0;
+    }
   }
   color = sampleTexture(v_uv) * v_tint * alpha;
 }

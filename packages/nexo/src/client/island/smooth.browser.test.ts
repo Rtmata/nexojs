@@ -66,6 +66,46 @@ for (const [name, launch, skip] of glEngines) {
       expect(right[0]).toBeLessThan(15)
     })
 
+    test("dashes cover each pixel as Pixi's DashLineShader does, batched or kept", async () => {
+      for (const mode of ['batch', 'no-batch']) {
+        const { red, expected } = await play('dashedRow', mode)
+        const off = red.map((r: number, x: number) =>
+          Math.abs(r - expected[x]!),
+        )
+        expect(Math.max(...off)).toBeLessThanOrEqual(2)
+        expect(red.filter((r: number) => r === 255).length).toBeGreaterThan(50) // the dashes' middles fully covered
+      }
+    })
+
+    test('round a curve the dashes keep their share of the line', async () => {
+      const { solid, dashed } = await play('dashedCircle')
+      expect(Math.abs(dashed / solid - 0.5)).toBeLessThan(0.04) // 6 on, 6 off
+    })
+
+    test('drawn again with other dashes, the line changes', async () => {
+      const { differ, lit } = await play('dashChanged')
+      expect(differ).toBeGreaterThan(40) // a 70-pixel line 2 rows thick: where one is lit and the other isn't
+      expect(lit[1] / lit[0]).toBeGreaterThan(1.4) // 8 of 10 against 4 of 8
+    })
+
+    test("a pixel line's dashes are in screen pixels in a node scaled 4", async () => {
+      const runs = await play('dashedPixelLine')
+      expect(runs.length).toBe(10) // 80 screen pixels, a dash every 8
+      for (const run of runs) expect(Math.abs(run - 4)).toBeLessThanOrEqual(1)
+    })
+
+    test("setDash draws what erasing and drawing again with the dashes draws, batched or kept, a pixel line's dashes in screen pixels at any resolution", async () => {
+      for (const mode of ['batch', 'no-batch'])
+        for (const resolution of [1, 2]) {
+          const { differ, lit } = await play('setDashLikeRedrawn', {
+            batchMode: mode,
+            resolution,
+          })
+          expect(lit).toBeGreaterThan(100)
+          expect(differ).toBe(0)
+        }
+    })
+
     test('after a lost context comes back it is drawn the same, batched or recorded again', async () => {
       for (const mode of ['batch', 'no-batch']) {
         const { differ, lit } = await play('afterContextLoss', mode)

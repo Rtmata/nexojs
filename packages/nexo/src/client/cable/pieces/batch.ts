@@ -17,5 +17,6 @@ export type {
   Recorded,
   Recording,
   ReplayOptions,
+  StrokeDash,
   TrianglesOptions,
 } from '../batch'
