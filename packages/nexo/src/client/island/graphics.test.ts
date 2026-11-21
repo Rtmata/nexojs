@@ -439,15 +439,15 @@ function circleTriangles(g = graphics()): number {
   return meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)[0]!.positions.length / 6
 }
 
-test('by default a 100 px circle is 45 segments: 0.25 px from the curve', () => {
-  expect(circleTriangles()).toBe(44) // its 45 segments as triangles, the count before curveTolerance came
+test('by default a 100 px circle is 48 segments: the 45 that keep it within 0.25 px, up to a multiple of 4', () => {
+  expect(circleTriangles()).toBe(47) // its 48 segments as triangles, as 45 made 44
 })
 
 test("a node's own curveTolerance is its alone: 0.03 rounds a circle about as Pixi does", () => {
   const fine = circleTriangles(graphics({ curveTolerance: 0.03 }))
   const pixiPoints = 4 * Math.ceil(2.3 * Math.sqrt(100 + 100)) // Pixi v8.23's buildCircle: a quarter's points from rx + ry
   expect(Math.abs(fine + 2 - pixiPoints) / pixiPoints).toBeLessThan(0.05)
-  expect(circleTriangles()).toBe(44) // a node beside it keeps the default
+  expect(circleTriangles()).toBe(47) // a node beside it keeps the default
 })
 
 test('curveTolerance covers every curve: ellipses, round corners and Bézier curves too', () => {

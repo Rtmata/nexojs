@@ -82,7 +82,7 @@ function sceneOf(gpu: cable.Cable, renderGroup: boolean) {
     alpha: 0.7,
     tint: 0xccffcc,
   })
-  const shapes = graphics()
+  const shapes = graphics({ batchMode: 'batch' }) // moved into the batch walked, whatever its point count: the walked scene makes no recording
   circle(shapes, 8, 8, 8)
   fill(
     shapes,

@@ -160,7 +160,12 @@ function curve(shape: Curve, tolerance: number): number[] {
   ).flat()
 }
 
-/** How many segments keep a circle of `radius` within `tolerance`, for `sweep` radians. */
+/**
+ * How many segments keep a circle of `radius` within `tolerance`, for
+ * `sweep` radians. A whole turn takes a multiple of 4: even each way, so
+ * its points fall on its axes and it is as wide and tall as it is drawn
+ * (an odd count would reach one side and not the other).
+ */
 export function arcSegments(
   radius: number,
   sweep: number,
@@ -168,7 +173,8 @@ export function arcSegments(
 ): number {
   const ratio = Math.min(1, tolerance / Math.max(radius, tolerance))
   const angle = 2 * Math.acos(1 - ratio) // the widest step whose chord stays within tolerance
-  return Math.min(1024, Math.max(1, Math.ceil(Math.abs(sweep) / angle)))
+  const count = Math.min(1024, Math.max(1, Math.ceil(Math.abs(sweep) / angle)))
+  return Math.abs(sweep) >= 2 * Math.PI ? Math.ceil(count / 4) * 4 : count
 }
 
 function arcPoints(

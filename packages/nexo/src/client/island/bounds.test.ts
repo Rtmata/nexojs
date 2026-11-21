@@ -6,7 +6,7 @@ import { boundsOf, localBoundsOf, scaleToSize } from './bounds'
 import { toLocal } from './coordinates'
 import type { BitmapFont } from './font/bitmap-font'
 import { bitmapText } from './font/bitmap-text'
-import { circle, fill, graphics, rect, stroke } from './graphics'
+import { arc, circle, ellipse, fill, graphics, rect, stroke } from './graphics'
 import { group, sprite, type Node } from './nodes'
 import { addParticle, particles } from './particles'
 import type { QuadBackend } from './backend'
@@ -202,8 +202,9 @@ describe("island: bounds as a renderer's draw cuts curves", () => {
 
   test('with view, localBoundsOf cuts curves at the same tolerance', () => {
     const { view } = recording({ resolution: 1, curveTolerance: 3 })
+    // an arc whose top, at a quarter turn, falls between its segments' points: how near they come depends on the tolerance (a whole circle's points fall on its axes at any)
     const disc = graphics({ x: 60, y: 60 })
-    circle(disc, 0, 0, 40)
+    arc(disc, 0, 0, 40, -0.3, -2.6, true)
     fill(disc, 0xff0000)
     const stage = group()
     add(stage, disc, life)
@@ -286,4 +287,26 @@ describe('island: scaleToSize', () => {
       "island: scaleToSize's height is -2; it's a number, 0 or more",
     )
   })
+})
+
+test('a whole circle or ellipse is cut in a multiple of 4 segments: even each way, its points on its axes, so its bounds are its full size, centred', () => {
+  for (const radius of [8, 13, 50]) {
+    const disc = graphics()
+    circle(disc, 0, 0, radius)
+    fill(disc, 0xffffff)
+    const b = localBoundsOf(disc)
+    expect([b.x, b.y, b.width, b.height].map((v) => +v.toFixed(9))).toEqual([
+      -radius,
+      -radius,
+      2 * radius,
+      2 * radius,
+    ])
+  }
+  const oval = graphics()
+  ellipse(oval, 0, 0, 10, 4)
+  fill(oval, 0xffffff)
+  const b = localBoundsOf(oval)
+  expect([b.x, b.y, b.width, b.height].map((v) => +v.toFixed(9))).toEqual([
+    -10, -4, 20, 8,
+  ])
 })
