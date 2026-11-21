@@ -131,7 +131,7 @@ function gridPoints(size: { width: number; height: number }, grid: Grid) {
   return { positions, uvs }
 }
 
-/** Two triangles per cell, top-left, top-right, bottom-right / top-left, bottom-right, bottom-left. */
+/** Two triangles per cell, cut from top right to bottom left as Pixi's PlaneGeometry: top-left, top-right, bottom-left / top-right, bottom-right, bottom-left. */
 function gridIndices(grid: Grid): number[] {
   const indices: number[] = []
   for (let row = 0; row < grid.rows; row++)
@@ -140,7 +140,7 @@ function gridIndices(grid: Grid): number[] {
   return indices
 }
 
-/** One cell's two triangles: top-left, top-right, bottom-right / top-left, bottom-right, bottom-left. */
+/** One cell's two triangles, its diagonal from top right to bottom left (Pixi's): a bent grid stretches its texture as Pixi's does. */
 function cell(grid: Grid, column: number, row: number): number[] {
   const at = (c: number, r: number) => r * (grid.columns + 1) + c
   const [a, b, c, d] = [
@@ -149,5 +149,5 @@ function cell(grid: Grid, column: number, row: number): number[] {
     at(column + 1, row + 1),
     at(column, row + 1),
   ]
-  return [a, b, c, a, c, d]
+  return [a, b, d, b, c, d]
 }

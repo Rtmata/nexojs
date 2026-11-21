@@ -16,6 +16,12 @@ test('a bendable is (columns + 1) × (rows + 1) points and two triangles per cel
   expect(flag.uvs.slice(-2)).toEqual([1, 1])
 })
 
+test("a bendable's cells are cut from top right to bottom left, as Pixi's PlaneGeometry: a bent grid shows its texture as Pixi's does", () => {
+  const cell = bendable(image, { width: 10, height: 10, columns: 1, rows: 1 })
+  // points: 0 top left, 1 top right, 2 bottom left, 3 bottom right
+  expect(cell.indices).toEqual([0, 1, 2, 1, 3, 2])
+})
+
 test('the perspective map puts the square on the corners exactly', () => {
   const corners = [10, 20, 190, 40, 170, 140, 30, 120]
   const map = homography(corners)
