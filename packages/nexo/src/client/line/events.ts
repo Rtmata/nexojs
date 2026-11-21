@@ -235,11 +235,12 @@ export function events<N extends Common>(
   ticker(({ dt }) => boundary.tick(dt), { signal, source: options.frames })
 }
 
-/** The canvas as a source: its DOM events, its own cursor. */
+/** The canvas as a source: its DOM events, its own cursor (`''`: the one written in its style when events started, or none). */
 function canvasSource(canvas: HTMLCanvasElement): PointerSource {
+  const own = canvas.style.cursor
   return {
     listen: (take, options) => canvasInputs(canvas, take, options),
-    cursor: (cursor) => void (canvas.style.cursor = cursor),
+    cursor: (cursor) => void (canvas.style.cursor = cursor || own),
   }
 }
 

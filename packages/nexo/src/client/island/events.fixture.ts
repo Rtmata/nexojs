@@ -38,6 +38,8 @@ interface Setup {
   /** Where the squares are, in scene pixels: `[x, y, size]`. */
   readonly red: readonly [number, number, number]
   readonly blue: readonly [number, number, number]
+  /** A cursor the page writes on the canvas itself (its inline style), before events start. */
+  readonly canvasCursor?: string
 }
 
 /** Every type the squares note. */
@@ -127,6 +129,7 @@ function note(event: SceneEvent, name: string): string {
       width: `${setup.css[0]}px`,
       height: `${setup.css[1]}px`,
     })
+    if (setup.canvasCursor) canvas.style.cursor = setup.canvasCursor
     document.body.prepend(canvas)
     canvas.addEventListener('pointerdown', (e) => (lastPointerId = e.pointerId))
     const signal = previous.signal
