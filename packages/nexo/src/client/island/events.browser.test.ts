@@ -238,6 +238,21 @@ for (const [name, launch, skip] of glEngines) {
       expect(await call(page, 'cursor')).toBe('crosshair')
     })
 
+    test('a cursor the page writes on the canvas after events started shows off every node too', async () => {
+      await call(page, 'start', {
+        css: [200, 100],
+        real: [200, 100],
+        ...SQUARES,
+      })
+      await page.evaluate(() => {
+        document.querySelector('canvas')!.style.cursor = 'help'
+      })
+      await page.mouse.move(40, 40)
+      expect(await call(page, 'cursor')).toBe('pointer')
+      await page.mouse.move(140, 40, { steps: 4 })
+      expect(await call(page, 'cursor')).toBe('help')
+    })
+
     test('stopping gives the canvas its own touch-action and cursor back', async () => {
       await call(page, 'start', {
         css: [200, 100],
