@@ -236,19 +236,23 @@ export function events<N extends Common>(
 }
 
 /**
- * The canvas as a source: its DOM events, and its cursor: a node's, or
- * (`''`) the canvas's own, the one written in its style when a node
- * last took it over, whenever the page wrote it.
+ * The canvas as a source: its DOM events, and its cursor. A node's is
+ * written on the canvas; off every node (`''`) the canvas shows its own,
+ * whatever the page wrote in its style: untouched while no node had the
+ * cursor, and given back, as it was when a node took it, when one leaves.
  */
 function canvasSource(canvas: HTMLCanvasElement): PointerSource {
-  let own = canvas.style.cursor
-  let nodes = false // whether a node's cursor shows now
+  let own: string | null = null // the canvas's own while a node's shows; null: no node's shows
   return {
     listen: (take, options) => canvasInputs(canvas, take, options),
     cursor: (cursor) => {
-      if (cursor && !nodes) own = canvas.style.cursor
-      nodes = cursor !== ''
-      canvas.style.cursor = cursor || own
+      if (cursor) {
+        own ??= canvas.style.cursor
+        canvas.style.cursor = cursor
+      } else if (own !== null) {
+        canvas.style.cursor = own
+        own = null
+      }
     },
   }
 }

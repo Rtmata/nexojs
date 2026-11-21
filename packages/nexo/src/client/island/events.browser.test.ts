@@ -247,6 +247,8 @@ for (const [name, launch, skip] of glEngines) {
       await page.evaluate(() => {
         document.querySelector('canvas')!.style.cursor = 'help'
       })
+      await page.mouse.move(100, 90) // over the canvas, on no node: its own stays
+      expect(await call(page, 'cursor')).toBe('help')
       await page.mouse.move(40, 40)
       expect(await call(page, 'cursor')).toBe('pointer')
       await page.mouse.move(140, 40, { steps: 4 })
