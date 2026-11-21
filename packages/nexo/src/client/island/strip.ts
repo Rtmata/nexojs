@@ -8,14 +8,16 @@ export interface FlatTriangles {
 
 /**
  * A path strip as triangles: two points per path point, half the width
- * to each side of the path's direction there; u runs 0 → 1 along the
- * path's length, v is 0 on the left side and 1 on the right.
+ * to each side of the path's direction there; u runs 0 → 1 from point
+ * to point (point i of n at i / (n − 1), however far apart, as Pixi's
+ * rope), v is 0 on the left side and 1 on the right. A trail whose
+ * points are past moments shows its texture by age, as Pixi's does.
  */
 export function stripOf(node: PathStrip): FlatTriangles {
   const count = node.points.length / 2
   if (count < 2) return { positions: [], uvs: [] }
   const sides = sidesOf(node.points, node.width / 2)
-  const along = lengthsAlong(node.points)
+  const along = Array.from({ length: count }, (_, i) => i / (count - 1))
   return segments(sides, along, count)
 }
 
@@ -41,20 +43,6 @@ function normalAt(
   const dy = points[to * 2 + 1]! - points[from * 2 + 1]!
   const length = Math.hypot(dx, dy) || 1
   return [dy / length, -dx / length] // the left of the direction, with y down
-}
-
-/** How far along the path each point is, from 0 at the first to 1 at the last. */
-function lengthsAlong(points: readonly number[]): number[] {
-  const along = [0]
-  for (let i = 2; i < points.length; i += 2) {
-    const step = Math.hypot(
-      points[i]! - points[i - 2]!,
-      points[i + 1]! - points[i - 1]!,
-    )
-    along.push(along.at(-1)! + step)
-  }
-  const total = along.at(-1)! || 1
-  return along.map((d) => d / total)
 }
 
 /** The six points of a segment's two triangles: [point, side] pairs. */

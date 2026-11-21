@@ -266,7 +266,7 @@ Every island node also has `skewX` and `skewY`, in radians, 0 by default: they s
 | `graphics(fields)`                                       | Vector shapes: write a path, then `fill` or `stroke` it.                                                           |
 | `triangles(texture, { positions, uvs, indices, … })`     | Your own triangles with a texture.                                                                                 |
 | `bendable(texture, { width, height, columns, rows, … })` | A grid whose points you move: a flag, water. `pinCorners(node, corners)` puts it on four corners with perspective. |
-| `alongPath(texture, points, { width, … })`               | A texture stretched along a path: a trail, a rope.                                                                 |
+| `alongPath(texture, points, { width, … })`               | A texture stretched along a path: a trail, a rope; an equal share of it from point to point, as Pixi's rope.       |
 | `text(content, { fontFamily, fontSize, fill, … })`       | Text the browser draws, every script it knows, right-to-left included.                                             |
 | `bitmapText(font, content, { fontSize, fill, … })`       | Text from a bitmap font: cheap to change every frame; a signed-distance one is sharp at any size.                  |
 | `particles(texture, { capacity, frames, … })`            | Many quads of one texture as typed-array columns: tens of thousands moving every frame.                            |

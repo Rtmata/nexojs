@@ -71,8 +71,10 @@ export function bendable(
 
 /**
  * A texture stretched along `points`, `width` across (the texture's
- * height by default): a trail, a rope, a ribbon. Change `points` and the
- * strip follows on the next draw.
+ * height by default): a trail, a rope, a ribbon. Its texture runs from
+ * point to point, an equal share each however far apart, as Pixi's
+ * rope: a trail of past positions shows it by age. Change `points` and
+ * the strip follows on the next draw.
  *
  *   const trail = alongPath(streak, [0, 0, 40, 10, 80, 0])
  */

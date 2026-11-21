@@ -65,7 +65,7 @@ test('triangles refuse mismatched lengths and stray indices', () => {
   )
 })
 
-test('a path strip is two triangles per segment, width across, u along the length', () => {
+test("a path strip is two triangles per segment, width across, u from point to point as Pixi's rope: point i of n at i / (n - 1), however far apart", () => {
   const ribbon = alongPath(image, [0, 0, 30, 0, 40, 0], { width: 10 })
   const { positions, uvs } = stripOf(ribbon)
   expect(positions).toHaveLength(2 * 6 * 2)
@@ -73,7 +73,8 @@ test('a path strip is two triangles per segment, width across, u along the lengt
   expect(Math.max(...ys) - Math.min(...ys)).toBe(10)
   const us = uvs.filter((_, i) => i % 2 === 0)
   expect([Math.min(...us), Math.max(...us)]).toEqual([0, 1])
-  expect(us).toContain(0.75) // the second point is 30 of 40 along
+  expect(us).toContain(0.5) // the second of three points, though it is 30 of 40 along
+  expect(us).not.toContain(0.75)
 })
 
 test('a path strip of one point draws nothing; its width is the texture height by default', () => {
