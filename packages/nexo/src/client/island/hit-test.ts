@@ -26,7 +26,7 @@ import {
   drawRootOf,
   type Renderer,
 } from './renderer'
-import { boxOf, cornersOf, sizeOf } from './shapes'
+import { boxOf, cornersOf, sizeOf, snapped, WHOLE_PIXELS } from './shapes'
 import { flat } from './strip'
 import { smoothTrianglesOf } from './vector/smooth'
 
@@ -259,10 +259,14 @@ function containsPoint(
   const grid = drawn.grid
   const on = (positions: readonly number[]) =>
     inTriangles(grid ? snapped(positions, grid) : positions, x, y)
-  // a rectangle around the anchor as the quad a draw sends, two triangles
+  // a rectangle around the anchor as the quad a draw sends, two triangles; a leaf's own roundPixels snaps it where the draw has no grid
   const onBox = (anchor: [number, number], width: number, height: number) => {
     const box = boxOf(anchor, width, height)
-    const [ax, ay, bx, by, cx, cy, dx, dy] = cornersOf(box, world)
+    const corners = cornersOf(box, world)
+    const own = !grid && 'roundPixels' in node && node.roundPixels
+    const [ax, ay, bx, by, cx, cy, dx, dy] = own
+      ? snapped(corners, WHOLE_PIXELS)
+      : corners
     return on([ax, ay, bx, by, cx, cy, ax, ay, cx, cy, dx, dy] as number[])
   }
   switch (node.kind) {
@@ -290,19 +294,6 @@ function containsPoint(
     case 'particles':
       return false // Pixi's containers and ParticleContainer have no shape of their own
   }
-}
-
-/**
- * Every point (`[x0, y0, x1, y1, …]`) moved to the nearest corner of
- * `grid`, as the backend snaps vertices (`Flush.pixelGrid`): halves go
- * up, as cable's shader's `floor(v + 0.5)` does.
- */
-function snapped(positions: readonly number[], grid: PixelGrid): number[] {
-  const { size, origin } = grid
-  return positions.map((v, i) => {
-    const o = origin[i % 2]!
-    return Math.floor((v - o) / size + 0.5) * size + o
-  })
 }
 
 /**

@@ -125,6 +125,13 @@ export interface Text extends Common {
    * pixel fonts scaled up. A change makes its texture again.
    */
   scaleMode: 'linear' | 'nearest'
+  /**
+   * Its corners on whole target pixels when it is drawn (and hit), as
+   * Pixi's `roundPixels` on one node: pixel art or text that never lands
+   * between two pixels, while what is around it moves freely. False by
+   * default; the renderer's own `roundPixels` rounds every node already.
+   */
+  roundPixels: boolean
 }
 
 /** Pixi's defaults. */
@@ -167,6 +174,7 @@ export function text(
     height: 0,
     resolution: null,
     scaleMode: 'linear' as const,
+    roundPixels: false,
   }
   return {
     ...COMMON(),

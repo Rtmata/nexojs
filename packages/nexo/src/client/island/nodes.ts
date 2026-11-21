@@ -90,6 +90,13 @@ interface Leaf extends Common {
    */
   width: number | null
   height: number | null
+  /**
+   * Its corners on whole target pixels when it is drawn (and hit), as
+   * Pixi's `roundPixels` on one node: pixel art or text that never lands
+   * between two pixels, while what is around it moves freely. False by
+   * default; the renderer's own `roundPixels` rounds every node already.
+   */
+  roundPixels: boolean
 }
 
 /** A node that holds others and moves them together. Groups nest. */
@@ -220,6 +227,7 @@ const leafBase = () => ({
   anchor: [0, 0] as [number, number],
   width: null,
   height: null,
+  roundPixels: false,
 })
 
 /** The fields a leaf's maker takes. */

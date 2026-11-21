@@ -3,7 +3,7 @@ import { layoutBitmap, type Placed } from './font/bitmap-text'
 import type { Matrix } from './matrix'
 import { batchFor, checkedResolution, counted, type Drawing } from './renderer'
 import { premultiplied } from '../color/css'
-import { boxOf, cornersOf } from './shapes'
+import { boxOf, cornersOf, snapped, WHOLE_PIXELS } from './shapes'
 import { paintText, type Box, type Text } from './text'
 import { premultipliedTint, type Tint } from './tint'
 
@@ -32,8 +32,10 @@ export function drawText(
   const [left, top] = boxOf(node.anchor, node.width, node.height)
   const [x, y] = [left - painted.box.x, top - painted.box.y]
   const rect = [x, y, x + painted.width, y + painted.height] as const
+  const placed = cornersOf(rect, world)
+  const own = node.roundPixels && !view.grid // the renderer's grid snaps every vertex already
   view.backend.addQuad(batchFor(view, 'plain'), texture, {
-    corners: cornersOf(rect, world),
+    corners: own ? snapped(placed, WHOLE_PIXELS) : placed,
     tint: premultipliedTint(tint),
   })
 }
@@ -115,7 +117,7 @@ export function drawBitmapText(
   const layout = layoutBitmap(node)
   Object.assign(node, { width: layout.width, height: layout.height })
   if (tint[3] <= 0) return
-  const quad = glyphQuad(node, world, tint)
+  const quad = glyphQuad(node, world, tint, node.roundPixels && !view.grid) // the renderer's grid snaps every vertex already
   const kind = node.font.distanceRange === null ? 'plain' : 'sdf'
   const [batch, atlas] = [batchFor(view, kind), atlasOf(view, node)]
   for (const glyph of layout.glyphs)
@@ -123,14 +125,21 @@ export function drawBitmapText(
 }
 
 /** A glyph's quad: moved by the anchor, through the world, in the fill times the tint. */
-function glyphQuad(node: BitmapText, world: Matrix, inherited: Tint) {
+function glyphQuad(
+  node: BitmapText,
+  world: Matrix,
+  inherited: Tint,
+  round: boolean,
+) {
   const [dx, dy] = [node.anchor[0] * node.width, node.anchor[1] * node.height]
   const [r, g, b, a] = premultiplied(node.fill, 'island')
   const [tr, tg, tb, ta] = premultipliedTint(inherited)
   const tint = [r * tr, g * tg, b * tb, a * ta] as const
   return ({ rect: [l, t, r, b], uv }: Placed) => {
     const moved = [l - dx, t - dy, r - dx, b - dy] as const
-    return { corners: cornersOf(moved, world), uv, tint }
+    const placed = cornersOf(moved, world)
+    const corners = round ? snapped(placed, WHOLE_PIXELS) : placed
+    return { corners, uv, tint }
   }
 }
 

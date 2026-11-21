@@ -37,7 +37,7 @@ import {
   placedUvs,
   type Mesh,
 } from './vector/mesh'
-import { cornersOf, piecesOf, type Leaf } from './shapes'
+import { cornersOf, piecesOf, type Leaf, snapped, WHOLE_PIXELS } from './shapes'
 import { flat } from './strip'
 import {
   smoothPartsOf,
@@ -537,8 +537,10 @@ function byZ(children: readonly Node[]): readonly Node[] {
 function drawLeaf(view: Drawing, node: Leaf, world: Matrix, tint: Tint): void {
   if (tint[3] <= 0) return
   const quadTint = premultipliedTint(tint)
+  const own = node.roundPixels && !view.grid // the renderer's grid snaps every vertex already
   for (const { rect, uv } of piecesOf(node)) {
-    const corners = cornersOf(rect, world)
+    const placed = cornersOf(rect, world)
+    const corners = own ? snapped(placed, WHOLE_PIXELS) : placed
     view.backend.addQuad(batchFor(view, 'plain'), node.texture, {
       corners,
       uv,

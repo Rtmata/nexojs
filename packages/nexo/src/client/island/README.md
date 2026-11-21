@@ -406,6 +406,7 @@ These are line's shared fields; island draws them.
 ## Pixel art
 
 - `roundPixels: true` snaps every vertex to a whole real pixel.
+- A sprite, tiling, nine-slice, `text` or `bitmapText` takes `roundPixels: true` of its own, as Pixi's on one node: its corners (a bitmap text's each glyph's) snap to whole target pixels when it is drawn and hit, while what is around it moves freely. With the renderer's own on, it adds nothing: every vertex snaps already. Graphics and meshes follow the renderer's alone.
 - `pixelPerfect: { referenceResolution: [320, 180], cropFrame, gridSnapping, filterMode }` is a pixel-perfect camera: the scene is written in reference pixels and drawn at the largest whole zoom that fits. `cropFrame` is `none`, `pillarbox`, `letterbox`, `windowbox` or `stretchFill`; `gridSnapping` is `none`, `pixelSnapping` or `upscaleRenderTexture`; `filterMode` is `retroAA` or `point`. With pixelPerfect, `resolution` isn't used: the zoom decides; with `resolution` beside it, `renderer` throws. At zoom 1 with no crop, `upscaleRenderTexture` draws straight into the target, as Unity does: there is nothing to scale up.
 - A texture with cable's `scaleMode: 'sharp'` keeps even blocks at a zoom that isn't whole.
 

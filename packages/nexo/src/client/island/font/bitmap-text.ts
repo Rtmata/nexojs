@@ -29,6 +29,13 @@ export interface BitmapText extends Common {
   /** Its size in CSS pixels, measured when it is drawn: read, don't set. */
   width: number
   height: number
+  /**
+   * Its corners on whole target pixels when it is drawn (and hit), as
+   * Pixi's `roundPixels` on one node: pixel art or text that never lands
+   * between two pixels, while what is around it moves freely. False by
+   * default; the renderer's own `roundPixels` rounds every node already.
+   */
+  roundPixels: boolean
 }
 
 /**
@@ -66,6 +73,7 @@ const DEFAULTS = (font: BitmapFont) => ({
   anchor: [0, 0] as [number, number],
   width: 0,
   height: 0,
+  roundPixels: false,
 })
 
 /** One glyph to draw: its rectangle in the node's pixels, and its part of the atlas. */

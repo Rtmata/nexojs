@@ -1,3 +1,4 @@
+import type { PixelGrid } from './backend'
 import type { Matrix } from './matrix'
 import type { NineSlice, Sprite, Tiling } from './nodes'
 
@@ -131,4 +132,23 @@ export function cornersOf(rect: Piece['rect'], world: Matrix): number[] {
     a * left + c * bottom + tx,
     b * left + d * bottom + ty,
   ]
+}
+
+/** Whole target pixels: the grid a node's own `roundPixels` snaps to. */
+export const WHOLE_PIXELS: PixelGrid = { size: 1, origin: [0, 0] }
+
+/**
+ * Every point (`[x0, y0, x1, y1, …]`) moved to the nearest corner of
+ * `grid`, as the backend snaps vertices (`Flush.pixelGrid`): halves go
+ * up, as cable's shader's `floor(v + 0.5)` does.
+ */
+export function snapped(
+  positions: readonly number[],
+  grid: PixelGrid,
+): number[] {
+  const { size, origin } = grid
+  return positions.map((v, i) => {
+    const o = origin[i % 2]!
+    return Math.floor((v - o) / size + 0.5) * size + o
+  })
 }
