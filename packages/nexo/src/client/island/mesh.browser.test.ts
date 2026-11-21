@@ -33,6 +33,17 @@ for (const [name, launch, skip] of glEngines) {
       await browser?.close()
     })
 
+    test("a shaded node draws with its own program, given Pixi's matrices and its tint, in its place and in order with the nodes around it; in a render group and a cached group too", async () => {
+      const { plain, renderGroup, cached } = await play(page, 'shadedInTree')
+      for (const got of [plain, renderGroup, cached]) {
+        // half red over blue (premultiplied red at 0.5 over blue), then green over its right half
+        expect(Math.abs(got.left[0]! - 128)).toBeLessThanOrEqual(2)
+        expect(Math.abs(got.left[2]! - 127)).toBeLessThanOrEqual(2)
+        expect(got.right).toEqual([0, 255, 0, 255])
+        expect(got.outside).toEqual([0, 0, 255, 255])
+      }
+    })
+
     test('a triangles node draws its own triangle with its texture', async () => {
       expect(await play(page, 'oneTriangle')).toEqual({
         inside: [0, 0, 255, 255],

@@ -188,6 +188,8 @@ function ownOrChildren(node: Node, world: Matrix, tolerance: number): Box {
     case 'triangles':
     case 'pathStrip':
       return grow(box, moved(flat(node).positions, world))
+    case 'shaded': // the triangles it says it covers: its program's output can't be read back
+      return grow(box, moved(node.positions, world))
     case 'particles':
       for (let i = 0; i < node.count; i++)
         if (node.columns.alpha[i]! > 0)

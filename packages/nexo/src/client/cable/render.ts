@@ -34,6 +34,13 @@ export interface Draw {
   readonly program: Program
   readonly attributes: Readonly<Record<string, Attribute>>
   readonly uniforms?: Readonly<Record<string, UniformValue>>
+  /**
+   * Values a scene gives every program it draws (its matrices, its tint):
+   * set where the program reads them, left out where it doesn't, since
+   * GLSL drops a uniform a shader never reads. `uniforms` still throws on
+   * a name the program lacks: a typo there would draw nothing.
+   */
+  readonly sceneUniforms?: Readonly<Record<string, UniformValue>>
   /** Textures by the name of the sampler that reads them. */
   readonly samplers?: Readonly<Record<string, Texture>>
   /** How many vertices are drawn; with `indices`, how many indices are read, in order. */
@@ -121,7 +128,23 @@ export function setUniformValues(
 }
 
 function setUniforms(gl: WebGL2RenderingContext, draw: Draw): void {
+  for (const [name, value] of Object.entries(draw.sceneUniforms ?? {})) {
+    const uniform = draw.program.uniforms.get(name)
+    if (uniform) writeUniform(gl, uniform, value)
+  }
   setUniformValues(gl, draw.program, draw.uniforms ?? {})
+}
+
+/**
+ * The matrix (a `mat3`, column by column) from a target's pixels, y down,
+ * to the clip space a vertex shader writes: the surface's when `target`
+ * is left out, or a framebuffer's, its rows as it keeps them. Pixi's
+ * `uProjectionMatrix`.
+ */
+export function projectionOf(gpu: Cable, target?: Framebuffer): number[] {
+  const { width, height } = target?.texture ?? gpu.surface
+  const flip = target?.topRowFirst ? 1 : -1 // y down onto rows bottom up, or top down, as a batch places it
+  return [2 / width, 0, 0, 0, (2 * flip) / height, 0, -1, -flip, 1]
 }
 
 /** Each texture in its own unit, the sampler told which. */

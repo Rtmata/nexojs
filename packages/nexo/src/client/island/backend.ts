@@ -1,3 +1,4 @@
+import type { ShaderPrimitive, ShaderValue } from './shaded'
 import type {
   AdvancedBlendMode,
   FilterPlan,
@@ -88,6 +89,14 @@ export interface QuadBackend<
   ): void
   /** Draws a sealed recording as a flush would, its points moved by `matrix` and its tints multiplied by `tint` (premultiplied). */
   replay(gpu: Gpu, recording: any, options?: Replay): void
+  /**
+   * One draw call with a program of the node's own (a `shaded` node), as
+   * cable's `render`: its inputs as given, the scene's values (matrices,
+   * tint) set where the program reads them.
+   */
+  render(gpu: Gpu, draw: ShadedDraw<Picture>): void
+  /** The matrix from `target`'s pixels, y down, to clip space, its rows as it keeps them: Pixi's `uProjectionMatrix`. */
+  projectionOf(gpu: Gpu, target?: any): number[]
   /** A texture from pixels the browser drew (text, a font atlas, a gradient); `wrap`: how it is read past its edges. */
   texture(
     gpu: Gpu,
@@ -239,6 +248,24 @@ export interface Flush {
   readonly stencil?: StencilStep
   /** A grid every vertex snaps to, in target pixels (y down): for `roundPixels` and pixel snapping. */
   readonly pixelGrid?: PixelGrid
+}
+
+/** A `shaded` node's draw call, as cable's `render` takes it. */
+export interface ShadedDraw<Picture = TextureLike> extends Omit<
+  Flush,
+  'target' | 'pixelGrid'
+> {
+  readonly target?: any
+  readonly program: any
+  readonly attributes: Readonly<
+    Record<string, { readonly buffer: any; readonly size: 1 | 2 | 3 | 4 }>
+  >
+  readonly uniforms: Readonly<Record<string, ShaderValue>>
+  readonly sceneUniforms: Readonly<Record<string, ShaderValue>>
+  readonly samplers: Readonly<Record<string, Picture>>
+  readonly vertices: number
+  readonly primitive: ShaderPrimitive
+  readonly indices?: any
 }
 
 /** How a recording is drawn: as a flush, under the node's matrix to target pixels and its tint. */

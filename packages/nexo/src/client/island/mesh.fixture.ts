@@ -8,6 +8,8 @@ import {
   group,
   pinCorners,
   renderer,
+  shaded,
+  sprite,
   triangles,
 } from './index'
 import { add } from '../line/index'
@@ -55,7 +57,76 @@ function checker(gpu: any, size = 2) {
   return texture(gpu, new ImageData(data, size, size), { scaleMode: 'nearest' })
 }
 
+/** Pixi's way of writing a mesh shader: no #version, the scene's three matrices. */
+const PIXI_VERTEX = `in vec2 aPosition;
+uniform mat3 uProjectionMatrix;
+uniform mat3 uWorldTransformMatrix;
+uniform mat3 uTransformMatrix;
+void main() {
+  mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
+  gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
+}`
+const RED_FRAGMENT = `uniform vec4 uColor;
+out vec4 finalColor;
+void main() { finalColor = vec4(1.0, 0.0, 0.0, 1.0) * uColor; }`
+
 ;(window as any).meshTest = {
+  /**
+   * A shaded square (its own program, Pixi's matrices) 10 across at
+   * (5, 5), half faded, between a blue sprite under it and a green one
+   * over its right half: the pixels at its left half, its right half and
+   * outside; also drawn into a render group and into a cached group.
+   */
+  shadedInTree() {
+    const run = (wrap: 'plain' | 'renderGroup' | 'cached') => {
+      const { gpu, view } = start(20, 20)
+      const program = cable.program(gpu, {
+        vertex: PIXI_VERTEX,
+        fragment: RED_FRAGMENT,
+      })
+      const corners = cable.buffer(
+        gpu,
+        new Float32Array([0, 0, 10, 0, 10, 10, 0, 10]),
+      )
+      const order = cable.indices(gpu, new Uint32Array([0, 1, 2, 0, 2, 3]))
+      const stage = group({
+        ...(wrap === 'renderGroup' && { renderGroup: true }),
+        ...(wrap === 'cached' && { cacheAsTexture: {} }),
+      })
+      add(
+        stage,
+        sprite(solid(gpu, [0, 0, 255, 255]), { width: 20, height: 20 }),
+        life,
+      )
+      const square = shaded(program, {
+        attributes: { aPosition: { buffer: corners, size: 2 } },
+        indices: order,
+        vertices: 6,
+        positions: [0, 0, 10, 0, 10, 10, 0, 0, 10, 10, 0, 10],
+        x: 5,
+        y: 5,
+        alpha: 0.5,
+      })
+      add(stage, square, life)
+      add(
+        stage,
+        sprite(solid(gpu, [0, 255, 0, 255]), { x: 10, width: 10, height: 20 }),
+        life,
+      )
+      draw(view, stage)
+      return {
+        left: pixel(gpu.gl, 7, 10),
+        right: pixel(gpu.gl, 13, 10),
+        outside: pixel(gpu.gl, 2, 2),
+      }
+    }
+    return {
+      plain: run('plain'),
+      renderGroup: run('renderGroup'),
+      cached: run('cached'),
+    }
+  },
+
   /** One blue triangle covering the top-left half. */
   oneTriangle() {
     const { gpu, view } = start()

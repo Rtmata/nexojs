@@ -38,6 +38,7 @@ import {
   type Mesh,
 } from './vector/mesh'
 import { cornersOf, piecesOf, type Leaf, snapped, WHOLE_PIXELS } from './shapes'
+import type { Shaded } from './shaded'
 import { flat } from './strip'
 import {
   smoothPartsOf,
@@ -439,7 +440,7 @@ const CULLABLE_INSIDE =
  * A child a render group draws live, in its place between its
  * recordings: what is drawn apart (a mask, filters, an advanced blend,
  * a cache), drawn under its own blend, drawn by its own path
- * (particles, signed-distance text), a render group of its own, or graphics
+ * (particles, signed-distance text, a mesh with its own program), a render group of its own, or graphics
  * with a pixel line (a pixel wide where it lands, so it can't be
  * recorded in the group's space and moved with it).
  */
@@ -453,7 +454,7 @@ function drawnLive(node: Node): boolean {
       (d) => d.kind === 'stroke' && d.style.pixelLine === true,
     )
   if (node.kind === 'bitmapText') return node.font.distanceRange !== null
-  return node.kind === 'particles'
+  return node.kind === 'particles' || node.kind === 'shaded'
 }
 
 /**
@@ -516,6 +517,7 @@ export const DRAWERS: Record<Exclude<Node['kind'], 'group'>, Drawer> = {
   smoothGraphics: drawSmooth,
   triangles: drawMesh,
   pathStrip: drawMesh,
+  shaded: drawShaded,
   text: drawText,
   bitmapText: drawBitmapText,
   particles: drawParticles,
@@ -971,6 +973,49 @@ function paintOf(view: Drawing, paint: Paint | null): Painted {
   }
   view.made.set(paint, painted)
   return painted
+}
+
+/**
+ * A mesh with its own program: what is batched draws first, then one
+ * draw call, given the scene's matrices and its tint where its program
+ * reads them, under the draw's blend and stencil. As a mask's shape, or
+ * measured, the triangles it covers stand for it.
+ */
+function drawShaded(
+  view: Drawing,
+  node: Shaded,
+  world: Matrix,
+  tint: Tint,
+): void {
+  if (tint[3] <= 0) return
+  const shade = premultipliedTint(tint)
+  if (view.masking || view.measuring) {
+    view.backend.addTriangles(batchFor(view, 'plain'), null, {
+      positions: moved(node.positions, world),
+      tint: shade,
+    })
+    return
+  }
+  drawActive(view) // what is batched before draws first
+  view.active = null
+  const { blend, stencil } = view.wanted
+  const [a, b, c, d, tx, ty] = world
+  view.backend.render(view.gpu, {
+    program: node.program,
+    attributes: node.attributes,
+    uniforms: node.uniforms,
+    samplers: node.samplers,
+    vertices: node.vertices,
+    primitive: node.primitive,
+    ...(node.indices !== null && { indices: node.indices }),
+    sceneUniforms: {
+      uProjectionMatrix: view.backend.projectionOf(view.gpu, view.target),
+      uWorldTransformMatrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], // no render group of Pixi's: its matrix is in uTransformMatrix
+      uTransformMatrix: [a, b, 0, c, d, 0, tx, ty, 1],
+      uColor: shade,
+    },
+    ...{ target: view.target, blend, stencil },
+  })
 }
 
 /** Textured triangles (a mesh, a bendable, a path strip), moved to the surface. */
