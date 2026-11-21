@@ -82,6 +82,17 @@ for (const [name, launch, skip] of glEngines) {
       expect(await play(page, 'solid')).toEqual([0, 0, 255, 255])
     })
 
+    test('render draws by indices, from shaders written without #version (it adds it and the precision, as a pass does), mixes by blend, and turns off the arrays it turned on', async () => {
+      const { indexed, added, left, tooFew } = await play(
+        page,
+        'indexedAndHeaderless',
+      )
+      expect(indexed).toEqual([0, 0, 255, 255])
+      expect(added).toEqual([0, 255, 255, 255])
+      expect(left).toBe(false)
+      expect(tooFew).toContain('render reads 9 indices; the indices hold 6')
+    })
+
     test("a nearest texture keeps pixel art's edge hard", async () => {
       expect(await play(page, 'sharp')).toEqual([0, 0, 255, 255])
     })

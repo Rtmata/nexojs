@@ -42,8 +42,8 @@ export function program(
   /** The program, and where each of its attributes and uniforms is. */
   const made = (): Program => {
     const handle = linked(gl, [
-      compiled(gl, gl.VERTEX_SHADER, source.vertex, 'vertex'),
-      compiled(gl, gl.FRAGMENT_SHADER, source.fragment, 'fragment'),
+      compiled(gl, gl.VERTEX_SHADER, withHeader(source.vertex), 'vertex'),
+      compiled(gl, gl.FRAGMENT_SHADER, withHeader(source.fragment), 'fragment'),
     ])
     const attributes = attributesOf(gl, handle)
     return { handle, attributes, uniforms: uniformsOf(gl, handle) }
@@ -126,4 +126,15 @@ function uniformsOf(
       { location: gl.getUniformLocation(handle, name)!, type },
     ]),
   )
+}
+
+/**
+ * A shader's text as WebGL2 compiles it: as written when it starts with
+ * `#version`; else after `#version 300 es` and `precision highp float;`,
+ * so GLSL ES 3.00 can be written without them, as in a pass. Nothing
+ * else is changed: older GLSL (`gl_FragColor`, `texture2D`) isn't read.
+ */
+export function withHeader(shader: string): string {
+  if (shader.trimStart().startsWith('#version')) return shader
+  return `#version 300 es\nprecision highp float;\n${shader}`
 }

@@ -1,7 +1,14 @@
-import type { Buffer } from './buffer'
+import type { Buffer, Indices } from './buffer'
 import { current, type Cable } from './cable'
 import { aim, type Framebuffer } from './framebuffer'
 import type { Program, Uniform } from './program'
+import {
+  resetState,
+  useBlend,
+  useStencil,
+  type BlendMode,
+  type Stencil,
+} from './state'
 import type { Texture } from './texture'
 
 /** One attribute: a buffer, and how many numbers each vertex takes from it (2 for a 2D point). */
@@ -29,16 +36,25 @@ export interface Draw {
   readonly uniforms?: Readonly<Record<string, UniformValue>>
   /** Textures by the name of the sampler that reads them. */
   readonly samplers?: Readonly<Record<string, Texture>>
+  /** How many vertices are drawn; with `indices`, how many indices are read, in order. */
   readonly vertices: number
   readonly primitive?: Primitive
+  /** Which vertices make each shape (`cable.indices`): read in order instead of the vertices themselves. */
+  readonly indices?: Indices
   /** A framebuffer to draw into; the surface when left out. */
   readonly target?: Framebuffer
+  /** How it mixes with what's there: `normal` by default. */
+  readonly blend?: BlendMode
+  /** Its part in a stencil mask: none by default. */
+  readonly stencil?: Stencil
 }
 
 /**
  * One draw call: the program with its attributes, uniforms and samplers,
- * `vertices` vertices as `primitive` (triangles by default), into the surface or
- * `target`. A name the program doesn't have throws, naming it: a typo
+ * `vertices` vertices as `primitive` (triangles by default), or the
+ * vertices `indices` names, into the surface or `target`, mixed by
+ * `blend` and masked by `stencil`; it leaves the GPU's state as it found
+ * it. A name the program doesn't have throws, naming it: a typo
  * would otherwise draw nothing, silently. While the context is lost it
  * draws nothing.
  *
@@ -50,10 +66,24 @@ export function render(gpu: Cable, draw: Draw): void {
   aim(gpu, draw.target)
   current(gpu, draw.program)
   gl.useProgram(draw.program.handle)
-  bindAttributes(gpu, draw)
+  const enabled = bindAttributes(gpu, draw)
   setUniforms(gl, draw)
   bindTextures(gpu, draw)
-  gl.drawArrays(gl[PRIMITIVES[draw.primitive ?? 'triangles']], 0, draw.vertices)
+  useBlend(gl, draw.blend)
+  useStencil(gl, draw.stencil)
+  const mode = gl[PRIMITIVES[draw.primitive ?? 'triangles']]
+  if (draw.indices) {
+    if (draw.vertices > draw.indices.data.length)
+      throw new Error(
+        `cable: render reads ${draw.vertices} indices; the indices hold ${draw.indices.data.length}`,
+      )
+    current(gpu, draw.indices)
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, draw.indices.handle)
+    gl.drawElements(mode, draw.vertices, gl.UNSIGNED_INT, 0)
+  } else gl.drawArrays(mode, 0, draw.vertices)
+  // the arrays it turned on would stay on for the next draw without a vertex array of its own
+  for (const location of enabled) gl.disableVertexAttribArray(location)
+  resetState(gl)
 }
 
 const PRIMITIVES = {
@@ -65,15 +95,19 @@ const PRIMITIVES = {
   points: 'POINTS',
 } as const
 
-function bindAttributes(gpu: Cable, draw: Draw): void {
+/** Each attribute's buffer, read from where the program has it: the locations turned on. */
+function bindAttributes(gpu: Cable, draw: Draw): number[] {
   const { gl } = gpu
+  const enabled: number[] = []
   for (const [name, { buffer, size }] of Object.entries(draw.attributes)) {
     const location = known(draw.program.attributes, name, 'attribute')
     current(gpu, buffer)
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer.handle)
     gl.enableVertexAttribArray(location)
     gl.vertexAttribPointer(location, size, gl.FLOAT, false, 0, 0)
+    enabled.push(location)
   }
+  return enabled
 }
 
 /** Sets each value on `program`'s uniform of that name; an unknown name throws, naming those it has. */

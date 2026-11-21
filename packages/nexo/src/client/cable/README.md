@@ -60,12 +60,13 @@ cable imports no other module's code; it takes a few types from line (`FilterPla
 
 | Piece                                          | What it is                                                                                                                                                            |
 | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `program(gpu, { vertex, fragment })`           | GLSL ES 3.00 shaders, compiled and linked. A mistake throws with the driver's message and the source line it names.                                                   |
+| `program(gpu, { vertex, fragment })`           | GLSL ES 3.00 shaders, compiled and linked; one without `#version` gets it and `precision highp float;`, as a pass's. A mistake throws with the driver's message and the source line it names. |
 | `buffer(gpu, data)`                            | A `Float32Array` copied to the GPU, for `render`'s `attributes`.                                                                                                      |
+| `indices(gpu, data)`                           | A `Uint32Array` copied to the GPU, for `render`'s `indices`: which vertices make each shape.                                                       |
 | `texture(gpu, source, options)`                | An image, canvas, video frame or pixels on the GPU; `{ width, height }` makes an empty one.                                                                           |
 | `upload(gpu, texture, source)`                 | New pixels of the same size: a video's frame, a canvas that changed. Another size throws: make a new texture.                                                         |
 | `followVideo(gpu, texture, video, { signal })` | Keeps a texture showing a video: every new frame it presents, playing or after a seek, uploaded once, until `signal` or the gpu's ends. A paused video costs nothing. |
-| `render(gpu, draw)`                            | One draw call: `program`, `attributes`, `uniforms`, `samplers`, `vertices`, `primitive`, `target`.                                                                    |
+| `render(gpu, draw)`                            | One draw call: `program`, `attributes`, `uniforms`, `samplers`, `vertices`, `primitive`, `indices`, `target`, `blend`, `stencil`; it leaves the GPU's state as it found it. |
 | `clear(gpu, color, { target })`                | Fills the surface or a framebuffer with one colour, any `ColorSource`, and empties its stencil.                                                                       |
 
 - `texture` options: `scaleMode` (`linear` by default; `nearest` keeps pixel art sharp; `sharp` is sharp-bilinear, even blocks at any zoom, read by a batch), `wrap` (`clamp`, `repeat`, `mirror`; both ways), `wrapS` and `wrapT` (each way apart: across, and down; a texture keeps both as fields), `mipmaps` (for textures drawn much smaller than their size: no shimmer), `signal`.

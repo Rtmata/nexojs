@@ -5,6 +5,7 @@
 import {
   buffer,
   cable,
+  indices,
   clear,
   contextRestoresOf,
   copyToTexture,
@@ -275,6 +276,49 @@ const scenarios = {
     const gpu = start()
     fill(gpu, SOLID, { uniforms: { u_color: [0, 0, 1, 1] } })
     return pixel(gpu.gl, 2, 2)
+  },
+  /**
+   * The surface covered by four corners and six indices, by shaders
+   * written without `#version` or precision; and green drawn over blue
+   * with `blend: 'add'`: the pixel each leaves, and whether render left
+   * any attribute array turned on.
+   */
+  indexedAndHeaderless() {
+    const gpu = start()
+    const bare = program(gpu, {
+      vertex:
+        'in vec2 a_position; void main() { gl_Position = vec4(a_position, 0.0, 1.0); }',
+      fragment:
+        'uniform vec4 u_color; out vec4 color; void main() { color = u_color; }',
+    })
+    const corners = buffer(gpu, new Float32Array([-1, -1, 1, -1, 1, 1, -1, 1]))
+    const square = indices(gpu, new Uint32Array([0, 1, 2, 0, 2, 3]))
+    const draw = (color: number[], extra: object = {}) =>
+      render(gpu, {
+        program: bare,
+        attributes: { a_position: { buffer: corners, size: 2 } },
+        uniforms: { u_color: color },
+        indices: square,
+        vertices: 6,
+        ...extra,
+      })
+    draw([0, 0, 1, 1])
+    const indexed = pixel(gpu.gl, 3, 3)
+    draw([0, 1, 0, 1], { blend: 'add' })
+    const added = pixel(gpu.gl, 0, 0)
+    const { gl } = gpu
+    gl.bindVertexArray(null)
+    const location = bare.attributes.get('a_position')!
+    const left = gl.getVertexAttrib(location, gl.VERTEX_ATTRIB_ARRAY_ENABLED)
+    const tooFew = (() => {
+      try {
+        draw([1, 1, 1, 1], { vertices: 9 })
+        return null
+      } catch (error) {
+        return (error as Error).message
+      }
+    })()
+    return { indexed, added, left, tooFew }
   },
   /** A 2×1 texture, black then white, stretched over 4 pixels: nearest keeps the edge hard. */
   sharp() {

@@ -165,15 +165,10 @@ export function programFor(
 ): Program {
   const { vertex = VERTEX, fragment } = shaders
   const key = `${vertex}\n--\n${fragment}`
-  const source = { vertex: withHeader(vertex), fragment: withHeader(fragment) }
-  const made = gpu.kept.passPrograms.get(key) ?? program(gpu, source)
+  const made =
+    gpu.kept.passPrograms.get(key) ?? program(gpu, { vertex, fragment }) // program adds the header when it is missing
   gpu.kept.passPrograms.set(key, made)
   return made
-}
-
-function withHeader(fragment: string): string {
-  if (fragment.trimStart().startsWith('#version')) return fragment
-  return `#version 300 es\nprecision highp float;\n${fragment}`
 }
 
 /** Pixi's filter vertex: the area at the target's top-left, read from the input's top-left. */
