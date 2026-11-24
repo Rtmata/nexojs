@@ -8,8 +8,11 @@ import { cornersOf } from './shapes'
 
 /**
  * What the node covers on the target (its `filterArea`, or what it
- * draws, measured), clipped to the draw's viewport when asked, then grown by
- * `padding` real pixels; `null` when nothing is left.
+ * draws, measured), clipped to the draw's viewport when asked, out to
+ * whole pixels, then grown by `padding` real pixels, as Pixi rounds it
+ * (`paddingOf` takes its whole part in scene pixels); out to whole pixels
+ * again, for a resolution or a snap room that makes it a fraction; `null`
+ * when nothing is left.
  *
  * The padding comes after the clip so it reaches past the viewport's edge
  * too: a blur by the edge reads what lies past it, as anywhere else,
@@ -25,7 +28,10 @@ export function areaOf(
   const box = node.filterArea
     ? boxOfRect(node.filterArea, world)
     : measured(view, world, inside)
-  return wholePixels(grown(clip ? clipped(view, box) : box, padding))
+  const whole = outToWhole(clip ? clipped(view, box) : box)
+  const [left, top, right, bottom] = outToWhole(grown(whole, padding))
+  const [width, height] = [right - left, bottom - top]
+  return width > 0 && height > 0 ? { x: left, y: top, width, height } : null
 }
 
 /** Grows `box` by `by` on every side, and gives it back. */
@@ -94,9 +100,12 @@ function clipped(view: Drawing, box: Box): Box {
   ]
 }
 
-/** Out to whole pixels; `null` when nothing is left (or nothing was drawn). */
-function wholePixels([left, top, right, bottom]: Box): Rect | null {
-  const [x, y] = [Math.floor(left), Math.floor(top)]
-  const [width, height] = [Math.ceil(right) - x, Math.ceil(bottom) - y]
-  return width > 0 && height > 0 ? { x, y, width, height } : null
+/** Out to whole pixels. */
+function outToWhole([left, top, right, bottom]: Box): Box {
+  return [
+    Math.floor(left),
+    Math.floor(top),
+    Math.ceil(right),
+    Math.ceil(bottom),
+  ]
 }

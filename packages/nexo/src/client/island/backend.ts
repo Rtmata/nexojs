@@ -155,16 +155,23 @@ export interface QuadBackend<
   /** The size of `target`, or of the surface, in real pixels. */
   targetSize(gpu: Gpu, target?: Target): { width: number; height: number }
   /**
-   * Every pass of every filter's plan from `input` into `target`;
-   * `resolution`: real pixels of `input` per scene pixel, so the passes
-   * measure their distances in scene pixels.
+   * Every pass of every filter's plan from `input`, the last straight
+   * into `target` (the surface when left out) at `at` (its corner when
+   * left out), mixed by `blend` and masked by `stencil`; `resolution`:
+   * real pixels of `input` per scene pixel, so the passes measure their
+   * distances in scene pixels, and `targetResolution` (`resolution` when
+   * left out), of `target`.
    */
   applyFilters(
     gpu: Gpu,
     plans: readonly FilterPlan<Picture>[],
     options: {
       input: Target
-      target: Target
+      target?: Target
+      at?: readonly [number, number]
+      targetResolution?: number
+      blend?: GpuBlendMode
+      stencil?: StencilStep
       pool: any
       area: { width: number; height: number }
       resolution: number

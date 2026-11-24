@@ -62,7 +62,7 @@ const MAIN = `void main() {
  * Each advanced blend mode as a pass's fragment shader, written as Pixi's
  * `BlendModeFilter`: `uTexture` is the node's picture, `uBackTexture` the
  * copy of what was drawn below it, both read at `vTextureCoord`. Its
- * `finalColor` is the two already mixed, so it is drawn back replacing
+ * `finalColor` is the two already mixed, so it is drawn in replacing
  * what was there (blend `none`).
  *
  * The mixing function `B(Cb, Cs)` of each mode is W3C Compositing and

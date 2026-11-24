@@ -3,6 +3,7 @@ import { current, type Cable } from './cable'
 import { rowsBottomUp, targetSize, type Framebuffer } from './framebuffer'
 import { program, type Program } from './program'
 import { render, type UniformValue } from './render'
+import type { BlendMode, Stencil } from './state'
 import type { Texture } from './texture'
 
 /** A width and a height, in pixels. */
@@ -31,17 +32,30 @@ export interface PassOptions {
   /** A framebuffer to draw into; the surface when left out. */
   readonly target?: Framebuffer
   /**
-   * The part of `input` and `target` used, from their corner (a lent
-   * framebuffer is often bigger than what is in it): all of `input` by
-   * default.
+   * The part of `input` used, from its corner (a lent framebuffer is
+   * often bigger than what is in it): all of `input` by default. It is
+   * drawn the same size, in units, into `target` at `at`.
    */
   readonly area?: Size
   /**
-   * Real pixels of `input` and `target` per unit of the sizes the shader
-   * gets: 1 by default. A filter drawn at 2 real pixels per scene pixel
-   * passes 2, and its shader measures every distance in scene pixels.
+   * Where `area`'s top-left corner lands in `target`, y down, in its real
+   * pixels: its corner by default. The shader gets it as
+   * `uOutputFrame.xy`, as Pixi gives a filter's last pass, drawn straight
+   * where the picture ends up.
+   */
+  readonly at?: readonly [number, number]
+  /**
+   * Real pixels of `input` per unit of the sizes the shader gets: 1 by
+   * default. A filter drawn at 2 real pixels per scene pixel passes 2,
+   * and its shader measures every distance in scene pixels.
    */
   readonly resolution?: number
+  /** Real pixels of `target` per unit: `resolution` when left out. A filter worked at half the scene's pixels draws its last pass into the scene's own. */
+  readonly targetResolution?: number
+  /** How it mixes with what `target` holds: `normal` by default. */
+  readonly blend?: BlendMode
+  /** Its part in a stencil mask: none by default. */
+  readonly stencil?: Stencil
   /**
    * Where `area`'s top-left corner sits in the whole target the picture
    * ends up in, and that whole target's size: `[x, y, width, height]` in
@@ -57,17 +71,18 @@ export interface PassOptions {
 
 /**
  * One post-processing pass: `area` of `input` drawn through `fragment`
- * into the same corner of `target`. The shader gets Pixi's uniforms:
- * `uInputSize` (`[width, height, 1 / width, 1 / height]` of the whole
- * input, in units of `resolution` real pixels), `uOutputFrame` (`area`)
- * and `uOutputTexture` (`target`'s size) in the same units, so a
- * distance in the shader is in those units at any resolution, as Pixi's
- * points; `uInputPixel` (the input's size in real pixels, for maths on
- * single texels), `uInputClamp` (the last texture coordinates inside
- * `area`, half a real pixel in, to read no further) and `uGlobalFrame`
- * (where `area` sits in the whole target, in real pixels: `globalFrame`). It reads `input` as `uTexture` and `filterInput` as
- * `uFilterInput`, each only when the shader declares it. Each fragment
- * is compiled once per context.
+ * into `target` at `at`, mixed by `blend`. The shader gets Pixi's
+ * uniforms: `uInputSize` (`[width, height, 1 / width, 1 / height]` of the
+ * whole input, in units of `resolution` real pixels), `uOutputFrame`
+ * (`at` and `area`) and `uOutputTexture` (`target`'s size) in the same
+ * units, each texture at its own resolution, so a distance in the shader
+ * is in those units at any resolution, as Pixi's points; `uInputPixel`
+ * (the input's size in real pixels, for maths on single texels),
+ * `uInputClamp` (the last texture coordinates inside `area`, half a real
+ * pixel in, to read no further) and `uGlobalFrame` (where `area` sits in
+ * the whole target, in real pixels: `globalFrame`). It reads `input` as
+ * `uTexture` and `filterInput` as `uFilterInput`, each only when the
+ * shader declares it. Each fragment is compiled once per context.
  *
  *   pass(gpu, { fragment: INVERT, input: scene.texture, target: out })
  */
@@ -98,6 +113,8 @@ export function drawPass(gpu: Cable, options: PassOptions): void {
     samplers: samplersOf(shader, options),
     vertices: 6,
     target: options.target,
+    blend: options.blend,
+    stencil: options.stencil,
   })
 }
 
@@ -114,8 +131,9 @@ function standard(
 }
 
 /**
- * Sizes in units of `resolution` real pixels, but `uInputPixel` and
- * `uInputClamp`, in real ones. `uOutputTexture.z` is Pixi's: 1 when the
+ * Sizes in units: of `resolution` real pixels for the input's, of
+ * `targetResolution` for the target's; `uInputPixel` and `uInputClamp`
+ * in real pixels. `uOutputTexture.z` is Pixi's: 1 when the
  * target's top row is first, -1 when its rows run bottom up (the
  * surface), so the vertex keeps the picture upright in either.
  */
@@ -123,12 +141,14 @@ function pixiUniforms(options: PassOptions, out: Size, rowsSign: number) {
   const { width: w, height: h } = options.input
   const { width: aw, height: ah } = options.area ?? options.input
   const k = options.resolution ?? 1
+  const kOut = options.targetResolution ?? k
+  const [x, y] = options.at ?? [0, 0]
   return {
     uInputSize: [w / k, h / k, k / w, k / h],
     uInputPixel: [w, h, 1 / w, 1 / h],
     uInputClamp: [0.5 / w, 0.5 / h, (aw - 0.5) / w, (ah - 0.5) / h],
-    uOutputFrame: [0, 0, aw / k, ah / k],
-    uOutputTexture: [out.width / k, out.height / k, rowsSign, 0],
+    uOutputFrame: [x / kOut, y / kOut, aw / k, ah / k],
+    uOutputTexture: [out.width / kOut, out.height / kOut, rowsSign, 0],
     uGlobalFrame: options.globalFrame ?? [0, 0, out.width, out.height],
   }
 }
@@ -171,7 +191,7 @@ export function programFor(
   return made
 }
 
-/** Pixi's filter vertex: the area at the target's top-left, read from the input's top-left. */
+/** Pixi's filter vertex: the area at `uOutputFrame.xy` in the target, read from the input's top-left. */
 const VERTEX = `in vec2 aPosition;
 uniform vec4 uInputSize;
 uniform vec4 uOutputFrame;

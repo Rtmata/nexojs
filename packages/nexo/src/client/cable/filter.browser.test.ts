@@ -72,6 +72,18 @@ for (const [name, launch, skip] of glEngines) {
       expect(seen.filters).toEqual([30, 40, 200, 100])
     })
 
+    test("uOutputFrame.xy is 0 on the earlier passes, and on the last the area's corner in the target, where it draws: Pixi's", async () => {
+      expect(await play(page, 'outputFrame')).toEqual([0, 0, 3, 2])
+    })
+
+    test('the last pass draws straight into the target at its own resolution, mixed by blend over what it holds', async () => {
+      const [BLUE, MAGENTA] = [
+        [0, 0, 255, 255],
+        [255, 0, 255, 255],
+      ]
+      expect(await play(page, 'straightIn')).toEqual([BLUE, MAGENTA, BLUE])
+    })
+
     test('filters run in order, each reading the last', async () => {
       expect(await play(page, 'chained')).toEqual([
         [0, 255, 255, 255],

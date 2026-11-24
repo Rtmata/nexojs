@@ -4,13 +4,18 @@ import { clear } from './clear'
 import type { Framebuffer } from './framebuffer'
 import { pass, programFor, type Size } from './pass'
 import { borrow, giveBack, type Pool } from './pool'
+import type { BlendMode, Stencil } from './state'
 import type { Texture } from './texture'
 
 export interface ApplyFiltersOptions {
   /** Made with `topRowFirst`, as the pool lends them: the passes read it top row first. */
   readonly input: Framebuffer
-  /** Where the last pass draws: a framebuffer at least `area`'s size, the area at its top-left, upright in either row order. */
-  readonly target: Framebuffer
+  /**
+   * Where the last pass draws, at `at`, mixed by `blend` over what it
+   * holds: a framebuffer, upright in either row order, or the surface when
+   * left out.
+   */
+  readonly target?: Framebuffer
   /** Where the passes in between borrow their framebuffers. */
   readonly pool: Pool
   /** The part of `input` used, from its corner: all of it by default. */
@@ -19,15 +24,25 @@ export interface ApplyFiltersOptions {
   readonly resolution?: number
   /** Where the area sits in the whole target, for every pass: see `pass`. */
   readonly globalFrame?: readonly [number, number, number, number]
+  /**
+   * The last pass's: where it draws in `target`, at what resolution,
+   * mixed and masked how (see `pass`). The passes before draw at the
+   * corner of a borrowed framebuffer, cleared first.
+   */
+  readonly at?: readonly [number, number]
+  readonly targetResolution?: number
+  readonly blend?: BlendMode
+  readonly stencil?: Stencil
 }
 
 /**
  * Every pass of every filter's plan (what each filter's `make` gave), in
- * order, each reading what the last one drew: `input` first, `target`
- * last. Every pass of a plan also gets what that filter received, as
- * `uFilterInput` when its shader declares it: a bloom adds the node back
- * over its blur, a drop shadow draws it over its shadow. With no passes,
- * `input` is copied as it is.
+ * order, each reading what the last one drew: `input` first, and the
+ * last pass straight into `target`, at `at`, as Pixi draws a filter's
+ * last pass where the picture ends up. Every pass of a plan also gets
+ * what that filter received, as `uFilterInput` when its shader declares
+ * it: a bloom adds the node back over its blur, a drop shadow draws it
+ * over its shadow. With no passes, `input` is copied as it is.
  *
  *   applyFilters(gpu, plans, { input: scene, target: out, pool: spare })
  */
@@ -44,18 +59,23 @@ export function applyFilters(
   const all = filters.length > 0 ? filters : [[COPY]]
   const last = all.at(-1)!.at(-1)!
   const area = options.area ?? options.input.texture
+  const { resolution, globalFrame } = options
+  const { target, at, targetResolution, blend, stencil } = options
+  const straight = { target, at, targetResolution, blend, stencil } // the last pass's: where the picture ends up
   let source = options.input
   for (const steps of all) {
     const received = source // kept until the filter's last pass: any of them may read it
     for (const step of steps) {
-      const target = step === last ? options.target : borrow(options.pool, area)
-      clear(gpu, [0, 0, 0, 0], { target })
       const textures = { input: source.texture, filterInput: received.texture }
-      const { resolution, globalFrame } = options
-      pass(gpu, { ...step, ...textures, target, area, resolution, globalFrame })
+      const drawn = { ...step, ...textures, area, resolution, globalFrame }
+      const lent = step === last ? null : borrow(options.pool, area)
+      if (lent) {
+        clear(gpu, [0, 0, 0, 0], { target: lent })
+        pass(gpu, { ...drawn, target: lent })
+      } else pass(gpu, { ...drawn, ...straight })
       if (source !== options.input && source !== received)
         giveBack(options.pool, source)
-      source = target
+      if (lent) source = lent
     }
     if (received !== options.input) giveBack(options.pool, received)
   }

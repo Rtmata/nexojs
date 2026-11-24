@@ -9,10 +9,11 @@ import { group, sprite } from './nodes'
 import { renderer } from './renderer'
 import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
 
-/** A backend that keeps the size of every target lent and every quad drawn. */
+/** A backend that keeps the size of every target lent, every quad drawn, and where each filter run's last pass draws. */
 function recording(resolution = 1) {
   const lent: { width: number; height: number }[] = []
   const quads: Quad[] = []
+  const placed: Record<string, unknown>[] = []
   const backend: QuadBackend<null> = {
     ...WITHOUT_GPU_FILTERS,
     batch: () => ({}),
@@ -23,33 +24,48 @@ function recording(resolution = 1) {
     upload: () => {},
     SDF_FRAGMENT: '',
     borrow: (_p, size) => (lent.push(size), { texture: { ...size } }),
+    applyFilters: (_g, _plans, options) => {
+      const { at, area, resolution, targetResolution } = options
+      placed.push({ at, area, resolution, targetResolution })
+    },
   }
   const view = renderer(null, { ...life, backend, resolution })
-  return { view, lent, quads }
+  return { view, lent, quads, placed }
 }
 
 const life = { signal: new AbortController().signal }
 const box = { width: 10, height: 10 }
 const shader = { fragment: 'void main() {}' }
 
-test('a filtered sprite is drawn into a target its size plus padding, then back where it was', () => {
-  const { view, lent, quads } = recording()
+test('a filtered sprite is drawn into a target its size plus padding, its last pass straight back where it was', () => {
+  const { view, lent, placed } = recording()
   draw(
     view,
     sprite(box, { x: 20, y: 30, filters: [filter({ ...shader, padding: 4 })] }),
   )
-  expect(lent).toEqual([
-    { width: 18, height: 18 },
-    { width: 18, height: 18 },
-  ]) // the node, then what the filters draw
-  expect(quads.at(-1)!.corners).toEqual([16, 26, 34, 26, 34, 44, 16, 44])
+  expect(lent).toEqual([{ width: 18, height: 18 }]) // the node: the filter draws straight into the target
+  expect(placed.at(-1)).toMatchObject({ at: [16, 26], area: lent[0] })
+})
+
+test("the area is whole pixels first, then grown by the padding's whole part, as Pixi rounds it", () => {
+  const { view, lent } = recording()
+  const padded = filter({ ...shader, padding: 4.6 })
+  draw(view, sprite(box, { x: 20.5, filters: [padded] }))
+  expect(lent[0]).toEqual({ width: 19, height: 18 }) // 20 to 31, then 4 more each side; not 15.9 to 35.1 out to whole pixels, 21 wide
+})
+
+test('the whole part is taken in scene pixels, before the resolution: Pixi pads (padding | 0) * resolution', () => {
+  const { view, lent } = recording(2)
+  const padded = filter({ ...shader, padding: 4.6 })
+  draw(view, sprite(box, { x: 20.5, filters: [padded] }))
+  expect(lent[0]).toEqual({ width: 36, height: 36 }) // 41 to 61 real pixels, then 4 scene pixels (8 real) each side; not trunc(9.2) = 9
 })
 
 test('at the target’s edge, the padding still reaches past it: the filter has the same room as anywhere else', () => {
-  const { view, lent, quads } = recording()
+  const { view, lent, placed } = recording()
   draw(view, sprite(box, { filters: [filter({ ...shader, padding: 4 })] }))
   expect(lent[0]).toEqual({ width: 18, height: 18 }) // as at x 20, y 30: a blur here reads what is past the edge, not the edge row again
-  expect(quads.at(-1)!.corners).toEqual([-4, -4, 14, -4, 14, 14, -4, 14])
+  expect(placed.at(-1)!.at).toEqual([-4, -4])
 })
 
 test("a filter's own padding adds room to a plan that has none, and a plan that needs more keeps its own", () => {
@@ -63,7 +79,7 @@ test("a filter's own padding adds room to a plan that has none, and a plan that 
   const reach = { ...ripple, make: () => ({ passes: [shader], padding: 6 }) }
   reach.padding = 2
   draw(view, sprite(box, { x: 20, y: 20, filters: [reach] }))
-  expect([lent[0]!.width, lent[2]!.width]).toEqual([30, 22])
+  expect([lent[0]!.width, lent[1]!.width]).toEqual([30, 22])
 })
 
 test("a filter's padding that isn't 0 or more scene pixels throws, instead of a box of NaN", () => {
@@ -89,7 +105,7 @@ test('a disabled filter draws the node as it is: nothing lent', () => {
 })
 
 test('filterArea, in the node’s space, is the rectangle filtered', () => {
-  const { view, lent, quads } = recording()
+  const { view, lent, placed } = recording()
   const node = sprite(box, {
     x: 50,
     filters: [filter(shader)],
@@ -97,7 +113,7 @@ test('filterArea, in the node’s space, is the rectangle filtered', () => {
   })
   draw(view, node)
   expect(lent[0]).toEqual({ width: 4, height: 3 })
-  expect(quads.at(-1)!.corners).toEqual([52, 2, 56, 2, 56, 5, 52, 5])
+  expect(placed.at(-1)!.at).toEqual([52, 2])
 })
 
 test('off the target, nothing is filtered or drawn; clipToViewport off lends it all', () => {
@@ -127,11 +143,14 @@ test('a group measures all it holds; a filtered child inside adds its padding', 
   expect(lent[0]).toEqual({ width: 34, height: 14 }) // 8 to 42 across, 8 to 22 down
 })
 
-test("a filter's resolution below the renderer's makes it work smaller, drawn back over the whole area", () => {
-  const { view, lent, quads } = recording(2)
+test("a filter's resolution below the renderer's makes it work smaller, its last pass drawn over the whole area at the target's", () => {
+  const { view, lent, placed } = recording(2)
   draw(view, sprite(box, { filters: [filter({ ...shader, resolution: 1 })] }))
   expect(lent[0]).toEqual({ width: 10, height: 10 }) // 20 × 20 real pixels, at half
-  expect(quads.at(-1)!.corners).toEqual([0, 0, 20, 0, 20, 20, 0, 20])
+  expect(placed.at(-1)).toEqual({
+    ...{ at: [0, 0], area: { width: 10, height: 10 } },
+    ...{ resolution: 1, targetResolution: 2 }, // 10 units of 1 real pixel in, 10 of 2 out
+  })
 })
 
 test("make is called on every draw: a filter's fields change what it draws", () => {
@@ -141,7 +160,7 @@ test("make is called on every draw: a filter's fields change what it draws", () 
   draw(view, node)
   wave.padding = 5
   draw(view, node)
-  expect([lent[0]!.width, lent[2]!.width]).toEqual([12, 20])
+  expect([lent[0]!.width, lent[1]!.width]).toEqual([12, 20])
 })
 
 test("a uniform set both in a filter's uniforms and by its plan or a pass throws, instead of the pass winning in silence", () => {
@@ -208,7 +227,7 @@ test("a slanted sprite's turn is each axis's own: the x axis as it is, the y axi
   )
 })
 
-/** A recording backend that also keeps every copy, every plan run and every flush's blend. */
+/** A recording backend that also keeps every copy, every plan run, and the blend of every flush and every run's last pass, in order. */
 function recordingAll(resolution = 1) {
   const made = recording(resolution)
   const copies: unknown[] = []
@@ -217,7 +236,10 @@ function recordingAll(resolution = 1) {
   Object.assign((made.view as any).backend, {
     copyToTexture: (_g: unknown, options: { rect: unknown }) =>
       void copies.push(options.rect),
-    applyFilters: (_g: unknown, given: any[]) => void plans.push(given),
+    applyFilters: (_g: unknown, given: any[], options: { blend?: string }) => {
+      plans.push(given)
+      blends.push(options.blend ?? 'normal')
+    },
     flush: (_b: unknown, options: { blend?: string } = {}) =>
       void blends.push(options.blend),
   })
@@ -227,7 +249,7 @@ function recordingAll(resolution = 1) {
 test('an advanced blend mode draws the node alone, copies what is below it, and mixes them in a pass of its own', () => {
   const { view, lent, copies, plans, blends } = recordingAll()
   draw(view, sprite(box, { x: 20, y: 30, blendMode: 'overlay' }))
-  expect(lent).toEqual([box, box, box]) // the node, the backdrop, the two mixed
+  expect(lent).toEqual([box, box]) // the node, the backdrop: the two mixed straight into the target
   expect(copies).toEqual([{ x: 20, y: 30, width: 10, height: 10 }])
   const [pass] = plans[0]![0].passes
   expect(pass.fragment).toBe(BLEND_FRAGMENTS.overlay)
@@ -283,12 +305,12 @@ test('a soft mask draws the node and the mask each into a lent target, then keep
   const { view, lent, plans, blends } = recordingAll()
   const fade = sprite(box)
   draw(view, sprite(box, { x: 20, y: 30, mask: { node: fade, soft: true } }))
-  expect(lent).toEqual([box, box, box]) // the node, the mask, the node kept by the mask
+  expect(lent).toEqual([box, box]) // the node, the mask: the node kept by the mask straight into the target
   const [pass] = plans[0]![0].passes
   expect(pass.fragment).toBe(MASK_FRAGMENT)
   expect(Object.keys(pass.samplers)).toEqual(['uMaskTexture'])
   expect(pass.uniforms).toEqual({ uChannel: 1, uInverse: 0 }) // alpha by default
-  expect(blends).toEqual(['normal', 'normal', 'normal']) // node, mask, the result composited as the node
+  expect(blends).toEqual(['normal', 'normal', 'normal']) // node, mask, the result drawn in as the node
 })
 
 test('a shape mask borrows nothing: it is the stencil', () => {
@@ -381,10 +403,10 @@ test("a filter's screened passes run from what it receives, and are laid over th
     run.flatMap((plan) => plan.passes.map((p: any) => p.fragment))
   expect(plans.map(fragments)).toEqual([
     ['BEFORE'], // what the glowing filter receives
-    [shader.fragment], // its screened pass, from there
     ['AFTER'], // the node goes on, the glowing filter's own passes none
+    [shader.fragment], // its screened pass, from what the glowing filter received
   ])
-  expect(plans[1]![0].uniforms).toEqual({ uSeen: 1 }) // the plan's uniforms reach the screened passes
+  expect(plans[2]![0].uniforms).toEqual({ uSeen: 1 }) // the plan's uniforms reach the screened passes
   expect(blends.slice(-2)).toEqual(['normal', 'screen']) // the node, then its light over it
 })
 

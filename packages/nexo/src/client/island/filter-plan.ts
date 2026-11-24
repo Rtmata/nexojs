@@ -65,9 +65,13 @@ function setterOf(plan: FilterPlan, name: string): string | null {
   return s === -1 ? null : `screened pass ${s}`
 }
 
-/** The paddings added up (each may spread further), in real pixels. */
+/**
+ * The paddings added up (each may spread further), their whole part in
+ * scene pixels, in real pixels: Pixi pads by `(padding | 0) * resolution`.
+ */
 export function paddingOf(plans: readonly FilterPlan[], resolution: number) {
-  return plans.reduce((sum, plan) => sum + plan.padding, 0) * resolution
+  const sum = plans.reduce((sum, plan) => sum + plan.padding, 0)
+  return Math.trunc(sum) * resolution
 }
 
 /** How much smaller the filters work than the renderer draws: the lowest `resolution` asked (none: the renderer's). */

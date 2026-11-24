@@ -141,6 +141,15 @@ for (const [name, launch, skip] of glEngines) {
       expect(seen.inTarget).toEqual(expected)
     })
 
+    for (const resolution of [1, 2])
+      test(`a Pixi shader finds its place on the screen at vTextureCoord * uInputSize.xy + uOutputFrame.xy, the last pass drawn straight there (resolution ${resolution})`, async () => {
+        const BLUE = [0, 0, 255, 255]
+        expect(await play(page, 'screenPlaced', resolution)).toEqual([
+          RED,
+          BLUE,
+        ])
+      })
+
     test("a filter measures its distances in scene pixels at any resolution, its own or the renderer's", async () => {
       const cases = [
         { resolution: 1 },

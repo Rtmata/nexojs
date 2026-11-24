@@ -236,6 +236,32 @@ void main() {
       inTarget,
     }
   },
+  /**
+   * A group's filter area, 10 × 10 at (5, 5), coloured by a Pixi-style
+   * shader from its place on the screen: red left of x 8, blue from it.
+   * Scene pixels 6 and 9 of row 10, at `resolution`.
+   */
+  screenPlaced(resolution: number) {
+    const size = 20 * resolution
+    const canvas = document.createElement('canvas')
+    Object.assign(canvas, { width: size, height: size })
+    const gpu = cable.cable(canvas, { signal: life.signal, antialias: false })
+    const view = renderer(gpu, { ...life, backend: cable, resolution })
+    const placed = filter({
+      fragment: `in vec2 vTextureCoord;
+uniform vec4 uInputSize;
+uniform vec4 uOutputFrame;
+out vec4 finalColor;
+void main() {
+  vec2 screen = vTextureCoord * uInputSize.xy + uOutputFrame.xy;
+  finalColor = screen.x < 8.0 ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 0.0, 1.0, 1.0);
+}`,
+    })
+    draw(view, group({ filterArea: [5, 5, 10, 10], filters: [placed] }))
+    const at = (x: number) =>
+      pixel(gpu.gl, x * resolution, 10 * resolution, size)
+    return [at(6), at(9)]
+  },
   /** Drawn into a framebuffer, filters work there too. */
   inTarget() {
     const { gpu, view } = start()

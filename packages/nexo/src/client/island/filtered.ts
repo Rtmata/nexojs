@@ -19,7 +19,6 @@ import {
 import type { Matrix } from './matrix'
 import type { BlendMode, Node } from './nodes'
 import {
-  batchFor,
   drawActive,
   stencilNow,
   type Box,
@@ -48,8 +47,8 @@ export interface SoftMask {
 /**
  * Draws `node` through its enabled filters: into a borrowed target the
  * size of what it covers (plus padding, at the filters' resolution),
- * through every filter, then back as one quad, mixed and masked as the
- * node. A node with an advanced blend mode is drawn so too, filters or
+ * then through every filter, the last pass straight where the node is
+ * drawn, mixed and masked as the node. A node with an advanced blend mode is drawn so too, filters or
  * not, and mixed with a copy of what is below it; so is a node with a
  * soft mask, its picture kept as much as the mask's picture says, after
  * its filters and before its mode. Without any of them, or
@@ -239,16 +238,10 @@ function drawFiltered(
     plans.push({ ...drawn.mask, passes })
   }
   if (drawn.blend) plans.push(withSamplers(drawn.blend, backdrop)) // the mode's own pass, last: the node's picture mixed with the backdrop
-  const { result, screened } = throughFilters(view, job, content, plans)
+  const mixed = isAdvanced(blend) ? 'none' : blend // already mixed with what it covers: it replaces it
+  drawThroughFilters(view, job, content, plans, mixed)
   if (back) backend.giveBack(pool, back)
   if (mask) backend.giveBack(pool, mask)
-  composite(view, result, job, isAdvanced(blend) ? 'none' : blend) // already mixed with what it covers: it replaces it
-  backend.giveBack(pool, result)
-  for (const light of screened) {
-    // a filter's screened picture (bloom's halo), over the node and whatever is below it: it only lightens
-    composite(view, light, job, 'screen')
-    backend.giveBack(pool, light)
-  }
 }
 
 /** A soft mask's channel as the mask pass's `uChannel` reads it. */
@@ -298,68 +291,64 @@ function drawnInto(
 }
 
 /**
- * `content` through every plan into a borrowed target, `result`; and each
- * plan's `screened` passes, from what that filter receives, into a
- * borrowed target of their own, in order. `content` goes back.
+ * `content` through every plan, the last pass straight into the target
+ * the node is drawn into, at the area, mixed by `blend` and masked as
+ * the node; then each plan's `screened` passes (bloom's halo), from what
+ * that filter receives, over the node and whatever is below it with
+ * `screen`: they only lighten. What was borrowed goes back.
  */
-function throughFilters(
+function drawThroughFilters(
   view: Drawing,
   job: Job,
   content: Target,
   plans: readonly FilterPlan[],
-): { result: Target; screened: Target[] } {
+  blend: BasicBlend,
+): void {
   const [backend, pool] = [view.backend, poolOf(view)]
   const resolution = view.resolution * job.scale // real pixels per scene pixel where the filters work: their distances stay scene pixels
   const globalFrame = globalFrameOf(view.inWhole, job) // a pattern fixed to the screen finds its pixel there
   const options = { pool, area: job.size, resolution, globalFrame }
-  const through = (part: readonly FilterPlan[], input: Target) => {
-    const target = backend.borrow(pool, job.size)
-    backend.applyFilters(view.gpu, part, { ...options, input, target })
-    return target
+  // where the last passes draw: the target the node is drawn into, at the area, in its own pixels
+  const straight = {
+    target: view.target as Target | undefined,
+    at: [job.area.x, job.area.y] as const,
+    targetResolution: view.resolution,
+    stencil: stencilNow(view),
   }
-  const screened: Target[] = []
-  let [source, from] = [content, 0] // the node so far, and the first plan it hasn't been through
+  const sources = [content] // what each run of plans reads: kept until the screened passes have read theirs
+  const screened: { plan: FilterPlan; input: Target }[] = []
+  let from = 0 // the first plan the node hasn't been through
   for (const [i, plan] of plans.entries()) {
     if (!plan.screened) continue
     if (i > from) {
       // the node through the filters before this one: what this one receives
-      const before = through(plans.slice(from, i), source)
-      backend.giveBack(pool, source)
-      ;[source, from] = [before, i]
+      const before = backend.borrow(pool, job.size)
+      backend.clear(view.gpu, [0, 0, 0, 0], { target: before })
+      const input = sources.at(-1)!
+      const run = { ...options, input, target: before }
+      backend.applyFilters(view.gpu, plans.slice(from, i), run)
+      sources.push(before)
+      from = i
     }
     const { screened: passes, uniforms } = plan
-    screened.push(through([{ passes, uniforms, padding: 0 }], source))
+    const input = sources.at(-1)!
+    screened.push({ plan: { passes, uniforms, padding: 0 }, input })
   }
-  const result = through(plans.slice(from), source)
-  backend.giveBack(pool, source)
-  return { result, screened }
-}
-
-/** The filtered picture as one quad over the area, drawn now: its target goes back after. */
-function composite(
-  view: Drawing,
-  result: Target,
-  job: Job,
-  blend: BasicBlend,
-): void {
-  view.wanted.blend = blend
-  view.wanted.stencil = stencilNow(view)
-  const quad = { ...quadOver(job, result), tint: [1, 1, 1, 1] } as const
-  const grid = view.grid
-  view.grid = undefined // the area is whole target pixels already, maybe off a reference-pixel grid
-  view.backend.addQuad(batchFor(view, 'plain'), result.texture, quad)
-  drawActive(view)
-  Object.assign(view, { active: null, grid })
-}
-
-/** The area's corners, and the part of the lent target the filters drew: its top-left, top row first. */
-function quadOver(job: Job, result: Target) {
-  const { x, y, width: w, height: h } = job.area
-  const { width: lentW, height: lentH } = result.texture
-  return {
-    corners: [x, y, x + w, y, x + w, y + h, x, y + h],
-    uv: [0, 0, job.size.width / lentW, job.size.height / lentH],
-  }
+  const input = sources.at(-1)!
+  backend.applyFilters(view.gpu, plans.slice(from), {
+    ...options,
+    ...straight,
+    input,
+    blend,
+  })
+  for (const { plan, input } of screened)
+    backend.applyFilters(view.gpu, [plan], {
+      ...options,
+      ...straight,
+      input,
+      blend: 'screen',
+    })
+  for (const source of sources) backend.giveBack(pool, source)
 }
 
 /**

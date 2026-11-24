@@ -3,6 +3,7 @@ import {
   applyFilters,
   borrow,
   cable,
+  clear,
   copyToTexture,
   framebuffer,
   giveBack,
@@ -39,6 +40,13 @@ void main() { finalColor = vec4(uInputSize.xy / 255.0, 0.0, 1.0); }`
 const GLOBAL = `uniform vec4 uGlobalFrame;
 out vec4 finalColor;
 void main() { finalColor = uGlobalFrame / 255.0; }`
+
+/** The pass before's `uOutputFrame.xy` (red, green), and this one's (blue, alpha), as colour. */
+const FRAME = `${HEAD}uniform vec4 uOutputFrame;
+void main() {
+  vec4 before = texture(uTexture, vTextureCoord);
+  finalColor = vec4(before.ba, uOutputFrame.xy / 255.0);
+}`
 
 /** One pixel to the right, but never past the area: Pixi's `uInputClamp`. */
 const NEXT_CLAMPED = `${HEAD}uniform vec4 uInputSize;
@@ -159,6 +167,42 @@ function filteredStrip(filters: any[]) {
       ...{ area: { width: 1, height: 1 }, globalFrame },
     })
     return { given, own, filters: row(gpu, third)[0] }
+  },
+  /** Each pass's `uOutputFrame.xy`, two passes into a target at (3, 2): the earlier's 0, the last's that corner. */
+  outputFrame() {
+    const gpu = start()
+    const made = (width: number, height: number) =>
+      framebuffer(gpu, { width, height }, { ...life(), topRowFirst: true })
+    const target = made(8, 4)
+    const twice = { passes: [{ fragment: FRAME }, { fragment: FRAME }] }
+    applyFilters(gpu, [{ ...twice, padding: 0 }], {
+      ...{ input: made(1, 1), target, pool: pool(gpu, life()) },
+      ...{ area: { width: 1, height: 1 }, at: [3, 2] },
+    })
+    const rect = { x: 3, y: 2, width: 1, height: 1 }
+    return [...readPixels(gpu, { target, rect })]
+  },
+  /**
+   * A 2 × 2 input at 2 real pixels per unit, reddened and added straight
+   * onto a blue target at 1, at (4, 2): one pixel of it turns magenta,
+   * those beside it stay blue. Pixels 3 to 5 of row 2.
+   */
+  straightIn() {
+    const gpu = start()
+    const made = (width: number, height: number) =>
+      framebuffer(gpu, { width, height }, { ...life(), topRowFirst: true })
+    const target = made(8, 4)
+    clear(gpu, [0, 0, 1, 1], { target })
+    applyFilters(gpu, [{ passes: [{ fragment: REDDEN }], padding: 0 }], {
+      ...{ input: made(2, 2), target, pool: pool(gpu, life()) },
+      ...{ area: { width: 2, height: 2 }, resolution: 2 },
+      ...{ targetResolution: 1, at: [4, 2], blend: 'add' },
+    })
+    const row = readPixels(gpu, {
+      target,
+      rect: { x: 3, y: 2, width: 3, height: 1 },
+    })
+    return [0, 1, 2].map((i) => [...row.slice(i * 4, i * 4 + 4)])
   },
   /** Reddened, then inverted: in that order, red turns cyan-ish. */
   chained: () =>
