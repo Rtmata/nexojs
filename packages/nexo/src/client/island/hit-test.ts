@@ -290,7 +290,7 @@ function containsPoint(
     case 'triangles':
     case 'pathStrip':
       return on(moved(flat(node).positions, world))
-    case 'shaded': // the triangles it says it covers
+    case 'shaderMesh': // the triangles it says it covers
       return on(moved(node.positions, world))
     case 'group':
     case 'particles':

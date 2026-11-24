@@ -45,7 +45,7 @@ export interface Draw {
    * GLSL drops a uniform a shader never reads. `uniforms` still throws on
    * a name the program lacks: a typo there would draw nothing.
    */
-  readonly sceneUniforms?: Readonly<Record<string, UniformValue>>
+  readonly optionalUniforms?: Readonly<Record<string, UniformValue>>
   /** Textures by the name of the sampler that reads them. */
   readonly samplers?: Readonly<Record<string, Texture>>
   /** How many vertices are drawn; with `indices`, how many indices are read, in order. */
@@ -142,7 +142,7 @@ export function setUniformValues(
 }
 
 function setUniforms(gl: WebGL2RenderingContext, draw: Draw): void {
-  for (const [name, value] of Object.entries(draw.sceneUniforms ?? {})) {
+  for (const [name, value] of Object.entries(draw.optionalUniforms ?? {})) {
     const uniform = draw.program.uniforms.get(name)
     if (uniform) writeUniform(gl, uniform, value)
   }

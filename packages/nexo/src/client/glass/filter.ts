@@ -84,16 +84,16 @@ const DEFAULTS = () => ({
 /**
  * A colour as a shader's `vec3` uniform: red, green and blue, 0 to 1. A
  * colour with an alpha of its own throws, as glass's own filters do: a
- * `vec3` has nowhere to keep it (`vec4Of` does).
+ * `vec3` has nowhere to keep it (`rgbaOf` does).
  *
- *   filter({ fragment, uniforms: { uColor: vec3Of(0xed427c) } })
+ *   filter({ fragment, uniforms: { uColor: rgbOf(0xed427c) } })
  */
-export function vec3Of(color: ColorSource): [number, number, number] {
+export function rgbOf(color: ColorSource): [number, number, number] {
   return rgb(color, 'glass')
 }
 
 /** A colour as a shader's `vec4` uniform: red, green, blue and alpha, 0 to 1, straight (not premultiplied). */
-export function vec4Of(color: ColorSource): [number, number, number, number] {
+export function rgbaOf(color: ColorSource): [number, number, number, number] {
   const [r, g, b, a] = straight(color, 'glass')
   return [r, g, b, a]
 }

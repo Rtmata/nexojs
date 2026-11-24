@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { alpha, passthrough } from './basic'
-import { filter, vec3Of, vec4Of } from './filter'
+import { filter, rgbOf, rgbaOf } from './filter'
 
 test("a filter is plain data: one pass, Pixi's defaults where they fit a scene in CSS pixels", () => {
   const { make, ...fields } = filter({ fragment: 'F', uniforms: { uTime: 0 } })
@@ -44,9 +44,9 @@ test('passthrough takes the settings any filter does', () => {
   expect(passthrough({ blendMode: 'add' }).blendMode).toBe('add')
 })
 
-test("vec3Of and vec4Of give a colour as a shader's uniform: red, green and blue (and alpha) from 0 to 1, straight; vec3Of refuses a colour with an alpha of its own", () => {
-  const [r, g, b] = vec3Of(0xed427c)
+test("rgbOf and rgbaOf give a colour as a shader's uniform: red, green and blue (and alpha) from 0 to 1, straight; rgbOf refuses a colour with an alpha of its own", () => {
+  const [r, g, b] = rgbOf(0xed427c)
   expect([r, g, b].map((c) => Math.round(c * 255))).toEqual([0xed, 0x42, 0x7c])
-  expect(vec4Of([1, 0.5, 0, 0.25])).toEqual([1, 0.5, 0, 0.25])
-  expect(() => vec3Of([1, 0, 0, 0.5])).toThrow('alpha')
+  expect(rgbaOf([1, 0.5, 0, 0.25])).toEqual([1, 0.5, 0, 0.25])
+  expect(() => rgbOf([1, 0, 0, 0.5])).toThrow('alpha')
 })

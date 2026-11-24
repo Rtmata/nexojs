@@ -33,7 +33,7 @@ for (const [name, launch, skip] of glEngines) {
       await browser?.close()
     })
 
-    test("a shaded node draws with its own program, given Pixi's matrices and its tint, in its place and in order with the nodes around it; in a render group and a cached group too", async () => {
+    test("a shaderMesh node draws with its own program, given Pixi's matrices and its tint, in its place and in order with the nodes around it; in a render group and a cached group too", async () => {
       const { plain, renderGroup, cached } = await play(page, 'shadedInTree')
       for (const got of [plain, renderGroup, cached]) {
         // half red over blue (premultiplied red at 0.5 over blue), then green over its right half

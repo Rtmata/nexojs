@@ -5,7 +5,7 @@ import { MASK_FRAGMENT } from '../cable/mask'
  * The filter half of a backend, for tests that draw without a GPU: a
  * 100 × 100 target that isn't antialiased, a context never lost, targets (lent or made) that are only their size, filters,
  * upscaling, copies and compiling that do nothing; particles' buffers and draws
- * too, recordings and the smooth batch (graphics kept on the GPU, smooth graphics), and a shaded node's draw. Spread it into a test's own backend.
+ * too, recordings and the smooth batch (graphics kept on the GPU, smooth graphics), and a shaderMesh node's draw. Spread it into a test's own backend.
  */
 export const WITHOUT_GPU_FILTERS = {
   pool: () => null,

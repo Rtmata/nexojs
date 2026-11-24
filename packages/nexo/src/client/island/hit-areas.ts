@@ -155,9 +155,9 @@ export function hitRoundRect(
  * (`screenOf`): it follows a resize, as Pixi's `app.screen` does as a
  * hitArea. What a stage that answers clicks anywhere takes.
  *
- *   stage.hitArea = screenArea(view)
+ *   stage.hitArea = hitScreen(view)
  */
-export function screenArea(renderer: Renderer): HitArea & {
+export function hitScreen(renderer: Renderer): HitArea & {
   readonly kind: 'screen'
 } {
   return {

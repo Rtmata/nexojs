@@ -76,7 +76,7 @@ glass imports no other module's code; its filters have line's `Filter` shape (`i
 | `padding`        | `0`       | Room around the node, in scene pixels. A filter that needs more (a blur's reach) gets the larger of the two. |
 | `uniforms`       | `{}`      | Values given to every pass. A name the filter also sets itself, in its plan or a pass, throws on the draw.   |
 
-A colour goes into a uniform through `vec3Of(color)` (red, green and blue, 0 to 1; a colour with an alpha of its own throws, as glass's own filters do) or `vec4Of(color)` (with its alpha, straight): `uniforms: { uColor: vec3Of(0xed427c) }`, where Pixi passes a `Color`.
+A colour goes into a uniform through `rgbOf(color)` (red, green and blue, 0 to 1; a colour with an alpha of its own throws, as glass's own filters do) or `rgbaOf(color)` (with its alpha, straight): `uniforms: { uColor: rgbOf(0xed427c) }`, where Pixi passes a `Color`.
 
 ## Your own filters
 

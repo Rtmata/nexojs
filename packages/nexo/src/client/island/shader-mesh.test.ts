@@ -1,24 +1,24 @@
-/** A shaded node without a GPU: its draw call and what it is given, where it is in the order, its bounds, hits and mask. */
+/** A shaderMesh node without a GPU: its draw call and what it is given, where it is in the order, its bounds, hits and mask. */
 import { expect, test } from 'bun:test'
 import { hitPath } from '../line/hit'
 import { add } from '../line/tree'
-import type { QuadBackend, ShadedDraw } from './backend'
+import type { QuadBackend, ShaderMeshDraw } from './backend'
 import { boundsOf } from './bounds'
 import { draw } from './draw'
 import { hitTest } from './hit-test'
 import { group, sprite } from './nodes'
 import { renderer } from './renderer'
-import { shaded } from './shaded'
+import { shaderMesh } from './shader-mesh'
 import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
 
 const life = { signal: new AbortController().signal }
 const box = { width: 10, height: 10 }
 const program = { shader: 'mine' }
 
-/** A renderer whose backend logs each quad added, each flush and each draw call of a shaded node, in order. */
+/** A renderer whose backend logs each quad added, each flush and each draw call of a shaderMesh node, in order. */
 function logging() {
   const log: string[] = []
-  const draws: ShadedDraw[] = []
+  const draws: ShaderMeshDraw[] = []
   const triangles: (readonly number[])[] = []
   const backend: QuadBackend<null> = {
     ...WITHOUT_GPU_FILTERS,
@@ -36,14 +36,14 @@ function logging() {
 }
 
 const square = (fields = {}) =>
-  shaded(program, {
+  shaderMesh(program, {
     attributes: { aPosition: { buffer: 'corners', size: 2 } },
     vertices: 6,
     positions: [0, 0, 10, 0, 10, 10, 0, 0, 10, 10, 0, 10],
     ...fields,
   })
 
-test('a shaded node draws after what is batched before it, with its own program and inputs, and the scene offers its matrices and tint', () => {
+test('a shaderMesh node draws after what is batched before it, with its own program and inputs, and the scene offers its matrices and tint', () => {
   const { view, log, draws } = logging()
   const stage = group()
   add(stage, sprite(box), life)
@@ -55,7 +55,7 @@ test('a shaded node draws after what is batched before it, with its own program 
   expect(d!.program).toBe(program)
   expect(d!.uniforms).toEqual({ amount: 2 })
   expect(d!.vertices).toBe(6)
-  expect(d!.sceneUniforms).toEqual({
+  expect(d!.optionalUniforms).toEqual({
     uProjectionMatrix: [9, 0, 0, 0, 9, 0, 0, 0, 1],
     uWorldTransformMatrix: [1, 0, 0, 0, 1, 0, 0, 0, 1],
     uTransformMatrix: [1, 0, 0, 0, 1, 0, 5, 7, 1],

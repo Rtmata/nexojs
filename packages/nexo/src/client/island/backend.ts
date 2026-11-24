@@ -1,4 +1,4 @@
-import type { ShaderPrimitive, ShaderValue } from './shaded'
+import type { Primitive, UniformValue } from './shader-mesh'
 import type {
   AdvancedBlendMode,
   FilterPlan,
@@ -90,11 +90,11 @@ export interface QuadBackend<
   /** Draws a sealed recording as a flush would, its points moved by `matrix` and its tints multiplied by `tint` (premultiplied). */
   replay(gpu: Gpu, recording: any, options?: Replay): void
   /**
-   * One draw call with a program of the node's own (a `shaded` node), as
+   * One draw call with a program of the node's own (a `shaderMesh` node), as
    * cable's `render`: its inputs as given, the scene's values (matrices,
    * tint) set where the program reads them.
    */
-  render(gpu: Gpu, draw: ShadedDraw<Picture>): void
+  render(gpu: Gpu, draw: ShaderMeshDraw<Picture>): void
   /** The matrix from `target`'s pixels, y down, to clip space, its rows as it keeps them: Pixi's `uProjectionMatrix`. */
   projectionOf(gpu: Gpu, target?: any): number[]
   /** A texture from pixels the browser drew (text, a font atlas, a gradient); `wrap`: how it is read past its edges. */
@@ -250,8 +250,8 @@ export interface Flush {
   readonly pixelGrid?: PixelGrid
 }
 
-/** A `shaded` node's draw call, as cable's `render` takes it. */
-export interface ShadedDraw<Picture = TextureLike> extends Omit<
+/** A `shaderMesh` node's draw call, as cable's `render` takes it. */
+export interface ShaderMeshDraw<Picture = TextureLike> extends Omit<
   Flush,
   'target' | 'pixelGrid'
 > {
@@ -267,11 +267,11 @@ export interface ShadedDraw<Picture = TextureLike> extends Omit<
       }
     >
   >
-  readonly uniforms: Readonly<Record<string, ShaderValue>>
-  readonly sceneUniforms: Readonly<Record<string, ShaderValue>>
+  readonly uniforms: Readonly<Record<string, UniformValue>>
+  readonly optionalUniforms: Readonly<Record<string, UniformValue>>
   readonly samplers: Readonly<Record<string, Picture>>
   readonly vertices: number
-  readonly primitive: ShaderPrimitive
+  readonly primitive: Primitive
   readonly indices?: any
   readonly instances: number
 }

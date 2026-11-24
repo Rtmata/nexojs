@@ -7,7 +7,7 @@ export {
   hitPoly,
   hitRect,
   hitRoundRect,
-  screenArea,
+  hitScreen,
 } from '../hit-areas'
 export type {
   HitCircle,

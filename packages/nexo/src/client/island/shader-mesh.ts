@@ -2,10 +2,10 @@ import type { TextureLike } from './backend'
 import { COMMON, type Common } from './nodes'
 
 /** A value a shader's uniform takes: a number, a vector, or a matrix written column by column. */
-export type ShaderValue = number | readonly number[] | Float32Array
+export type UniformValue = number | readonly number[] | Float32Array
 
 /** How its vertices make shapes, as cable's `render` reads them. */
-export type ShaderPrimitive =
+export type Primitive =
   | 'triangles'
   | 'triangle-strip'
   | 'triangle-fan'
@@ -28,27 +28,27 @@ export type ShaderPrimitive =
  * what its bounds and hit test read: the GPU's buffers can't be read
  * back. Drawn as `instances` copies, they cover all the copies.
  *
- *   const tri = shaded(program, {
+ *   const tri = shaderMesh(program, {
  *     attributes: { aPosition: { buffer: corners, size: 2 } },
  *     vertices: 3,
  *     positions: [0, 0, 100, 0, 50, 80],
  *   })
  */
-export interface Shaded extends Common {
-  readonly kind: 'shaded'
+export interface ShaderMesh extends Common {
+  readonly kind: 'shaderMesh'
   program: unknown
   /** Its vertices' inputs by their GLSL names: a buffer, and how many numbers each vertex takes from it; with `instance`, each copy (`instances`) takes them instead. */
   attributes: Readonly<
     Record<string, { buffer: unknown; size: 1 | 2 | 3 | 4; instance?: boolean }>
   >
   /** Its own uniforms by their GLSL names: a name the program lacks throws when it is drawn. */
-  uniforms: Readonly<Record<string, ShaderValue>>
+  uniforms: Readonly<Record<string, UniformValue>>
   /** Textures by the name of the sampler that reads them. */
   samplers: Readonly<Record<string, TextureLike>>
   /** How many vertices are drawn; with `indices`, how many indices are read. */
   vertices: number
   /** Triangles by default. */
-  primitive: ShaderPrimitive
+  primitive: Primitive
   /** Which vertices make each shape (cable's `indices`); `null` draws them in order. */
   indices: unknown | null
   /** How many copies of its vertices one draw call makes, each reading the next value of its `instance` attributes: one by default. */
@@ -57,12 +57,12 @@ export interface Shaded extends Common {
   positions: number[]
 }
 
-/** A mesh drawn by `program` (see `Shaded`): its attributes, vertices and the triangles it covers given; the rest by default. */
-export function shaded(
+/** A mesh drawn by `program` (see `ShaderMesh`): its attributes, vertices and the triangles it covers given; the rest by default. */
+export function shaderMesh(
   program: unknown,
-  fields: Partial<Omit<Shaded, 'kind' | 'program'>> &
-    Pick<Shaded, 'attributes' | 'vertices'>,
-): Shaded {
+  fields: Partial<Omit<ShaderMesh, 'kind' | 'program'>> &
+    Pick<ShaderMesh, 'attributes' | 'vertices'>,
+): ShaderMesh {
   return {
     ...COMMON(),
     uniforms: {},
@@ -73,6 +73,6 @@ export function shaded(
     positions: [],
     ...fields,
     program,
-    kind: 'shaded',
+    kind: 'shaderMesh',
   }
 }

@@ -11,7 +11,7 @@ import type { BitmapText } from './font/bitmap-text'
 import type { Particles } from './particles'
 import type { Text } from './text'
 import type { PathStrip, Triangles } from './triangles'
-import type { Shaded } from './shaded'
+import type { ShaderMesh } from './shader-mesh'
 
 export type { BlendMode, Frame }
 
@@ -153,7 +153,7 @@ export type Node =
   | Text
   | BitmapText
   | Particles
-  | Shaded
+  | ShaderMesh
 
 export const COMMON = (): Common => ({
   label: null,

@@ -38,7 +38,7 @@ import {
   type Mesh,
 } from './vector/mesh'
 import { cornersOf, piecesOf, type Leaf, snapped, WHOLE_PIXELS } from './shapes'
-import type { Shaded } from './shaded'
+import type { ShaderMesh } from './shader-mesh'
 import { flat } from './strip'
 import {
   smoothPartsOf,
@@ -454,7 +454,7 @@ function drawnLive(node: Node): boolean {
       (d) => d.kind === 'stroke' && d.style.pixelLine === true,
     )
   if (node.kind === 'bitmapText') return node.font.distanceRange !== null
-  return node.kind === 'particles' || node.kind === 'shaded'
+  return node.kind === 'particles' || node.kind === 'shaderMesh'
 }
 
 /**
@@ -517,7 +517,7 @@ export const DRAWERS: Record<Exclude<Node['kind'], 'group'>, Drawer> = {
   smoothGraphics: drawSmooth,
   triangles: drawMesh,
   pathStrip: drawMesh,
-  shaded: drawShaded,
+  shaderMesh: drawShaderMesh,
   text: drawText,
   bitmapText: drawBitmapText,
   particles: drawParticles,
@@ -981,9 +981,9 @@ function paintOf(view: Drawing, paint: Paint | null): Painted {
  * reads them, under the draw's blend and stencil. As a mask's shape, or
  * measured, the triangles it covers stand for it.
  */
-function drawShaded(
+function drawShaderMesh(
   view: Drawing,
-  node: Shaded,
+  node: ShaderMesh,
   world: Matrix,
   tint: Tint,
 ): void {
@@ -1009,7 +1009,7 @@ function drawShaded(
     primitive: node.primitive,
     ...(node.indices !== null && { indices: node.indices }),
     instances: node.instances,
-    sceneUniforms: {
+    optionalUniforms: {
       uProjectionMatrix: view.backend.projectionOf(view.gpu, view.target),
       uWorldTransformMatrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], // no render group of Pixi's: its matrix is in uTransformMatrix
       uTransformMatrix: [a, b, 0, c, d, 0, tx, ty, 1],

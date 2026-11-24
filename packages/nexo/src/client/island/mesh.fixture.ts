@@ -8,7 +8,7 @@ import {
   group,
   pinCorners,
   renderer,
-  shaded,
+  shaderMesh,
   sprite,
   triangles,
 } from './index'
@@ -72,7 +72,7 @@ void main() { finalColor = vec4(1.0, 0.0, 0.0, 1.0) * uColor; }`
 
 ;(window as any).meshTest = {
   /**
-   * A shaded square (its own program, Pixi's matrices) 10 across at
+   * A shaderMesh square (its own program, Pixi's matrices) 10 across at
    * (5, 5), half faded, between a blue sprite under it and a green one
    * over its right half: the pixels at its left half, its right half and
    * outside; also drawn into a render group and into a cached group.
@@ -98,7 +98,7 @@ void main() { finalColor = vec4(1.0, 0.0, 0.0, 1.0) * uColor; }`
         sprite(solid(gpu, [0, 0, 255, 255]), { width: 20, height: 20 }),
         life,
       )
-      const square = shaded(program, {
+      const square = shaderMesh(program, {
         attributes: { aPosition: { buffer: corners, size: 2 } },
         indices: order,
         vertices: 6,
