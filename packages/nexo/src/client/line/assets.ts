@@ -18,6 +18,18 @@ export interface LoadOptions {
   readonly signal: AbortSignal
   /** Where to keep and find what was loaded: the loading then lives by the cache's signal. */
   readonly cache?: Assets
+  /**
+   * `fetch`'s own: `'low'` for what loads in the background, so what the
+   * page waits for goes first. The browser's choice when left out. Taken
+   * from the first caller, who starts the loading.
+   */
+  readonly priority?: RequestPriority
+}
+
+/** What every fetch of one loading is given: the signal it lives by, and its priority. */
+interface Fetching {
+  readonly signal: AbortSignal
+  readonly priority?: RequestPriority
 }
 
 /** An atlas: its image, its frames by name, and its animations' frames by name. */
@@ -101,8 +113,8 @@ export function loadImage(
   const key = sized
     ? `image ${url} ${width} ${height} ${resolution}`
     : `image ${url}` // another size is another bitmap
-  return load(key, options, (signal) =>
-    bitmapOf(url, signal, options.cache, size),
+  return load(key, options, (fetching) =>
+    bitmapOf(url, fetching, options.cache, size),
   )
 }
 
@@ -122,8 +134,8 @@ export function loadAnimatedImage(
   url: string,
   options: LoadOptions,
 ): Promise<AnimatedImage> {
-  return load(`animated image ${url}`, options, (signal) =>
-    animatedOf(url, signal, options.cache),
+  return load(`animated image ${url}`, options, (fetching) =>
+    animatedOf(url, fetching, options.cache),
   )
 }
 
@@ -134,8 +146,8 @@ export function loadAnimatedImage(
  *   sprite(texture(gpu, atlas.image), { frame: atlas.frames.walk_0 })
  */
 export function loadAtlas(url: string, options: LoadOptions): Promise<Atlas> {
-  return load(`atlas ${url}`, options, (signal) =>
-    atlasOf(url, signal, options.cache),
+  return load(`atlas ${url}`, options, (fetching) =>
+    atlasOf(url, fetching, options.cache),
   )
 }
 
@@ -153,8 +165,8 @@ export function loadBitmapFont(
   url: string,
   options: LoadOptions,
 ): Promise<BitmapFont> {
-  return load(`bitmap font ${url}`, options, (signal) =>
-    bitmapFontOf(url, signal, options.cache),
+  return load(`bitmap font ${url}`, options, (fetching) =>
+    bitmapFontOf(url, fetching, options.cache),
   )
 }
 
@@ -172,13 +184,15 @@ export function loadVideo(
     throw new Error(
       `line: loadVideo needs a page; ${url} can't be a video in a worker`,
     )
-  return load(`video ${url}`, options, (signal) => videoOf(url, signal))
+  return load(`video ${url}`, options, ({ signal }) => videoOf(url, signal)) // a <video> fetches by itself: no priority
 }
 
-/** What each of a bundle's loadings is given: the bundle's `signal` and `cache`. */
+/** What each of a bundle's loadings is given: the bundle's `signal`, `cache` and `priority`. */
 export interface BundleLoadOptions {
   readonly signal: AbortSignal
   readonly cache: Assets
+  /** `fetch`'s own, for every loading: `'low'` for a bundle loaded in the background. */
+  readonly priority?: RequestPriority
 }
 
 /** A bundle's loadings by name: each a function that loads one thing with the options it is given. */
@@ -197,7 +211,8 @@ export type Bundle<M extends BundleManifest> = {
  * object with the same names. `onProgress` gets the fraction done (0 to 1)
  * as each one finishes. The first that fails rejects the bundle; the
  * others go on loading into the cache. Load in the background by not
- * awaiting it; unload by aborting the cache's signal.
+ * awaiting it, with `priority: 'low'` so what the page waits for goes
+ * first; unload by aborting the cache's signal.
  *
  *   const level = assets({ signal: levelSignal })
  *   const { tiles, hero } = await loadBundle(
@@ -214,12 +229,13 @@ export async function loadBundle<M extends BundleManifest>(
     readonly onProgress?: (fraction: number) => void
   },
 ): Promise<Bundle<M>> {
-  const { signal, cache, onProgress } = options
+  const { signal, cache, priority, onProgress } = options
+  const given = priority ? { signal, cache, priority } : { signal, cache }
   const names = Object.keys(manifest)
   let done = 0
   const loaded = await Promise.all(
     names.map(async (name) => {
-      const value = await manifest[name]!({ signal, cache })
+      const value = await manifest[name]!(given)
       done++
       onProgress?.(done / names.length)
       return [name, value] as const
@@ -228,15 +244,22 @@ export async function loadBundle<M extends BundleManifest>(
   return Object.fromEntries(loaded) as Bundle<M>
 }
 
-/** Through the cache when there is one: then the loading lives by the cache's signal. */
+/**
+ * Through the cache when there is one: then the loading lives by the
+ * cache's signal. One that fails is forgotten, so the next asks again.
+ */
 function load<T>(
   key: string,
   options: LoadOptions,
-  make: (signal: AbortSignal) => Promise<T>,
+  make: (fetching: Fetching) => Promise<T>,
 ): Promise<T> {
-  const { cache, signal } = options
-  if (!cache) return make(signal)
-  if (!cache.entries.has(key)) cache.entries.set(key, make(cache.signal))
+  const { cache, signal, priority } = options
+  if (!cache) return make({ signal, priority })
+  if (!cache.entries.has(key)) {
+    const made = make({ signal: cache.signal, priority })
+    made.catch(() => cache.entries.delete(key)) // a network hiccup isn't kept: as Pixi, the next loading fetches again
+    cache.entries.set(key, made)
+  }
   return untilAborted(cache.entries.get(key) as Promise<T>, signal)
 }
 
@@ -251,8 +274,10 @@ function untilAborted<T>(shared: Promise<T>, signal: AbortSignal): Promise<T> {
   return Promise.race([shared, aborted])
 }
 
-async function fetched(url: string, signal: AbortSignal): Promise<Response> {
-  const response = await fetch(url, { signal }).catch((error: Error) => {
+async function fetched(url: string, fetching: Fetching): Promise<Response> {
+  const { signal, priority } = fetching
+  const init = priority ? { signal, priority } : { signal }
+  const response = await fetch(url, init).catch((error: Error) => {
     if (signal.aborted) throw signal.reason
     throw new Error(`line: ${url} couldn't load: ${error.message}`)
   })
@@ -267,11 +292,11 @@ async function fetched(url: string, signal: AbortSignal): Promise<Response> {
  */
 async function bitmapOf(
   url: string,
-  signal: AbortSignal,
+  fetching: Fetching,
   cache?: Assets,
   size: ImageSize = {},
 ): Promise<ImageBitmap> {
-  const blob = await (await fetched(url, signal)).blob()
+  const blob = await (await fetched(url, fetching)).blob()
   const premultiplyAlpha = 'premultiply'
   let bitmap: ImageBitmap
   if (blob.type.startsWith('image/svg+xml')) {
@@ -316,7 +341,7 @@ async function bitmapOf(
       decoded.close()
     }
   }
-  if (signal.aborted) throw (bitmap.close(), signal.reason) // given up on while it was decoded
+  if (fetching.signal.aborted) throw (bitmap.close(), fetching.signal.reason) // given up on while it was decoded
   cache?.bitmaps.add(bitmap)
   return bitmap
 }
@@ -338,14 +363,15 @@ export function sizeFor(
 
 async function animatedOf(
   url: string,
-  signal: AbortSignal,
+  fetching: Fetching,
   cache?: Assets,
 ): Promise<AnimatedImage> {
+  const { signal } = fetching
   if (typeof ImageDecoder === 'undefined')
     throw new Error(
       `line: loadAnimatedImage needs the browser's ImageDecoder, which a page has only in a secure context (https or localhost), and Safari from 27.3; ${url} can't be read here`,
     )
-  const response = await fetched(url, signal)
+  const response = await fetched(url, fetching)
   const type = (response.headers.get('content-type') ?? '')
     .split(';')[0]!
     .trim()
@@ -424,23 +450,24 @@ async function animatedOf(
 
 async function atlasOf(
   url: string,
-  signal: AbortSignal,
+  fetching: Fetching,
   cache?: Assets,
 ): Promise<Atlas> {
-  const response = await fetched(url, signal)
+  const response = await fetched(url, fetching)
   const sheet = readAtlas(await response.json(), response.url) // absolute: the image resolves against it
-  const image = await bitmapOf(sheet.image, signal, cache)
+  const image = await bitmapOf(sheet.image, fetching, cache)
   return { image, frames: sheet.frames, animations: sheet.animations }
 }
 
 async function bitmapFontOf(
   url: string,
-  signal: AbortSignal,
+  fetching: Fetching,
   cache?: Assets,
 ): Promise<BitmapFont> {
-  const response = await fetched(url, signal)
+  const { signal } = fetching
+  const response = await fetched(url, fetching)
   const { image, ...font } = readBitmapFont(await response.text(), response.url) // absolute: the picture resolves against it
-  const atlas = await bitmapOf(image, signal, cache)
+  const atlas = await bitmapOf(image, fetching, cache)
   // the font ends with its signal: the cache closes its picture; without one, it is closed here
   if (!cache)
     signal.addEventListener('abort', () => atlas.close(), { once: true })

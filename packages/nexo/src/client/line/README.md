@@ -116,14 +116,19 @@ line imports no other module, and no module imports line's code. The graphics mo
 - `loadBitmapFont(url, { signal, cache })` reads an AngelCode BMFont `.fnt` file, in text or XML, and its picture: a `BitmapFont`, plain data island's `bitmapText` draws. A pixel font (no distance field) is drawn as its pixels; a single-channel `sdf` one stays sharp at any size; kerning pairs are kept, and `base`, from a line's top to its baseline (the line height when the file has none), and `origin: 'file'`, so island centres its glyphs in its line height as Pixi does a file's. A multi-channel (`msdf`) font is refused, and so is one over several pages, each with a message saying what to export. Its `signal` is the one the loading lived by: the cache's, or yours without a cache; when it aborts, the picture is closed and island frees what it made of it. Works in a worker.
 - `loadAnimatedImage(url, { signal, cache })` gives an animated GIF, WebP or PNG as `{ image, frames, durations }`: every frame, whole as the browser shows it, laid out in one `ImageBitmap` (premultiplied) with a 1-pixel border of copies of its own edge, so a frame drawn between pixels doesn't show its neighbour's colour (TexturePacker's extrude), its rectangle in `frames` and its ms in `durations`, so island takes it as an atlas: `sprite(cable.texture(gpu, chew.image), { frame: chew.frames[0] })` and `animation(face, chew.frames, { durations: chew.durations })`. The browser's `ImageDecoder` decodes it, by the type the server answers with; a frame of 10 ms or less shows for 100, as browsers show it. `ImageDecoder` is only in a secure context (https or localhost) and in Safari from 27.3; without it, and for anything it can't read, it throws, saying so. Works in a worker.
 - `loadVideo(url, { signal, cache })` gives a muted, inline `<video>` with its first frame ready. In the page only: in a worker it throws It doesn't play by itself: call `play()`. On the GPU, cable's `texture(gpu, clip)` holds its frame and `followVideo(gpu, texture, clip, { signal })` keeps it current.
-- `assets({ signal })` is a cache, as a value. With `cache`, the same URL is loaded once and the loading lives by the cache's signal; a caller's `signal` only stops that caller's waiting. Without one, the caller's `signal` stops the loading. Aborting the cache's signal forgets everything and closes every image it holds.
+- `assets({ signal })` is a cache, as a value. With `cache`, the same URL is loaded once and the loading lives by the cache's signal; a caller's `signal` only stops that caller's waiting. Without one, the caller's `signal` stops the loading. Aborting the cache's signal forgets everything and closes every image it holds. A loading that fails is forgotten, as Pixi's: the next loading fetches again.
+- `priority`, in any loader's options and in `loadBundle`'s (which gives it to every loading), is `fetch`'s own: `'low'` for what loads in the background, so what the page waits for goes first; the browser's choice when left out. With a cache, the caller who starts a loading sets it. A video fetches by itself and has none. Pixi's background loader takes one at a time, paused while `Assets.load` runs; here the browser orders them by their priority.
 - A failed fetch, a bad status or an image the browser can't decode rejects with a message that starts with `line:` and names the URL.
 - `loadBundle(manifest, { signal, cache, onProgress })` loads everything a manifest names, together, and gives an object with the same names, each value typed as its loading gives it. The manifest is a plain object of functions, each one loading with the options it is given (`(o) => loadImage(url, o)`), so any loader fits, yours too. `onProgress` gets the fraction done, 0 to 1, as each one finishes. The first that fails rejects the bundle. There is no list of bundles to register: a bundle is the cache it loads into.
 
 A level's assets, the next one loading while this one plays:
 
 ```ts
-const level = (urls: { tiles: string; hero: string }, signal: AbortSignal) =>
+const level = (
+  urls: { tiles: string; hero: string },
+  signal: AbortSignal,
+  priority?: RequestPriority,
+) =>
   loadBundle(
     {
       tiles: (o) => loadImage(urls.tiles, o),
@@ -131,6 +136,7 @@ const level = (urls: { tiles: string; hero: string }, signal: AbortSignal) =>
     },
     {
       signal,
+      priority,
       cache: assets({ signal }),
       onProgress: (done) => (bar.value = done),
     },
@@ -139,7 +145,7 @@ const level = (urls: { tiles: string; hero: string }, signal: AbortSignal) =>
 const one = new AbortController()
 const { tiles, hero } = await level(LEVEL_ONE, one.signal)
 const two = new AbortController()
-const next = level(LEVEL_TWO, two.signal) // in the background: not awaited yet
+const next = level(LEVEL_TWO, two.signal, 'low') // in the background: not awaited yet, after what the page waits for
 next.catch(reportError) // a failure there is still seen
 // … when level one ends:
 one.abort() // unloads it: its cache forgets everything and closes its images

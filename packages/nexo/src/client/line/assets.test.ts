@@ -1,5 +1,12 @@
 import { expect, test } from 'bun:test'
-import { assets, loadBundle, sizeFor, type BundleLoadOptions } from './assets'
+import {
+  assets,
+  loadAtlas,
+  loadBundle,
+  loadImage,
+  sizeFor,
+  type BundleLoadOptions,
+} from './assets'
 
 const life = { signal: new AbortController().signal }
 
@@ -35,12 +42,70 @@ test('a bundle gives each name its value, typed per name; progress counts each o
   expect([count, wrong as unknown]).toEqual([42, 'hero'])
 })
 
+test("a bundle's priority reaches every loading, for one loaded in the background", async () => {
+  const cache = assets(life)
+  const tiles = later(1)
+  const bundle = loadBundle(
+    { tiles: tiles.load },
+    { ...life, cache, priority: 'low' },
+  )
+  tiles.finish()
+  await bundle
+  expect(tiles.got).toStrictEqual([
+    { signal: life.signal, cache, priority: 'low' },
+  ])
+})
+
 test('the first loading that fails rejects the bundle', async () => {
   const cache = assets(life)
   const failing = () => Promise.reject(new Error('line: /a.png answered 404'))
   await expect(
     loadBundle({ a: failing, b: later(1).load }, { ...life, cache }),
   ).rejects.toThrow('line: /a.png answered 404')
+})
+
+test('a loading that failed is forgotten: the next one through the same cache fetches again, as Pixi', async () => {
+  const cache = assets(life)
+  const asked: string[] = []
+  const real = globalThis.fetch
+  globalThis.fetch = (async (url: string) => {
+    asked.push(url)
+    return new Response('', { status: 404 })
+  }) as unknown as typeof fetch
+  try {
+    for (const _ of [1, 2])
+      await expect(loadImage('/a.png', { ...life, cache })).rejects.toThrow(
+        'line: /a.png answered 404',
+      )
+  } finally {
+    globalThis.fetch = real
+  }
+  expect(asked).toEqual(['/a.png', '/a.png'])
+})
+
+test("a loading's priority goes to fetch, for the image an atlas names too; left out, fetch gets none", async () => {
+  const asked: [string, RequestInit | undefined][] = []
+  const real = globalThis.fetch
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    asked.push([url, init])
+    if (!url.endsWith('.json')) return new Response('', { status: 404 })
+    const sheet = Response.json({ frames: {}, meta: { image: 'hero.png' } })
+    return Object.defineProperty(sheet, 'url', { value: url }) // a made Response has no url: the image resolves against it
+  }) as unknown as typeof fetch
+  try {
+    const low = { ...life, priority: 'low' } as const
+    await expect(loadImage('/a.png', low)).rejects.toThrow()
+    await expect(loadAtlas('http://x.test/hero.json', low)).rejects.toThrow()
+    await expect(loadImage('/b.png', life)).rejects.toThrow()
+  } finally {
+    globalThis.fetch = real
+  }
+  expect(asked.map(([url, init]) => [url, init?.priority])).toEqual([
+    ['/a.png', 'low'],
+    ['http://x.test/hero.json', 'low'],
+    ['http://x.test/hero.png', 'low'],
+    ['/b.png', undefined],
+  ])
 })
 
 test('an empty manifest is an empty bundle, with no progress', async () => {
