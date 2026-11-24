@@ -2,9 +2,11 @@
  * The three moments of a frame, in order: read the page (sizes,
  * positions), compute, then write. Reads before writes, so a frame never
  * makes the browser lay the page out twice (Motion's frameloop does the
- * same, with more steps).
+ * same, with more steps). `after` comes last, once all of theater has
+ * written: it is `afterAnimations`' own, for whoever draws what theater
+ * moves.
  */
-export type Phase = 'read' | 'update' | 'render'
+export type Phase = 'read' | 'update' | 'render' | 'after'
 
 /** What a job learns each frame: the time, and how long since the last. */
 export interface FrameTime {
@@ -21,7 +23,7 @@ export interface FrameSource {
   request(callback: (now: number) => void): void
 }
 
-const PHASES: Phase[] = ['read', 'update', 'render']
+const PHASES: Phase[] = ['read', 'update', 'render', 'after']
 /** A tab coming back from the background doesn't jump (Motion's 40 ms). */
 const LONGEST_DELTA = 40
 /** The first frame after a pause pretends one 60 Hz frame went by. */
@@ -121,17 +123,18 @@ export function frames(): FrameLoop {
 }
 
 /**
- * Frames that come after theater's: a callback asked for here runs in
- * the `render` phase of theater's loop, once every value has been written
- * in `update`. Give it to a ticker that draws what theater moves, and each
- * frame draws what was written in that same frame; on its own
- * `requestAnimationFrame` the ticker may run first, and draw the frame
- * before.
+ * Frames that come after theater's: a callback asked for here runs last
+ * in theater's loop, its own `after` phase, once every value has been
+ * written, by animations (`update`) and by the scroll (`render`). Give it
+ * to a ticker that draws what theater moves, and each frame draws what
+ * was written in that same frame; on its own `requestAnimationFrame` the
+ * ticker may run first, and draw the frame before. In `render` it would
+ * still run before a scroll's write asked for later in the frame.
  *
  *   ticker(() => draw(), { signal, source: afterAnimations })
  */
 export const afterAnimations: FrameSource = {
   request(callback) {
-    frames().next('render', ({ now }) => callback(now))
+    frames().next('after', ({ now }) => callback(now))
   },
 }

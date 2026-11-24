@@ -151,6 +151,36 @@ describe.skipIf(!chrome)('scroll in Chrome', () => {
     expect(value).toBeCloseTo(50, 0)
   })
 
+  test('a ticker on afterAnimations reads, each frame, the scroll written in that same frame', async () => {
+    const page = await pageWith(browser, code, PAGE)
+    await page.evaluate(() => {
+      const w = window as any
+      const { scroll, ticker, afterAnimations } = w.theater
+      const signal = new AbortController().signal
+      const max = 4000 - 720
+      w.misses = 0
+      w.moved = 0
+      scroll((p: number) => (w.progress = p), { signal })
+      // the ticker asks for its frame before the scroll writes, as a scene's does
+      ticker(
+        () => {
+          if (w.progress === undefined || window.scrollY === w.lastY) return
+          w.lastY = window.scrollY
+          w.moved++
+          if (Math.abs(w.progress - window.scrollY / max) > 1e-9) w.misses++
+        },
+        { signal, source: afterAnimations },
+      )
+    })
+    for (let y = 100; y <= 1000; y += 100) await scrolledTo(page, y)
+    const { moved, misses } = await page.evaluate(() => ({
+      moved: (window as any).moved,
+      misses: (window as any).misses,
+    }))
+    expect(moved).toBeGreaterThan(5)
+    expect(misses).toBe(0)
+  })
+
   test('aborting unlinks it; the element keeps what it shows', async () => {
     const page = await pageWith(browser, code, PAGE)
     await page.evaluate(() => {

@@ -91,7 +91,7 @@ Every piece takes a `signal`: aborting it stops what the piece started. Nothing 
 
 ## Drawing after theater
 
-`afterAnimations` is a frame source for line's `ticker`: its ticks run on theater's frame loop, after every value is written. `ticker(() => draw(), { signal, source: afterAnimations })` draws, each frame, what theater wrote in that same frame. On its own `requestAnimationFrame` a ticker may run before theater (an animation started after it asks for its frame later), and draw the frame before.
+`afterAnimations` is a frame source for line's `ticker`: its ticks run last on theater's frame loop, after every value is written, by animations and by the scroll. `ticker(() => draw(), { signal, source: afterAnimations })` draws, each frame, what theater wrote in that same frame. On its own `requestAnimationFrame` a ticker may run before theater (an animation started after it asks for its frame later), and draw the frame before.
 
 ## Speed and reduced motion
 
