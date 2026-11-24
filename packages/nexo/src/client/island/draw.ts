@@ -1008,6 +1008,7 @@ function drawShaded(
     vertices: node.vertices,
     primitive: node.primitive,
     ...(node.indices !== null && { indices: node.indices }),
+    instances: node.instances,
     sceneUniforms: {
       uProjectionMatrix: view.backend.projectionOf(view.gpu, view.target),
       uWorldTransformMatrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], // no render group of Pixi's: its matrix is in uTransformMatrix

@@ -63,6 +63,21 @@ test('a shaded node draws after what is batched before it, with its own program 
   })
 })
 
+test('its instances are handed to the draw call, one by default, with the attributes read per instance', () => {
+  const { view, draws } = logging()
+  const stage = group()
+  add(stage, square(), life)
+  const offsets = { buffer: 'offsets', size: 2, instance: true } as const
+  const copies = square({
+    attributes: { aPosition: { buffer: 'corners', size: 2 }, aOffset: offsets },
+    instances: 1000,
+  })
+  add(stage, copies, life)
+  draw(view, stage)
+  expect(draws.map((d) => d.instances)).toEqual([1, 1000])
+  expect(draws[1]!.attributes.aOffset).toEqual(offsets)
+})
+
 test('its bounds and hit test are the triangles it says it covers, placed', () => {
   const stage = group()
   const node = square({ x: 20, y: 30, eventMode: 'static' })

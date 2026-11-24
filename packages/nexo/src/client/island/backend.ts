@@ -258,7 +258,14 @@ export interface ShadedDraw<Picture = TextureLike> extends Omit<
   readonly target?: any
   readonly program: any
   readonly attributes: Readonly<
-    Record<string, { readonly buffer: any; readonly size: 1 | 2 | 3 | 4 }>
+    Record<
+      string,
+      {
+        readonly buffer: any
+        readonly size: 1 | 2 | 3 | 4
+        readonly instance?: boolean
+      }
+    >
   >
   readonly uniforms: Readonly<Record<string, ShaderValue>>
   readonly sceneUniforms: Readonly<Record<string, ShaderValue>>
@@ -266,6 +273,7 @@ export interface ShadedDraw<Picture = TextureLike> extends Omit<
   readonly vertices: number
   readonly primitive: ShaderPrimitive
   readonly indices?: any
+  readonly instances: number
 }
 
 /** How a recording is drawn: as a flush, under the node's matrix to target pixels and its tint. */

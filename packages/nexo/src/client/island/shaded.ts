@@ -26,7 +26,7 @@ export type ShaderPrimitive =
  * `uColor` (its tint times its alpha, premultiplied). `positions`, the
  * triangles it covers in its own pixels (three x, y pairs each), are
  * what its bounds and hit test read: the GPU's buffers can't be read
- * back.
+ * back. Drawn as `instances` copies, they cover all the copies.
  *
  *   const tri = shaded(program, {
  *     attributes: { aPosition: { buffer: corners, size: 2 } },
@@ -37,8 +37,10 @@ export type ShaderPrimitive =
 export interface Shaded extends Common {
   readonly kind: 'shaded'
   program: unknown
-  /** Its vertices' inputs by their GLSL names: a buffer, and how many numbers each vertex takes from it. */
-  attributes: Readonly<Record<string, { buffer: unknown; size: 1 | 2 | 3 | 4 }>>
+  /** Its vertices' inputs by their GLSL names: a buffer, and how many numbers each vertex takes from it; with `instance`, each copy (`instances`) takes them instead. */
+  attributes: Readonly<
+    Record<string, { buffer: unknown; size: 1 | 2 | 3 | 4; instance?: boolean }>
+  >
   /** Its own uniforms by their GLSL names: a name the program lacks throws when it is drawn. */
   uniforms: Readonly<Record<string, ShaderValue>>
   /** Textures by the name of the sampler that reads them. */
@@ -49,6 +51,8 @@ export interface Shaded extends Common {
   primitive: ShaderPrimitive
   /** Which vertices make each shape (cable's `indices`); `null` draws them in order. */
   indices: unknown | null
+  /** How many copies of its vertices one draw call makes, each reading the next value of its `instance` attributes: one by default. */
+  instances: number
   /** The triangles it covers in its own pixels, three x, y pairs each: its bounds and what is hit. */
   positions: number[]
 }
@@ -65,6 +69,7 @@ export function shaded(
     samplers: {},
     primitive: 'triangles',
     indices: null,
+    instances: 1,
     positions: [],
     ...fields,
     program,
