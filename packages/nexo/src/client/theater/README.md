@@ -64,7 +64,8 @@ Every piece takes a `signal`: aborting it stops what the piece started. Nothing 
 
 - **The target decides the clock.** An element, or a list of them (`NodeList`, array), runs on WAAPI: transforms and opacity on the compositor, and `getAnimations()` sees it, so omino's exits and bridge's leaves wait for it. A value (a list of numbers and a function, or anything with `set`, such as a signal) runs on theater's own `requestAnimationFrame` loop. The curve is the same on both.
 - **Keyframes** are WAAPI's two native forms: a property-indexed object (`{ opacity: [0, 1] }`) or a list of frames. There are no selector strings: write the `querySelectorAll` line yourself.
-- **Options:** `duration` (ms, 300), `delay` (ms, or `stagger(…)` on a list), `easing` (a CSS string or a function, `ease`), `spring`, `iterations`, `direction`, `composite`, `reduce`, `signal`.
+- **Options:** `duration` (ms, 300), `delay` (ms, or `stagger(…)` on a list), `easing` (a CSS string or a function, `ease`), `spring`, `iterations`, `direction`, `repeatDelay`, `composite`, `reduce`, `signal`.
+- **`repeatDelay`** (ms) rests between one time through and the next, holding where that one ended, as gsap's: with `direction: 'alternate'` it rests at both ends, and there is no rest before the first or after the last. The rest is part of the animation's time (`currentTime`, `finished`, speed). WAAPI has no rest, so an element's easing is written as a `linear()` with the rest inside each iteration.
 - **What you see stays.** On finish the last value is written inline and the WAAPI animation retired; on abort it stays where it was; only `cancel()` goes back to the start. Inline values beat class rules: remove them (`style.removeProperty`) when a class should rule again.
 
 ## tween
@@ -73,7 +74,8 @@ Every piece takes a `signal`: aborting it stops what the piece started. Nothing 
 
 ## Curves: easings and springs
 
-- `easing` takes any CSS easing (`'ease-out'`, `cubic-bezier(…)`, `steps(…)`, `linear(…)`) or a function `t → t`. The families `backIn`/`backOut`/`backInOut`, `bounce…`, `circ…`, `cubic…`, `elastic…`, `expo…`, `quad…`, `quart…`, `quint…`, `sine…` are Robert Penner's; `backWith(overshoot)` gives the three back ones pulling back by an overshoot of your own (1.70158 by default, gsap's `back.out(1.7)` is its `backOut` at 1.7); `out(fn)` and `inOut(fn)` build the other forms of your own. A function easing is sampled into CSS `linear()` for WAAPI.
+- `easing` takes any CSS easing (`'ease-out'`, `cubic-bezier(…)`, `steps(…)`, `linear(…)`) or a function `t → t`. The families `backIn`/`backOut`/`backInOut`, `bounce…`, `circ…`, `cubic…`, `elastic…`, `expo…`, `quad…`, `quart…`, `quint…`, `sine…` are Robert Penner's; `backWith(overshoot)` gives the three back ones pulling back by an overshoot of your own (1.70158 by default, gsap's `back.out(1.7)` is its `backOut` at 1.7), and `elasticWith(amplitude, period)` the three elastic ones with gsap's amplitude and period (1 and 4/13 by default, Penner's; gsap's `elastic.out` is `elasticWith(1, 0.3).elasticOut`, its `elastic.inOut` `elasticWith(1, 0.45).elasticInOut`); `out(fn)` and `inOut(fn)` build the other forms of your own. A function easing is sampled into CSS `linear()` for WAAPI.
+- One easing per stretch (gsap's `easeEach`) is a sequence of segments, each with its own: `animate([[[0, 80], y, step], [[80, -10], y, step], [[-10, 0], y, step]])` with `step = { duration: 500, easing: cubicInOut }`.
 - `spring` is either how it looks, `{ duration, bounce }` (500 ms and no bounce by default), or how it's built, `{ stiffness, damping, mass }`. Both run the same oscillator, and its duration is computed.
 - `inertia` (on values; elements get it through `drag`) is a fling from a `velocity`, with `power`, `timeConstant`, `bounds` that spring back at the `edge`, and `snap` points.
 
@@ -85,7 +87,11 @@ Every piece takes a `signal`: aborting it stops what the piece started. Nothing 
 - `with: 'previous'` starts it together with the one before; `with: '<label>'` at the label.
 - `delay` shifts it from that place (negative: earlier); `at` is an absolute time.
 - The whole sequence pauses, seeks, reverses and settles as one.
-- `iterations` (`Infinity` loops) and `direction` (WAAPI's, `alternate` plays every other time backwards) repeat the whole sequence as one, as a group's children do in Web Animations Level 2: each time through starts over. An element part waits in its first state before its place and holds its end; a value part writes from its place on and holds its end, so two parts can move one value one after the other (gsap's timeline does the same). A nested sequence takes them in its own options: `[[shake, glow], { iterations: 3 }]`. `duration` is one time through. Each element part runs for the whole sequence, its easing worked out as a `linear()` with a stop every 10 ms where it moves.
+- `iterations` (`Infinity` loops) and `direction` (WAAPI's, `alternate` plays every other time backwards) repeat the whole sequence as one, as a group's children do in Web Animations Level 2: each time through starts over. `repeatDelay` rests between times through, as `animate`'s does, and `delay` waits before the whole sequence starts (both count in its `currentTime`). An element part waits in its first state before its place and holds its end; a value part writes from its place on and holds its end, so two parts can move one value one after the other. Once the clock leaves a value part behind (a new time through, the way back of `alternate`, a seek back), it writes its start once, the later parts first, so an earlier part moving the same value ends on top, and a seek back shows what playing there shows. gsap's timeline does both the same. A nested sequence takes `iterations`, `direction` and `repeatDelay` in its own options: `[[shake, glow], { iterations: 3 }]`. `duration` is one time through. Each element part runs for the whole sequence, its easing worked out as a `linear()` with a stop every 10 ms where it moves.
+
+## Drawing after theater
+
+`afterAnimations` is a frame source for line's `ticker`: its ticks run on theater's frame loop, after every value is written. `ticker(() => draw(), { signal, source: afterAnimations })` draws, each frame, what theater wrote in that same frame. On its own `requestAnimationFrame` a ticker may run before theater (an animation started after it asks for its frame later), and draw the frame before.
 
 ## Speed and reduced motion
 
@@ -121,7 +127,7 @@ Every piece takes a `signal`: aborting it stops what the piece started. Nothing 
 
 ## Coming from Svelte and SwiftUI
 
-- **Svelte:** the easing families give the same values as `svelte/easing`'s.
+- **Svelte:** the easing families give the same values as `svelte/easing`'s, except two, which give gsap's: `bounce…` is Penner's own (Svelte's draws other bounces, its second one up to 0.05 lower), and `expo…` is gsap's blend, which leaves 0 smoothly and lands on 1 (Penner's, and Svelte's, start at 2⁻¹⁰ and jump there).
 - **SwiftUI:** `spring({ duration, bounce })` is SwiftUI's spring, with its defaults.
 
 ## Why it works this way

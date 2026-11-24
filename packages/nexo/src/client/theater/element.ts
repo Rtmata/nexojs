@@ -3,8 +3,10 @@ import {
   DEFAULT_EASING,
   delayOf,
   durationOf,
+  repeatDelayOf,
   type AnimateOptions,
 } from '../../shared/theater/options'
+import { restingTiming } from '../../shared/theater/part-clock'
 import { onAbortUntil } from '../settle/abort'
 import { applyJumps, splitForReduce, type Keyframes } from './keyframes'
 import { reducedMotion } from '../motion/reduce'
@@ -13,7 +15,8 @@ import { speedOf } from '../motion/speed'
 /**
  * WAAPI timing from theater's options: time divided
  * by the element's speed; a CSS easing passed as it is (the browser reads
- * it exactly); a function or a spring sampled into `linear()`.
+ * it exactly); a function or a spring sampled into `linear()`, and so is
+ * any easing with a rest between times through, which WAAPI has not.
  */
 function timingOf(
   options: AnimateOptions,
@@ -26,7 +29,26 @@ function timingOf(
     composite: compositeOf(options),
     fill: 'forwards' as const,
   }
-  return { ...base, ...curveTiming(options, speed) }
+  const rest = repeatDelayOf(options) / speed
+  if (rest === 0) return { ...base, ...curveTiming(options, speed) }
+  const curve = curveOf(options, speed)
+  const once = [
+    { at: 0, value: 0 },
+    { at: curve.duration, value: 1 },
+  ]
+  const { iterations, direction } = base
+  const progress = (f: number) => curve.at(f * curve.duration)
+  return {
+    ...base,
+    ...restingTiming(
+      once,
+      curve.duration,
+      rest,
+      iterations,
+      direction,
+      progress,
+    ),
+  }
 }
 
 function compositeOf(options: AnimateOptions): CompositeOperation {
@@ -125,18 +147,20 @@ function commitIfRendered(animation: Animation): void {
 
 /**
  * Where a sequence puts an element's animation: it runs for the whole
- * sequence, as often and in the direction the sequence does, and its
- * `easing` (a `linear()` from the part's clock) says where its keyframes
- * are at each moment — waiting in its first state before its place and
- * holding its last after. The sequence, not the part, settles it.
+ * sequence, as often, as late, resting and in the direction the sequence
+ * does, and its `easing` (a `linear()` from the part's clock) says where
+ * its keyframes are at each moment — waiting in its first state before
+ * its place and holding its last after. The sequence, not the part,
+ * settles it.
  */
 export interface Place {
   duration: number
   easing: string
   iterations: number
   direction: PlaybackDirection
-  /** The sequence's speed: all its parts keep one time. */
-  speed: number
+  delay: number
+  iterationStart: number
+  endDelay: number
 }
 
 /**
@@ -191,33 +215,15 @@ function jump(
   keepWhatIsSeen(el.animate([end], timing), options.signal)
 }
 
-/** All jumps under `reduce: 'jump'`; else the options' timing, placed if in a sequence. */
+/** All jumps under `reduce: 'jump'`; in a sequence, its place; else the options' timing. */
 function timingFor(
   el: Element,
   options: AnimateOptions,
   reduced: boolean,
   place?: Place,
 ): KeyframeAnimationOptions {
-  if (reduced && options.reduce === 'jump')
-    return { duration: 0, composite: compositeOf(options) }
-  return placed(timingOf(options, place?.speed ?? speedOf(el)), place)
-}
-
-/** In a sequence, a part runs with the whole sequence, on its own clock. */
-function placed(
-  timing: KeyframeAnimationOptions,
-  place?: Place,
-): KeyframeAnimationOptions {
-  if (!place) return timing
-  const { duration, easing, iterations, direction } = place
-  return {
-    ...timing,
-    duration,
-    easing,
-    iterations,
-    direction,
-    delay: 0,
-    endDelay: 0,
-    fill: 'both',
-  }
+  const composite = compositeOf(options)
+  if (reduced && options.reduce === 'jump') return { duration: 0, composite }
+  if (place) return { ...place, composite, fill: 'both' }
+  return timingOf(options, speedOf(el))
 }

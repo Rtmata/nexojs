@@ -261,6 +261,31 @@ describe.skipIf(!chrome)('a value animation in Chrome', () => {
     expect(velocity).toBeCloseTo(-1000, 3) // 100 units per 100 ms, backwards
   })
 
+  test('afterAnimations: a ticker on it reads, each frame, what theater wrote in that same frame', async () => {
+    const { page, clock } = await clockedPage(browser, code, '')
+    await page.evaluate(() => {
+      const w = window as any
+      const { signal } = new AbortController()
+      w.lags = []
+      // the ticker asks for its frames first, as a scene's does before a click starts an animation
+      w.theater.ticker(
+        () => {
+          if (w.writtenAt !== undefined)
+            w.lags.push(performance.now() - w.writtenAt)
+        },
+        { signal, source: w.theater.afterAnimations },
+      )
+      w.theater.animate([0, 100], () => (w.writtenAt = performance.now()), {
+        duration: 200,
+        easing: 'linear',
+      })
+    })
+    await clock.advance(160)
+    const lags = await page.evaluate(() => (window as any).lags)
+    expect(lags.length).toBeGreaterThan(5)
+    expect(new Set(lags)).toEqual(new Set([0]))
+  })
+
   test('a NaN or negative duration, delay or iterations throws a TypeError, as WAAPI does', async () => {
     const { page } = await clockedPage(browser, code, '')
     const errors = await page.evaluate(() =>

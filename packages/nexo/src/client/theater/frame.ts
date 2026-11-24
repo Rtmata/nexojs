@@ -119,3 +119,19 @@ export function frames(): FrameLoop {
   shared ??= new FrameLoop(animationFrames)
   return shared
 }
+
+/**
+ * Frames that come after theater's: a callback asked for here runs in
+ * the `render` phase of theater's loop, once every value has been written
+ * in `update`. Give it to a ticker that draws what theater moves, and each
+ * frame draws what was written in that same frame; on its own
+ * `requestAnimationFrame` the ticker may run first, and draw the frame
+ * before.
+ *
+ *   ticker(() => draw(), { signal, source: afterAnimations })
+ */
+export const afterAnimations: FrameSource = {
+  request(callback) {
+    frames().next('render', ({ now }) => callback(now))
+  },
+}

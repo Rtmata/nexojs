@@ -5,8 +5,10 @@ import {
   delayOf,
   directionOf,
   iterationsOf,
+  repeatDelayOf,
   type AnimateOptions,
 } from '../../shared/theater/options'
+import { activeLength } from '../../shared/theater/part-clock'
 import { frames } from './frame'
 import { abortError, deferred, isValueTarget, type Playback } from './playback'
 import { reducedMotion } from '../motion/reduce'
@@ -56,13 +58,13 @@ export class KeyframeTrack implements Track {
   }
 }
 
-/** WAAPI's timing, for values. */
+/** WAAPI's timing, for values, and gsap's rest between times through. */
 export interface ValueTiming {
   delay: number
   iterations: number
   direction: PlaybackDirection
-  /** Held after the end, in ms: a sequence ends all its parts together. */
-  endDelay?: number
+  /** Held between one time through and the next, in ms. */
+  repeatDelay: number
 }
 
 /**
@@ -113,14 +115,13 @@ export class ValueAnimation implements Playback {
 
   /** The whole animation, delay and every iteration included. */
   get end(): number {
-    const { delay, endDelay = 0 } = this.timing
-    return delay + this.activeDuration + endDelay
+    return this.timing.delay + this.activeDuration
   }
 
-  /** Every iteration's time; 0 when one lasts 0, as WAAPI's, even endless (0 × Infinity is no number). */
+  /** Every iteration's time and the rests between; 0 when one lasts 0, as WAAPI's, even endless (0 × Infinity is no number). */
   private get activeDuration(): number {
-    const { duration } = this.track
-    return duration === 0 ? 0 : duration * this.timing.iterations
+    const { iterations, repeatDelay } = this.timing
+    return activeLength(this.track.duration, iterations, repeatDelay)
   }
 
   play(): void {
@@ -164,6 +165,8 @@ export class ValueAnimation implements Playback {
   get velocity(): number {
     const local = this.time - this.timing.delay
     if (this.state !== 'running' || local < 0) return 0
+    const { duration } = this.track
+    if (local % (duration + this.timing.repeatDelay) > duration) return 0 // resting
     const within = this.iterationTime(local)
     const sign = this.backwardsAt(local) ? -1 : 1
     return sign * this.playbackRate * this.track.velocityAt(within)
@@ -314,28 +317,30 @@ export class ValueAnimation implements Playback {
     return this.backwards(this.iterationOf(local))
   }
 
-  /** The time inside the current iteration, direction applied. */
+  /** The time inside the current iteration, direction applied; resting after one, its end. */
   private iterationTime(local: number): number {
     const { duration } = this.track
     if (duration === 0) return 0
     const clamped = Math.min(local, this.activeDuration)
     const iteration = this.iterationOf(local)
-    const within = clamped - iteration * duration
+    const cycle = duration + this.timing.repeatDelay
+    const within = Math.min(clamped - iteration * cycle, duration)
     return this.backwards(iteration) ? duration - within : within
   }
 
   /**
    * Which iteration `local` is in, as WAAPI's "current iteration": whole
-   * iterations passed, up to the last one started (`ceil - 1`). So 1.5
-   * iterations end halfway through iteration 1, a whole number ends at the
-   * end of its last one, not the start of the next, and 0 stays at the start
-   * of iteration 0.
+   * iterations passed (each with the rest after it), up to the last one
+   * started (`ceil - 1`). So 1.5 iterations end halfway through iteration
+   * 1, a whole number ends at the end of its last one, not the start of
+   * the next, and 0 stays at the start of iteration 0.
    */
   private iterationOf(local: number): number {
     const { duration } = this.track
     if (duration === 0) return 0
-    const { iterations } = this.timing
-    const passed = Math.floor(Math.min(local, this.activeDuration) / duration)
+    const { iterations, repeatDelay } = this.timing
+    const cycle = duration + repeatDelay
+    const passed = Math.floor(Math.min(local, this.activeDuration) / cycle)
     return Math.max(Math.min(passed, Math.ceil(iterations) - 1), 0)
   }
 
@@ -363,15 +368,6 @@ export function isValueCall(
   const numbers =
     Array.isArray(first) && first.every((v) => typeof v === 'number')
   return numbers && isValueTarget(second)
-}
-
-/**
- * Where a sequence puts a value: when it starts and how long it
- * holds after its end, both in ms after speed.
- */
-export interface ValuePlace {
-  delay: number
-  endDelay: number
 }
 
 /**
@@ -417,9 +413,8 @@ function atSpeedTrack(track: Track, speed: number): Track {
 }
 
 /**
- * Starts a value on `track` with theater's options: now, or at
- * its `place` in a sequence. Reduced motion leaves it alone unless
- * `reduce: 'jump'`, which ends it at once.
+ * Starts a value on `track` with theater's options. Reduced motion
+ * leaves it alone unless `reduce: 'jump'`, which ends it at once.
  *
  *   startValue(valueTrack([0, 100], options, 1), write, options, 1)
  */
@@ -428,10 +423,9 @@ export function startValue(
   write: (value: number) => void,
   options: AnimateOptions,
   speed: number,
-  place?: ValuePlace,
 ): ValueAnimation {
   const jumps = reducedMotion() && options.reduce === 'jump'
-  const timing = valueTiming(options, speed, place)
+  const timing = valueTiming(options, speed)
   if (jumps) timing.iterations = 1 // as an element's: a jump is one 0 ms run, so even an endless one ends
   const animation = new ValueAnimation(track, write, timing, options.signal)
   if (jumps) animation.finish()
@@ -440,15 +434,11 @@ export function startValue(
 }
 
 /** WAAPI's timing for a value, checked; time divided by the page's speed. */
-function valueTiming(
-  options: AnimateOptions,
-  speed: number,
-  place?: ValuePlace,
-): ValueTiming {
+function valueTiming(options: AnimateOptions, speed: number): ValueTiming {
   return {
-    delay: place?.delay ?? delayOf(options) / speed,
-    endDelay: place?.endDelay ?? 0,
+    delay: delayOf(options) / speed,
     iterations: iterationsOf(options),
     direction: directionOf(options),
+    repeatDelay: repeatDelayOf(options) / speed,
   }
 }

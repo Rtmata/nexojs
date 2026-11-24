@@ -1,17 +1,22 @@
 import { inOut, out, type Easing } from './easing'
 
+/** Penner's numbers: how hard the ball falls, and the run cut in 2.75ths where it lands. */
+const FALL = 7.5625
+const WIDTH = 2.75
+
 /**
  * A ball dropped on the floor: four bounces, each lower (out). Robert
- * Penner's curve, the same values as Svelte's `svelte/easing`.
+ * Penner's curve, the same values as gsap's `bounce`: each bounce a
+ * parabola that lands on 1. Svelte's `svelte/easing` draws other bounces
+ * (its second one dips 0.05 lower, its last two split elsewhere).
  *
  *   animate(cover, keyframes, { easing: bounceOut })
  */
 export const bounceOut: Easing = (t) => {
-  if (t < 4 / 11) return 7.5625 * t * t
-  if (t < 8 / 11) return 9.075 * t * t - 9.9 * t + 3.4
-  if (t < 9 / 10)
-    return (4356 / 361) * t * t - (35442 / 1805) * t + 16061 / 1805
-  return 10.8 * t * t - 20.52 * t + 10.72
+  if (t < 1 / WIDTH) return FALL * t * t
+  if (t < 2 / WIDTH) return FALL * (t - 1.5 / WIDTH) ** 2 + 0.75
+  if (t < 2.5 / WIDTH) return FALL * (t - 2.25 / WIDTH) ** 2 + 0.9375
+  return FALL * (t - 2.625 / WIDTH) ** 2 + 0.984375
 }
 export const bounceIn: Easing = out(bounceOut)
 export const bounceInOut: Easing = inOut(bounceIn)

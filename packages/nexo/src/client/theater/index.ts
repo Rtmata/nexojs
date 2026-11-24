@@ -5,6 +5,7 @@
  * `flashes` and `test-clock` are left out: they run in a Playwright test,
  * beside the browser, and are imported by their own paths.
  */
+export * from './pieces/after-animations'
 export * from './pieces/animate'
 export * from './pieces/animate-view'
 export * from './pieces/drag'

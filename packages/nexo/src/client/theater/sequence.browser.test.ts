@@ -341,6 +341,221 @@ describe.skipIf(!chrome)('sequences in Chrome', () => {
     await clock.advance(0)
   })
 
+  test('delay waits before the whole sequence, counted in its currentTime; duration stays one time through', async () => {
+    const { page, clock } = await clockedPage(browser, code, PAIR)
+    const duration = await page.evaluate(() => {
+      const w = window as any
+      w.room = w.theater.animate(
+        [
+          w.fade('a'),
+          [
+            [0, 100],
+            (v: number) => (w.value = v),
+            { duration: 100, easing: 'linear', with: 'previous' },
+          ],
+        ],
+        { delay: 100 },
+      )
+      return w.room.duration
+    })
+    expect(duration).toBe(100)
+    await clock.advance(50)
+    expect(await both(page)).toEqual([0, 1]) // a waits in its first state
+    expect(await page.evaluate(() => (window as any).value)).toBeUndefined()
+    await clock.advance(100) // 150
+    expect((await both(page))[0]).toBe(0.5)
+    await page.evaluate(() => {
+      const room = (window as any).room
+      room.pause()
+      room.currentTime = 175
+    })
+    expect((await both(page))[0]).toBe(0.75)
+    expect(await page.evaluate(() => (window as any).value)).toBe(75)
+  })
+
+  test("repeatDelay rests between times through, at both ends with 'alternate': gsap's timeline, elements and values alike", async () => {
+    const { page } = await clockedPage(browser, code, PAIR)
+    const seen = await page.evaluate(() => {
+      const w = window as any
+      const whole = {
+        delay: 100,
+        iterations: 3,
+        direction: 'alternate',
+        repeatDelay: 50,
+      }
+      const elements = w.theater.animate([w.fade('a'), w.fade('b')], whole)
+      w.v = { a: 0, b: 0 }
+      const value = (key: string) => [
+        [0, 1],
+        (x: number) => (w.v[key] = x),
+        { duration: 100, easing: 'linear' },
+      ]
+      const values = w.theater.animate([value('a'), value('b')], whole)
+      elements.pause()
+      values.pause()
+      const opacity = (id: string) =>
+        Number(getComputedStyle(document.getElementById(id)!).opacity)
+      const round = (x: number) => Math.round(x * 1000) / 1000
+      return [150, 250, 320, 370, 420, 470, 520, 575, 650, 720, 800].map(
+        (ms) => {
+          elements.currentTime = ms
+          values.currentTime = ms
+          return [
+            [round(opacity('a')), round(opacity('b'))],
+            [round(w.v.a), round(w.v.b)],
+          ]
+        },
+      )
+    })
+    // gsap.timeline({ delay: 0.1, repeat: 2, yoyo: true, repeatDelay: 0.05 }), two 0.1 s tweens
+    const GSAP = [
+      [0.5, 0],
+      [1, 0.5],
+      [1, 1],
+      [1, 0.8],
+      [1, 0.3],
+      [0.8, 0],
+      [0.3, 0],
+      [0, 0],
+      [0.5, 0],
+      [1, 0.2],
+      [1, 1],
+    ]
+    expect(seen.map(([elements]) => elements)).toEqual(GSAP)
+    expect(seen.map(([, values]) => values)).toEqual(GSAP)
+  })
+
+  test('a segment with its own repeatDelay rests between its times through, and the next one waits for all of it', async () => {
+    const { page } = await clockedPage(browser, code, PAIR)
+    const seen = await page.evaluate(() => {
+      const w = window as any
+      const a = document.getElementById('a')!
+      const room = w.theater.animate([
+        [
+          a,
+          { opacity: [0, 1] },
+          { duration: 100, easing: 'linear', iterations: 2, repeatDelay: 50 },
+        ],
+        w.fade('b'),
+      ])
+      room.pause()
+      const opacity = (id: string) =>
+        Number(getComputedStyle(document.getElementById(id)!).opacity)
+      return {
+        duration: room.duration,
+        at: [50, 125, 175, 260, 300].map((ms) => {
+          room.currentTime = ms
+          return [opacity('a'), opacity('b')].map(
+            (x) => Math.round(x * 1000) / 1000,
+          )
+        }),
+      }
+    })
+    // gsap: .to(a, { duration: 0.1, repeat: 1, repeatDelay: 0.05 }).to(b, { duration: 0.1 })
+    expect(seen.duration).toBe(350)
+    expect(seen.at).toEqual([
+      [0.5, 0],
+      [1, 0],
+      [0.25, 0],
+      [1, 0.1],
+      [1, 0.5],
+    ])
+  })
+
+  test('a value part the clock leaves behind writes its start: on the next time through, the first part shows, not the end of the second', async () => {
+    const { page, clock } = await clockedPage(browser, code, '')
+    await page.evaluate(() => {
+      const w = window as any
+      const write = (v: number) => (w.value = v)
+      w.theater.animate(
+        [
+          [[0, 10], write, { duration: 100, easing: 'linear', delay: 50 }],
+          [[10, 20], write, { duration: 100, easing: 'linear' }],
+        ],
+        { iterations: 2 },
+      )
+    })
+    await clock.advance(240)
+    expect(await page.evaluate(() => (window as any).value)).toBeGreaterThan(18)
+    // 272: the second time through, 22 ms in, before either part's place: gsap
+    // rewinds the last part to its start, then the first, which ends on top
+    await clock.advance(32)
+    expect(await page.evaluate(() => (window as any).value)).toBe(0)
+  })
+
+  test("direction 'alternate': a value part comes back to its start once the way back passes its place", async () => {
+    const { page, clock } = await clockedPage(browser, code, '')
+    await page.evaluate(() => {
+      const w = window as any
+      w.theater.animate(
+        [
+          [[0, 1], () => {}, { duration: 100, easing: 'linear' }],
+          [
+            [0, -100],
+            (x: number) => (w.x = x),
+            { duration: 100, easing: w.theater.elasticOut },
+          ],
+        ],
+        { iterations: Infinity, direction: 'alternate' },
+      )
+    })
+    // the way back passes 100 ms between two frames: 288 (at 112) and 304 (at 96)
+    await clock.advance(288)
+    expect(await page.evaluate(() => (window as any).x)).not.toBe(0)
+    await clock.advance(16)
+    expect(await page.evaluate(() => (window as any).x)).toBe(0)
+  })
+
+  test('a nested sequence placed late, alternating: its value comes back to its start too', async () => {
+    const { page, clock } = await clockedPage(browser, code, '')
+    await page.evaluate(() => {
+      const w = window as any
+      w.theater.animate(
+        [
+          [
+            [
+              [
+                [0, 180],
+                (turn: number) => (w.turn = turn),
+                { duration: 200, easing: w.theater.elasticOut },
+              ],
+            ],
+            { at: 100 },
+          ],
+        ],
+        { iterations: Infinity, direction: 'alternate' },
+      )
+    })
+    // 300 long: back through 100 between 496 (at 104) and 512 (at 88)
+    await clock.advance(496)
+    expect(await page.evaluate(() => (window as any).turn)).not.toBe(0)
+    await clock.advance(16)
+    expect(await page.evaluate(() => (window as any).turn)).toBe(0)
+  })
+
+  test('seeking back: the same moment gives the same value, whatever was seeked before', async () => {
+    const { page, clock } = await clockedPage(browser, code, '')
+    const seen = await page.evaluate(() => {
+      const w = window as any
+      const room = w.theater.animate([
+        [[0, 1], () => {}, { duration: 100, easing: 'linear' }],
+        [
+          [0, 100],
+          (v: number) => (w.value = v),
+          { duration: 100, easing: 'linear' },
+        ],
+      ])
+      room.pause()
+      return [120, 177, 200].map((before) => {
+        room.currentTime = before
+        room.currentTime = 50
+        return w.value
+      })
+    })
+    expect(seen).toEqual([0, 0, 0])
+    await clock.advance(0)
+  })
+
   test("direction 'alternate' plays every other time through backwards", async () => {
     const { page, clock } = await clockedPage(browser, code, PAIR)
     await page.evaluate(() => {

@@ -253,6 +253,108 @@ describe.skipIf(!chrome)('animate in Chrome', () => {
     expect(await page.evaluate(() => (window as any).last)).toBe(0)
   })
 
+  test("repeatDelay: an element and a value rest between times through, at both ends with 'alternate', as a gsap tween with repeatDelay", async () => {
+    const { page } = await clockedPage(browser, code, '<p id="a">a</p>')
+    const seen = await page.evaluate(() => {
+      const w = window as any
+      const a = document.getElementById('a')!
+      const at = [
+        0, 25, 50, 100, 125, 175, 200, 225, 250, 325, 350, 375, 400, 450,
+      ]
+      return ['normal', 'alternate'].map((direction) => {
+        const options = {
+          duration: 100,
+          easing: 'linear',
+          iterations: 3,
+          repeatDelay: 50,
+          direction,
+        }
+        const element = w.theater.animate(a, { opacity: [0, 1] }, options)
+        const value = w.theater.animate(
+          [0, 100],
+          (v: number) => (w.value = v),
+          options,
+        )
+        element.pause()
+        value.pause()
+        const seen = at.map((ms) => {
+          element.currentTime = ms
+          value.currentTime = ms
+          const opacity = Number(getComputedStyle(a).opacity)
+          return [
+            Math.round(opacity * 1000) / 10,
+            Math.round(w.value * 10) / 10,
+          ]
+        })
+        element.cancel()
+        return seen
+      })
+    })
+    // gsap.to(…, { duration: 0.1, ease: 'none', repeat: 2, repeatDelay: 0.05 }), then with yoyo: true
+    const GSAP = [
+      [0, 25, 50, 100, 100, 25, 50, 75, 100, 25, 50, 75, 100, 100],
+      [0, 25, 50, 100, 100, 75, 50, 25, 0, 25, 50, 75, 100, 100],
+    ]
+    seen.forEach((times, i) => {
+      expect(times.map(([element]) => element)).toEqual(GSAP[i]!)
+      expect(times.map(([, value]) => value)).toEqual(GSAP[i]!)
+    })
+  })
+
+  test('repeatDelay: the whole animation lasts its times through and the rests between, then ends at its end', async () => {
+    const { page, clock } = await clockedPage(browser, code, '<p id="a">a</p>')
+    await page.evaluate(() => {
+      const w = window as any
+      const a = document.getElementById('a')!
+      const options = {
+        duration: 100,
+        easing: 'linear',
+        iterations: 2,
+        repeatDelay: 50,
+      }
+      w.element = w.theater.animate(a, { opacity: [0, 1] }, options)
+      w.value = w.theater.animate(
+        [0, 100],
+        (v: number) => (w.last = v),
+        options,
+      )
+      w.ended = []
+      w.element.finished.then(() => w.ended.push('element'))
+      w.value.finished.then(() => w.ended.push('value'))
+    })
+    await clock.advance(240)
+    expect(await page.evaluate(() => (window as any).ended)).toEqual([])
+    await clock.advance(30) // 270
+    expect(await page.evaluate(() => (window as any).ended.sort())).toEqual([
+      'element',
+      'value',
+    ])
+    expect(await inline(page, 'a')).toBe('opacity: 1;')
+    expect(await page.evaluate(() => (window as any).last)).toBe(100)
+  })
+
+  test("an element's delay with a repeatDelay: until the delay it shows its own style", async () => {
+    const { page, clock } = await clockedPage(browser, code, '<p id="a">a</p>')
+    await page.evaluate(() => {
+      const a = document.getElementById('a')!
+      ;(window as any).theater.animate(
+        a,
+        { opacity: [0.2, 1] },
+        {
+          duration: 100,
+          easing: 'linear',
+          delay: 100,
+          repeatDelay: 50,
+          iterations: 2,
+        },
+      )
+    })
+    await clock.advance(80)
+    expect(await style(page, 'a', 'opacity')).toBe('1')
+    await clock.advance(70) // 150
+    expect(Number(await style(page, 'a', 'opacity'))).toBeCloseTo(0.6, 2)
+  })
+
   test('a selector string is refused with what to use instead', async () => {
     const { page } = await clockedPage(browser, code, '')
     const message = await page.evaluate(() => {

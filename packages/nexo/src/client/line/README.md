@@ -65,28 +65,28 @@ line imports no other module, and no module imports line's code. The graphics mo
 
 `Common` is what every node has, in every module. A module's node makers fill these with the same defaults.
 
-| Field                 | Default   | What it does                                                                                         |
-| --------------------- | --------- | ---------------------------------------------------------------------------------------------------- |
+| Field                 | Default   | What it does                                                                                                   |
+| --------------------- | --------- | -------------------------------------------------------------------------------------------------------------- |
 | `label`               | `null`    | A name of your own for it, as Pixi's `label`: for logs, or to find it by a walk of your own. Nothing reads it. |
-| `x`, `y`              | 0         | Where it is, in its parent's space. 2D runs y down; 3D (a later phase) runs y up.                    |
-| `rotation`            | 0         | Radians, about Z: the only turn on a screen, so 2D and 3D mean the same. `radians(45)` from degrees. |
-| `scaleX`, `scaleY`    | 1         |                                                                                                      |
-| `originX`, `originY`  | 0         | The point it turns and scales around, in its own units, without moving it.                           |
-| `pivotX`, `pivotY`    | 0         | Its own point that sits at `x`, `y`: the node moves by it, and turns and scales around it.           |
-| `alpha`               | 1         | 0 to 1, multiplied down the tree.                                                                    |
-| `visible`             | `true`    |                                                                                                      |
-| `zIndex`              | 0         | Higher draws over lower among siblings; equal ones keep the order they were added in.                |
-| `blendMode`           | `inherit` | How it mixes with what's below. `inherit` takes its group's.                                         |
-| `mask`                | `null`    | `{ node, inverse?, soft?, channel? }`: a shape, or with `soft` a picture, that hides part of it.     |
-| `filters`             | `[]`      | Effects drawn over the node and everything in it, in order (glass makes them).                       |
-| `filterArea`          | `null`    | The rectangle filters work on, in the node's own space; measured when `null`.                        |
-| `eventMode`           | `passive` | How it takes part in pointer events (see events).                                                    |
-| `cursor`              | `null`    | The CSS cursor while a mouse or pen is over it; `null`, the canvas's own.                            |
-| `hitArea`             | `null`    | Anything with `contains(x, y)`, hit instead of its own shape; `null`, its own shape.                 |
-| `interactiveChildren` | `true`    | Whether what's in it can be hit.                                                                     |
-| `cullable`            | `false`   | Whether a draw may skip it, and all it holds, when what it covers is wholly off what is drawn into.  |
-| `cullableChildren`    | `true`    | Whether what's in it may be skipped, each by its own `cullable`; `false` draws it all untested.      |
-| `listeners`           | `{}`      | Its event handlers by type, in sight: `{ pointertap: [ƒ] }`.                                         |
+| `x`, `y`              | 0         | Where it is, in its parent's space. 2D runs y down; 3D (a later phase) runs y up.                              |
+| `rotation`            | 0         | Radians, about Z: the only turn on a screen, so 2D and 3D mean the same. `radians(45)` from degrees.           |
+| `scaleX`, `scaleY`    | 1         |                                                                                                                |
+| `originX`, `originY`  | 0         | The point it turns and scales around, in its own units, without moving it.                                     |
+| `pivotX`, `pivotY`    | 0         | Its own point that sits at `x`, `y`: the node moves by it, and turns and scales around it.                     |
+| `alpha`               | 1         | 0 to 1, multiplied down the tree.                                                                              |
+| `visible`             | `true`    |                                                                                                                |
+| `zIndex`              | 0         | Higher draws over lower among siblings; equal ones keep the order they were added in.                          |
+| `blendMode`           | `inherit` | How it mixes with what's below. `inherit` takes its group's.                                                   |
+| `mask`                | `null`    | `{ node, inverse?, soft?, channel? }`: a shape, or with `soft` a picture, that hides part of it.               |
+| `filters`             | `[]`      | Effects drawn over the node and everything in it, in order (glass makes them).                                 |
+| `filterArea`          | `null`    | The rectangle filters work on, in the node's own space; measured when `null`.                                  |
+| `eventMode`           | `passive` | How it takes part in pointer events (see events).                                                              |
+| `cursor`              | `null`    | The CSS cursor while a mouse or pen is over it; `null`, the canvas's own.                                      |
+| `hitArea`             | `null`    | Anything with `contains(x, y)`, hit instead of its own shape; `null`, its own shape.                           |
+| `interactiveChildren` | `true`    | Whether what's in it can be hit.                                                                               |
+| `cullable`            | `false`   | Whether a draw may skip it, and all it holds, when what it covers is wholly off what is drawn into.            |
+| `cullableChildren`    | `true`    | Whether what's in it may be skipped, each by its own `cullable`; `false` draws it all untested.                |
+| `listeners`           | `{}`      | Its event handlers by type, in sight: `{ pointertap: [ƒ] }`.                                                   |
 
 - **Blend modes** are `normal`, `add`, `multiply`, `screen`, `erase`, and 22 `AdvancedBlendMode`s that need what is already drawn below (`overlay`, `soft-light`, `color-dodge`, … and CSS's `hue`). Their formulas are W3C Compositing and Blending Level 1's, as CSS `mix-blend-mode` and Canvas 2D: see island.
 - **A filter** is plain fields you change whenever you like, plus `make`, which turns them into passes (`FilterPlan`: `passes`, `padding`, `uniforms`, and `screened`, passes laid over what is below the node in `screen` mode, as bloom's halo). The renderer calls `make` on every draw. Every filter also has `uniforms`, `resolution` (`inherit` by default), `enabled`, `blendMode`, `antialias`, `clipToViewport`, `backdrop` and `padding` (room around the node, in scene pixels; the renderer takes the larger of it and the plan's).
@@ -105,6 +105,7 @@ line imports no other module, and no module imports line's code. The graphics mo
 - `dt` is the time since the last frame in ms, at most `maxDt` (40 by default), so a tab back from the background doesn't jump. The first tick gets one 60 Hz frame.
 - An error in `tick` is reported (`reportError`), and the next frame still comes.
 - `source` is another clock, as a value: anything with `request(callback)`, such as a test's or a game's fixed step. Without it the ticker uses `requestAnimationFrame`, which Chromium, Firefox and WebKit all have in a dedicated worker; where there is none, it throws asking for a `source`.
+- To draw what theater animates, give it theater's `afterAnimations`: each tick then runs after theater has written that frame's values.
 - Nothing is drawn by itself: the frame's work is written in `tick`, drawing included.
 
 ## assets: images, atlases, bitmap fonts, videos, bundles

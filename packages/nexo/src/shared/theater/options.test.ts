@@ -1,5 +1,11 @@
 import { expect, test } from 'bun:test'
-import { curveOf, delayOf, durationOf, iterationsOf } from './options'
+import {
+  curveOf,
+  delayOf,
+  durationOf,
+  iterationsOf,
+  repeatDelayOf,
+} from './options'
 
 test('a NaN or negative duration or iterations throws a TypeError, as WAAPI does', () => {
   for (const duration of [NaN, -1]) {
@@ -26,4 +32,14 @@ test('a negative or NaN duration says what it takes', () => {
       'theater: duration must be a non-negative number',
     )
   }
+})
+
+test('a repeatDelay is a finite number of ms, 0 or more; none by default', () => {
+  for (const repeatDelay of [NaN, -1, Infinity]) {
+    expect(() => repeatDelayOf({ repeatDelay })).toThrow(
+      `theater: repeatDelay must be a finite number of ms, 0 or more, got ${repeatDelay}`,
+    )
+  }
+  expect(repeatDelayOf({})).toBe(0)
+  expect(repeatDelayOf({ repeatDelay: 250 })).toBe(250)
 })

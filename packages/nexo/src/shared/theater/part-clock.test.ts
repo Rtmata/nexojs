@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'bun:test'
+import { fromCss } from './easing/css'
 import {
+  activeLength,
   compose,
   cssOf,
+  restingTiming,
   runClock,
   scaled,
   slopeAt,
@@ -15,6 +18,7 @@ const run = (over: Partial<Run>): Run => ({
   length: 100,
   iterations: 1,
   direction: 'normal',
+  rest: 0,
   ...over,
 })
 
@@ -73,6 +77,108 @@ describe('runClock', () => {
     expect(() => runClock(run({ iterations: Infinity }), 100)).toThrow(
       RangeError,
     )
+  })
+})
+
+describe('a rest between times through', () => {
+  test("runClock holds each time through's end for the rest, none after the last", () => {
+    const clock = runClock(run({ iterations: 3, rest: 50 }), 400)
+    expect(
+      [25, 100, 140, 160, 200, 250, 350, 400].map((t) => valueAt(clock, t)),
+    ).toEqual([0.25, 1, 1, 0.1, 0.5, 1, 0.5, 1])
+    const alternate = runClock(
+      run({ iterations: 2, direction: 'alternate', rest: 50 }),
+      250,
+    )
+    expect([100, 140, 175, 250].map((t) => valueAt(alternate, t))).toEqual([
+      1, 1, 0.75, 0,
+    ])
+  })
+
+  test('activeLength: the rests between, none after the last; nothing when a time through takes none', () => {
+    expect(activeLength(100, 3, 50)).toBe(400)
+    expect(activeLength(100, 1.5, 50)).toBe(200)
+    expect(activeLength(100, 0, 50)).toBe(0)
+    expect(activeLength(0, 3, 50)).toBe(0)
+    expect(activeLength(100, Infinity, 50)).toBe(Infinity)
+    expect(activeLength(100, Infinity, 0)).toBe(Infinity)
+  })
+
+  test('restingTiming: normal rests at the end of each time through, the last rest left out', () => {
+    const timing = restingTiming(
+      [
+        { at: 0, value: 0 },
+        { at: 100, value: 1 },
+      ],
+      100,
+      50,
+      2,
+      'normal',
+      (f) => f,
+    )
+    expect(timing).toMatchObject({
+      duration: 150,
+      iterationStart: 0,
+      endDelay: -50,
+    })
+    const easing = fromCss(timing.easing)
+    expect([0, 50 / 150, 100 / 150, 0.9, 1].map(easing)).toEqual([
+      0,
+      expect.closeTo(0.5, 6),
+      expect.closeTo(1, 6),
+      1,
+      1,
+    ])
+  })
+
+  test('restingTiming: alternate rests half at each end, the first half and the last left out', () => {
+    const timing = restingTiming(
+      [
+        { at: 0, value: 0 },
+        { at: 100, value: 1 },
+      ],
+      100,
+      50,
+      1.5,
+      'alternate',
+      (f) => f,
+    )
+    // 1.5 times through run 150 ms and rest 50: 200 of the 225 WAAPI counts
+    expect(timing).toMatchObject({
+      duration: 150,
+      iterationStart: 25 / 150,
+      endDelay: -25,
+    })
+    const easing = fromCss(timing.easing)
+    expect([0, 0.1, 75 / 150, 125 / 150, 1].map(easing)).toEqual([
+      0,
+      0,
+      expect.closeTo(0.5, 6),
+      1,
+      1,
+    ])
+  })
+
+  test('restingTiming: reverse rests before the clock, which plays last', () => {
+    const timing = restingTiming(
+      [
+        { at: 0, value: 0 },
+        { at: 100, value: 1 },
+      ],
+      100,
+      50,
+      Infinity,
+      'reverse',
+      (f) => f,
+    )
+    expect(timing).toMatchObject({ iterationStart: 0, endDelay: 0 })
+    const easing = fromCss(timing.easing)
+    expect([0, 0.2, 100 / 150, 1].map(easing)).toEqual([
+      0,
+      0,
+      expect.closeTo(0.5, 6),
+      1,
+    ])
   })
 })
 

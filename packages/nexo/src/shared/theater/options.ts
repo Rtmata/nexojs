@@ -23,6 +23,12 @@ export interface AnimateOptions {
   inertia?: InertiaOptions
   /** How many times; `Infinity` loops. 1 by default. */
   iterations?: number
+  /**
+   * In ms, before speed: a rest between one time through and the next,
+   * holding where that one ended, as gsap's `repeatDelay`. With
+   * `alternate` it rests at both ends. None by default.
+   */
+  repeatDelay?: number
   /** WAAPI's: `normal`, `reverse`, `alternate`, `alternate-reverse`. */
   direction?: PlaybackDirection
   /**
@@ -93,6 +99,15 @@ function nonNegative(value: number, name: string): number {
 /** A CSS string read into a function; a function as it is. */
 function easingOf(easing: string | Easing): Easing {
   return typeof easing === 'string' ? fromCss(easing) : easing
+}
+
+/** The rest between times through, in ms before speed: a finite number, 0 or more. */
+export function repeatDelayOf(options: AnimateOptions): number {
+  const rest = options.repeatDelay ?? 0
+  if (rest >= 0 && Number.isFinite(rest)) return rest
+  throw new TypeError(
+    `theater: repeatDelay must be a finite number of ms, 0 or more, got ${rest}`,
+  )
 }
 
 /** The delay of element `index` of `count`, in ms before speed. */

@@ -3,16 +3,17 @@ import {
   delayOf,
   directionOf,
   iterationsOf,
+  repeatDelayOf,
   type AnimateOptions,
 } from '../../shared/theater/options'
 import type { Curve } from '../../shared/theater/curve'
 import {
+  activeLength,
   compose,
-  cssOf,
+  restingTiming,
   roundedProgress,
   runClock,
   scaled,
-  slopeAt,
   steady,
   valueAt,
   type Clock,
@@ -24,7 +25,7 @@ import {
   type Slot,
 } from '../../shared/theater/schedule'
 import { onAbortUntil } from '../settle/abort'
-import { animateElement, runningKeyframes, settle } from './element'
+import { animateElement, runningKeyframes, settle, type Place } from './element'
 import { AnimationGroup } from './group'
 import {
   framesOf,
@@ -36,9 +37,10 @@ import {
 } from './keyframes'
 import { cssName } from '../../shared/theater/reduce'
 import { writerOf, type Playback, type ValueTarget } from './playback'
+import { reducedMotion } from '../motion/reduce'
 import { speedOf } from '../motion/speed'
 import { listOf, type Targets } from './targets'
-import { isValueCall, startValue, valueTrack, type Track } from './value'
+import { isValueCall, ValueAnimation, valueTrack, type Track } from './value'
 
 /** A segment's options: an animation's, plus where it goes. */
 export interface SegmentOptions extends AnimateOptions {
@@ -63,16 +65,28 @@ export interface SequenceOptions {
   iterations?: number
   /** WAAPI's, for the whole sequence: `alternate` plays every other time backwards. */
   direction?: PlaybackDirection
+  /** In ms, before speed: how long the whole sequence waits before it starts. */
+  delay?: number
+  /**
+   * In ms, before speed: a rest between one time through and the next,
+   * holding where that one ended, as gsap's `repeatDelay`. With
+   * `alternate` it rests at both ends.
+   */
+  repeatDelay?: number
   /** Aborting stops every part where it is. */
   signal?: AbortSignal
 }
 
-/** How the whole sequence repeats, which every part's animation plays by. */
+/** How the whole sequence waits, repeats and rests, which every part's animation plays by. */
 interface Whole {
   /** One time through, in ms after speed. */
   length: number
   iterations: number
   direction: PlaybackDirection
+  /** Before it starts, in ms after speed. */
+  delay: number
+  /** Between times through, in ms after speed. */
+  rest: number
 }
 
 /**
@@ -106,7 +120,6 @@ interface ElementTurn {
   readonly el: Element
   readonly keyframes: Keyframes
   readonly options: AnimateOptions
-  readonly speed: number
   readonly curve: Curve
   /** Its directed fraction at each moment of one time through the whole. */
   readonly fractions: Clock
@@ -114,11 +127,29 @@ interface ElementTurn {
   readonly gates: readonly Gate[]
 }
 
-/** What a part makes: a running animation, or an element's turn to place. */
-type Member = Playback | ElementTurn
+/**
+ * One value's part, placed: the sequence writes all of them together, in
+ * order (`writeValues`).
+ */
+interface ValueTurn {
+  /** Whether it is before its place, at a moment of one time through the whole. */
+  readonly waiting: (ms: number) => boolean
+  /** Its value at a moment of one time through the whole: its first one before its place. */
+  readonly valueAt: (ms: number) => number
+  readonly write: (value: number) => void
+  /** Whether it has written from its place since the clock last left it behind. */
+  ran: boolean
+}
+
+/** What a part makes: a running animation, an element's turn to place, or a value's. */
+type Member = Playback | ElementTurn | ValueTurn
 
 function isTurn(member: Member): member is ElementTurn {
   return 'fractions' in member
+}
+
+function isValueTurn(member: Member): member is ValueTurn {
+  return 'waiting' in member
 }
 
 /**
@@ -193,12 +224,13 @@ class ElementsPart implements Part {
   private readonly curve: Curve
   private readonly iterations: number
   private readonly direction: PlaybackDirection
+  private readonly rest: number
 
   constructor(
     private readonly list: Element[],
     private readonly keyframes: Keyframes,
     private readonly options: AnimateOptions,
-    private readonly speed: number,
+    speed: number,
     readonly position: Position,
   ) {
     const count = list.length
@@ -206,7 +238,8 @@ class ElementsPart implements Part {
     this.curve = curveOf(options, speed)
     this.iterations = iterationsIn(options)
     this.direction = directionOf(options)
-    const run = this.curve.duration * this.iterations
+    this.rest = repeatDelayOf(options) / speed
+    const run = activeLength(this.curve.duration, this.iterations, this.rest)
     // The last one to end; an empty list takes no time.
     this.length = Math.max(0, ...this.offsets.map((at) => at + run))
   }
@@ -224,7 +257,6 @@ class ElementsPart implements Part {
         el,
         keyframes: this.keyframes,
         options: this.options,
-        speed: this.speed,
         curve: this.curve,
         fractions: compose(clock, runClock(run, span)),
         gates: [...gates, { clock, start: run.start }],
@@ -233,29 +265,31 @@ class ElementsPart implements Part {
   }
 
   private runOf(start: number): Run {
-    const { iterations, direction } = this
-    return { start, length: this.curve.duration, iterations, direction }
+    const { iterations, direction, rest } = this
+    return { start, length: this.curve.duration, iterations, direction, rest }
   }
 }
 
-/** A value on the frame loop, built and started as `animate` builds one. */
+/** A value on the frame loop, built as `animate` builds one. */
 class ValuePart implements Part {
   readonly length: number
   private readonly track: Track
   private readonly iterations: number
   private readonly direction: PlaybackDirection
+  private readonly rest: number
 
   constructor(
     keyframes: number[],
     private readonly target: ValueTarget<number>,
     private readonly options: AnimateOptions,
-    private readonly speed: number,
+    speed: number,
     readonly position: Position,
   ) {
     this.track = valueTrack(keyframes, options, speed)
     this.iterations = iterationsIn(options)
     this.direction = directionOf(options)
-    this.length = this.track.duration * this.iterations
+    this.rest = repeatDelayOf(options) / speed
+    this.length = activeLength(this.track.duration, this.iterations, this.rest)
   }
 
   create(
@@ -264,59 +298,50 @@ class ValuePart implements Part {
     span: number,
     whole: Whole,
     gates: readonly Gate[],
-  ): Playback[] {
+  ): ValueTurn[] {
     const run = {
       start,
       length: this.track.duration,
       iterations: this.iterations,
       direction: this.direction,
+      rest: this.rest,
     }
     const fractions = compose(clock, runClock(run, span))
-    // before its place in this time through, it writes nothing: the value
-    // is left as the parts before it left it (two parts may move one value)
+    const track = this.track
+    const at = (ms: number) =>
+      track.valueAt(valueAt(fractions, ms) * track.duration) // no length: its end
+    const write = writerOf(this.target)
+    if (reducedMotion() && this.options.reduce === 'jump') {
+      // as `animate`'s, it ends at once: where one time through ends it
+      write(at(whole.length))
+      return []
+    }
     const own = [...gates, { clock, start }]
     const waiting = (ms: number) => !passed(own, ms, 'right')
-    const track = new PlacedTrack(fractions, this.track, waiting, whole.length)
-    // The whole sequence's timing: the part's own is in its clock.
-    const timing = {
-      ...this.options,
-      iterations: whole.iterations,
-      direction: whole.direction,
-    }
-    const place = { delay: 0, endDelay: 0 }
-    const write = writerOf(this.target)
-    const written = (value: number) => {
-      if (!Number.isNaN(value)) write(value)
-    }
-    return [startValue(track, written, timing, this.speed, place)]
+    return [{ waiting, valueAt: at, write, ran: false }]
   }
 }
 
 /**
- * A value's track read through its clock: one time through the whole
- * sequence, holding its last state after its run. Before its place it
- * has no value (NaN), and nothing is written.
+ * Writes every value part at `ms` of one time through, as gsap's
+ * timeline renders its children. First each part the clock has left
+ * behind (it wrote from its place, and `ms` is before it now: a new time
+ * through, the way back of `alternate`, a seek back) writes its first
+ * value once, the last part first, so an earlier part moving the same
+ * value ends on top. Then every part from its place on writes where it
+ * is, in order, so a later one wins. A part the clock has not reached
+ * writes nothing: two parts can move one value one after the other.
  */
-class PlacedTrack implements Track {
-  constructor(
-    private readonly fractions: Clock,
-    private readonly own: Track,
-    private readonly waiting: (ms: number) => boolean,
-    readonly duration: number,
-  ) {}
-
-  valueAt(ms: number): number {
-    if (this.waiting(ms)) return NaN
-    const fraction = valueAt(this.fractions, ms)
-    return this.own.valueAt(fraction * this.own.duration) // no length: its end
+function writeValues(turns: ValueTurn[], ms: number): void {
+  for (const turn of turns.toReversed()) {
+    if (!turn.ran || !turn.waiting(ms)) continue
+    turn.ran = false
+    turn.write(turn.valueAt(ms))
   }
-
-  velocityAt(ms: number): number {
-    const slope = slopeAt(this.fractions, ms)
-    if (this.waiting(ms) || slope === 0 || this.own.duration === 0) return 0
-    const fraction = valueAt(this.fractions, ms)
-    const own = this.own.duration
-    return this.own.velocityAt(fraction * own) * slope * own
+  for (const turn of turns) {
+    if (turn.waiting(ms)) continue
+    turn.ran = true
+    turn.write(turn.valueAt(ms))
   }
 }
 
@@ -329,6 +354,7 @@ class SequencePart implements Part {
   private readonly starts: number[]
   private readonly iterations: number
   private readonly direction: PlaybackDirection
+  private readonly rest: number
 
   constructor(
     items: SequenceItem[],
@@ -344,7 +370,8 @@ class SequencePart implements Part {
     this.once = end
     this.iterations = iterationsIn(options)
     this.direction = directionOf(options)
-    this.length = end * this.iterations
+    this.rest = repeatDelayOf(options) / speed
+    this.length = activeLength(end, this.iterations, this.rest)
   }
 
   create(
@@ -359,6 +386,7 @@ class SequencePart implements Part {
       length: this.once,
       iterations: this.iterations,
       direction: this.direction,
+      rest: this.rest,
     }
     const inner = compose(clock, scaled(runClock(run, span), this.once))
     return this.members(inner, whole, [...gates, { clock, start }])
@@ -468,18 +496,26 @@ export function animateSequence(
     length: whole.once,
     iterations: iterationsOf(options),
     direction: directionOf(options),
+    delay: delayOf(options) / speed,
+    rest: repeatDelayOf(options) / speed,
   }
   const members = whole.members(steady(whole.once), repeat, [])
-  return new Sequence(animated(members, repeat), whole.once, options.signal)
+  const playbacks = animated(members, repeat, options.signal)
+  return new Sequence(playbacks, whole.once, options.signal)
 }
 
 /**
  * Every member running: an element's turn plays the properties no other
  * turn of that element plays as its own animation, placed by its clock;
  * a property several turns play is one animation, the turns in their
- * order, so none shows outside its own stretch over another.
+ * order, so none shows outside its own stretch over another. The values
+ * are one animation on the frame loop, writing them all in order.
  */
-function animated(members: Member[], whole: Whole): Playback[] {
+function animated(
+  members: Member[],
+  whole: Whole,
+  signal?: AbortSignal,
+): Playback[] {
   const turns = members.filter(isTurn).map((turn) => ({
     ...turn,
     keyframes: runningKeyframes(turn.el, turn.keyframes, turn.options),
@@ -488,6 +524,7 @@ function animated(members: Member[], whole: Whole): Playback[] {
   const playbacks: Playback[] = []
   let next = 0
   for (const member of members) {
+    if (isValueTurn(member)) continue
     if (!isTurn(member)) {
       playbacks.push(member)
       continue
@@ -498,9 +535,9 @@ function animated(members: Member[], whole: Whole): Playback[] {
       ? only(turn.keyframes, (p) => !others.has(p))
       : turn.keyframes
     if (others && propertiesOf(own).length === 0) continue
-    playbacks.push(
-      animateElement(turn.el, own, turn.options, placeOf(turn, whole)),
-    )
+    const progress = (f: number) => progressOf(turn.curve, f)
+    const place = placeOf(turn.fractions, whole, progress)
+    playbacks.push(animateElement(turn.el, own, turn.options, place))
   }
   for (const [el, properties] of shared) {
     for (const property of properties) {
@@ -510,6 +547,25 @@ function animated(members: Member[], whole: Whole): Playback[] {
       )
       playbacks.push(inTurns(el, property, playing, whole))
     }
+  }
+  const values = members.filter(isValueTurn)
+  if (values.length > 0) {
+    // the track is the time itself: each part reads its own value from it
+    const time = {
+      duration: whole.length,
+      valueAt: (ms: number) => ms,
+      velocityAt: () => 1000, // ms per second
+    }
+    const timing = {
+      delay: whole.delay,
+      iterations: whole.iterations,
+      direction: whole.direction,
+      repeatDelay: whole.rest,
+    }
+    const write = (ms: number) => writeValues(values, ms)
+    const animation = new ValueAnimation(time, write, timing, signal)
+    animation.play()
+    playbacks.push(animation)
   }
   return playbacks
 }
@@ -543,16 +599,22 @@ function only(keyframes: Keyframes, kept: (p: string) => boolean): Keyframes {
   return Array.isArray(keyframes) ? keyframes.map(keep) : keep(keyframes)
 }
 
-/** Where a turn plays its own animation: the whole sequence long, its clock as the easing. */
-function placeOf(turn: ElementTurn, whole: Whole) {
+/**
+ * Where an element's animation plays `clock` (one time through the
+ * whole, each moment's value made a progress by `progress`): the whole
+ * sequence long, as late, as often, resting and in its direction.
+ */
+function placeOf(
+  clock: Clock,
+  whole: Whole,
+  progress: (fraction: number) => number,
+): Place {
+  const { length, rest, iterations, direction } = whole
   return {
-    duration: whole.length,
-    easing: cssOf(turn.fractions, whole.length, (f) =>
-      progressOf(turn.curve, f),
-    ),
-    iterations: whole.iterations,
-    direction: whole.direction,
-    speed: turn.speed,
+    ...restingTiming(clock, length, rest, iterations, direction, progress),
+    iterations,
+    direction,
+    delay: whole.delay,
   }
 }
 
@@ -617,20 +679,13 @@ function inTurns(
     const [from, to] = [place(2 * j), place(2 * j + 1)]
     return from + (to - from) * progress
   }
-  const easing = cssOf(
-    clockOf(
-      ordered.map(({ turn }) => turn),
-      total,
-      positionAt,
-    ),
+  const clock = clockOf(
+    ordered.map(({ turn }) => turn),
     total,
-    (p) => p,
+    positionAt,
   )
   return el.animate(frames, {
-    duration: total,
-    easing,
-    iterations: whole.iterations,
-    direction: whole.direction,
+    ...placeOf(clock, whole, (p) => p),
     fill: 'both',
   })
 }

@@ -1,5 +1,7 @@
 /** What the browser tests put in the page as `window.theater`. */
-export { frames } from './frame'
+export { afterAnimations, frames } from './frame'
+export { ticker } from '../line/ticker'
+export { elasticOut } from '../../shared/theater/easing/elastic'
 export { reducedMotion } from '../motion/reduce'
 export { setSpeed, speedOf } from '../motion/speed'
 export { SpringCurve } from '../../shared/theater/spring'
