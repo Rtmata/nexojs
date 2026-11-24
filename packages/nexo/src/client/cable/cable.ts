@@ -58,6 +58,8 @@ export interface Kept {
     object,
     { made: number; readonly remake: () => void }
   >
+  /** Programs that didn't compile when made again after a loss, and why: every draw with one says so again. */
+  readonly brokenPrograms: WeakMap<Program, Error>
   /** The programs passes draw with, by their shaders: each compiled on its first pass. */
   readonly passPrograms: Map<string, Program>
   /** The square passes draw, two triangles from 0 to 1, made on the first pass; `null` before. */
@@ -133,6 +135,7 @@ export function cable(surface: Surface, options: CableOptions): Cable {
     smoothRecordingParts: null,
     dashedSmoothRecordingParts: null,
     ...{
+      brokenPrograms: new WeakMap(),
       passPrograms: new Map(),
       passQuad: null,
       textureSources: new WeakMap(),

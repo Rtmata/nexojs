@@ -29,7 +29,8 @@ export interface Program {
  * with the driver's message and the source line it points at, numbered.
  * Freed with the context, or with `signal`. It keeps its shaders: made
  * while the context is lost, or used after it comes back, it is compiled
- * again then.
+ * again then; if they don't compile then, every draw with it throws that
+ * mistake, not only the first.
  *
  *   const shader = program(gpu, { vertex, fragment })
  */
@@ -50,7 +51,15 @@ export function program(
   }
   const shader = made()
   keep(gpu, shader, {
-    remake: () => Object.assign(shader, made()),
+    remake: () => {
+      try {
+        Object.assign(shader, made())
+        gpu.kept.brokenPrograms.delete(shader)
+      } catch (error) {
+        gpu.kept.brokenPrograms.set(shader, error as Error) // left empty: render says why on every draw
+        throw error
+      }
+    },
     free: () => gl.deleteProgram(shader.handle),
     signal: options.signal,
   })
@@ -71,8 +80,29 @@ function compiled(
   const log = gl.getShaderInfoLog(shader) ?? ''
   gl.deleteShader(shader)
   throw new Error(
-    `cable: the ${stage} shader doesn't compile: ${pointed(log, text)}`,
+    `cable: the ${stage} shader doesn't compile: ${pointed(log, text)}${olderWords(text)}`,
   )
+}
+
+/**
+ * GLSL ES 1.00's words in a shader that doesn't compile, and what each
+ * becomes in 3.00, which cable compiles: an older Pixi filter's shader
+ * is written so, and the driver only says the first word is wrong. Empty
+ * when it has none.
+ */
+function olderWords(text: string): string {
+  const changes = Object.entries(ES_300_FOR)
+    .filter(([word]) => new RegExp(`\\b${word}\\b`).test(text))
+    .map(([word, becomes]) => `${word} becomes ${becomes}`)
+  if (changes.length === 0) return ''
+  return `\ncable compiles GLSL ES 3.00, and this shader uses GLSL ES 1.00 words: ${changes.join('; ')}`
+}
+
+const ES_300_FOR = {
+  texture2D: 'texture',
+  gl_FragColor: 'an out vec4 of its own, such as finalColor',
+  varying: 'in (out in a vertex shader)',
+  attribute: 'in',
 }
 
 function linked(
@@ -132,7 +162,9 @@ function uniformsOf(
  * A shader's text as WebGL2 compiles it: as written when it starts with
  * `#version`; else after `#version 300 es` and `precision highp float;`,
  * so GLSL ES 3.00 can be written without them, as in a pass. Nothing
- * else is changed: older GLSL (`gl_FragColor`, `texture2D`) isn't read.
+ * else is changed: older GLSL (`gl_FragColor`, `texture2D`) isn't read,
+ * and a shader that doesn't compile with its words is told what each
+ * becomes.
  * A float's precision is highp unless the shader says otherwise. A
  * `#version` further down throws: WebGL2 takes it on the first line only,
  * and the compiler's own message, after the one added, would mislead.

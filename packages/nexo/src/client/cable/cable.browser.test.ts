@@ -11,6 +11,9 @@ const code = await built.outputs[0]!.text()
 const play = (page: Page, name: string) =>
   page.evaluate((name) => (window as any).cableTest[name](), name)
 
+const ES100_HINT =
+  'cable compiles GLSL ES 3.00, and this shader uses GLSL ES 1.00 words: texture2D becomes texture; gl_FragColor becomes an out vec4 of its own, such as finalColor; varying becomes in (out in a vertex shader)'
+
 test('cable keeps nothing per context in module scope: every table lives on its gpu', async () => {
   const tables = /^(export )?(const|let|var) \w+ = new (Weak)?Map\b/
   const files = new Bun.Glob('*.ts').scan(import.meta.dir)
@@ -135,6 +138,23 @@ for (const [name, launch, skip] of glEngines) {
       const message = await play(page, 'shaderError')
       expect(message).toContain("cable: the fragment shader doesn't compile")
       expect(message).toContain('| uniform vec9 u_color;')
+    })
+
+    test('a shader in GLSL ES 1.00 is told which words to change into what, as cable compiles GLSL ES 3.00', async () => {
+      const message = await play(page, 'es100')
+      expect(message).toContain("cable: the fragment shader doesn't compile")
+      expect(message).toContain(ES100_HINT)
+    })
+
+    test('a broken shader first drawn while the context is lost says what is wrong on every frame after it is back', async () => {
+      const seen = await play(page, 'es100AfterLoss')
+      expect(seen.whileLost).toBe('no error') // nothing is drawn, nothing compiles
+      for (const message of seen.frames) expect(message).toContain(ES100_HINT)
+    })
+
+    test('a program of its own that no longer compiles once the context is back says so on every draw, not that it has no attributes', async () => {
+      const frames: string[] = await play(page, 'ownProgramAfterLoss')
+      for (const message of frames) expect(message).toContain(ES100_HINT)
     })
 
     test("an input the program doesn't have is an error naming what it has", async () => {

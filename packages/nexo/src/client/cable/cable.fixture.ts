@@ -40,6 +40,11 @@ in vec2 v_uv;
 out vec4 color;
 void main() { color = texture(u_image, v_uv); }`
 
+/** A pass's fragment in GLSL ES 1.00, which cable doesn't compile. */
+const ES100 = `varying vec2 vTextureCoord;
+uniform sampler2D uTexture;
+void main() { gl_FragColor = texture2D(uTexture, vTextureCoord); }`
+
 /** Two triangles covering the whole surface. */
 const FULL = new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1])
 
@@ -447,6 +452,63 @@ const scenarios = {
         fragment: SOLID.replace('uniform vec4', 'uniform vec9'),
       }),
     )
+  },
+  /** A fragment in GLSL ES 1.00, as older Pixi filters are written: what compiling it says. */
+  es100() {
+    const gpu = start()
+    const input = framebuffer(
+      gpu,
+      { width: 1, height: 1 },
+      { topRowFirst: true },
+    )
+    return caught(() => pass(gpu, { fragment: ES100, input: input.texture }))
+  },
+  /**
+   * The same fragment first drawn while the context is lost, where
+   * nothing compiles and nothing is drawn; then two frames after it is
+   * back: what each says.
+   */
+  async es100AfterLoss() {
+    const canvas = document.createElement('canvas')
+    const gpu = cable(canvas, { signal: new AbortController().signal })
+    const input = framebuffer(
+      gpu,
+      { width: 1, height: 1 },
+      { topRowFirst: true },
+    )
+    const drawn = () =>
+      caught(() => pass(gpu, { fragment: ES100, input: input.texture }))
+    const lose = gpu.gl.getExtension('WEBGL_lose_context')!
+    lose.loseContext()
+    await fired(canvas, 'webglcontextlost')
+    const whileLost = drawn()
+    lose.restoreContext()
+    await fired(canvas, 'webglcontextrestored')
+    return { whileLost, frames: [drawn(), drawn()] }
+  },
+  /**
+   * A program of one's own with that fragment, made while the context is
+   * lost; then drawn on two frames after it is back: what each says.
+   */
+  async ownProgramAfterLoss() {
+    const canvas = document.createElement('canvas')
+    const gpu = cable(canvas, { signal: new AbortController().signal })
+    const lose = gpu.gl.getExtension('WEBGL_lose_context')!
+    lose.loseContext()
+    await fired(canvas, 'webglcontextlost')
+    const shader = program(gpu, { vertex: VERTEX, fragment: ES100 })
+    lose.restoreContext()
+    await fired(canvas, 'webglcontextrestored')
+    const position = { buffer: buffer(gpu, FULL), size: 2 as const }
+    const drawn = () =>
+      caught(() =>
+        render(gpu, {
+          program: shader,
+          attributes: { a_position: position },
+          vertices: 6,
+        }),
+      )
+    return [drawn(), drawn()]
   },
   unknownInput() {
     return caught(() =>

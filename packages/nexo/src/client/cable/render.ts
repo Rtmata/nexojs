@@ -79,6 +79,8 @@ export function render(gpu: Cable, draw: Draw): void {
   if (gl.isContextLost()) return
   aim(gpu, draw.target)
   current(gpu, draw.program)
+  const broken = gpu.kept.brokenPrograms.get(draw.program)
+  if (broken) throw broken // its shaders didn't compile after a loss: it has nothing to draw with
   gl.useProgram(draw.program.handle)
   const enabled = bindAttributes(gpu, draw)
   setUniforms(gl, draw)
