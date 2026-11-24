@@ -499,10 +499,10 @@ describe.skipIf(!chrome)('sequences in Chrome', () => {
         { iterations: Infinity, direction: 'alternate' },
       )
     })
-    // the way back passes 100 ms between two frames: 288 (at 112) and 304 (at 96)
-    await clock.advance(288)
+    // the way back passes the part's place 300 ms in; the last frame may be up to 16 ms back
+    await clock.advance(280)
     expect(await page.evaluate(() => (window as any).x)).not.toBe(0)
-    await clock.advance(16)
+    await clock.advance(50)
     expect(await page.evaluate(() => (window as any).x)).toBe(0)
   })
 

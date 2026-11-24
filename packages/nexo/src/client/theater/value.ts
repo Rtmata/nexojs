@@ -79,6 +79,8 @@ export interface ValueTiming {
 export class ValueAnimation implements Playback {
   playbackRate = 1
   private time = 0
+  /** When `time` was last moved on, on the frames' clock. */
+  private ticked = 0
   private state: AnimationPlayState = 'idle'
   /** The frame job, while it runs. */
   private ticking: AbortController | null = null
@@ -268,11 +270,19 @@ export class ValueAnimation implements Playback {
     this.listening = null
   }
 
+  /**
+   * Runs on real time, as an element's animation does: each frame moves
+   * it by the time since the one before, however long, not by the loop's
+   * capped delta, so a value and an element started together stay
+   * together on a slow page. It starts counting now, not a frame ago.
+   */
   private loop(): void {
     this.halt()
     this.ticking = new AbortController()
-    const tick = ({ delta }: { delta: number }) => this.tick(delta)
-    frames().every('update', tick, { signal: this.ticking.signal })
+    const loop = frames()
+    this.ticked = loop.now()
+    const tick = ({ now }: { now: number }) => this.tick(now)
+    loop.every('update', tick, { signal: this.ticking.signal })
   }
 
   private halt(): void {
@@ -280,8 +290,11 @@ export class ValueAnimation implements Playback {
     this.ticking = null
   }
 
-  private tick(delta: number): void {
-    const next = this.time + delta * this.playbackRate
+  private tick(now: number): void {
+    // a frame's timestamp can be a little before the moment it started
+    const elapsed = Math.max(now - this.ticked, 0)
+    this.ticked = now
+    const next = this.time + elapsed * this.playbackRate
     this.time = Math.min(Math.max(next, 0), this.end)
     this.update()
   }

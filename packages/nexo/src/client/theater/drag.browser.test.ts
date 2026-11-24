@@ -112,7 +112,8 @@ describe.skipIf(!chrome)('drag in Chrome', () => {
     })
     await clock.advance(100)
     const mid = Number((await translate(page)).replace('px', ''))
-    expect(Math.abs(mid + 110)).toBeLessThan(6) // within a frame
+    // within a frame: it runs on real time, and the last frame may be up to 16 ms back
+    expect(Math.abs(mid + 110)).toBeLessThan((220 * 17) / 200)
     await clock.advance(120)
     expect(await translate(page)).toBe('-220px')
   })

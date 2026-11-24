@@ -43,8 +43,19 @@ export class FrameLoop {
   )
   private last: number | null = null
   private awake = false
+  /** The timestamp of the frame being run; null between frames. */
+  private running: number | null = null
 
   constructor(private readonly source: FrameSource) {}
+
+  /**
+   * The time now, on the frames' own clock: inside a frame its timestamp,
+   * so everything started in one frame starts together; between frames
+   * the page's `performance.now()` (Motion's sync-time does the same).
+   */
+  now(): number {
+    return this.running ?? performance.now()
+  }
 
   /** Runs `job` in `phase` of every frame until `signal` aborts. */
   every(phase: Phase, job: Job, options: { signal: AbortSignal }): void {
@@ -75,7 +86,9 @@ export class FrameLoop {
 
   private frame(now: number): void {
     const time = { now, delta: this.deltaTo(now) }
+    this.running = now
     for (const phase of PHASES) this.run(phase, time)
+    this.running = null
     this.awake = false
     if (this.size > 0) this.wake()
     else this.last = null

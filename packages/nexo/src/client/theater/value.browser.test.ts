@@ -58,6 +58,28 @@ describe.skipIf(!chrome)('a value animation in Chrome', () => {
     expect(await finishedState(page)).toBe('pending')
   })
 
+  test('a value keeps real time through long frames, as an element does: its time is the time since it started', async () => {
+    const { page } = await clockedPage(browser, code, '')
+    // read in the same task it starts in: Playwright's clock runs on between tasks
+    const started = await page.evaluate(() => {
+      const w = window as any
+      const at = performance.now()
+      w.anim = w.theater.animate([0, 100], () => {}, { duration: 1000 })
+      return at
+    })
+    // two frames 100 ms apart: a slow page, not a 60 Hz one
+    await page.clock.fastForward(100)
+    await page.clock.fastForward(100)
+    const { time, now } = await page.evaluate(() => ({
+      time: (window as any).anim.currentTime,
+      now: performance.now(),
+    }))
+    // the two frames' 200 ms, give or take the clock running between tasks;
+    // counted by capped frames it was 57
+    expect(time).toBeGreaterThan(190)
+    expect(time).toBeLessThanOrEqual(now - started)
+  })
+
   test("reduce: 'jump' finishes at once, and awaiting finished afterwards still resolves", async () => {
     const { page } = await clockedPage(browser, code, '')
     await page.emulateMedia({ reducedMotion: 'reduce' })

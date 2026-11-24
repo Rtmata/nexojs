@@ -56,7 +56,8 @@ describe.skipIf(!chrome)('tween in Chrome', () => {
       return s.at(-1) - s.at(-2)
     })
     await page.evaluate(() => (window as any).t.set(200))
-    await clock.advance(16)
+    // two frames: the first after set holds only the time since set, the second a whole frame
+    await clock.advance(32)
     const speedAfter = await page.evaluate(() => {
       const s = (window as any).seen
       return s.at(-1) - s.at(-2)
