@@ -130,6 +130,7 @@ Filters are plain data and shader text: they run wherever island and cable run, 
 - **`crt`** differs from pixi-filters' in three places: its grain and vignette leave the alpha alone (Pixi's grain doubled it and its vignette squared it), and its `seed` is added to where the grain is read, so seed 0 has grain (Pixi's multiplies it: 0 gave none).
 - **0 in `colorTone` and `night`** is a value here; Pixi's take 0 as left out and use the default.
 - **Blend mode formulas** follow the W3C spec, not Pixi's (see island).
+- **`antialias`** follows the surface by default (`'inherit'`): a node filtered on an antialiased surface keeps soft edges. Pixi's filters default to `antialias: 'off'`, drawing it without multisampling, hard-edged; `antialias: false` gives Pixi's.
 
 ## Why it works this way
 
