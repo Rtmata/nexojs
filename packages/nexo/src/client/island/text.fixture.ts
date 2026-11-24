@@ -817,9 +817,13 @@ const block = () =>
     const painted: number[] = []
     const backend = {
       ...cable,
-      upload: (...args: Parameters<typeof cable.upload>) => {
-        painted.push((args[2] as OffscreenCanvas).width)
-        return cable.upload(...args)
+      upload: (
+        gpu: cable.Cable,
+        picture: cable.Texture,
+        source: OffscreenCanvas,
+      ) => {
+        painted.push(source.width)
+        return cable.upload(gpu, picture, source)
       },
       texture: (...args: Parameters<typeof cable.texture>) => {
         painted.push((args[1] as OffscreenCanvas).width)

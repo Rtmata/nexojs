@@ -133,8 +133,15 @@ function uniformsOf(
  * `#version`; else after `#version 300 es` and `precision highp float;`,
  * so GLSL ES 3.00 can be written without them, as in a pass. Nothing
  * else is changed: older GLSL (`gl_FragColor`, `texture2D`) isn't read.
+ * A float's precision is highp unless the shader says otherwise. A
+ * `#version` further down throws: WebGL2 takes it on the first line only,
+ * and the compiler's own message, after the one added, would mislead.
  */
 export function withHeader(shader: string): string {
   if (shader.trimStart().startsWith('#version')) return shader
+  if (/^\s*#version/m.test(shader))
+    throw new Error(
+      "cable: #version must be the shader's first line; WebGL2 rejects it after anything else, a comment too",
+    )
   return `#version 300 es\nprecision highp float;\n${shader}`
 }

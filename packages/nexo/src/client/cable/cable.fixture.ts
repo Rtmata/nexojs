@@ -320,6 +320,72 @@ const scenarios = {
     })()
     return { indexed, added, left, tooFew }
   },
+  /**
+   * One square a pixel wide, drawn twice in one call on a 4×1 surface,
+   * moved by an attribute read once per instance: by its vertices first,
+   * then by indices after `upload` sent new offsets into the same
+   * buffer. The pixels each leaves (red where drawn), and the divisor
+   * render left on the attribute.
+   */
+  instanced() {
+    const gpu = start(4, 1)
+    const { gl } = gpu
+    const copies = program(gpu, {
+      vertex:
+        'in vec2 a_corner; in float a_offset; void main() { gl_Position = vec4(a_corner.x + a_offset, a_corner.y, 0.0, 1.0); }',
+      fragment: 'out vec4 color; void main() { color = vec4(1, 0, 0, 1); }',
+    })
+    // half a pixel each way: a pixel is 0.5 wide in clip space on 4 columns
+    const corners = [-0.25, -1, 0.25, -1, 0.25, 1, -0.25, 1]
+    const triangles = buffer(
+      gpu,
+      new Float32Array(
+        [0, 1, 2, 0, 2, 3].flatMap((i) => corners.slice(i * 2, i * 2 + 2)),
+      ),
+    )
+    const square = buffer(gpu, new Float32Array(corners))
+    const offsets = buffer(gpu, new Float32Array([-0.75, 0.25])) // the centres of columns 0 and 2
+    const row = () => [0, 1, 2, 3].map((x) => pixel(gl, x)[0])
+    render(gpu, {
+      program: copies,
+      attributes: {
+        a_corner: { buffer: triangles, size: 2 },
+        a_offset: { buffer: offsets, size: 1, instance: true },
+      },
+      vertices: 6,
+      instances: 2,
+    })
+    const drawn = row()
+    clear(gpu, [0, 0, 0, 0])
+    offsets.data.set([-0.25, 0.75]) // columns 1 and 3
+    upload(gpu, offsets)
+    render(gpu, {
+      program: copies,
+      attributes: {
+        a_corner: { buffer: square, size: 2 },
+        a_offset: { buffer: offsets, size: 1, instance: true },
+      },
+      indices: indices(gpu, new Uint32Array([0, 1, 2, 0, 2, 3])),
+      vertices: 6,
+      instances: 2,
+    })
+    const uploaded = row()
+    gl.bindVertexArray(null)
+    const location = copies.attributes.get('a_offset')!
+    const divisor = gl.getVertexAttrib(location, gl.VERTEX_ATTRIB_ARRAY_DIVISOR)
+    return { drawn, uploaded, divisor }
+  },
+  /** A shader whose `#version` comes after a comment: what program throws. */
+  lateVersion() {
+    const gpu = start()
+    return caught(() =>
+      program(gpu, {
+        vertex:
+          '// a comment first\n#version 300 es\nin vec2 a_position; void main() { gl_Position = vec4(a_position, 0.0, 1.0); }',
+        fragment: 'out vec4 color; void main() { color = vec4(1); }',
+      }),
+    )
+  },
   /** A 2×1 texture, black then white, stretched over 4 pixels: nearest keeps the edge hard. */
   sharp() {
     const gpu = start(4, 1)

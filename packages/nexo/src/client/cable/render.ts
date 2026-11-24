@@ -11,10 +11,15 @@ import {
 } from './state'
 import type { Texture } from './texture'
 
-/** One attribute: a buffer, and how many numbers each vertex takes from it (2 for a 2D point). */
+/**
+ * One attribute: a buffer, and how many numbers each vertex takes from it
+ * (2 for a 2D point); with `instance`, each instance takes them instead,
+ * the same for all its vertices (`Draw.instances`).
+ */
 export interface Attribute {
   readonly buffer: Buffer
   readonly size: 1 | 2 | 3 | 4
+  readonly instance?: boolean
 }
 
 /** A uniform's value: a number, a vector, or a matrix written column by column. */
@@ -48,6 +53,8 @@ export interface Draw {
   readonly primitive?: Primitive
   /** Which vertices make each shape (`cable.indices`): read in order instead of the vertices themselves. */
   readonly indices?: Indices
+  /** How many copies of its vertices one call draws, each reading the next value of its `instance` attributes: one by default. */
+  readonly instances?: number
   /** A framebuffer to draw into; the surface when left out. */
   readonly target?: Framebuffer
   /** How it mixes with what's there: `normal` by default. */
@@ -79,6 +86,7 @@ export function render(gpu: Cable, draw: Draw): void {
   useBlend(gl, draw.blend)
   useStencil(gl, draw.stencil)
   const mode = gl[PRIMITIVES[draw.primitive ?? 'triangles']]
+  const instances = draw.instances ?? 1
   if (draw.indices) {
     if (draw.vertices > draw.indices.data.length)
       throw new Error(
@@ -86,10 +94,13 @@ export function render(gpu: Cable, draw: Draw): void {
       )
     current(gpu, draw.indices)
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, draw.indices.handle)
-    gl.drawElements(mode, draw.vertices, gl.UNSIGNED_INT, 0)
-  } else gl.drawArrays(mode, 0, draw.vertices)
-  // the arrays it turned on would stay on for the next draw without a vertex array of its own
-  for (const location of enabled) gl.disableVertexAttribArray(location)
+    gl.drawElementsInstanced(mode, draw.vertices, gl.UNSIGNED_INT, 0, instances)
+  } else gl.drawArraysInstanced(mode, 0, draw.vertices, instances)
+  // the arrays it turned on would stay on, and read per instance, for the next draw without a vertex array of its own
+  for (const location of enabled) {
+    gl.disableVertexAttribArray(location)
+    gl.vertexAttribDivisor(location, 0)
+  }
   resetState(gl)
 }
 
@@ -106,12 +117,15 @@ const PRIMITIVES = {
 function bindAttributes(gpu: Cable, draw: Draw): number[] {
   const { gl } = gpu
   const enabled: number[] = []
-  for (const [name, { buffer, size }] of Object.entries(draw.attributes)) {
+  for (const [name, { buffer, size, instance }] of Object.entries(
+    draw.attributes,
+  )) {
     const location = known(draw.program.attributes, name, 'attribute')
     current(gpu, buffer)
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer.handle)
     gl.enableVertexAttribArray(location)
     gl.vertexAttribPointer(location, size, gl.FLOAT, false, 0, 0)
+    if (instance) gl.vertexAttribDivisor(location, 1)
     enabled.push(location)
   }
   return enabled

@@ -93,6 +93,20 @@ for (const [name, launch, skip] of glEngines) {
       expect(tooFew).toContain('render reads 9 indices; the indices hold 6')
     })
 
+    test('render draws instances, by vertices and by indices, an instance attribute read once per copy; upload sends new data into a buffer; the divisor goes back to 0 after', async () => {
+      expect(await play(page, 'instanced')).toEqual({
+        drawn: [255, 0, 255, 0],
+        uploaded: [0, 255, 0, 255],
+        divisor: 0,
+      })
+    })
+
+    test('a #version after anything else throws, saying it must be the first line', async () => {
+      expect(await play(page, 'lateVersion')).toContain(
+        "#version must be the shader's first line",
+      )
+    })
+
     test("a nearest texture keeps pixel art's edge hard", async () => {
       expect(await play(page, 'sharp')).toEqual([0, 0, 255, 255])
     })
