@@ -65,6 +65,29 @@ for (const [name, launch, skip] of glEngines) {
       expect(await play(page, 'framed')).toEqual([0, 0, 255, 255])
     })
 
+    test("a turned frame shows its picture as Pixi's texture with that rotate: turned and mirrored by groupD8", async () => {
+      const shown = await play(page, 'turnedFrames')
+      const [R, G, B, W] = [
+        [255, 0, 0, 255],
+        [0, 255, 0, 255],
+        [0, 0, 255, 255],
+        [255, 255, 255, 255],
+      ]
+      // top-left, top-right, bottom-left, bottom-right, as Pixi's uvs place them
+      const quarters = {
+        0: [R, G, B, W],
+        2: [G, W, R, B],
+        4: [W, B, G, R],
+        6: [B, R, W, G],
+        8: [B, W, R, G],
+        12: [G, R, W, B],
+      }
+      for (const [turn, expected] of Object.entries(quarters))
+        expect(shown[turn].quarters).toEqual(expected)
+      // a 45° turn reads a diamond, the middles of the picture's sides at the corners: top, right, bottom, left
+      expect(shown[1].edges).toEqual([G, W, B, R])
+    })
+
     test('a tiling repeats its texture, and its offset moves the pattern', async () => {
       expect(await play(page, 'tiled')).toEqual({
         before: [

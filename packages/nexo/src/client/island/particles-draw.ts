@@ -22,7 +22,7 @@ export function drawParticles(
   tint: Tint,
 ): void {
   if (tint[3] <= 0 || node.count === 0) return
-  // the GPU places each quad by its frame's size alone: drawn, a trimmed one would land out of place
+  // the GPU places each quad by its frame's size alone, upright: drawn, a trimmed or turned one would land out of place
   const trimmed = node.frames.findIndex((frame) => frame.length > 4)
   if (trimmed >= 0) throw trimmedFrame(trimmed)
   if (view.measuring) {
@@ -89,7 +89,7 @@ const pastFrames = (node: Particles, i: number) =>
 
 const trimmedFrame = (index: number) =>
   new Error(
-    `island: particles' frame ${index} is trimmed; particles draw whole frames: pack their atlas without trimming`,
+    `island: particles' frame ${index} is trimmed or turned; particles draw whole, upright frames: pack their atlas without trimming or rotation`,
   )
 
 /**

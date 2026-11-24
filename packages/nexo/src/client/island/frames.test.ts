@@ -11,7 +11,60 @@ const sheet: TextureLike = { width: 64, height: 32 }
 test('a sprite draws its frame: the frame size, its part of the texture', () => {
   const coin = sprite(sheet, { frame: [32, 0, 16, 16] })
   expect(sizeOf(coin)).toEqual({ width: 16, height: 16 })
-  expect(piecesOf(coin)[0]!.uv).toEqual([0.5, 0, 0.75, 0.5])
+  expect(piecesOf(coin)[0]!.uv).toEqual([0.5, 0, 0.75, 0, 0.75, 0.5, 0.5, 0.5])
+})
+
+test("a turned frame's corners read its rectangle as Pixi's Texture.updateUvs reads it, for each of groupD8's 16 turns", () => {
+  // Pixi's uvs for the frame (16, 8, 16, 8) of a 64 × 32 texture with
+  // `rotate` 0 to 15, in texture pixels: top-left, top-right,
+  // bottom-right, bottom-left
+  const pixi = [
+    [16, 8, 32, 8, 32, 16, 16, 16],
+    [24, 8, 32, 12, 24, 16, 16, 12],
+    [32, 8, 32, 16, 16, 16, 16, 8],
+    [32, 12, 24, 16, 16, 12, 24, 8],
+    [32, 16, 16, 16, 16, 8, 32, 8],
+    [24, 16, 16, 12, 24, 8, 32, 12],
+    [16, 16, 16, 8, 32, 8, 32, 16],
+    [16, 12, 24, 8, 32, 12, 24, 16],
+    [16, 16, 32, 16, 32, 8, 16, 8],
+    [16, 12, 24, 16, 32, 12, 24, 8],
+    [16, 8, 16, 16, 32, 16, 32, 8],
+    [24, 8, 16, 12, 24, 16, 32, 12],
+    [32, 8, 16, 8, 16, 16, 32, 16],
+    [32, 12, 24, 8, 16, 12, 24, 16],
+    [32, 16, 32, 8, 16, 8, 16, 16],
+    [24, 16, 32, 12, 24, 8, 16, 12],
+  ]
+  pixi.forEach((expected, turn) => {
+    const coin = sprite(sheet, { frame: [16, 8, 16, 8, 0, 0, 16, 8, turn] })
+    const inPixels = piecesOf(coin)[0]!.uv.map((n, i) => n * (i % 2 ? 32 : 64))
+    expect(inPixels).toEqual(expected)
+  })
+})
+
+test("a turn that isn't one of groupD8's 16 throws, instead of drawing nothing", () => {
+  for (const turn of [16, -1, 2.5]) {
+    const coin = sprite(sheet, { frame: [0, 0, 8, 8, 0, 0, 8, 8, turn] })
+    expect(() => piecesOf(coin)).toThrow(
+      `island: a frame's turn is one of groupD8's, a whole number from 0 to 15; got ${turn}`,
+    )
+  }
+})
+
+test("a quarter turn's rectangle lies on its side in the texture: drawn upright, its sides swap, as Pixi's updateQuadBounds", () => {
+  const coin = sprite(sheet, { frame: [16, 8, 16, 8, 0, 0, 8, 16, 2] })
+  expect(sizeOf(coin)).toEqual({ width: 8, height: 16 })
+  expect(piecesOf(coin)[0]!.rect).toStrictEqual([0, 0, 8, 16])
+  // trimmed too: the rectangle sat 2, 1 into a 12 × 20 picture, upright
+  coin.frame = [16, 8, 16, 8, 2, 1, 12, 20, 6]
+  expect(sizeOf(coin)).toEqual({ width: 12, height: 20 })
+  expect(piecesOf(coin)[0]!.rect).toStrictEqual([2, 1, 10, 17])
+  // a half turn and a 45° one keep their sides
+  coin.frame = [16, 8, 16, 8, 0, 0, 16, 8, 4]
+  expect(piecesOf(coin)[0]!.rect).toStrictEqual([0, 0, 16, 8])
+  coin.frame = [16, 8, 16, 8, 0, 0, 16, 8, 1]
+  expect(piecesOf(coin)[0]!.rect).toStrictEqual([0, 0, 16, 8])
 })
 
 test("a trimmed frame: the sprite is its picture's size before trimming, its rectangle drawn where it sat", () => {
@@ -22,7 +75,7 @@ test("a trimmed frame: the sprite is its picture's size before trimming, its rec
   expect(sizeOf(coin)).toEqual({ width: 16, height: 16 })
   expect(piecesOf(coin)[0]).toStrictEqual({
     rect: [-5, -4, 5, 8],
-    uv: [0.5, 0, 42 / 64, 12 / 32],
+    uv: [0.5, 0, 42 / 64, 0, 42 / 64, 12 / 32, 0.5, 12 / 32],
   })
   Object.assign(coin, { width: 32, height: 32 }) // twice the size: the trim scales with it
   expect(piecesOf(coin)[0]!.rect).toStrictEqual([-10, -8, 10, 16])
@@ -155,7 +208,7 @@ test('an animation without frames is refused', () => {
 
 test('a tiling repeats one texture pixel per scene pixel, moved back by its offset', () => {
   const floor = tiling(sheet, { width: 128, height: 32, offset: [16, 0] })
-  expect(piecesOf(floor)[0]!.uv).toEqual([-0.25, 0, 1.75, 1])
+  expect(piecesOf(floor)[0]!.uv).toEqual([-0.25, 0, 1.75, 0, 1.75, 1, -0.25, 1])
 })
 
 test('a nine-slice keeps its borders and stretches the middle', () => {
@@ -168,10 +221,14 @@ test('a nine-slice keeps its borders and stretches the middle', () => {
     uv.map((n) => Math.round(n * 1000) / 1000)
   expect(pieces).toHaveLength(9)
   expect(pieces[0]!.rect).toEqual([0, 0, 10, 10])
-  expect(rounded(pieces[0]!.uv)).toEqual([0, 0, 0.333, 0.333])
+  expect(rounded(pieces[0]!.uv)).toEqual([
+    0, 0, 0.333, 0, 0.333, 0.333, 0, 0.333,
+  ])
   expect(pieces[4]!.rect).toEqual([10, 10, 90, 50])
   expect(pieces[8]!.rect).toEqual([90, 50, 100, 60])
-  expect(rounded(pieces[8]!.uv)).toEqual([0.667, 0.667, 1, 1])
+  expect(rounded(pieces[8]!.uv)).toEqual([
+    0.667, 0.667, 1, 0.667, 1, 1, 0.667, 1,
+  ])
 })
 
 describe('a leaf follows its texture while its size is null', () => {
@@ -186,7 +243,7 @@ describe('a leaf follows its texture while its size is null', () => {
     hero.texture = big
     expect(piecesOf(hero)[0]).toStrictEqual({
       rect: [0, 0, 40, 20],
-      uv: [0, 0, 1, 1],
+      uv: [0, 0, 1, 0, 1, 1, 0, 1],
     })
     expect(localBoundsOf(hero)).toEqual({ x: 0, y: 0, width: 40, height: 20 })
     expect(hit(hero, 30, 10)).toBe(true)
@@ -202,7 +259,7 @@ describe('a leaf follows its texture while its size is null', () => {
   test('a null frame is the whole texture, whichever it is', () => {
     const coin = sprite(sheet, { frame: [32, 0, 16, 16] })
     coin.frame = null
-    expect(piecesOf(coin)[0]!.uv).toEqual([0, 0, 1, 1])
+    expect(piecesOf(coin)[0]!.uv).toEqual([0, 0, 1, 0, 1, 1, 0, 1])
     expect(sizeOf(coin)).toEqual({ width: 64, height: 32 })
     coin.texture = big
     expect(piecesOf(coin)[0]!.rect).toEqual([0, 0, 40, 20])

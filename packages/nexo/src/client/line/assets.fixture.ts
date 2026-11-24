@@ -177,7 +177,18 @@ const message = (p: Promise<unknown>) =>
     mine.abort()
     return [before, font.atlas.width, font.signal === mine.signal]
   },
-  rotated: () => message(loadAtlas('/sheets/rotated.json', life)),
+  /** A rotated frame, trimmed out of a 4×1 picture: drawn over the 4×4 canvas, its top row. */
+  async rotated() {
+    const atlas = await loadAtlas('/sheets/rotated.json', life)
+    const { gpu, view } = start()
+    const sheet = texture(gpu, atlas.image, { scaleMode: 'nearest' })
+    const frame = atlas.frames.strip!
+    const stage = group()
+    add(stage, sprite(sheet, { frame, scaleY: 4 }), life)
+    draw(view, stage)
+    const top = readPixels(gpu, { rect: { x: 0, y: 0, width: 4, height: 1 } })
+    return [0, 1, 2, 3].map((i) => [...top.slice(i * 4, i * 4 + 4)])
+  },
   missing: () => message(loadImage('/missing.png', life)),
   /** A canvas red, then green: upload changes what the texture shows. */
   uploaded() {

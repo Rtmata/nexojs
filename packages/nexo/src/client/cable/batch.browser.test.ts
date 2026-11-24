@@ -61,6 +61,15 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
+    test('each corner of a quad reads its own point of the texture: a quarter turn shows the picture turned', async () => {
+      expect(await play(page, 'cornersRead')).toEqual([
+        [0, 255, 0, 255],
+        [255, 255, 255, 255],
+        [255, 0, 0, 255],
+        [0, 0, 255, 255],
+      ])
+    })
+
     test('a batch takes its own fragment shader, and uniforms at flush', async () => {
       const [r, g, b, a] = await play(page, 'ownFragment')
       expect([r, g, b].every((c: number) => Math.abs(c - 128) <= 1)).toBe(true)

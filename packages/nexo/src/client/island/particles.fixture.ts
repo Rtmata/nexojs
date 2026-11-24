@@ -215,10 +215,11 @@ const strip = (gpu: any) =>
         const shown = sparks.alpha * alpha[i]!
         if (shown <= 0) continue
         const [fx, , fw] = sparks.frames[frame[i]!]!
+        const [u0, u1] = [fx / 2, (fx + fw) / 2]
         const k = shown / 255
         addQuad(quads, sheet, {
           corners: particleCorners(sparks, i, world),
-          uv: [fx / 2, 0, (fx + fw) / 2, 1],
+          uv: [u0, 0, u1, 0, u1, 1, u0, 1],
           tint: [
             ((tint[i]! >> 16) & 255) * k,
             ((tint[i]! >> 8) & 255) * k,

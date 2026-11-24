@@ -130,7 +130,7 @@ test('bitmap text: glyphs placed by advance and offset, scaled to its size; an u
   reported.mockRestore()
   expect(layout.glyphs).toHaveLength(3)
   expect(layout.glyphs[1]!.rect).toEqual([22, 4, 42, 44])
-  expect(layout.glyphs[1]!.uv).toEqual([0.1, 0, 0.2, 1])
+  expect(layout.glyphs[1]!.uv).toEqual([0.1, 0, 0.2, 0, 0.2, 1, 0.1, 1])
   expect([layout.width, layout.height]).toEqual([60, 48])
 })
 

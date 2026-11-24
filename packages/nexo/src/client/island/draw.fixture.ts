@@ -43,6 +43,44 @@ const solid = (gpu: any, rgba: number[]) =>
 
 ;(window as any).drawTest = {
   /**
+   * A 2 × 2 picture, red and green over blue and white, as a frame
+   * turned each way the test reads, drawn over the whole canvas: by turn,
+   * the middle of each quarter (top-left, top-right, bottom-left,
+   * bottom-right) and of each edge (top, right, bottom, left).
+   */
+  turnedFrames() {
+    const { gpu, view } = start()
+    const four = new Uint8ClampedArray([
+      ...[255, 0, 0, 255, 0, 255, 0, 255],
+      ...[0, 0, 255, 255, 255, 255, 255, 255],
+    ])
+    const picture = texture(gpu, new ImageData(four, 2, 2), {
+      scaleMode: 'nearest',
+    })
+    const at = (points: number[][]) =>
+      points.map(([x, y]) => pixel(gpu.gl, x!, y!))
+    const shown: Record<number, unknown> = {}
+    for (const turn of [0, 2, 4, 6, 8, 12, 1]) {
+      const frame = [0, 0, 2, 2, 0, 0, 2, 2, turn] as const
+      draw(view, sprite(picture, { frame, scaleX: 10, scaleY: 10 }))
+      shown[turn] = {
+        quarters: at([
+          [5, 5],
+          [15, 5],
+          [5, 15],
+          [15, 15],
+        ]),
+        edges: at([
+          [10, 2],
+          [17, 10],
+          [10, 17],
+          [2, 10],
+        ]),
+      }
+    }
+    return shown
+  },
+  /**
    * A yellow group (red and green), with in it, each in a 4-pixel column:
    * a white sprite, white text and white bitmap text (a full block),
    * a cyan particle (green and blue). Read at the middle of each column,

@@ -165,12 +165,17 @@ function targetOf(job: Job, lent: Size): Matrix {
   return [sx, 0, 0, sy, area.x, area.y]
 }
 
-/** The sprite's own pixels onto its texture's 0 to 1. */
+/**
+ * The sprite's own pixels onto its texture's 0 to 1, from where its
+ * top-left, top-right and bottom-left corners read it (as Pixi's
+ * `TextureMatrix` maps a turned texture): along the top and down the
+ * left side, so a turned frame's matrix turns with it.
+ */
 function textureOf(sprite: Sprite | Tiling): Matrix {
   const { rect, uv } = piecesOf(sprite)[0]!
-  const [su, sv] = [
-    (uv[2] - uv[0]) / (rect[2] - rect[0]),
-    (uv[3] - uv[1]) / (rect[3] - rect[1]),
-  ]
-  return [su, 0, 0, sv, uv[0] - rect[0] * su, uv[1] - rect[1] * sv]
+  const [left, top, right, bottom] = rect
+  const [width, height] = [right - left, bottom - top]
+  const [a, b] = [(uv[2] - uv[0]) / width, (uv[3] - uv[1]) / width]
+  const [c, d] = [(uv[6] - uv[0]) / height, (uv[7] - uv[1]) / height]
+  return [a, b, c, d, uv[0] - a * left - c * top, uv[1] - b * left - d * top]
 }

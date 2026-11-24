@@ -58,7 +58,7 @@ export interface Particles extends Common {
   readonly kind: 'particles'
   /** The one texture every particle draws from: a sheet, when `frames` cut it. */
   texture: TextureLike
-  /** Parts of the texture particles show, by the index in their `frame` column: the whole texture by default. */
+  /** Parts of the texture particles show, by the index in their `frame` column: the whole texture by default. Whole and upright: a trimmed or turned frame throws when drawn. */
   frames: Frame[]
   /** How many particles fit: the columns' length, fixed when made. */
   readonly capacity: number

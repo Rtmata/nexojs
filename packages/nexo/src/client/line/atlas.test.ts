@@ -94,14 +94,27 @@ test('animations are lists of frames in their order; a name that is no frame is 
   )
 })
 
-test('a rotated frame is refused, naming it', () => {
-  const json = {
-    frames: { coin: { frame: { x: 0, y: 0, w: 8, h: 8 }, rotated: true } },
-    meta: { image: 'a.png' },
-  }
-  expect(() => readAtlas(json, url)).toThrow(
-    `line: ${url}'s frame "coin" is rotated; pack the atlas without rotation`,
+test("a rotated frame, its sides swapped in the image, is read as Pixi's Spritesheet reads it: turn 2", () => {
+  const sheet = readAtlas(
+    {
+      frames: {
+        coin: { frame: { x: 4, y: 0, w: 8, h: 6 }, rotated: true },
+        gem: {
+          frame: { x: 12, y: 0, w: 10, h: 12 },
+          rotated: true,
+          trimmed: true,
+          spriteSourceSize: { x: 3, y: 4, w: 10, h: 12 },
+          sourceSize: { w: 16, h: 16 },
+        },
+      },
+      meta: { image: 'a.png' },
+    },
+    url,
   )
+  expect(sheet.frames).toStrictEqual({
+    coin: [4, 0, 6, 8, 0, 0, 8, 6, 2],
+    gem: [12, 0, 12, 10, 3, 4, 16, 16, 2],
+  })
 })
 
 test('an atlas without its image or its frames says so', () => {

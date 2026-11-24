@@ -227,6 +227,33 @@ test("a slanted sprite's turn is each axis's own: the x axis as it is, the y axi
   )
 })
 
+test("a sprite's matrix reads its frame where its corners do: a quarter-turned frame's, turned", () => {
+  const plans: any[] = []
+  const { view } = recording()
+  const backend = (view as any).backend
+  backend.applyFilters = (_g: unknown, given: any[]) =>
+    void plans.push(...given)
+  // the frame (16, 8, 16, 8) of a 64 × 32 sheet, lying on its side: 8 × 16 upright
+  const sheet = { width: 64, height: 32 }
+  const map = sprite(sheet, { frame: [16, 8, 16, 8, 0, 0, 8, 16, 2] })
+  const pass = { fragment: 'F', spriteMatrices: { uFilterMatrix: map } }
+  const filtered = group({ filters: [filter({ passes: [pass] })] })
+  add(filtered, sprite({ width: 8, height: 16 }), life) // the area: the map's own box
+  draw(view, filtered)
+  const [a, b, , c, d, , tx, ty] = plans[0].passes[0].uniforms
+    .uFilterMatrix as number[]
+  // the filter's corners onto the texture, in its pixels: as the sprite's top-left, top-right and bottom-left read it
+  const at = (s: number, t: number) => [
+    (a! * s + c! * t + tx!) * 64,
+    (b! * s + d! * t + ty!) * 32,
+  ]
+  expect([at(0, 0), at(1, 0), at(0, 1)]).toEqual([
+    [32, 8],
+    [32, 16],
+    [16, 8],
+  ])
+})
+
 /** A recording backend that also keeps every copy, every plan run, and the blend of every flush and every run's last pass, in order. */
 function recordingAll(resolution = 1) {
   const made = recording(resolution)

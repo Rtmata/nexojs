@@ -24,9 +24,11 @@ interface PackedFrame {
 /**
  * A TexturePacker JSON atlas (`frames` as an object by name, or as a list
  * with `filename`), read into frames, and its `animations` (lists of frame
- * names) into lists of frames. A rotated frame is refused: frames are
- * drawn upright. A trimmed frame keeps where its rectangle sat and the
- * size it was before trimming, so a sprite draws it in its place.
+ * names) into lists of frames. A trimmed frame keeps where its rectangle
+ * sat and the size it was before trimming, so a sprite draws it in its
+ * place. A rotated frame is read as Pixi's Spritesheet reads it: its
+ * rectangle with the sides swapped, as it lies in the image, and `turn`
+ * 2, so a sprite draws it upright.
  */
 export function readAtlas(json: unknown, url: string): AtlasSheet {
   const { frames, meta, animations } = (json ?? {}) as Packed
@@ -69,17 +71,20 @@ function entriesOf(frames: unknown, url: string): [string, PackedFrame][] {
 
 function read(url: string) {
   return ([name, packed]: [string, PackedFrame]): [string, Frame] => {
-    if (packed.rotated)
-      throw new Error(
-        `line: ${url}'s frame "${name}" is rotated; pack the atlas without rotation`,
-      )
     const { x, y, w, h } = packed.frame
-    if (!packed.trimmed) return [name, [x, y, w, h]]
+    if (!packed.trimmed && !packed.rotated) return [name, [x, y, w, h]]
+    // where it sat in its picture and the picture's size, upright; an untrimmed one is its whole picture
     const { spriteSourceSize: at, sourceSize: size } = packed
-    if (!at || !size)
+    const trim = packed.trimmed
+      ? at && size && { x: at.x, y: at.y, w: size.w, h: size.h }
+      : { x: 0, y: 0, w, h }
+    if (!trim)
       throw new Error(
         `line: ${url}'s frame "${name}" is trimmed but has no spriteSourceSize or sourceSize; export the atlas again`,
       )
-    return [name, [x, y, w, h, at.x, at.y, size.w, size.h]]
+    if (!packed.rotated)
+      return [name, [x, y, w, h, trim.x, trim.y, trim.w, trim.h]]
+    // TexturePacker gives a rotated frame's size upright; in the image its sides are swapped
+    return [name, [x, y, h, w, trim.x, trim.y, trim.w, trim.h, 2]]
   }
 }

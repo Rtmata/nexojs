@@ -158,7 +158,10 @@ const scenarios = {
       ),
       { scaleMode: 'nearest' },
     )
-    addQuad(sprites, strip, { corners: square(0, 0, 4), uv: [0.5, 0, 1, 1] })
+    addQuad(sprites, strip, {
+      corners: square(0, 0, 4),
+      uv: [0.5, 0, 1, 0, 1, 1, 0.5, 1],
+    })
     addQuad(sprites, solid(gpu, [255, 255, 255, 255]), {
       corners: square(4, 4, 4),
       tint: [0, 1, 0, 1],
@@ -168,6 +171,35 @@ const scenarios = {
       blueHalf: pixel(gpu.gl, 1, 1, 8),
       tintedGreen: pixel(gpu.gl, 6, 6, 8),
     }
+  },
+  /**
+   * A 2 × 2 picture, red and green over blue and white, on a quad whose
+   * corners each read their own point of it: the top-left the picture's
+   * top-right, and on round, a quarter turn. The middle of each quarter
+   * of the canvas: top-left, top-right, bottom-left, bottom-right.
+   */
+  cornersRead() {
+    const gpu = start()
+    const sprites = batch(gpu, { capacity: 1 })
+    const four = new Uint8ClampedArray([
+      ...[255, 0, 0, 255, 0, 255, 0, 255],
+      ...[0, 0, 255, 255, 255, 255, 255, 255],
+    ])
+    const picture = texture(gpu, new ImageData(four, 2, 2), {
+      scaleMode: 'nearest',
+    })
+    clear(gpu, [0, 0, 0, 1])
+    addQuad(sprites, picture, {
+      corners: square(0, 0, 8),
+      uv: [1, 0, 1, 1, 0, 1, 0, 0],
+    })
+    flush(sprites)
+    return [
+      pixel(gpu.gl, 2, 2, 8),
+      pixel(gpu.gl, 6, 2, 8),
+      pixel(gpu.gl, 2, 6, 8),
+      pixel(gpu.gl, 6, 6, 8),
+    ]
   },
   /** A batch with its own fragment shader, reading the texture through sampleTexture and a uniform given at flush. */
   ownFragment() {
@@ -229,7 +261,10 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
     ]
     const moved = (points: number[]) =>
       points.flatMap((_, i) => (i % 2 ? [] : at(points[i]!, points[i + 1]!)))
-    const quad = { corners: square(1, 1, 10), uv: [0, 0, 1, 1] }
+    const quad = {
+      corners: square(1, 1, 10),
+      uv: [0, 0, 1, 0, 1, 1, 0, 1],
+    }
     const shape = {
       positions: [12, 2, 18, 2, 12, 14],
       tint: [0, 0.5, 0, 0.5] as const,

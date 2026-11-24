@@ -6,8 +6,21 @@ import type { NineSlice, Sprite, Tiling } from './nodes'
 export interface Piece {
   /** `[left, top, right, bottom]` around the node's anchor. */
   readonly rect: readonly [number, number, number, number]
-  /** `[u0, v0, u1, v1]` from 0 to 1 (beyond 1 repeats, for a repeating texture). */
-  readonly uv: readonly [number, number, number, number]
+  /**
+   * Where each corner reads the texture, from 0 to 1 (beyond 1 repeats,
+   * for a repeating texture): `[u, v]` for the top-left, top-right,
+   * bottom-right and bottom-left corners, as `cornersOf` gives them.
+   */
+  readonly uv: readonly [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ]
 }
 
 export type Leaf = Sprite | Tiling | NineSlice
@@ -31,7 +44,7 @@ export function sizeOf(node: Leaf): { width: number; height: number } {
       width: node.width ?? node.texture.width,
       height: node.height ?? node.texture.height,
     }
-  const frame = node.frame // a trimmed one's size before trimming is its last two numbers
+  const frame = node.frame // a trimmed or turned one's size, upright and before trimming, is its seventh and eighth numbers
   return {
     width: node.width ?? (frame ? (frame[6] ?? frame[2]) : node.texture.width),
     height:
@@ -49,33 +62,86 @@ export function boxOf(
   return [left, top, left + width, top + height]
 }
 
-/** A trimmed frame is drawn where its rectangle sat in its picture, the node's box being the whole picture. */
+/**
+ * A trimmed frame is drawn where its rectangle sat in its picture, the
+ * node's box being the whole picture. A turned one's corners read its
+ * rectangle as Pixi's `Texture.updateUvs` does, and on a quarter turn
+ * its rectangle stands with its sides swapped, as Pixi's
+ * `updateQuadBounds` draws a rotated atlas frame.
+ */
 function spritePiece(node: Sprite): Piece {
   // number by number, with no frame, size or box made in between: this runs for every sprite, every frame
   const texture = node.texture
-  const frame: readonly (number | undefined)[] | null = node.frame // a plain frame has no trim: its last four are undefined
+  const frame: readonly (number | undefined)[] | null = node.frame // a plain frame has no trim or turn: its last five are undefined
   const x = frame ? frame[0]! : 0
   const y = frame ? frame[1]! : 0
   const w = frame ? frame[2]! : texture.width
   const h = frame ? frame[3]! : texture.height
-  const sourceWidth = frame?.[6] ?? w
-  const sourceHeight = frame?.[7] ?? h
+  const turn = frame?.[8] ?? 0
+  if (UX[turn] === undefined) throw notATurn(turn)
+  const vertical = (turn & 3) === 2 // a quarter turn, Pixi's groupD8.isVertical: the rectangle lies on its side
+  const uprightWidth = vertical ? h : w
+  const uprightHeight = vertical ? w : h
+  const sourceWidth = frame?.[6] ?? uprightWidth
+  const sourceHeight = frame?.[7] ?? uprightHeight
   const width = node.width ?? sourceWidth
   const height = node.height ?? sourceHeight
   const sx = width / sourceWidth
   const sy = height / sourceHeight
   const l = 0 - node.anchor[0] * width + (frame?.[4] ?? 0) * sx // never -0, as boxOf
   const t = 0 - node.anchor[1] * height + (frame?.[5] ?? 0) * sy
+  const tw = texture.width
+  const th = texture.height
+  const r = turn * 8 // where its corners' reads start in READS
   return {
-    rect: [l, t, l + w * sx, t + h * sy],
+    rect: [l, t, l + uprightWidth * sx, t + uprightHeight * sy],
     uv: [
-      x / texture.width,
-      y / texture.height,
-      (x + w) / texture.width,
-      (y + h) / texture.height,
+      (x + w * READS[r]!) / tw,
+      (y + h * READS[r + 1]!) / th,
+      (x + w * READS[r + 2]!) / tw,
+      (y + h * READS[r + 3]!) / th,
+      (x + w * READS[r + 4]!) / tw,
+      (y + h * READS[r + 5]!) / th,
+      (x + w * READS[r + 6]!) / tw,
+      (y + h * READS[r + 7]!) / th,
     ],
   }
 }
+
+/**
+ * Pixi's groupD8, its 16 turns and mirrors: where each sends the
+ * picture's x axis (`UX`, `UY`) and its y axis (`VX`, `VY`). The odd
+ * ones are turns of 45°, their axes diagonal.
+ */
+const UX = [1, 1, 0, -1, -1, -1, 0, 1, 1, 1, 0, -1, -1, -1, 0, 1]
+const UY = [0, 1, 1, 1, 0, -1, -1, -1, 0, 1, 1, 1, 0, -1, -1, -1]
+const VX = [0, -1, -1, -1, 0, 1, 1, 1, 0, 1, 1, 1, 0, -1, -1, -1]
+const VY = [1, 1, 0, -1, -1, -1, 0, 1, -1, -1, 0, 1, 1, 1, 0, -1]
+
+const notATurn = (turn: number) =>
+  new RangeError(
+    `island: a frame's turn is one of groupD8's, a whole number from 0 to 15; got ${turn}`,
+  )
+
+/**
+ * Where each turn's quad reads its frame's rectangle, eight numbers a
+ * turn: across and down, 0 to 1, for the top-left, top-right,
+ * bottom-right and bottom-left corners. Each is the corner (-1 or 1
+ * from the middle) sent by the turn, cut to -1, 0 or 1, as Pixi's
+ * `updateUvs` works it out. Worked out once: read for every sprite,
+ * every frame.
+ */
+const READS = UX.flatMap((_, turn) =>
+  [
+    [-1, -1], // top-left
+    [1, -1], // top-right
+    [1, 1], // bottom-right
+    [-1, 1], // bottom-left
+  ].flatMap(([cornerX, cornerY]) => [
+    (1 + Math.sign(UX[turn]! * cornerX! + VX[turn]! * cornerY!)) / 2,
+    (1 + Math.sign(UY[turn]! * cornerX! + VY[turn]! * cornerY!)) / 2,
+  ]),
+)
 
 /** The pattern runs past 1, moved back by the offset, one texture pixel per scene pixel. */
 function tilingPiece(node: Tiling): Piece {
@@ -84,7 +150,7 @@ function tilingPiece(node: Tiling): Piece {
   const size = sizeOf(node)
   return {
     rect: boxOf(node.anchor, size.width, size.height),
-    uv: [u0, v0, u0 + size.width / width, v0 + size.height / height],
+    uv: uvOfRect(u0, v0, u0 + size.width / width, v0 + size.height / height),
   }
 }
 
@@ -113,8 +179,18 @@ function cell(
 ): Piece {
   return {
     rect: [xs[col]!, ys[row]!, xs[col + 1]!, ys[row + 1]!],
-    uv: [us[col]!, vs[row]!, us[col + 1]!, vs[row + 1]!],
+    uv: uvOfRect(us[col]!, vs[row]!, us[col + 1]!, vs[row + 1]!),
   }
+}
+
+/** An upright rectangle of a texture, from `u0, v0` to `u1, v1`, as its corners' uv: top-left first, as `cornersOf`. */
+export function uvOfRect(
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+): Piece['uv'] {
+  return [u0, v0, u1, v0, u1, v1, u0, v1]
 }
 
 /** A rectangle's four corners, top-left first, through the node's world transform. */

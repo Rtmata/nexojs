@@ -29,6 +29,9 @@ const HALF_RED =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DQAAAEgQGALFXOsAAAAABJRU5ErkJggg=='
 const STRIP =
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGP4z8AAQv8BD/kD/YURmXYAAAAASUVORK5CYII='
+/** The strip red then blue as a rotated atlas frame packs it: 1×2, red over blue. */
+const TURNED =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAACCAIAAAAW4yFwAAAADUlEQVR42mP4zwAC/wEIAAH/Bs6pJQAAAABJRU5ErkJggg=='
 const frame = (x: number) => ({ frame: { x, y: 0, w: 1, h: 1 } })
 
 /** 2×1 red then blue as a vector; and one with no size of its own, only a viewBox. */
@@ -64,9 +67,18 @@ const FILES: Record<string, { contentType: string; body: string | Buffer }> = {
       'char id=98 x=1 y=0 width=1 height=1 xoffset=0 yoffset=0 xadvance=1',
     ].join('\n'),
   },
+  '/turned.png': png(TURNED),
   '/sheets/rotated.json': json({
-    frames: { red: { ...frame(0), rotated: true } },
-    meta: { image: '../strip.png' },
+    frames: {
+      strip: {
+        frame: { x: 0, y: 0, w: 2, h: 1 },
+        rotated: true,
+        trimmed: true,
+        spriteSourceSize: { x: 1, y: 0, w: 2, h: 1 },
+        sourceSize: { w: 4, h: 1 },
+      },
+    },
+    meta: { image: '../turned.png' },
   }),
 }
 
@@ -181,10 +193,13 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
-    test('a rotated frame is refused', async () => {
-      expect(await play(page, 'rotated')).toBe(
-        `line: http://assets.test/sheets/rotated.json's frame "red" is rotated; pack the atlas without rotation`,
-      )
+    test('a rotated, trimmed frame draws upright, in its place in its picture', async () => {
+      expect(await play(page, 'rotated')).toEqual([
+        [0, 0, 0, 255],
+        [255, 0, 0, 255],
+        [0, 0, 255, 255],
+        [0, 0, 0, 255],
+      ])
     })
 
     test("a pixel font's .fnt and its picture load, and bitmapText draws its pixels as they are, crisp", async () => {

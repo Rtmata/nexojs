@@ -123,7 +123,7 @@ export interface Group extends Common {
 /** A texture, or a frame of it, in the scene. */
 export interface Sprite extends Leaf {
   readonly kind: 'sprite'
-  /** The part of the texture drawn: `null` (the default) is all of it, whatever the texture. */
+  /** The part of the texture drawn, trimmed or turned (see `Frame`): `null` (the default) is all of it, whatever the texture. */
   frame: Frame | null
 }
 
@@ -279,7 +279,8 @@ export function tiling(
 
 /**
  * A texture stretched to `width × height`, its `borders` kept: a frame or
- * a button that grows without blurring its corners.
+ * a button that grows without blurring its corners. It takes the whole
+ * texture, upright: a frame of a sheet, turned or not, isn't one.
  *
  *   const box = nineSlice(frameTexture, { width: 200, height: 80, borders: [8, 8, 8, 8] })
  */

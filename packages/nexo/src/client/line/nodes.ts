@@ -43,7 +43,18 @@ export type ColorSource =
  * pixels. A trimmed atlas frame (its see-through border cut off when
  * packed) adds where the rectangle sat in the picture before trimming
  * and that picture's size, so it is drawn in its place: an animation of
- * trimmed frames doesn't jitter.
+ * trimmed frames doesn't jitter. A turned frame adds `turn` after those
+ * four (0, 0 and its whole size when nothing was trimmed): how its
+ * picture lies in the rectangle, as Pixi's `Texture.rotate`, one of
+ * groupD8's values from 0 to 15. 2 is a quarter turn clockwise, as
+ * Pixi's (Pixi reads a TexturePacker frame marked `rotated` so), 4 a
+ * half turn, 6 three quarters; 8 to 14 are the same mirrored, and the
+ * odd ones turns of 45° that read a diamond of the rectangle. The
+ * picture's size before trimming is given upright, and on a quarter
+ * turn the rectangle's sides swap when it is drawn. Sprites, and their
+ * animations, draw turned frames; particles refuse them.
+ *
+ *   sprite(sheet, { frame: [0, 0, 16, 32, 0, 0, 32, 16, 2] }) // 32 × 16, upright
  */
 export type Frame =
   | readonly [x: number, y: number, width: number, height: number]
@@ -56,6 +67,17 @@ export type Frame =
       trimY: number,
       sourceWidth: number,
       sourceHeight: number,
+    ]
+  | readonly [
+      x: number,
+      y: number,
+      width: number,
+      height: number,
+      trimX: number,
+      trimY: number,
+      sourceWidth: number,
+      sourceHeight: number,
+      turn: number,
     ]
 
 /**

@@ -384,7 +384,11 @@ export function whitePixel(gpu: Cable, signal?: AbortSignal): Texture {
 export interface QuadOptions {
   /** Top-left, top-right, bottom-right, bottom-left, as `[x0, y0, … x3, y3]`; y grows downwards. */
   readonly corners: readonly number[]
-  /** `[u0, v0, u1, v1]` from 0 to 1: the whole texture by default. */
+  /**
+   * Where each corner reads the texture, from 0 to 1, in the corners'
+   * order (`[u0, v0, … u3, v3]`): the whole texture, upright, by default.
+   * Corners that read a turned or mirrored rectangle draw it so.
+   */
   readonly uv?: readonly number[]
   /** Multiplies the texture, premultiplied as every colour: white by default. */
   readonly tint?: Color
@@ -406,16 +410,15 @@ export function addQuad(
   roomFor(target, VERTICES_PER_QUAD, INDICES_PER_QUAD)
   const slot = slotOf(target, texture, null)
   const uv = quad.uv ?? WHOLE
-  const [u0, v0, u1, v1] = [uv[0]!, uv[1]!, uv[2]!, uv[3]!]
   const c = quad.corners
   const tint = quad.tint ?? WHITE
   const base = target.vertices
   {
     // The four corners straight into the vertex data: this runs once per sprite, every frame (measured: arrays made here were most of a 100k-particle frame)
-    vertex(target, base, c[0]!, c[1]!, u0, v0, tint, slot)
-    vertex(target, base + 1, c[2]!, c[3]!, u1, v0, tint, slot)
-    vertex(target, base + 2, c[4]!, c[5]!, u1, v1, tint, slot)
-    vertex(target, base + 3, c[6]!, c[7]!, u0, v1, tint, slot)
+    vertex(target, base, c[0]!, c[1]!, uv[0]!, uv[1]!, tint, slot)
+    vertex(target, base + 1, c[2]!, c[3]!, uv[2]!, uv[3]!, tint, slot)
+    vertex(target, base + 2, c[4]!, c[5]!, uv[4]!, uv[5]!, tint, slot)
+    vertex(target, base + 3, c[6]!, c[7]!, uv[6]!, uv[7]!, tint, slot)
     target.vertices += VERTICES_PER_QUAD
   }
   {
@@ -431,7 +434,7 @@ export function addQuad(
 }
 
 /** The whole texture, and no tint: what a quad gets when it says nothing. */
-const WHOLE = [0, 0, 1, 1] as const
+const WHOLE = [0, 0, 1, 0, 1, 1, 0, 1] as const
 const WHITE: Color = [1, 1, 1, 1]
 
 /** One vertex written at `at`: position, texture coordinate, tint and texture unit. */

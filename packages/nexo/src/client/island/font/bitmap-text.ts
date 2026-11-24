@@ -1,6 +1,7 @@
 import type { ColorSource } from '../../line/nodes'
 import { alignedX, wrapLines } from '../lines'
 import { COMMON, type Common } from '../nodes'
+import { type Piece, uvOfRect } from '../shapes'
 import type { BitmapFont, Glyph } from './bitmap-font'
 
 /** Text laid out from a bitmap font's glyphs: cheap to change every frame; a distance font's sharp at any size. */
@@ -79,7 +80,7 @@ const DEFAULTS = (font: BitmapFont) => ({
 /** One glyph to draw: its rectangle in the node's pixels, and its part of the atlas. */
 export interface Placed {
   readonly rect: [number, number, number, number]
-  readonly uv: [number, number, number, number]
+  readonly uv: Piece['uv']
 }
 
 /**
@@ -186,7 +187,7 @@ function placedGlyph(
   const { width: aw, height: ah } = font.atlas
   return {
     rect: [left, top, left + w * scale, top + h * scale],
-    uv: [ax / aw, ay / ah, (ax + w) / aw, (ay + h) / ah],
+    uv: uvOfRect(ax / aw, ay / ah, (ax + w) / aw, (ay + h) / ah),
   }
 }
 
