@@ -1,6 +1,7 @@
 import { readAtlas } from './atlas'
 import { readBitmapFont, type BitmapFont } from './bitmap-font'
 import type { Frame } from './nodes'
+import { fetched, throughCache, type Fetching } from '../loading/load'
 
 /**
  * A cache of what was loaded, as a value: the same URL gives the same
@@ -23,12 +24,6 @@ export interface LoadOptions {
    * page waits for goes first. The browser's choice when left out. Taken
    * from the first caller, who starts the loading.
    */
-  readonly priority?: RequestPriority
-}
-
-/** What every fetch of one loading is given: the signal it lives by, and its priority. */
-interface Fetching {
-  readonly signal: AbortSignal
   readonly priority?: RequestPriority
 }
 
@@ -116,7 +111,7 @@ export function loadImage(
   const key = sized
     ? `image ${url} ${width} ${height} ${resolution}`
     : `image ${url}` // another size is another bitmap
-  return load(key, options, (fetching) =>
+  return throughCache(key, options, (fetching) =>
     bitmapOf(url, fetching, options.cache, size),
   )
 }
@@ -137,7 +132,7 @@ export function loadAnimatedImage(
   url: string,
   options: LoadOptions,
 ): Promise<AnimatedImage> {
-  return load(`animated image ${url}`, options, (fetching) =>
+  return throughCache(`animated image ${url}`, options, (fetching) =>
     animatedOf(url, fetching, options.cache),
   )
 }
@@ -154,7 +149,7 @@ export function loadAnimatedImage(
  *   sprite(sheet, { frame: atlas.frames.walk_0 })
  */
 export function loadAtlas(url: string, options: LoadOptions): Promise<Atlas> {
-  return load(`atlas ${url}`, options, (fetching) =>
+  return throughCache(`atlas ${url}`, options, (fetching) =>
     atlasOf(url, fetching, options.cache),
   )
 }
@@ -173,7 +168,7 @@ export function loadBitmapFont(
   url: string,
   options: LoadOptions,
 ): Promise<BitmapFont> {
-  return load(`bitmap font ${url}`, options, (fetching) =>
+  return throughCache(`bitmap font ${url}`, options, (fetching) =>
     bitmapFontOf(url, fetching, options.cache),
   )
 }
@@ -192,7 +187,10 @@ export function loadVideo(
     throw new Error(
       `line: loadVideo needs a page; ${url} can't be a video in a worker`,
     )
-  return load(`video ${url}`, options, ({ signal }) => videoOf(url, signal)) // a <video> fetches by itself: no priority
+  // a <video> fetches by itself: no priority
+  return throughCache(`video ${url}`, options, ({ signal }) =>
+    videoOf(url, signal),
+  )
 }
 
 /** What each of a bundle's loadings is given: the bundle's `signal`, `cache` and `priority`. */
@@ -253,47 +251,6 @@ export async function loadBundle<M extends BundleManifest>(
 }
 
 /**
- * Through the cache when there is one: then the loading lives by the
- * cache's signal. One that fails is forgotten, so the next asks again.
- */
-function load<T>(
-  key: string,
-  options: LoadOptions,
-  make: (fetching: Fetching) => Promise<T>,
-): Promise<T> {
-  const { cache, signal, priority } = options
-  if (!cache) return make({ signal, priority })
-  if (!cache.entries.has(key)) {
-    const made = make({ signal: cache.signal, priority })
-    made.catch(() => cache.entries.delete(key)) // a network hiccup isn't kept: as Pixi, the next loading fetches again
-    cache.entries.set(key, made)
-  }
-  return untilAborted(cache.entries.get(key) as Promise<T>, signal)
-}
-
-/** The shared result, or this caller's abort first: the loading goes on for the others. */
-function untilAborted<T>(shared: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(signal.reason)
-  const aborted = new Promise<never>((_, reject) =>
-    signal.addEventListener('abort', () => reject(signal.reason), {
-      once: true,
-    }),
-  )
-  return Promise.race([shared, aborted])
-}
-
-async function fetched(url: string, fetching: Fetching): Promise<Response> {
-  const { signal, priority } = fetching
-  const init = priority ? { signal, priority } : { signal }
-  const response = await fetch(url, init).catch((error: Error) => {
-    if (signal.aborted) throw signal.reason
-    throw new Error(`line: ${url} couldn't load: ${error.message}`)
-  })
-  if (!response.ok) throw new Error(`line: ${url} answered ${response.status}`)
-  return response
-}
-
-/**
  * WebGL leaves an ImageBitmap's alpha as it is, so it's premultiplied
  * here. `createImageBitmap` takes no SVG, so an SVG is drawn by an
  * `Image` onto a canvas of the size asked, and the bitmap made from that.
@@ -304,7 +261,7 @@ async function bitmapOf(
   cache?: Assets,
   size: ImageSize = {},
 ): Promise<ImageBitmap> {
-  const blob = await (await fetched(url, fetching)).blob()
+  const blob = await (await fetched('line', url, fetching)).blob()
   const premultiplyAlpha = 'premultiply'
   let bitmap: ImageBitmap
   if (blob.type.startsWith('image/svg+xml')) {
@@ -379,7 +336,7 @@ async function animatedOf(
     throw new Error(
       `line: loadAnimatedImage needs the browser's ImageDecoder, which a page has only in a secure context (https or localhost), and Safari from 27.3; ${url} can't be read here`,
     )
-  const response = await fetched(url, fetching)
+  const response = await fetched('line', url, fetching)
   const type = (response.headers.get('content-type') ?? '')
     .split(';')[0]!
     .trim()
@@ -461,7 +418,7 @@ async function atlasOf(
   fetching: Fetching,
   cache?: Assets,
 ): Promise<Atlas> {
-  const response = await fetched(url, fetching)
+  const response = await fetched('line', url, fetching)
   const sheet = readAtlas(await response.json(), response.url) // absolute: the image resolves against it
   const image = await bitmapOf(sheet.image, fetching, cache)
   const { frames, animations, durations, resolution } = sheet
@@ -474,7 +431,7 @@ async function bitmapFontOf(
   cache?: Assets,
 ): Promise<BitmapFont> {
   const { signal } = fetching
-  const response = await fetched(url, fetching)
+  const response = await fetched('line', url, fetching)
   const { image, ...font } = readBitmapFont(await response.text(), response.url) // absolute: the picture resolves against it
   const atlas = await bitmapOf(image, fetching, cache)
   // the font ends with its signal: the cache closes its picture; without one, it is closed here
