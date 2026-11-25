@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { resolve } from './resolve'
 import { defineTokens } from './tokens'
 import { typed } from './typed'
 
@@ -95,6 +96,35 @@ describe('defineTokens', () => {
 `)
   })
 
+  test('colorScheme fixes the scheme on :root: light-dark() shows that side, contrast and resolve follow it', () => {
+    const fixed = defineTokens(
+      {
+        color: {
+          text: { light: '#222', dark: '#eee' },
+          surface: { light: '#fff', dark: '#111' },
+        },
+      },
+      { colorScheme: 'dark', contrastChecks: [['text', 'surface', 'text']] },
+    )
+    expect(fixed.css).toBe(`${ORDER}
+@layer glyph.tokens {
+  :root {
+    color-scheme: dark;
+    --color-text: light-dark(#222, #eee);
+    --color-surface: light-dark(#fff, #111);
+  }
+}
+`)
+    expect(() => resolve(fixed, { colorScheme: 'light' })).toThrow(
+      "glyph: resolve: this theme is always dark; ask for colorScheme: 'dark'",
+    )
+    const plain = defineTokens(
+      { color: { text: '#eee' } },
+      { colorScheme: 'light' },
+    )
+    expect(plain.css).toContain('  :root {\n    color-scheme: light;\n')
+  })
+
   test('the token object is read-only', () => {
     const tokens = defineTokens({ color: { text: '#222' } })
     expect(Object.isFrozen(tokens)).toBe(true)
@@ -122,6 +152,13 @@ describe('defineTokens: a mistake throws and says how to fix it', () => {
     expect(() => defineTokens({ from: typed('color', { a: 'red' }) })).toThrow(
       `glyph: a token group can't be called "from": defineTheme reads it as an option, beside the groups`,
     )
+  })
+
+  test('a colorScheme that is not light or dark', () => {
+    expect(() =>
+      // @ts-expect-error — :root has no room around it to inherit from
+      defineTokens({ color: { text: '#222' } }, { colorScheme: 'inherit' }),
+    ).toThrow('glyph: colorScheme: "inherit" is not "light" or "dark"')
   })
 
   test('a value of the wrong kind', () => {

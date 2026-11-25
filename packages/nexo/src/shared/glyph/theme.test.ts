@@ -91,6 +91,22 @@ describe('defineTheme', () => {
     expect(flat.css).toContain('    color-scheme: light dark;\n') // as the tokens' :root
   })
 
+  test("a theme without colorScheme takes the tokens' own; its own wins", () => {
+    const dark = defineTokens(
+      { color: { text: '#eee', surface: '#111' } },
+      { colorScheme: 'dark' },
+    )
+    const room = defineTheme(dark, 'room', { color: { surface: '#222' } })
+    expect(room.css).toContain('    color-scheme: dark;\n')
+    const day = defineTheme(dark, 'day', {
+      colorScheme: 'light',
+      color: { text: '#222', surface: '#fff' },
+    })
+    expect(day.css).toContain('    color-scheme: light;\n')
+    const after = defineTheme(dark, 'after', { from: day })
+    expect(after.css).toContain('    color-scheme: light;\n') // from's, as before
+  })
+
   test("colorScheme: 'inherit' writes CSS's own inherit, and from passes it on", () => {
     const dual = defineTokens({
       color: { text: { light: '#222', dark: '#eee' }, surface: '#fff' },

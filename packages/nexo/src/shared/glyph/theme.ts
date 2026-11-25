@@ -74,7 +74,8 @@ export type ThemeOptions<D> = {
   readonly from?: Theme<D>
   /**
    * Fixes `color-scheme`, or `inherit` takes the room around it's; without
-   * it the theme keeps its base's, else follows the system.
+   * it the theme keeps its base's (`from`'s, else the tokens' own
+   * `colorScheme`), else follows the system.
    */
   readonly colorScheme?: ThemeScheme
   /** More pairs to check, besides the tokens' and the base theme's. */
@@ -233,7 +234,8 @@ function themeSheet(name: string, lines: readonly string[]): Sheet {
 
 /**
  * Always written, so a room takes its scheme from the room around it only
- * when it says `inherit`: the one it says, else what the tokens
+ * when it says `inherit`: the one it says, else its base's — `from`'s, or
+ * the tokens' `colorScheme`, carried in the set — else what the tokens
  * write on `:root` — `light dark` when a colour is `light-dark()` — else
  * `normal`, the page's own default.
  */

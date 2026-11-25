@@ -5,6 +5,7 @@ import { groupFrom, type TokenGroup } from './token-group'
 import {
   DEFINITION,
   TokenSet,
+  type ColorScheme,
   type ContrastCheck,
   type Defined,
 } from './token-set'
@@ -68,6 +69,13 @@ export interface TokenOptions<D> {
    * The CSS doesn't need it: the browser follows `var()` itself.
    */
   readonly refersTo?: readonly Defined<unknown>[]
+  /**
+   * Fixes `color-scheme` on `:root`: the page is always this scheme, its
+   * native controls and `light-dark()` colours too, and contrast is
+   * measured in it alone. A theme without its own takes it. Without it,
+   * `light dark` when a colour is `{ light, dark }`, else the browser's.
+   */
+  readonly colorScheme?: ColorScheme
 }
 
 /**
@@ -75,8 +83,9 @@ export interface TokenOptions<D> {
  * Each leaf of the result is the `var()` that reads its token, the
  * result is also the sheet that defines them on `:root`, in the
  * `glyph.tokens` layer. A token may point to another; a colour may be
- * `{ light, dark }`, emitted as `light-dark()` with `color-scheme`.
- * Pairs in `contrastChecks` that fall short throw, naming each.
+ * `{ light, dark }`, emitted as `light-dark()` with `color-scheme`, or
+ * the one `colorScheme` fixes. Pairs in `contrastChecks` that fall short
+ * throw, naming each.
  *
  *   const palette = defineTokens({ blue: typed('color', { 500: '#3b82f6' }) })
  *   const tokens = defineTokens(
@@ -114,17 +123,22 @@ function tokenObject(table: TokenGroup[], set: TokenSet): object {
   })
 }
 
-/** The tokens' values, once their pairs name real colours that reach the contrast asked. */
+/** The tokens' values, once their scheme is one and their pairs name real colours that reach the contrast asked. */
 function checkedSet(
   table: TokenGroup[],
   options: {
     readonly contrastChecks?: readonly ContrastCheck[]
     readonly refersTo?: readonly Defined<unknown>[]
+    readonly colorScheme?: ColorScheme
   },
 ): TokenSet {
-  const { contrastChecks = [], refersTo = [] } = options
+  const { contrastChecks = [], refersTo = [], colorScheme } = options
+  if (colorScheme !== undefined && !SCHEMES.includes(colorScheme))
+    throw new Error(
+      `glyph: colorScheme: ${JSON.stringify(colorScheme)} is not "light" or "dark"`,
+    )
   const referred = refersTo.map((tokens) => tokens[DEFINITION])
-  const set = new TokenSet(table, contrastChecks, referred)
+  const set = new TokenSet(table, contrastChecks, referred, colorScheme)
   const named = checkProblems(set, contrastChecks)
   const problems =
     named.length > 0 ? named : contrastShortfalls(set).map(lineOf)
@@ -138,7 +152,14 @@ function checkedSet(
  */
 function tokenSheet(table: TokenGroup[], set: TokenSet): Sheet {
   const name = `glyph.tokens(${table.map((group) => group.name).join(', ')})`
-  const scheme = set.hasLightDark() ? ['color-scheme: light dark;'] : [] // light-dark() follows it
-  const lines = [...scheme, ...set.declarations()]
+  const follows = set.hasLightDark() ? 'light dark' : undefined // light-dark() follows it
+  const scheme = set.colorScheme ?? follows
+  const lines = [
+    ...(scheme ? [`color-scheme: ${scheme};`] : []),
+    ...set.declarations(),
+  ]
   return sheet(name, 'glyph.tokens', rule(':root', lines))
 }
+
+/** The schemes `:root` may fix: it has no room around it to inherit from. */
+const SCHEMES: readonly ColorScheme[] = ['light', 'dark']

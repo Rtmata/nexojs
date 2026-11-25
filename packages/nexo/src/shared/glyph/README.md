@@ -76,6 +76,7 @@ tokens.css // :root { color-scheme: light dark; --color-primary: #1d4ed8; … }
 - The known groups and their types are `color`, `space`, `size`, `radius`, `font`, `weight`, `shadow`, `duration` (milliseconds, as numbers), `easing` and `z`. Any other group says its type: `brand: typed('color', { … })`.
 - A token may point to another: `primary: palette.blue[700]` writes `--color-primary: var(--blue-700)`. When the other token lives in another token object (a palette), name it: `defineTokens({ … }, { refersTo: [palette] })`.
 - A colour may be `{ light, dark }`: it becomes `light-dark()`, following the page's `color-scheme`.
+- `colorScheme: 'dark'` (or `'light'`) fixes the page's scheme on `:root`: native controls and `light-dark()` colours show that side, and contrast is measured in it alone. Without it, `:root` gets `light dark` when a colour is `{ light, dark }`, else nothing.
 - `contrastChecks: [['on-primary', 'primary', 'text']]` checks WCAG 2.2 contrast now and in every theme: `text` needs 4.5:1, `ui` 3:1. A pair names a token of `color` (`text`) or of another colour group (`brand.ink`). A pair that falls short throws, naming it and by how much.
 - `colorMix(a, b, percent)` gives what the browser's `color-mix(in oklch, …)` shows, as a value. `readableOn(background, candidates)` picks the candidate with the best contrast.
 
@@ -93,7 +94,7 @@ const dusk = defineTheme(tokens, 'dusk', {
 ```
 
 - A theme applies to any element with `data-theme="<name>"`, and themes nest. It writes only what changes, but its CSS carries every value, so it looks the same wherever it sits. It also sets `color` and `background-color` from `color.text` and `color.surface`, so a nested room shows its own text.
-- `colorScheme` is `'light'`, `'dark'`, or `'inherit'` (take the scheme of the room around it). Without it, the theme follows the system.
+- `colorScheme` is `'light'`, `'dark'`, or `'inherit'` (take the scheme of the room around it). Without it, the theme keeps its base's: `from`'s, else the tokens' own `colorScheme`; when neither says, it follows the system.
 - `from` builds on another theme of the same tokens: its values, scheme and contrast pairs.
 - Any text names a theme (`'modo noche'`).
 - **Themes a person writes:** `themeFrom(tokens, json)` checks a JSON value and gives `{ ok: true, theme }` or `{ ok: false, errors }`. Each error carries `path` (`'color.surface'`), `code` (`'notAColor'`), `data` and an English `message`, so an app can mark the field and say it in its own language. Values are read by each type's grammar, so only what is a colour, a length, a shadow… passes; `var(--token)` of the same type is allowed.
