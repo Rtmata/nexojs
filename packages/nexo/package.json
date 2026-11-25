@@ -125,6 +125,20 @@
       },
       "default": "./src/client/island/pieces/*.ts"
     },
+    "./jungle": {
+      "nexo-built": {
+        "types": "./src/client/jungle/index.ts",
+        "default": "./dist/client/jungle/index.js"
+      },
+      "default": "./src/client/jungle/index.ts"
+    },
+    "./jungle/*": {
+      "nexo-built": {
+        "types": "./src/client/jungle/pieces/*.ts",
+        "default": "./dist/client/jungle/pieces/*.js"
+      },
+      "default": "./src/client/jungle/pieces/*.ts"
+    },
     "./line": {
       "nexo-built": {
         "types": "./src/client/line/index.ts",

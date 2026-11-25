@@ -156,6 +156,12 @@ const CASES: [module: string, piece: string, name: string][] = [
     'BLEND_FRAGMENTS',
   ],
   ['client/cable/index.ts', 'client/cable/pieces/mask.ts', 'MASK_FRAGMENT'],
+  ['client/jungle/index.ts', 'client/jungle/pieces/play.ts', 'play'],
+  [
+    'client/jungle/index.ts',
+    'client/jungle/pieces/decibels.ts',
+    'gainToDecibels',
+  ],
 ]
 
 /** The minified bundle of an entry that imports `name` from `file` and keeps it. */
