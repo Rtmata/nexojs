@@ -145,7 +145,11 @@ export function styledTree(tree: Child, styles: ComponentStyles): Child {
   return stamp(tree, styles.name)
 }
 
-/** Every top-level element gets `data-scope`; fragments and lists are looked through. */
+/**
+ * Every top-level element gets `data-scope`; fragments and lists are
+ * looked through. A top-level component renders markup of its own, out of
+ * this component's reach: the CSS would match nothing, so it is an error.
+ */
 function stamp(tree: Child, name: string): Child {
   if (Array.isArray(tree)) return tree.map((child) => stamp(child, name))
   if (!(tree instanceof OminoElement)) return tree
@@ -154,7 +158,12 @@ function stamp(tree: Child, name: string): Child {
       ...tree.props,
       children: stamp(tree.props.children as Child, name),
     })
-  if (typeof tree.type !== 'string') return tree
+  if (typeof tree.type !== 'string') {
+    const root = (tree.type as { name: string }).name
+    throw new Error(
+      `omino: ${name} has styles, but its template's root is the component ${root}, which gets no ${SCOPE_ATTRIBUTE}: put the styles on ${root}, or wrap the root in an element`,
+    )
+  }
   return new OminoElement(tree.type, { ...tree.props, [SCOPE_ATTRIBUTE]: name })
 }
 

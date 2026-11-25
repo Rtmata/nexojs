@@ -166,6 +166,32 @@ describe('component styles on the server', () => {
     )
   })
 
+  test('a root that is another component gets no data-scope: an error, not CSS that matches nothing', async () => {
+    class Inner extends Component {
+      template(): Child {
+        return <p />
+      }
+    }
+    class Outer extends Component {
+      static styles = ['p { color: red }']
+      template(): Child {
+        return <Inner />
+      }
+    }
+    await expect(renderToString(<Outer />)).rejects.toThrow(
+      "omino: Outer has styles, but its template's root is the component Inner, which gets no data-scope: put the styles on Inner, or wrap the root in an element",
+    )
+    class Listed extends Component {
+      static styles = ['p { color: red }']
+      template(): Child {
+        return [<p />, <Inner />]
+      }
+    }
+    await expect(renderToString(<Listed />)).rejects.toThrow(
+      "omino: Listed has styles, but its template's root is the component Inner",
+    )
+  })
+
   test('a </style> inside the CSS is an error', async () => {
     class Bad extends Component {
       static styles = ['p {} </style><script>']
