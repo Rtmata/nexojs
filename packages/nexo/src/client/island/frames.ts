@@ -108,8 +108,10 @@ function show(target: Animation): void {
   const { frames, durations, loop, time } = target
   const count = frames.length
   if (!durations) {
-    // every frame alike: the step its time falls on
-    const step = Math.floor((time * target.fps!) / 1000)
+    // every frame alike: the step its time falls on. 1000 / fps isn't exact,
+    // so a time meant to land on a step's start can come a hair short of it
+    // (k * 1000 / 60 * 60 / 1000 < k): within a billionth of a step counts as on it
+    const step = Math.floor((time * target.fps!) / 1000 + 1e-9)
     const at = loop
       ? ((step % count) + count) % count
       : Math.min(Math.max(step, 0), count - 1)

@@ -114,6 +114,23 @@ test('an animation shows the frame its time falls on; it loops, or stays at the 
   expect(hero.frame).toEqual(frames[3])
 })
 
+test("a time on a frame's start shows that frame, though 1000 / fps isn't exact", () => {
+  const frames = grid(sheet, { width: 1, height: 1 }).slice(0, 200)
+  const hero = sprite(sheet)
+  const playing = animation(hero, frames, { fps: 60 })
+  for (const k of [31, 62, 65, 124]) {
+    playing.time = 0
+    advance(playing, (k * 1000) / 60)
+    expect(hero.frame).toEqual(frames[k])
+  }
+  for (let k = 0; k < 100; k++) {
+    playing.time = 0
+    advance(playing, (k * 1000) / 60)
+    advance(playing, 1000)
+    expect(hero.frame).toEqual(frames[k + 60])
+  }
+})
+
 test('before its start (a negative time), a looping animation wraps round from its end; one that stops stays on its first frame', () => {
   const frames = grid(sheet, { width: 16, height: 16 }).slice(0, 4)
   const hero = sprite(sheet)
@@ -209,6 +226,32 @@ test('an animation without frames is refused', () => {
 test('a tiling repeats one texture pixel per scene pixel, moved back by its offset', () => {
   const floor = tiling(sheet, { width: 128, height: 32, offset: [16, 0] })
   expect(piecesOf(floor)[0]!.uv).toEqual([-0.25, 0, 1.75, 0, 1.75, 1, -0.25, 1])
+})
+
+test('a tiling scales its tiles by tileScale; the offset stays in scene pixels', () => {
+  const floor = tiling(sheet, {
+    width: 128,
+    height: 32,
+    offset: [16, 0],
+    tileScale: [2, 0.5],
+  })
+  expect(piecesOf(floor)[0]!.uv).toEqual([
+    -0.125, 0, 0.875, 0, 0.875, 2, -0.125, 2,
+  ])
+})
+
+test('a nine-slice smaller than its borders shrinks them, as Pixi: nothing crosses', () => {
+  const box = nineSlice(
+    { width: 30, height: 30 },
+    { width: 10, height: 40, borders: [10, 10, 10, 10] },
+  )
+  const pieces = piecesOf(box)
+  expect(pieces[0]!.rect).toEqual([0, 0, 5, 5])
+  expect(pieces[4]!.rect).toEqual([5, 5, 5, 35])
+  expect(pieces[8]!.rect).toEqual([5, 35, 10, 40])
+  // the corners still read the texture's own borders
+  const rounded = pieces[0]!.uv.map((n) => Math.round(n * 1000) / 1000)
+  expect(rounded).toEqual([0, 0, 0.333, 0, 0.333, 0.333, 0, 0.333])
 })
 
 test('a nine-slice keeps its borders and stretches the middle', () => {

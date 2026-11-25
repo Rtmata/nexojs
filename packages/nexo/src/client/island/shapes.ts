@@ -143,9 +143,10 @@ const READS = UX.flatMap((_, turn) =>
   ]),
 )
 
-/** The pattern runs past 1, moved back by the offset, one texture pixel per scene pixel. */
+/** The pattern runs past 1, moved back by the offset, each tile the texture's size times tileScale. */
 function tilingPiece(node: Tiling): Piece {
-  const { width, height } = node.texture
+  const width = node.texture.width * node.tileScale[0]
+  const height = node.texture.height * node.tileScale[1]
   const [u0, v0] = [(0 - node.offset[0]) / width, (0 - node.offset[1]) / height] // never -0
   const size = sizeOf(node)
   return {
@@ -154,14 +155,22 @@ function tilingPiece(node: Tiling): Piece {
   }
 }
 
-/** Three columns and three rows: the borders keep their texture size, the middle stretches. */
+/**
+ * Three columns and three rows: the borders keep their texture size, the
+ * middle stretches. A box smaller than its borders shrinks them all alike,
+ * as Pixi's NineSliceGeometry, so its columns never cross.
+ */
 function nineSlicePieces(node: NineSlice): Piece[] {
   const { width: boxWidth, height: boxHeight } = sizeOf(node)
   const [left, top, right, bottom] = boxOf(node.anchor, boxWidth, boxHeight)
   const [l, t, r, b] = node.borders
+  const fit = Math.min(
+    boxWidth >= l + r ? 1 : boxWidth / (l + r), // >=: no borders is 1, never 0 / 0
+    boxHeight >= t + b ? 1 : boxHeight / (t + b),
+  )
   const { width: w, height: h } = node.texture
-  const xs = [left, left + l, right - r, right]
-  const ys = [top, top + t, bottom - b, bottom]
+  const xs = [left, left + l * fit, right - r * fit, right]
+  const ys = [top, top + t * fit, bottom - b * fit, bottom]
   const us = [0, l / w, 1 - r / w, 1]
   const vs = [0, t / h, 1 - b / h, 1]
   return [0, 1, 2].flatMap((row) =>

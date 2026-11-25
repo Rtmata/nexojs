@@ -132,6 +132,8 @@ export interface Tiling extends Leaf {
   readonly kind: 'tiling'
   /** How far the pattern is moved inside the area, in scene pixels: change it to scroll. */
   offset: [number, number]
+  /** How much each tile is stretched, `[x, y]`: `[2, 2]` draws the texture twice its size. The offset stays in scene pixels. */
+  tileScale: [number, number]
 }
 
 /** A texture stretched in the middle, its corners kept as they are. */
@@ -273,7 +275,11 @@ export function tiling(
   texture: TextureLike,
   fields: Fields<Tiling> = {},
 ): Tiling {
-  const base = { ...leafBase(), offset: [0, 0] as [number, number] }
+  const base = {
+    ...leafBase(),
+    offset: [0, 0] as [number, number],
+    tileScale: [1, 1] as [number, number],
+  }
   return { ...base, ...fields, kind: 'tiling', texture }
 }
 
