@@ -113,12 +113,58 @@ function directed(
   index: number,
   within: number,
 ): number {
+  return backwards(direction, index) ? 1 - within : within
+}
+
+/** Whether iteration `index` plays backwards, as WAAPI's directed progress says. */
+function backwards(direction: PlaybackDirection, index: number): boolean {
   const odd = index % 2 === 1
-  const backwards =
+  return (
     direction === 'reverse' ||
     (direction === 'alternate' && odd) ||
     (direction === 'alternate-reverse' && !odd)
-  return backwards ? 1 - within : within
+  )
+}
+
+/**
+ * The moments, in ms of what holds `run`, at which its own time reaches
+ * `at` moving forwards: once in each iteration that plays forwards and
+ * gets that far, never in one played backwards. Only those after `from`
+ * and up to `to`, so an endless run can be asked a stretch at a time.
+ * A run of no length passes once, as it takes no time
+ * (`activeLength`). What a sequence's function segments run on.
+ *
+ *   forwardPasses({ start: 0, length: 100, iterations: 3, direction: 'alternate', rest: 0 }, 40)
+ *   // [40, 240]: the second time through plays backwards
+ */
+export function forwardPasses(
+  run: Run,
+  at: number,
+  from = -Infinity,
+  to = Infinity,
+): number[] {
+  const { start, length, iterations, direction, rest } = run
+  const cycle = length + rest
+  const started = Math.ceil(iterations) // a part-iteration is one started too
+  const count = length === 0 ? Math.min(1, started) : started
+  // the iterations from the one `from` falls in to the one `to` falls in
+  const first =
+    length === 0 || from === -Infinity
+      ? 0
+      : Math.max(0, Math.floor((from - start) / cycle))
+  const last =
+    length === 0 || to === Infinity
+      ? count - 1
+      : Math.min(count - 1, Math.floor((to - start) / cycle))
+  const moments: number[] = []
+  for (let k = first; k <= last; k++) {
+    if (backwards(direction, k)) continue
+    const within = Math.min(k + 1, iterations) - k // a last part-iteration plays only so far
+    const moment = start + k * cycle + at
+    if (at <= within * length && moment > from && moment <= to)
+      moments.push(moment)
+  }
+  return moments
 }
 
 /** Every value multiplied by `factor`: progress into time. */

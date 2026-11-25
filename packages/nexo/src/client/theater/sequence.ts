@@ -10,6 +10,7 @@ import type { Curve } from '../../shared/theater/curve'
 import {
   activeLength,
   compose,
+  forwardPasses,
   restingTiming,
   roundedProgress,
   runClock,
@@ -50,11 +51,16 @@ export interface SegmentOptions extends AnimateOptions {
   at?: number
 }
 
-/** One part of a sequence: an element (or list), a value, or a whole sequence. */
+/**
+ * One part of a sequence: an element (or list), a value, a whole
+ * sequence, or a function to run at its place (it takes no time, and
+ * only a place's options).
+ */
 export type Segment =
   | [Targets, Keyframes, SegmentOptions?]
   | [number[], ValueTarget<number>, SegmentOptions?]
   | [SequenceItem[], SegmentOptions?]
+  | [() => unknown, { with?: string; at?: number; delay?: number }?]
 
 /** A segment, or a label: a plain string marking a moment. */
 export type SequenceItem = Segment | string
@@ -100,7 +106,9 @@ interface Part {
   /**
    * Its animations, starting at `start` ms of what holds it, which is
    * `span` long and read through `clock` (from the moments of one time
-   * through the whole sequence).
+   * through the whole sequence). `passes` gives the moments of one time
+   * through the whole at which what holds it reaches a moment of its own
+   * time moving forwards.
    */
   create(
     clock: Clock,
@@ -108,6 +116,7 @@ interface Part {
     span: number,
     whole: Whole,
     gates: readonly Gate[],
+    passes: (ms: number) => number[],
   ): Member[]
 }
 
@@ -141,8 +150,14 @@ interface ValueTurn {
   ran: boolean
 }
 
-/** What a part makes: a running animation, an element's turn to place, or a value's. */
-type Member = Playback | ElementTurn | ValueTurn
+/** One function segment, placed: the moments of one time through the whole at which it runs. */
+interface CallTurn {
+  readonly call: () => unknown
+  readonly moments: readonly number[]
+}
+
+/** What a part makes: a running animation, an element's turn to place, a value's, or a function's. */
+type Member = Playback | ElementTurn | ValueTurn | CallTurn
 
 function isTurn(member: Member): member is ElementTurn {
   return 'fractions' in member
@@ -150,6 +165,10 @@ function isTurn(member: Member): member is ElementTurn {
 
 function isValueTurn(member: Member): member is ValueTurn {
   return 'waiting' in member
+}
+
+function isCallTurn(member: Member): member is CallTurn {
+  return 'moments' in member
 }
 
 /**
@@ -345,6 +364,155 @@ function writeValues(turns: ValueTurn[], ms: number): void {
   }
 }
 
+/** A function run at its place: it takes no time. */
+class CallPart implements Part {
+  readonly length = 0
+
+  constructor(
+    private readonly call: () => unknown,
+    readonly position: Position,
+  ) {}
+
+  create(
+    _clock: Clock,
+    start: number,
+    _span: number,
+    _whole: Whole,
+    _gates: readonly Gate[],
+    passes: (ms: number) => number[],
+  ): CallTurn[] {
+    return [{ call: this.call, moments: passes(start) }]
+  }
+}
+
+/**
+ * The function segments, run on the frame loop each time the sequence's
+ * own time reaches one moving forwards, as gsap's `timeline.call` and
+ * anime.js's `call` do: each time through that plays forwards, never on
+ * the way back (`reverse()`, `alternate`'s), never on a seek. Its time
+ * is the whole sequence's (delay, iterations and rests included), kept
+ * by a `ValueAnimation` it holds, so it pauses, seeks, reverses and
+ * finishes with the rest; `finish()` runs the ones still to come, in
+ * order. On theater's frame, a function runs up to a frame after its
+ * moment. One that throws is reported, and the others still run.
+ * (pattern: decorator — the animation's own `Playback`, telling a seek
+ * from a pass.)
+ */
+class Calls implements Playback {
+  private readonly animation: ValueAnimation
+  /** The time last seen; before the start, nothing yet. */
+  private last = -Infinity
+  private seeking = false
+
+  constructor(
+    private readonly turns: readonly CallTurn[],
+    private readonly whole: Whole,
+    signal?: AbortSignal,
+  ) {
+    // the track is the time itself, as the values': only where it is matters
+    const time = {
+      duration: whole.length,
+      valueAt: (ms: number) => ms,
+      velocityAt: () => 1000, // ms per second
+    }
+    const timing = {
+      delay: whole.delay,
+      iterations: whole.iterations,
+      direction: whole.direction,
+      repeatDelay: whole.rest,
+    }
+    this.animation = new ValueAnimation(
+      time,
+      () => this.moved(),
+      timing,
+      signal,
+    )
+  }
+
+  play(): void {
+    this.animation.play()
+  }
+
+  pause(): void {
+    this.animation.pause()
+  }
+
+  reverse(): void {
+    this.animation.reverse()
+  }
+
+  finish(): void {
+    this.animation.finish()
+  }
+
+  cancel(): void {
+    this.animation.cancel()
+  }
+
+  get currentTime(): number | null {
+    return this.animation.currentTime
+  }
+
+  /** A seek: what it goes over doesn't run. */
+  set currentTime(ms: CSSNumberish | null) {
+    this.seeking = true
+    try {
+      this.animation.currentTime = ms
+    } finally {
+      this.seeking = false
+    }
+  }
+
+  get playbackRate(): number {
+    return this.animation.playbackRate
+  }
+
+  set playbackRate(rate: number) {
+    this.animation.playbackRate = rate
+  }
+
+  get playState(): AnimationPlayState {
+    return this.animation.playState
+  }
+
+  get finished(): Promise<unknown> {
+    return this.animation.finished
+  }
+
+  /** The time moved (a frame, a play, a seek, `finish`): runs what it passed going forwards. */
+  private moved(): void {
+    const now = this.animation.currentTime
+    if (now === null || this.seeking) {
+      // cancelled (it starts over), or a seek: nothing runs
+      this.last = now ?? -Infinity
+      return
+    }
+    const forwards = this.animation.playbackRate > 0
+    if (forwards && now < this.last) this.last = -Infinity // played again from its start, as WAAPI rewinds: its start is reached anew
+    if (forwards) this.runBetween(this.last, now)
+    this.last = now
+  }
+
+  /** Every function whose moment lies after `from` and up to `to`, by moment, then in the sequence's order. */
+  private runBetween(from: number, to: number): void {
+    const { length, iterations, direction, delay, rest } = this.whole
+    const run = { start: delay, length, iterations, direction, rest }
+    const due = this.turns.flatMap((turn, order) =>
+      turn.moments.flatMap((at) =>
+        forwardPasses(run, at, from, to).map((moment) => ({ moment, order })),
+      ),
+    )
+    due.sort((a, b) => a.moment - b.moment || a.order - b.order)
+    for (const { order } of due) {
+      try {
+        this.turns[order]!.call()
+      } catch (error) {
+        reportError(error) // as a panel's handler: the sequence goes on
+      }
+    }
+  }
+}
+
 /** A whole sequence: its segments placed by `schedule`, repeated as its options say. */
 class SequencePart implements Part {
   readonly length: number
@@ -380,6 +548,7 @@ class SequencePart implements Part {
     span: number,
     whole: Whole,
     gates: readonly Gate[],
+    passes: (ms: number) => number[],
   ): Member[] {
     const run = {
       start,
@@ -389,13 +558,20 @@ class SequencePart implements Part {
       rest: this.rest,
     }
     const inner = compose(clock, scaled(runClock(run, span), this.once))
-    return this.members(inner, whole, [...gates, { clock, start }])
+    // a moment of its own time, on each of its times through that plays forwards, then through what holds it
+    const own = (ms: number) => forwardPasses(run, ms).flatMap(passes)
+    return this.members(inner, whole, [...gates, { clock, start }], own)
   }
 
-  /** Its parts' animations, read through `clock` (the moments of its own time). */
-  members(clock: Clock, whole: Whole, gates: readonly Gate[]): Member[] {
+  /** Its parts' animations, read through `clock` (the moments of its own time); `passes` as `Part.create`'s. */
+  members(
+    clock: Clock,
+    whole: Whole,
+    gates: readonly Gate[],
+    passes: (ms: number) => number[],
+  ): Member[] {
     return this.parts.flatMap((part, i) =>
-      part.create(clock, this.starts[i]!, this.once, whole, gates),
+      part.create(clock, this.starts[i]!, this.once, whole, gates, passes),
     )
   }
 }
@@ -407,6 +583,10 @@ function slotOf(
   signal?: AbortSignal,
 ): Slot & (Part | { label: string }) {
   if (typeof item === 'string') return { label: item }
+  if (typeof item[0] === 'function') {
+    const options = (item[1] ?? {}) as SegmentOptions
+    return new CallPart(item[0], positionOf(options, speed))
+  }
   if (isSequence(item[0])) {
     const options = (item[1] ?? {}) as SegmentOptions
     const position = positionOf(options, speed)
@@ -478,12 +658,15 @@ function settleReporting(animation: Animation): void {
  * a number `delay` shifts it; `at` is absolute. A string is a label. The
  * whole sequence reads its speed from `<html>`. `iterations` and
  * `direction` repeat all of it together, every part back at its start each
- * time through (a nested sequence takes them in its own options too).
+ * time through (a nested sequence takes them in its own options too). A
+ * function (`[fn]`, `[fn, { with, at, delay }]`) runs when the sequence's
+ * own time reaches it moving forwards (see `Calls`).
  *
  *   animate([
  *     [title, { opacity: [0, 1] }],
  *     [shelves, { translate: ['0 40px', '0 0'] }, { with: 'previous', delay: 200 }],
  *     [[0, 1200], show, { delay: -100 }],
+ *     [creak, { with: 'previous' }],
  *   ])
  */
 export function animateSequence(
@@ -499,7 +682,7 @@ export function animateSequence(
     delay: delayOf(options) / speed,
     rest: repeatDelayOf(options) / speed,
   }
-  const members = whole.members(steady(whole.once), repeat, [])
+  const members = whole.members(steady(whole.once), repeat, [], (ms) => [ms])
   const playbacks = animated(members, repeat, options.signal)
   return new Sequence(playbacks, whole.once, options.signal)
 }
@@ -524,7 +707,7 @@ function animated(
   const playbacks: Playback[] = []
   let next = 0
   for (const member of members) {
-    if (isValueTurn(member)) continue
+    if (isValueTurn(member) || isCallTurn(member)) continue
     if (!isTurn(member)) {
       playbacks.push(member)
       continue
@@ -566,6 +749,13 @@ function animated(
     const animation = new ValueAnimation(time, write, timing, signal)
     animation.play()
     playbacks.push(animation)
+  }
+  const calls = members.filter(isCallTurn)
+  if (calls.length > 0) {
+    // after the values: a function sees what this frame wrote
+    const running = new Calls(calls, whole, signal)
+    running.play()
+    playbacks.push(running)
   }
   return playbacks
 }

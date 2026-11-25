@@ -82,12 +82,13 @@ Every piece takes a `signal`: aborting it stops what the piece started. Nothing 
 
 ## Sequences
 
-`animate([segment, segment, …], { iterations, direction, signal })` plays segments one after another. A segment is `[targets, keyframes, options]`, `[numbers, fn, options]` or a nested sequence; a string is a label.
+`animate([segment, segment, …], { iterations, direction, signal })` plays segments one after another. A segment is `[targets, keyframes, options]`, `[numbers, fn, options]`, a nested sequence, or a function to run, `[fn]` or `[fn, { with, at, delay }]`; a string is a label.
 
 - With no position, a segment starts when the one before it ends.
 - `with: 'previous'` starts it together with the one before; `with: '<label>'` at the label.
 - `delay` shifts it from that place (negative: earlier); `at` is an absolute time.
 - The whole sequence pauses, seeks, reverses and settles as one.
+- A function segment takes no time and only a place's options: `animate([[door, open], 'opened', [creak], [light, on, { with: 'opened' }]])`, `[creak, { with: 'opened', delay: 100 }]`. It runs when the sequence's own time reaches its place moving forwards, as gsap's `timeline.call` and anime.js's `call`: on each time through with `iterations`, but never on the way back (`reverse()`, `alternate`'s backward times through) nor on a seek (`currentTime`); when the sequence jumps to its end (`finish()`), the ones still to come run, in order. A nested sequence's run on each of its own forward times through. It runs on theater's frame, so up to a frame after its moment (one at the very start runs as `animate` starts the sequence): a sound that must start exactly on the beat is scheduled with the audio module's `when`. A function that throws is reported (`reportError`), and the sequence goes on.
 - `iterations` (`Infinity` loops) and `direction` (WAAPI's, `alternate` plays every other time backwards) repeat the whole sequence as one, as a group's children do in Web Animations Level 2: each time through starts over. `repeatDelay` rests between times through, as `animate`'s does, and `delay` waits before the whole sequence starts (both count in its `currentTime`). An element part waits in its first state before its place and holds its end; a value part writes from its place on and holds its end, so two parts can move one value one after the other. Once the clock leaves a value part behind (a new time through, the way back of `alternate`, a seek back), it writes its start once, the later parts first, so an earlier part moving the same value ends on top, and a seek back shows what playing there shows. gsap's timeline does both the same. A nested sequence takes `iterations`, `direction` and `repeatDelay` in its own options: `[[shake, glow], { iterations: 3 }]`. `duration` is one time through. Each element part runs for the whole sequence, its easing worked out as a `linear()` with a stop every 10 ms where it moves.
 
 ## Drawing after theater

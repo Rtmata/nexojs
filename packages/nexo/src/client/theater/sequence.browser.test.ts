@@ -49,6 +49,32 @@ const both = (page: Page) =>
     ),
   )
 
+/** PAIR, and `mark(name)`: a function segment's function, which writes its name in `calls`. */
+const MARKED = `${PAIR}<script>window.calls = []; window.mark = (name) => () => calls.push(name)</script>`
+
+/** The names the function segments wrote so far. */
+const calls = (page: Page) =>
+  page.evaluate((): string[] => (window as any).calls)
+
+/** `items` played as `window.room`, with `options`; each `['mark', name]` is `[mark(name), …rest]`, each `['fade', id]` is `fade(id)`. */
+function play(page: Page, items: unknown[], options: object = {}) {
+  return page.evaluate(
+    ([items, options]) => {
+      const w = window as any
+      const made = (item: any): any =>
+        typeof item === 'string'
+          ? item
+          : item[0] === 'mark'
+            ? [w.mark(item[1]), ...item.slice(2)]
+            : item[0] === 'fade'
+              ? w.fade(item[1])
+              : [item[0].map(made), ...item.slice(1)] // a nested sequence
+      w.room = w.theater.animate(items.map(made), options)
+    },
+    [items, options] as const,
+  )
+}
+
 const opacity = (page: Page) =>
   page.evaluate(() =>
     Number(getComputedStyle(document.getElementById('title')!).opacity),
@@ -1052,5 +1078,220 @@ describe.skipIf(!chrome)('sequences in Chrome', () => {
       return seen
     })
     expect(seen).toEqual(['300px', '300px', '300px'])
+  })
+  test('a function segment runs once the sequence reaches it, in its order, and takes no time', async () => {
+    const { page, clock } = await clockedPage(browser, code, MARKED)
+    await play(page, [
+      ['fade', 'a'],
+      ['mark', 'opened'],
+      ['fade', 'b'],
+      ['mark', 'shown'],
+      ['mark', 'after'],
+    ])
+    expect(await page.evaluate(() => (window as any).room.duration)).toBe(200)
+    await clock.advance(80)
+    expect(await calls(page)).toEqual([])
+    await clock.advance(40) // 120
+    expect(await calls(page)).toEqual(['opened'])
+    await clock.advance(100) // 220: the end
+    expect(await calls(page)).toEqual(['opened', 'shown', 'after'])
+  })
+
+  test("a function segment takes with, a label, delay and at, as every segment's place", async () => {
+    const { page, clock } = await clockedPage(browser, code, MARKED)
+    await play(page, [
+      ['fade', 'a'],
+      'opened',
+      ['fade', 'b'],
+      ['mark', 'creak', { with: 'opened', delay: 40 }],
+      ['mark', 'light', { with: 'opened' }],
+      ['mark', 'early', { at: 20 }],
+    ])
+    await clock.advance(50)
+    expect(await calls(page)).toEqual(['early'])
+    await clock.advance(70) // 120
+    expect(await calls(page)).toEqual(['early', 'light'])
+    await clock.advance(40) // 160
+    expect(await calls(page)).toEqual(['early', 'light', 'creak'])
+  })
+
+  test('with iterations, a function segment runs each time through, one at the start included', async () => {
+    const { page, clock } = await clockedPage(browser, code, MARKED)
+    await play(
+      page,
+      [
+        ['mark', 'start'],
+        ['fade', 'a'],
+        ['mark', 'middle'],
+        ['fade', 'b'],
+      ],
+      { iterations: 3 },
+    )
+    expect(await calls(page)).toEqual(['start']) // at 0: as the sequence starts
+    await clock.advance(120)
+    expect(await calls(page)).toEqual(['start', 'middle'])
+    await clock.advance(100) // 220: the second time through
+    expect(await calls(page)).toEqual(['start', 'middle', 'start'])
+    await clock.advance(400) // 620: past the end
+    expect(await calls(page)).toEqual([
+      ...['start', 'middle'],
+      ...['start', 'middle'],
+      ...['start', 'middle'],
+    ])
+  })
+
+  test("with direction 'alternate', a function segment runs only on the times through that play forwards", async () => {
+    const { page, clock } = await clockedPage(browser, code, MARKED)
+    await play(
+      page,
+      [
+        ['fade', 'a'],
+        ['mark', 'middle'],
+        ['fade', 'b'],
+      ],
+      {
+        iterations: 3,
+        direction: 'alternate',
+      },
+    )
+    await clock.advance(350) // past 100 going forwards, and 300 (100 of the way back)
+    expect(await calls(page)).toEqual(['middle'])
+    await clock.advance(300) // 650: past 500, forwards again, and the end
+    expect(await calls(page)).toEqual(['middle', 'middle'])
+  })
+
+  test('reversed, a function segment the sequence goes back over does not run; forwards again, it does', async () => {
+    const { page, clock } = await clockedPage(browser, code, MARKED)
+    await play(page, [
+      ['fade', 'a'],
+      ['mark', 'middle'],
+      ['fade', 'b'],
+    ])
+    await clock.advance(150)
+    await page.evaluate(() => (window as any).room.reverse())
+    await clock.advance(100) // back to 50
+    expect(await calls(page)).toEqual(['middle'])
+    await page.evaluate(() => (window as any).room.reverse())
+    await clock.advance(100) // forwards to 150
+    expect(await calls(page)).toEqual(['middle', 'middle'])
+  })
+
+  test('a seek over a function segment does not run it; playing on from there runs what comes after', async () => {
+    const { page, clock } = await clockedPage(browser, code, MARKED)
+    await play(page, [
+      ['fade', 'a'],
+      ['mark', 'opened'],
+      ['fade', 'b'],
+      ['mark', 'shown'],
+    ])
+    await page.evaluate(() => {
+      const room = (window as any).room
+      room.pause()
+      room.currentTime = 150
+      room.play()
+    })
+    await clock.advance(100) // to the end
+    expect(await calls(page)).toEqual(['shown'])
+    await page.evaluate(() => {
+      const room = (window as any).room
+      room.pause()
+      room.currentTime = 50
+      room.currentTime = 180 // forwards, but a seek
+    })
+    expect(await calls(page)).toEqual(['shown'])
+  })
+
+  test('finish() runs the function segments still to come, in order, each time through', async () => {
+    const { page, clock } = await clockedPage(browser, code, MARKED)
+    await play(
+      page,
+      [
+        ['fade', 'a'],
+        ['mark', 'opened'],
+        ['fade', 'b'],
+        ['mark', 'shown'],
+      ],
+      { iterations: 2 },
+    )
+    await clock.advance(150)
+    await page.evaluate(() => (window as any).room.finish())
+    expect(await calls(page)).toEqual(['opened', 'shown', 'opened', 'shown'])
+    expect(await page.evaluate(() => (window as any).room.playState)).toBe(
+      'finished',
+    )
+  })
+
+  test('under reduced motion, a function segment still runs at its moment: only the parts that move jump', async () => {
+    const { page, clock } = await clockedPage(browser, code, MARKED)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await play(page, [
+      ['fade', 'a'],
+      ['mark', 'opened'],
+      ['fade', 'b'],
+    ])
+    await clock.advance(80)
+    expect(await calls(page)).toEqual([])
+    await clock.advance(40)
+    expect(await calls(page)).toEqual(['opened'])
+  })
+
+  test('a function that throws is reported, and the sequence goes on: the next one runs, and it ends', async () => {
+    const { page, clock } = await clockedPage(browser, code, MARKED)
+    await page.evaluate(() => {
+      const w = window as any
+      w.errors = []
+      addEventListener('error', (e: ErrorEvent) =>
+        w.errors.push(e.error?.message),
+      )
+      w.room = w.theater.animate([
+        w.fade('a'),
+        [
+          () => {
+            throw new Error('the door is stuck')
+          },
+        ],
+        [w.mark('light')],
+        w.fade('b'),
+      ])
+    })
+    await clock.advance(220)
+    expect(await calls(page)).toEqual(['light'])
+    expect(await page.evaluate(() => (window as any).errors)).toEqual([
+      'the door is stuck',
+    ])
+    expect(await page.evaluate(() => (window as any).room.playState)).toBe(
+      'finished',
+    )
+  })
+
+  test("in a nested sequence, a function segment runs on each of its forward times through, and the outer one's place counts", async () => {
+    const { page, clock } = await clockedPage(browser, code, MARKED)
+    await play(page, [
+      ['fade', 'a'],
+      [
+        [
+          ['mark', 'in'],
+          ['fade', 'b'],
+        ],
+        { iterations: 2 },
+      ],
+      [
+        [
+          ['fade', 'a'],
+          ['mark', 'turn'],
+          ['fade', 'b'],
+        ],
+        { iterations: 2, direction: 'alternate' },
+      ],
+      ['mark', 'out'],
+    ])
+    await clock.advance(80)
+    expect(await calls(page)).toEqual([])
+    await clock.advance(40) // 120: the first nested one started
+    expect(await calls(page)).toEqual(['in'])
+    await clock.advance(100) // 220: its second time through
+    expect(await calls(page)).toEqual(['in', 'in'])
+    await clock.advance(800) // 1020: the alternating one ran forwards once (at 400), back once; then the end
+    expect(await calls(page)).toEqual(['in', 'in', 'turn', 'out'])
   })
 })

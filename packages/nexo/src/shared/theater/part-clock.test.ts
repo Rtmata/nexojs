@@ -4,6 +4,7 @@ import {
   activeLength,
   compose,
   cssOf,
+  forwardPasses,
   restingTiming,
   runClock,
   scaled,
@@ -179,6 +180,37 @@ describe('a rest between times through', () => {
       expect.closeTo(0.5, 6),
       1,
     ])
+  })
+})
+
+describe('forwardPasses', () => {
+  test('each time through that plays forwards reaches a moment once; the ones played backwards never', () => {
+    const three = { start: 50, iterations: 3, rest: 20 }
+    expect(forwardPasses(run(three), 30)).toEqual([80, 200, 320])
+    const alternate = run({ ...three, direction: 'alternate' })
+    expect(forwardPasses(alternate, 30)).toEqual([80, 320])
+    expect(forwardPasses(run({ ...three, direction: 'reverse' }), 30)).toEqual(
+      [],
+    )
+  })
+
+  test("a time through's start and end are reached; a last part-iteration reaches only what it plays", () => {
+    const two = run({ iterations: 2 })
+    expect(forwardPasses(two, 0)).toEqual([0, 100])
+    expect(forwardPasses(two, 100)).toEqual([100, 200])
+    const half = run({ iterations: 1.5 })
+    expect(forwardPasses(half, 40)).toEqual([40, 140])
+    expect(forwardPasses(half, 60)).toEqual([60])
+  })
+
+  test('only the passes after `from` and up to `to`, an endless run too', () => {
+    const endless = run({ iterations: Infinity, rest: 50 })
+    expect(forwardPasses(endless, 30, 30, 600)).toEqual([180, 330, 480])
+    expect(forwardPasses(endless, 30, 600, 700)).toEqual([630])
+  })
+
+  test('a run of no length passes once, as it takes no time', () => {
+    expect(forwardPasses(run({ length: 0, iterations: 3 }), 0)).toEqual([0])
   })
 })
 
