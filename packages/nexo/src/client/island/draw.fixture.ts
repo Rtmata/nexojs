@@ -289,6 +289,131 @@ Object.assign((window as any).drawTest, {
     draw(view, stage)
     return { before, after: pixel(gpu.gl, 4, 5) }
   },
+  /**
+   * A tiling of a frame of a sheet, read linearly: a 4 × 4 picture
+   * (2 × 2 blocks: red, green over blue, white) packed among magenta,
+   * each tile 10 scene pixels. Upright, the middle of each quarter of the
+   * first tile and of the second, and its edges' pixels (where a read
+   * without the clamp mixes in magenta); turned (`turn` 2), the quarters
+   * of a tile and of a sprite of the same frame; trimmed (the picture at
+   * 2, 2 of an 8 × 8 one), the quarters and the see-through border.
+   */
+  framedTiling() {
+    const { gpu, view } = start()
+    const M = [255, 0, 255, 255]
+    const [R, G, B, W] = [
+      [255, 0, 0, 255],
+      [0, 255, 0, 255],
+      [0, 0, 255, 255],
+      [255, 255, 255, 255],
+    ]
+    const sheet = new Uint8ClampedArray(16 * 8 * 4)
+    for (let y = 0; y < 8; y++)
+      for (let x = 0; x < 16; x++) {
+        const [px, py] = [(x - 2) % 8, y - 2] // the same picture at 2, 2 and at 10, 2
+        const inside = px >= 0 && px < 4 && py >= 0 && py < 4
+        const top = py < 2
+        const colour = !inside ? M : top ? (px < 2 ? R : G) : px < 2 ? B : W
+        sheet.set(colour, (y * 16 + x) * 4)
+      }
+    const picture = texture(gpu, new ImageData(sheet, 16, 8)) // linear: a read past the frame would mix in magenta
+    const at = (points: number[][]) =>
+      points.map(([x, y]) => pixel(gpu.gl, x!, y!))
+    const quarters = (x: number, y: number) =>
+      at([
+        [x + 2, y + 2],
+        [x + 7, y + 2],
+        [x + 2, y + 7],
+        [x + 7, y + 7],
+      ])
+    const tiled = (frame: any, tileScale: [number, number]) => {
+      clear(gpu, [0, 0, 0, 1])
+      draw(view, tiling(picture, { frame, tileScale, width: 20, height: 20 }))
+    }
+    tiled([2, 2, 4, 4], [2.5, 2.5])
+    const upright = {
+      first: quarters(0, 0),
+      second: quarters(10, 10),
+      edges: at([
+        [0, 0],
+        [9, 2],
+        [2, 9],
+        [9, 9],
+        [10, 0],
+      ]),
+    }
+    const turnedFrame = [10, 2, 4, 4, 0, 0, 4, 4, 2]
+    tiled(turnedFrame, [2.5, 2.5])
+    const turnedTile = quarters(10, 0)
+    clear(gpu, [0, 0, 0, 1])
+    draw(
+      view,
+      sprite(picture, { frame: turnedFrame as any, width: 10, height: 10 }),
+    )
+    const turnedSprite = quarters(0, 0)
+    tiled([2, 2, 4, 4, 2, 2, 8, 8], [1.25, 1.25])
+    const trimmed = {
+      quarters: at([
+        [3, 3],
+        [6, 3],
+        [3, 6],
+        [6, 6],
+      ]),
+      border: at([
+        [1, 1],
+        [8, 8],
+        [1, 6],
+      ]),
+      next: pixel(gpu.gl, 13, 3),
+    }
+    return {
+      upright,
+      turned: { tile: turnedTile, sprite: turnedSprite },
+      trimmed,
+    }
+  },
+  /**
+   * A nine-slice of a trimmed frame (3 × 3: red corners, green middle,
+   * at 2, 2 of a 5 × 5 picture, magenta around it in the sheet),
+   * stretched to 20 × 20 with 1-pixel borders: as Pixi reads a trimmed
+   * texture, what the frame holds fills the box, its border from its edges.
+   */
+  framedSlice() {
+    const { gpu, view } = start()
+    const [M, R, G] = [
+      [255, 0, 255, 255],
+      [255, 0, 0, 255],
+      [0, 255, 0, 255],
+    ]
+    const sheet = new Uint8ClampedArray(7 * 7 * 4)
+    for (let y = 0; y < 7; y++)
+      for (let x = 0; x < 7; x++) {
+        const [px, py] = [x - 2, y - 2]
+        const inside = px >= 0 && px < 3 && py >= 0 && py < 3
+        const corner = (px === 0 || px === 2) && (py === 0 || py === 2)
+        sheet.set(!inside ? M : corner ? R : G, (y * 7 + x) * 4)
+      }
+    const tex = texture(gpu, new ImageData(sheet, 7, 7), {
+      scaleMode: 'nearest',
+    })
+    const box = nineSlice(tex, {
+      frame: [2, 2, 3, 3, 1, 1, 5, 5],
+      width: 20,
+      height: 20,
+      borders: [1, 1, 1, 1],
+    })
+    draw(view, box)
+    return {
+      corners: [
+        pixel(gpu.gl, 0, 0),
+        pixel(gpu.gl, 19, 0),
+        pixel(gpu.gl, 19, 19),
+        pixel(gpu.gl, 0, 19),
+      ],
+      middle: pixel(gpu.gl, 10, 10),
+      edge: pixel(gpu.gl, 10, 0),
+    }
+  },
   /** A 3×3 texture, red corners, green middle, stretched to 20×20 with 1-pixel borders kept at 3 scene pixels. */
   sliced() {
     const { gpu, view } = start()

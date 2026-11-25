@@ -4,7 +4,7 @@ import { localBoundsOf } from './bounds'
 import { advance, animation, grid } from './frames'
 import { hitTest } from './hit-test'
 import { nineSlice, sprite, tiling } from './nodes'
-import { piecesOf, sizeOf, type Leaf } from './shapes'
+import { framedTilingOf, piecesOf, sizeOf, type Leaf } from './shapes'
 
 const sheet: TextureLike = { width: 64, height: 32 }
 
@@ -272,6 +272,168 @@ test('a nine-slice keeps its borders and stretches the middle', () => {
   expect(rounded(pieces[8]!.uv)).toEqual([
     0.667, 0.667, 1, 0.667, 1, 1, 0.667, 1,
   ])
+})
+
+describe('a tiling and a nine-slice of a frame', () => {
+  /** A uv list in texture pixels, for the 64 × 32 sheet. */
+  const inPixels = (uv: readonly number[]) =>
+    uv.map((n, i) => Math.round(n * (i % 2 ? 32 : 64) * 1e9) / 1e9)
+  const trimmed = [32, 0, 10, 12, 3, 4, 16, 16] as const // 10 × 12, at 3, 4 of a 16 × 16 picture
+
+  test('are the size of the picture before trimming, upright, in the bounds and the hit too', () => {
+    expect(sizeOf(tiling(sheet, { frame: trimmed }))).toEqual({
+      width: 16,
+      height: 16,
+    })
+    expect(sizeOf(nineSlice(sheet, { frame: trimmed }))).toEqual({
+      width: 16,
+      height: 16,
+    })
+    const lying = [16, 8, 16, 8, 0, 0, 8, 16, 2] as const
+    expect(sizeOf(nineSlice(sheet, { frame: lying }))).toEqual({
+      width: 8,
+      height: 16,
+    })
+    const floor = tiling(sheet, { frame: lying })
+    expect(localBoundsOf(floor)).toEqual({ x: 0, y: 0, width: 8, height: 16 })
+    expect(hitTest.contains(floor, hitTest.fromPointer(7, 15))).toBe(true)
+    expect(hitTest.contains(floor, hitTest.fromPointer(9, 15))).toBe(false)
+  })
+
+  test("a nine-slice's cells read inside its frame", () => {
+    const box = nineSlice(sheet, {
+      frame: [32, 0, 16, 16],
+      width: 40,
+      height: 40,
+      borders: [4, 4, 4, 4],
+    })
+    const pieces = piecesOf(box)
+    expect(inPixels(pieces[0]!.uv)).toEqual([32, 0, 36, 0, 36, 4, 32, 4])
+    expect(inPixels(pieces[4]!.uv)).toEqual([36, 4, 44, 4, 44, 12, 36, 12])
+    expect(inPixels(pieces[8]!.uv)).toEqual([44, 12, 48, 12, 48, 16, 44, 16])
+  })
+
+  test("a nine-slice of a trimmed frame reads as Pixi's NineSliceGeometry: its uvs from the trim, what it holds filling the box", () => {
+    const box = nineSlice(sheet, {
+      frame: trimmed,
+      width: 40,
+      height: 40,
+      borders: [4, 4, 4, 4],
+    })
+    // Pixi's uvs over the picture before trimming (trimX / originalWidth…,
+    // the borders over it), then through the texture's mapCoord, which
+    // takes the trim out: texture pixels from the trimmed rectangle's edges
+    const [x, y, w, h, trimX, trimY, sourceW, sourceH] = trimmed
+    const pixiU = [trimX, trimX + 4, trimX + w - 4, trimX + w].map(
+      (u) => x + (((u / sourceW) * sourceW - trimX) / w) * w,
+    )
+    const pixiV = [trimY, trimY + 4, trimY + h - 4, trimY + h].map(
+      (v) => y + (((v / sourceH) * sourceH - trimY) / h) * h,
+    )
+    const pieces = piecesOf(box)
+    expect(inPixels(pieces[0]!.uv)).toEqual([
+      pixiU[0],
+      pixiV[0],
+      pixiU[1],
+      pixiV[0],
+      pixiU[1],
+      pixiV[1],
+      pixiU[0],
+      pixiV[1],
+    ])
+    expect(inPixels(pieces[8]!.uv)).toEqual([
+      pixiU[2],
+      pixiV[2],
+      pixiU[3],
+      pixiV[2],
+      pixiU[3],
+      pixiV[3],
+      pixiU[2],
+      pixiV[3],
+    ])
+    // the whole box, from 0: no see-through border left around it
+    expect(pieces[0]!.rect).toEqual([0, 0, 4, 4])
+    expect(pieces[8]!.rect).toEqual([36, 36, 40, 40])
+  })
+
+  test("a nine-slice of a turned frame is read upright: its outer corners read where a sprite's corners do, for each of groupD8's 16 turns", () => {
+    for (let turn = 0; turn < 16; turn++) {
+      const upright = (turn & 3) === 2 ? [8, 16] : [16, 8] // a quarter turn's picture stands on the rectangle's side
+      const frame = [
+        16,
+        8,
+        16,
+        8,
+        0,
+        0,
+        upright[0]!,
+        upright[1]!,
+        turn,
+      ] as const
+      const coin = piecesOf(sprite(sheet, { frame }))[0]!.uv
+      const cells = piecesOf(nineSlice(sheet, { frame, borders: [2, 2, 2, 2] }))
+      expect([
+        ...cells[0]!.uv.slice(0, 2),
+        ...cells[2]!.uv.slice(2, 4),
+        ...cells[8]!.uv.slice(4, 6),
+        ...cells[6]!.uv.slice(6, 8),
+      ]).toEqual([...coin])
+    }
+  })
+
+  test("a tiling of a frame counts its pattern in tiles of the frame's picture, moved back by its offset", () => {
+    const floor = tiling(sheet, {
+      frame: [32, 0, 16, 16],
+      width: 64,
+      height: 32,
+      offset: [8, 0],
+    })
+    expect(piecesOf(floor)[0]!.uv).toEqual([-0.5, 0, 3.5, 0, 3.5, 2, -0.5, 2])
+  })
+
+  test('a tiling of a frame maps a point of its tile into the frame: upright, turned as a sprite reads it, trimmed', () => {
+    const through = (map: number[], px: number, py: number) => [
+      map[0]! * px + map[2]! * py + map[4]!,
+      map[1]! * px + map[3]! * py + map[5]!,
+    ]
+    const upright = framedTilingOf(tiling(sheet, { frame: [32, 0, 16, 16] }))
+    expect(upright).toEqual({
+      map: [0.25, 0, 0, 0.5, 0.5, 0],
+      trim: [0, 0, 1, 1],
+      frame: [0.5, 0, 0.75, 0.5],
+    })
+    for (let turn = 0; turn < 16; turn++) {
+      const upright = (turn & 3) === 2 ? [8, 16] : [16, 8] // a quarter turn's picture stands on the rectangle's side
+      const frame = [
+        16,
+        8,
+        16,
+        8,
+        0,
+        0,
+        upright[0]!,
+        upright[1]!,
+        turn,
+      ] as const
+      const coin = piecesOf(sprite(sheet, { frame }))[0]!.uv
+      const { map } = framedTilingOf(tiling(sheet, { frame }))
+      const corners = [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 1],
+      ].flatMap(([px, py]) => through(map, px!, py!))
+      expect(inPixels(corners)).toEqual(inPixels(coin))
+    }
+    const cut = framedTilingOf(tiling(sheet, { frame: trimmed }))
+    expect(cut.trim).toEqual([3 / 16, 4 / 16, 13 / 16, 1])
+    expect(
+      inPixels([
+        ...through(cut.map, 3 / 16, 4 / 16),
+        ...through(cut.map, 13 / 16, 1),
+      ]),
+    ).toEqual([32, 0, 42, 12])
+  })
 })
 
 describe('a leaf follows its texture while its size is null', () => {

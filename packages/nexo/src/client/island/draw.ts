@@ -29,7 +29,7 @@ import { IDENTITY, local, moved, scaleOf, times, type Matrix } from './matrix'
 import type { Graphics, SmoothGraphics } from './graphics'
 import { gradientStrip, radialSpaceOf, type Paint } from './fills'
 import { straight } from '../color/css'
-import type { BlendMode, Group, Mask, Node } from './nodes'
+import type { BlendMode, Group, Mask, Node, Tiling } from './nodes'
 import {
   checkedCurveTolerance,
   meshesOf,
@@ -37,7 +37,14 @@ import {
   placedUvs,
   type Mesh,
 } from './vector/mesh'
-import { cornersOf, piecesOf, type Leaf, snapped, WHOLE_PIXELS } from './shapes'
+import {
+  cornersOf,
+  framedTilingOf,
+  piecesOf,
+  type Leaf,
+  snapped,
+  WHOLE_PIXELS,
+} from './shapes'
 import type { ShaderMesh } from './shader-mesh'
 import { flat } from './strip'
 import {
@@ -440,7 +447,8 @@ const CULLABLE_INSIDE =
  * A child a render group draws live, in its place between its
  * recordings: what is drawn apart (a mask, filters, an advanced blend,
  * a cache), drawn under its own blend, drawn by its own path
- * (particles, signed-distance text, a mesh with its own program), a render group of its own, or graphics
+ * (particles, signed-distance text, a mesh with its own program, a
+ * tiling of a frame), a render group of its own, or graphics
  * with a pixel line (a pixel wide where it lands, so it can't be
  * recorded in the group's space and moved with it).
  */
@@ -454,6 +462,7 @@ function drawnLive(node: Node): boolean {
       (d) => d.kind === 'stroke' && d.style.pixelLine === true,
     )
   if (node.kind === 'bitmapText') return node.font.distanceRange !== null
+  if (node.kind === 'tiling') return node.frame !== null
   return node.kind === 'particles' || node.kind === 'shaderMesh'
 }
 
@@ -511,7 +520,7 @@ type Drawer = (view: Drawing, node: never, world: Matrix, tint: Tint) => void
 /** How each kind of leaf is drawn: by a draw, and by `prepare`, leaf by leaf. */
 export const DRAWERS: Record<Exclude<Node['kind'], 'group'>, Drawer> = {
   sprite: drawLeaf,
-  tiling: drawLeaf,
+  tiling: renderTiling,
   nineSlice: drawLeaf,
   graphics: drawGraphics,
   smoothGraphics: drawSmooth,
@@ -549,6 +558,41 @@ function drawLeaf(view: Drawing, node: Leaf, world: Matrix, tint: Tint): void {
       tint: quadTint,
     })
   }
+}
+
+/**
+ * A tiling of a whole texture is a quad in the batch, repeated by the
+ * GPU. One of a frame is drawn apart, by the backend's own shader
+ * (`renderTiling`): the GPU's repeat can't repeat part of a texture. What
+ * is batched before it draws first; a filter measuring itself only needs
+ * where it lands.
+ */
+function renderTiling(
+  view: Drawing,
+  node: Tiling,
+  world: Matrix,
+  tint: Tint,
+): void {
+  if (!node.frame) return drawLeaf(view, node, world, tint)
+  if (tint[3] <= 0) return
+  const [{ rect, uv }] = piecesOf(node)
+  const placed = cornersOf(rect!, world)
+  const grid = view.grid ?? (node.roundPixels ? WHOLE_PIXELS : undefined) // snapped as the batch snaps a quad
+  const corners = grid ? snapped(placed, grid) : placed
+  if (view.measuring) {
+    view.backend.addQuad(batchFor(view, 'plain'), node.texture, { corners })
+    return
+  }
+  drawActive(view)
+  view.active = null
+  const { blend, stencil } = view.wanted
+  view.backend.renderTiling(view.gpu, node.texture, {
+    corners,
+    tiles: uv!,
+    ...framedTilingOf(node),
+    tint: premultipliedTint(tint),
+    ...{ target: view.target, blend, stencil },
+  })
 }
 
 /**

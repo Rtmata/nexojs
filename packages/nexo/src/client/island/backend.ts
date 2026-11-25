@@ -221,6 +221,13 @@ export interface QuadBackend<
    * minus it).
    */
   readonly MASK_FRAGMENT: string
+  /**
+   * A tiling of a frame of `texture`, in a draw call of its own with the
+   * backend's own shader (cable's `renderTiling`): the GPU's repeat can
+   * only repeat a whole texture. Each pixel finds its place in its tile,
+   * maps it into the frame and reads half a texel inside it.
+   */
+  renderTiling(gpu: Gpu, texture: Picture, tiling: TilingRenderer): void
   /** A particle container's own room on the GPU (Pixi's `ParticleBuffer`), for `capacity` particles, freed with `signal`. */
   particleBuffers(
     gpu: Gpu,
@@ -243,6 +250,25 @@ export interface ParticleDraw extends Flush {
   readonly upload: readonly (keyof ParticleColumns)[]
   readonly frames: readonly (readonly number[])[]
   readonly matrix: readonly number[]
+  readonly tint?: readonly [number, number, number, number]
+}
+
+/**
+ * A tiling of a frame as island hands it to the backend: its corners in
+ * target pixels (y down, top-left first, clockwise), where each falls in
+ * the pattern in tiles, `map` (`[a, b, c, d, tx, ty]`) from a point of
+ * one tile (0 to 1, the picture upright and before trimming) to the
+ * texture (0 to 1), the part of a tile the frame holds (`trim`, 0 to 1;
+ * outside it nothing is drawn) and the frame's rectangle in the texture
+ * (`frame`, 0 to 1), a premultiplied tint; drawn as a flush says, its
+ * corners already snapped.
+ */
+export interface TilingRenderer extends Omit<Flush, 'pixelGrid'> {
+  readonly corners: readonly number[]
+  readonly tiles: readonly number[]
+  readonly map: readonly number[]
+  readonly trim: readonly number[]
+  readonly frame: readonly number[]
   readonly tint?: readonly [number, number, number, number]
 }
 

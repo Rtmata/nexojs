@@ -1,6 +1,6 @@
-import type { PixelGrid } from './backend'
+import type { PixelGrid, TextureLike } from './backend'
 import type { Matrix } from './matrix'
-import type { NineSlice, Sprite, Tiling } from './nodes'
+import type { Frame, NineSlice, Sprite, Tiling } from './nodes'
 
 /** One rectangle to draw, in the node's own pixels, and the part of the texture it shows. */
 export interface Piece {
@@ -8,8 +8,9 @@ export interface Piece {
   readonly rect: readonly [number, number, number, number]
   /**
    * Where each corner reads the texture, from 0 to 1 (beyond 1 repeats,
-   * for a repeating texture): `[u, v]` for the top-left, top-right,
-   * bottom-right and bottom-left corners, as `cornersOf` gives them.
+   * for a repeating texture; a tiling of a frame's, in tiles): `[u, v]`
+   * for the top-left, top-right, bottom-right and bottom-left corners, as
+   * `cornersOf` gives them.
    */
   readonly uv: readonly [
     number,
@@ -34,18 +35,12 @@ export function piecesOf(node: Leaf): Piece[] {
 
 /**
  * A leaf's size in scene pixels: its own `width` and `height`, or where
- * they are `null` what it shows: a sprite's frame (a trimmed one before
- * trimming), a tiling's or a nine-slice's whole texture, over the
- * texture's resolution. Everything that draws, measures or hits a leaf
- * reads its size here.
+ * they are `null` what it shows: its frame (a trimmed one before
+ * trimming), or its whole texture, over the texture's resolution.
+ * Everything that draws, measures or hits a leaf reads its size here.
  */
 export function sizeOf(node: Leaf): { width: number; height: number } {
   const r = node.texture.resolution ?? 1
-  if (node.kind !== 'sprite')
-    return {
-      width: node.width ?? node.texture.width / r,
-      height: node.height ?? node.texture.height / r,
-    }
   const frame = node.frame // a trimmed or turned one's size, upright and before trimming, is its seventh and eighth numbers
   return {
     width:
@@ -148,11 +143,18 @@ const READS = UX.flatMap((_, turn) =>
   ]),
 )
 
-/** The pattern runs past 1, moved back by the offset, each tile the texture's size (over its resolution) times tileScale. */
+/**
+ * The pattern runs past 1, moved back by the offset, each tile the size
+ * of what it shows (the frame's picture before trimming, or the whole
+ * texture) over the texture's resolution, times tileScale. Of a whole
+ * texture, its uv are the texture's own, repeated by the GPU; of a frame,
+ * they count tiles, which `framedTilingOf` maps into the frame.
+ */
 function tilingPiece(node: Tiling): Piece {
   const r = node.texture.resolution ?? 1
-  const width = (node.texture.width / r) * node.tileScale[0]
-  const height = (node.texture.height / r) * node.tileScale[1]
+  const picture = pictureOf(node.texture, node.frame)
+  const width = (picture.sourceWidth / r) * node.tileScale[0]
+  const height = (picture.sourceHeight / r) * node.tileScale[1]
   const [u0, v0] = [(0 - node.offset[0]) / width, (0 - node.offset[1]) / height] // never -0
   const size = sizeOf(node)
   return {
@@ -162,44 +164,167 @@ function tilingPiece(node: Tiling): Piece {
 }
 
 /**
+ * What a tiling of a frame is drawn with besides its piece (cable's
+ * `renderTiling`): `map`, `[a, b, c, d, tx, ty]` from a point of a tile (0
+ * to 1 across and down the picture, upright and before trimming) to
+ * where the texture holds it, turned as the frame's corners read it;
+ * `trim`, the part of a tile the frame holds (`[left, top, right,
+ * bottom]`, 0 to 1; outside it, a trimmed frame's see-through border);
+ * and `frame`, its rectangle in the texture, 0 to 1.
+ */
+export function framedTilingOf(node: Tiling): {
+  map: number[]
+  trim: number[]
+  frame: number[]
+} {
+  const texture = node.texture
+  const picture = pictureOf(texture, node.frame)
+  const { sourceWidth, sourceHeight, width, height, trimX, trimY } = picture
+  // a point of the tile into what the frame holds (0 to 1 over its trimmed picture), then into the texture along its corners' reads
+  const [cornerU, cornerV] = readAt(texture, picture, 0, 0)
+  const [rightU, rightV] = readAt(texture, picture, 1, 0)
+  const [downU, downV] = readAt(texture, picture, 0, 1)
+  const [acrossU, acrossV] = [rightU - cornerU, rightV - cornerV]
+  const [alongU, alongV] = [downU - cornerU, downV - cornerV]
+  const [kx, ky] = [sourceWidth / width, sourceHeight / height]
+  const [ox, oy] = [-trimX / width, -trimY / height]
+  return {
+    map: [
+      acrossU * kx,
+      acrossV * kx,
+      alongU * ky,
+      alongV * ky,
+      cornerU + acrossU * ox + alongU * oy,
+      cornerV + acrossV * ox + alongV * oy,
+    ],
+    trim: [
+      trimX / sourceWidth,
+      trimY / sourceHeight,
+      (trimX + width) / sourceWidth,
+      (trimY + height) / sourceHeight,
+    ],
+    frame: [
+      picture.x / texture.width,
+      picture.y / texture.height,
+      (picture.x + picture.w) / texture.width,
+      (picture.y + picture.h) / texture.height,
+    ],
+  }
+}
+
+/**
  * Three columns and three rows: the borders keep their size in scene
  * pixels, the middle stretches. A box smaller than its borders shrinks
  * them all alike, as Pixi's NineSliceGeometry, so its columns never
- * cross.
+ * cross. Of a frame, the cells read what it holds, upright: a trimmed
+ * one's see-through border is left out, what it holds fills the box and
+ * its borders are measured from its edges, as Pixi's NineSliceGeometry
+ * reads a trimmed texture (its uvs from the trim).
  */
 function nineSlicePieces(node: NineSlice): Piece[] {
   const { width: boxWidth, height: boxHeight } = sizeOf(node)
   const [left, top, right, bottom] = boxOf(node.anchor, boxWidth, boxHeight)
-  // the borders in scene pixels, as Pixi's leftWidth…; they read the texture over its size in scene pixels, so the same borders serve a 1x and a @0.5x texture
+  // the borders in scene pixels, as Pixi's leftWidth…; they read the picture in its texture's pixels (times the resolution), so the same borders serve a 1x and a @0.5x texture
   const resolution = node.texture.resolution ?? 1
+  const picture = pictureOf(node.texture, node.frame)
   const [l, t, r, b] = node.borders
   const fit = Math.min(
     boxWidth >= l + r ? 1 : boxWidth / (l + r), // >=: no borders is 1, never 0 / 0
     boxHeight >= t + b ? 1 : boxHeight / (t + b),
   )
-  const w = node.texture.width / resolution
-  const h = node.texture.height / resolution
   const xs = [left, left + l * fit, right - r * fit, right]
   const ys = [top, top + t * fit, bottom - b * fit, bottom]
-  const us = [0, l / w, 1 - r / w, 1]
-  const vs = [0, t / h, 1 - b / h, 1]
+  const across = [
+    0,
+    (l * resolution) / picture.width,
+    1 - (r * resolution) / picture.width,
+    1,
+  ]
+  const down = [
+    0,
+    (t * resolution) / picture.height,
+    1 - (b * resolution) / picture.height,
+    1,
+  ]
+  const at = (col: number, row: number) =>
+    readAt(node.texture, picture, across[col]!, down[row]!)
   return [0, 1, 2].flatMap((row) =>
-    [0, 1, 2].map((col) => cell(xs, ys, us, vs, col, row)),
+    [0, 1, 2].map((col): Piece => {
+      const [u0, v0] = at(col, row)
+      const [u1, v1] = at(col + 1, row)
+      const [u2, v2] = at(col + 1, row + 1)
+      const [u3, v3] = at(col, row + 1)
+      return {
+        rect: [xs[col]!, ys[row]!, xs[col + 1]!, ys[row + 1]!],
+        uv: [u0, v0, u1, v1, u2, v2, u3, v3],
+      }
+    }),
   )
 }
 
-function cell(
-  xs: number[],
-  ys: number[],
-  us: number[],
-  vs: number[],
-  col: number,
-  row: number,
-): Piece {
+/**
+ * What a leaf's frame holds, in its texture's pixels: its rectangle
+ * (`x`, `y`, `w`, `h`, as it lies in the texture), its turn, and its
+ * picture upright: trimmed (`width`, `height`), where that sat
+ * (`trimX`, `trimY`) and its size before trimming. Without a frame, the
+ * whole texture, upright and untrimmed.
+ */
+function pictureOf(texture: TextureLike, frame: Frame | null) {
+  const f: readonly (number | undefined)[] | null = frame // a plain frame has no trim or turn: its last five are undefined
+  const x = f ? f[0]! : 0
+  const y = f ? f[1]! : 0
+  const w = f ? f[2]! : texture.width
+  const h = f ? f[3]! : texture.height
+  const turn = f?.[8] ?? 0
+  if (UX[turn] === undefined) throw notATurn(turn)
+  const vertical = (turn & 3) === 2 // a quarter turn: the rectangle lies on its side
+  const width = vertical ? h : w
+  const height = vertical ? w : h
+  const trimX = f?.[4] ?? 0
+  const trimY = f?.[5] ?? 0
+  const sourceWidth = f?.[6] ?? width
+  const sourceHeight = f?.[7] ?? height
   return {
-    rect: [xs[col]!, ys[row]!, xs[col + 1]!, ys[row + 1]!],
-    uv: uvOfRect(us[col]!, vs[row]!, us[col + 1]!, vs[row + 1]!),
+    x,
+    y,
+    w,
+    h,
+    turn,
+    width,
+    height,
+    trimX,
+    trimY,
+    sourceWidth,
+    sourceHeight,
   }
+}
+
+/**
+ * Where the texture holds a point of a frame's picture (`s`, `t`: 0 to
+ * 1 across and down what it holds, upright), 0 to 1 of the texture: at
+ * its corners, where a sprite's corners read it (`READS`), and in
+ * proportion between them (every turn lays the picture as a
+ * parallelogram in its rectangle).
+ */
+function readAt(
+  texture: TextureLike,
+  picture: ReturnType<typeof pictureOf>,
+  s: number,
+  t: number,
+): [number, number] {
+  const r = picture.turn * 8
+  const x =
+    READS[r]! +
+    s * (READS[r + 2]! - READS[r]!) +
+    t * (READS[r + 6]! - READS[r]!)
+  const y =
+    READS[r + 1]! +
+    s * (READS[r + 3]! - READS[r + 1]!) +
+    t * (READS[r + 7]! - READS[r + 1]!)
+  return [
+    (picture.x + picture.w * x) / texture.width,
+    (picture.y + picture.h * y) / texture.height,
+  ]
 }
 
 /** An upright rectangle of a texture, from `u0, v0` to `u1, v1`, as its corners' uv: top-left first, as `cornersOf`. */

@@ -78,16 +78,22 @@ export interface Common extends LineCommon {
  */
 export type Mask = LineMask<Node>
 
-/** What every leaf has besides `Common`: its texture, its size and where its anchor is. */
+/** What every leaf has besides `Common`: its texture (or a frame of it), its size and where its anchor is. */
 interface Leaf extends Common {
   texture: TextureLike
+  /**
+   * The part of the texture shown, trimmed or turned (see `Frame`):
+   * `null` (the default) is all of it, whatever the texture. A sprite
+   * draws it, a nine-slice stretches it, a tiling repeats it.
+   */
+  frame: Frame | null
   /** The point that sits at x, y, from 0 to 1: `[0.5, 0.5]` is its centre. */
   anchor: [number, number]
   /**
-   * Its size in scene pixels. `null` (the default) is its texture's: a
-   * sprite's frame's (a trimmed frame's before trimming), a tiling's or a
-   * nine-slice's whole texture, so it follows a new texture or frame. A
-   * number keeps that size whatever it shows.
+   * Its size in scene pixels. `null` (the default) is what it shows:
+   * its frame's (a trimmed frame's before trimming, upright), or its
+   * whole texture's, so it follows a new texture or frame. A number keeps
+   * that size whatever it shows.
    */
   width: number | null
   height: number | null
@@ -123,11 +129,13 @@ export interface Group extends Common {
 /** A texture, or a frame of it, in the scene. */
 export interface Sprite extends Leaf {
   readonly kind: 'sprite'
-  /** The part of the texture drawn, trimmed or turned (see `Frame`): `null` (the default) is all of it, whatever the texture. */
-  frame: Frame | null
 }
 
-/** A texture repeated over an area. The texture must be made with `wrap: 'repeat'`. */
+/**
+ * A texture, or a frame of it, repeated over an area. A whole texture
+ * must be made with `wrap: 'repeat'`; a frame is repeated by a shader of
+ * its own, in a draw call of its own.
+ */
 export interface Tiling extends Leaf {
   readonly kind: 'tiling'
   /** How far the pattern is moved inside the area, in scene pixels: change it to scroll. */
@@ -136,7 +144,7 @@ export interface Tiling extends Leaf {
   tileScale: [number, number]
 }
 
-/** A texture stretched in the middle, its corners kept as they are. */
+/** A texture, or a frame of it, stretched in the middle, its corners kept as they are. */
 export interface NineSlice extends Leaf {
   readonly kind: 'nineSlice'
   /** `[left, top, right, bottom]` in scene pixels, as Pixi's `leftWidth`…: what doesn't stretch, the same for a texture at any resolution. */
@@ -232,6 +240,7 @@ const leafBase = () => ({
   width: null,
   height: null,
   roundPixels: false,
+  frame: null,
 })
 
 /** The fields a leaf's maker takes. */
@@ -261,15 +270,19 @@ export function sprite(
   texture: TextureLike,
   fields: Fields<Sprite> = {},
 ): Sprite {
-  const base = { ...leafBase(), frame: null }
-  return { ...base, ...fields, kind: 'sprite', texture }
+  return { ...leafBase(), ...fields, kind: 'sprite', texture }
 }
 
 /**
- * A texture repeated over `width × height`; the texture must be made with
- * `wrap: 'repeat'`, and whole: a frame of a sheet can't repeat by itself.
+ * A texture, or a frame of it, repeated over `width × height`. A whole
+ * texture is repeated by the GPU (make it with `wrap: 'repeat'`) and
+ * batched with the sprites; a frame of a sheet, trimmed or turned too, is
+ * repeated by a shader of its own, in a draw call of its own, reading
+ * only inside its rectangle. A trimmed frame's tile is its picture before
+ * trimming, the see-through border left empty.
  *
  *   const floor = tiling(stone, { width: 400, height: 32 })
+ *   const water = tiling(sheet, { frame: sheetFrames['water.png'], width: 400, height: 32 })
  */
 export function tiling(
   texture: TextureLike,
@@ -284,11 +297,15 @@ export function tiling(
 }
 
 /**
- * A texture stretched to `width × height`, its `borders` kept: a frame or
- * a button that grows without blurring its corners. It takes the whole
- * texture, upright: a frame of a sheet, turned or not, isn't one.
+ * A texture, or a frame of it, stretched to `width × height`, its
+ * `borders` kept: a frame or a button that grows without blurring its
+ * corners. A trimmed frame is stretched over the whole box, its borders
+ * measured from the edges of what it holds, as Pixi's NineSliceSprite
+ * reads a trimmed texture; a turned one is read upright. Batched with the
+ * sprites, frame or not.
  *
  *   const box = nineSlice(frameTexture, { width: 200, height: 80, borders: [8, 8, 8, 8] })
+ *   const button = nineSlice(sheet, { frame: sheetFrames['button.png'], width: 200, height: 80, borders: [8, 8, 8, 8] })
  */
 export function nineSlice(
   texture: TextureLike,

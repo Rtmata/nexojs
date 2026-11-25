@@ -94,6 +94,10 @@ cable imports no other module's code; it takes a few types from line (`FilterPla
 
 - `drawParticles(buffers, texture, { columns, count, upload, frames, matrix, tint, target, blend, stencil, pixelGrid })` draws `count` particles in one call, in order. `upload` names the columns copied first, as they are, with no packing; the others keep what was copied before. Each quad's corners are worked out in the vertex shader: the frame's size scaled, around the anchor, turned, placed, then through `matrix`. A particle with no alpha covers nothing.
 
+## A tiling of a frame
+
+`renderTiling(gpu, texture, { corners, tiles, map, trim, frame, tint, target, blend, stencil })` repeats one frame of a texture over a quad, in a draw call of its own: the GPU's repeat (`wrap: 'repeat'`) can only repeat a whole texture, so a frame of a sheet is repeated by its shader, as Pixi's tiling shader repeats a texture that isn't a whole one. `corners` are the quad's in target pixels (top-left first, clockwise) and `tiles` where each falls in the pattern, in tiles; each pixel takes its place in its tile (`fract`), and `map` (`[a, b, c, d, tx, ty]`) carries that place, 0 to 1 over the picture upright and before trimming, to where the texture holds it, turned as the frame is. Outside `trim` (the part of a tile a trimmed frame holds, 0 to 1) nothing is drawn; reads stay half a texel inside `frame` (its rectangle in the texture, 0 to 1), so the frames packed around it never bleed in. The mip level is worked out from the pattern before it is cut into tiles, so no seam shows where a tile starts again, and a `sharp` texture is read sharp-bilinear. island draws its `tiling` of a frame with it; a tiling of a whole texture stays in the batch, on the GPU's repeat.
+
 ## Framebuffers and passes
 
 - `framebuffer(gpu, size, { scaleMode, antialias, topRowFirst, signal })` is a texture to draw into instead of the surface, then read like any other. With `antialias`, draws go to a multisampled twin, and `resolveSamples(gpu, target)` turns them into the texture before it is read. Its rows run bottom up, as the surface's; with `topRowFirst` its top row is stored first, as an image's, so what is drawn into it is upright when its texture is drawn as a picture (a sprite). Batches, particles, passes, `upscale`, `copyToTexture` and `readPixels` follow its order. Its texture says so in its own `topRowFirst` (false for images and other framebuffers). Filters read top row first, as Pixi's (`vTextureCoord` y 0 at the top): `pass` throws when its `input` or `filterInput` is a framebuffer whose rows run bottom up, and `applyFilters` when its `input` is; an image, or a framebuffer made with `topRowFirst`, is read the right way up.
@@ -150,7 +154,7 @@ const gpu = cable.cable(canvas, {
 })
 ```
 
-- **While it is lost**, every cable call draws nothing and none throws or logs, so the frame loop goes on as it was: `clear`, `render`, `flush` (which still empties the batch), `drawParticles`, `pass`, `copyToTexture` and `upload` do nothing, `readPixels` gives zeros. What is made meanwhile (a text's texture, a batch) is made when the context is back.
+- **While it is lost**, every cable call draws nothing and none throws or logs, so the frame loop goes on as it was: `clear`, `render`, `flush` (which still empties the batch), `drawParticles`, `renderTiling`, `pass`, `copyToTexture` and `upload` do nothing, `readPixels` gives zeros. What is made meanwhile (a text's texture, a batch) is made when the context is back.
 - **When it is back**, everything cable made comes back on its next use, from what cable kept, as Pixi does: a texture is uploaded again from its source (the image, `ImageBitmap`, canvas, video or pixels it was made from, or the last one `upload` gave it), a program compiled again from its shaders, a buffer copied again from its `data`, a batch and particles' buffers made again (the first `drawParticles` after copies every column). The context's state (premultiplied uploads, blending) is set again.
 - **What doesn't come back:** what was drawn into a framebuffer, since only the GPU had it. A framebuffer comes back empty, the right size. A sealed `recording` doesn't either: it kept no copy, so `replay` throws until it is recorded again (a replay while the context is still gone draws nothing). island draws its own caches again by itself (`cacheAsTexture`) and records its kept graphics again; what you drew yourself (a `generateTexture`, a framebuffer you filled) you draw again in `onContextRestored`. A source you closed after making the texture (`bitmap.close()`, a `VideoFrame`'s `close()`) can't be uploaded again: keep it open while the texture lives.
 - `contextRestoresOf(gpu)` says how many times the context came back: a cache of drawings keeps the count it was drawn at, and draws again when it changes.
@@ -164,7 +168,7 @@ const gpu = cable.cable(canvas, {
 
 ## Coming from Pixi and RetroArch
 
-- **Pixi:** `fitCanvas` rounds the buffer as Pixi does; `pixelGrid` is `roundPixels`; `particleBuffers` is `ParticleBuffer`; `pool` lends as `TexturePool`, by powers of two. A `pass` shader is written as a Pixi filter's, with the same `uInput*` and `uOutput*` uniforms.
+- **Pixi:** `fitCanvas` rounds the buffer as Pixi does; `pixelGrid` is `roundPixels`; `particleBuffers` is `ParticleBuffer`; `renderTiling` is the tiling shader of a `TilingSprite` whose texture isn't a whole one (`uMapCoord`, `uClampFrame`); `pool` lends as `TexturePool`, by powers of two. A `pass` shader is written as a Pixi filter's, with the same `uInput*` and `uOutput*` uniforms.
 - **RetroArch:** `scaleMode: 'sharp'` is its sharp-bilinear.
 
 ## Why it works this way

@@ -117,6 +117,40 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
+    test('a tiling of a frame repeats only the frame, reading half a texel inside it, turned and trimmed frames too', async () => {
+      const [R, G, B, W, K] = [
+        [255, 0, 0, 255],
+        [0, 255, 0, 255],
+        [0, 0, 255, 255],
+        [255, 255, 255, 255],
+        [0, 0, 0, 255],
+      ]
+      const got = await play(page, 'framedTiling')
+      expect(got.upright.first).toEqual([R, G, B, W])
+      expect(got.upright.second).toEqual([R, G, B, W])
+      // the pixels at a tile's edges: no magenta from around the frame
+      expect(got.upright.edges).toEqual([R, G, B, W, R])
+      // turned: a tile shows what a sprite of that frame shows
+      expect(got.turned.sprite).toEqual([G, W, R, B])
+      expect(got.turned.tile).toEqual(got.turned.sprite)
+      // trimmed: the picture where it sat in its tile, the border see-through
+      expect(got.trimmed.quarters).toEqual([R, G, B, W])
+      expect(got.trimmed.border).toEqual([K, K, K])
+      expect(got.trimmed.next).toEqual(R)
+    })
+
+    test("a nine-slice of a trimmed frame fills its box with what the frame holds, as Pixi's", async () => {
+      const [R, G] = [
+        [255, 0, 0, 255],
+        [0, 255, 0, 255],
+      ]
+      expect(await play(page, 'framedSlice')).toEqual({
+        corners: [R, R, R, R],
+        middle: G,
+        edge: G,
+      })
+    })
+
     test('the nine-slice picture draws', async () => {
       expect(await play(page, 'picture')).toBe(true)
       const picture = process.env.ISLAND_PICTURE // a path, to look at the picture

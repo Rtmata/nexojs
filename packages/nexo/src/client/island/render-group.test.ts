@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test'
 import { add } from '../line/tree'
 import type { QuadBackend } from './backend'
 import { draw } from './draw'
-import { group, sprite, updateRenderGroup } from './nodes'
+import { group, sprite, tiling, updateRenderGroup } from './nodes'
 import { graphics, lineTo, moveTo, stroke } from './graphics'
 import { release, renderer, resourcesOf } from './renderer'
 import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
@@ -163,4 +163,21 @@ test('a render group draws graphics with a pixel line live, a pixel wide where t
   const [drawn] = liveTriangles
   const ys = drawn!.filter((_, i) => i % 2 === 1)
   expect([Math.min(...ys), Math.max(...ys)]).toEqual([59.5, 60.5]) // the group's 3× doesn't widen it
+})
+
+test("a tiling of a frame is drawn live between the recorded children, by the backend's own tiling draw; one of a whole texture is recorded", () => {
+  const { view, recordings } = counting()
+  const tilings: number[][] = []
+  view.backend.renderTiling = (_gpu, _texture, tiling) =>
+    void tilings.push([...tiling.corners])
+  const node = group({ x: 40, renderGroup: true })
+  add(node, tiling(box, { width: 10, height: 10 }), life)
+  add(
+    node,
+    tiling(box, { x: 10, width: 10, height: 10, frame: [0, 0, 5, 5] }),
+    life,
+  )
+  draw(view, node)
+  expect(recordings[0]!.quads).toEqual([[0, 0, 10, 0, 10, 10, 0, 10]]) // in the group's own space, replayed under its place
+  expect(tilings).toEqual([[50, 0, 60, 0, 60, 10, 50, 10]])
 })
