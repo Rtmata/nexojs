@@ -1,4 +1,4 @@
-import type { FilterPlan } from '../line/nodes'
+import type { FilterPlan, TextureLike } from '../line/nodes'
 import type { Cable } from './cable'
 import { clear } from './clear'
 import type { Framebuffer } from './framebuffer'
@@ -86,13 +86,15 @@ export function applyFilters(
  * draws `plans`: each pass's, the `screened` ones too, and the plain copy
  * it draws when a list has no passes. It draws nothing. A shader is
  * compiled once per context, and compiling stalls the frame it lands in:
- * island's `prepare` calls this on a loading screen instead.
+ * island's `prepare` calls this on a loading screen instead. It reads
+ * only the shaders, so it takes a plan as any filter makes it, whatever
+ * its textures: glass's, typed over line's `TextureLike`, as they are.
  *
  *   prepareFilters(gpu, [glow.make(glow), blur.make(blur)])
  */
 export function prepareFilters(
   gpu: Cable,
-  plans: readonly FilterPlan<Texture>[],
+  plans: readonly FilterPlan<TextureLike>[],
 ): void {
   for (const plan of plans)
     for (const step of [...plan.passes, ...(plan.screened ?? [])])
