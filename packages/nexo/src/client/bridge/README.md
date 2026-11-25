@@ -117,7 +117,7 @@ import { arrivals } from '@nexoamigos/nexo/bridge/client'
 arrivals((segment, run) => attach(segment, registry, run), { signal })
 ```
 
-An element with `data-bridge-persist` and an `id` is carried over when the incoming content has its twin: the element itself, with its state and its own lifetime. Component styles a segment response brings (`<style data-scope-for>`) go into the head, once.
+An element with `data-bridge-persist` and an `id` is carried over when the incoming content has its twin: the element itself, with its state and its own lifetime; the twin takes its place in what leaves, so a page kept as it was left has it again when it comes back. Component styles a segment response brings (`<style data-scope-for>`) go into the head, once.
 
 ## From a script
 
@@ -147,6 +147,7 @@ await prefetch('/es/arcade', { target: '_top' })
 
 - **One cache** of fetched pages, keyed by URL and segments, read by prefetch, twins and back/forward. Fresh for the response's `max-age` (60 s when unsaid; `no-cache` is stale at once); errors and `no-store` are never kept. Going back, a stale page is shown at once and asked again with its `ETag` behind. Any POST drops the whole cache.
 - **Back and forward** swap the segments again; every entry remembers its scroll, put back at once as the browser's own return does. A `#hash` jump the browser made is adopted.
+- **A page left by a whole-page swap is kept as it was**: its body, the element itself — what arrived from other URLs, what was typed — with its `<html>` attributes and head, title included. Going back or forward to it puts it back with no request, and its segments arrive again (`bridge:swapped`, `arrivals`) with new lives. At most 10 are kept, the oldest let go (that one is asked for again); any POST lets them all go, with the cache. A kept page doesn't see a deploy, as with the browser's own back/forward cache: the next page fetched does.
 - **No response to a GET**: the browser loads the URL itself. **No response to a POST**: sent once more under the same `Idempotency-Key` (keep answers it once), then `bridge:fail` and the form stays. **A response without the segment**: an error page stays in context (its `<main>` into the target); a successful one lands as the whole page.
 - **A form whose answer redirects to another site** (a payment, a sign-in handoff) is the browser's: mark it `data-bridge-target="_none"`.
 - **Under a Content Security Policy**, `script-src` needs `'inline-speculation-rules'` for the prefetch rules bridge writes inline.
@@ -190,4 +191,5 @@ document.addEventListener('bridge:transition', (event) => {
 - **bridge injects no CSS, no progress bar and no script into what it swaps.** It marks the state (`aria-busy`, `data-active`, `data-exiting`, `data-bridge-direction`) and your CSS shows it. Client code lives in modules that listen for `bridge:swapped` or use `arrivals`, so nothing runs from swapped HTML.
 - **Every step is an event you can take over.** `bridge:fetch`, `bridge:swap` and the rest can be cancelled or handled, so a case bridge doesn't cover goes back to the platform instead of needing a new option.
 - **Changes of view are live by default.** The leaving content gets a mark and its CSS animation is awaited in every browser, Firefox included. View Transitions are opt-in, because they snapshot the page and freeze what was moving.
+- **A page left whole is kept, not asked for again.** What a page gathered from other URLs (shelves that arrived with the scroll) can't come back from its own URL, and a page that answers `no-store` would be fetched again anyway; without JavaScript the browser's back/forward cache keeps it all, so bridge keeps the page too, live, not a copy, as Turbo keeps its snapshots. What runs per segment ended when the page left and starts again when it comes back, so a kept page costs memory, not work.
 - **A form is sent again only when keep can answer it once.** The `Idempotency-Key` lets keep replay the first answer, so a lost response never means a double order.

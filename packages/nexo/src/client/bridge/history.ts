@@ -1,10 +1,17 @@
+import { TOP } from '../../shared/bridge/vocabulary'
 import type { ReturnDirection } from './change'
+import type { LeftPage } from './page'
+import type { PageKeeper } from './swapper'
 
 /**
  * The browser history as bridge uses it. Each entry remembers its URL,
  * every segment swapped since the page first loaded, and where the page
  * was scrolled. Back/forward swap the segments again (from the cache when
  * still there) and put the scroll back; `_top` entries swap the whole page.
+ * A page a whole-page swap took out is kept, live, as the browser's own
+ * back/forward cache and Turbo's snapshots keep theirs: a return to it
+ * puts it back as it was left — what arrived from other URLs, its fields —
+ * with no request.
  */
 export interface Entry {
   url: string
@@ -27,16 +34,28 @@ export interface Entry {
   index: number
 }
 
+/** `left` given: that page goes back in as it is, with no request. */
 export type Restore = (
   url: URL,
   targets: string[],
   direction: ReturnDirection,
+  left?: LeftPage,
 ) => Promise<void>
+
+/** A page a whole-page swap took out, with the entry it showed and the cache's era then. */
+interface Kept {
+  entry: Entry
+  left: LeftPage
+  era: number
+}
 
 /** Milliseconds without a change before the entry is written. */
 const SETTLE = 150
 
-export class HistoryKeeper {
+/** Pages kept at most, as Turbo's snapshot cache: past it, the oldest is let go and asked for again on a return. */
+const KEPT_PAGES = 10
+
+export class HistoryKeeper implements PageKeeper {
   /** The entry the browser is on. */
   private current: Entry
   /**
@@ -51,9 +70,13 @@ export class HistoryKeeper {
   private trip: object | null = null
   /** A URL a scroll marker asked for, waiting for the page to settle; null when the address bar is right as it is. */
   private retitled: string | null = null
+  /** Pages whole-page swaps took out, oldest first. */
+  private pages: Kept[] = []
 
   constructor(
     private readonly restore: Restore,
+    /** The response cache's era: a change (any POST) starts a new one, and the pages kept before it are let go with the cache. */
+    private readonly cache: { readonly era: number },
     signal: AbortSignal,
   ) {
     history.scrollRestoration = 'manual'
@@ -86,6 +109,14 @@ export class HistoryKeeper {
     this.current = { url: url.href, targets: swapped, scrollY, content, index }
     this.shown = this.current
     this.write(mode === 'push' ? 'pushState' : 'replaceState', this.current)
+  }
+
+  /** A whole-page swap took out the page `shown` was showing: kept, with the oldest let go past the limit, and any from before a change. */
+  keep(left: LeftPage): void {
+    const { era } = this.cache
+    const still = this.pages.filter((kept) => kept.era === era)
+    const entry = this.shown
+    this.pages = [...still, { entry, left, era }].slice(-KEPT_PAGES)
   }
 
   /** The current URL changed by a scroll marker: the entry follows, once the page settles. */
@@ -136,20 +167,40 @@ export class HistoryKeeper {
    * Going from one entry to another, what changed between them is the
    * union of what each one swapped: enough whichever direction we travel;
    * nothing swapped on either side, or the same content on both, means
-   * nothing to bring. An entry without bridge's state is the browser's
-   * own: adopted. The scroll goes back only if no later travel took over
-   * meanwhile.
+   * nothing to bring. A whole page to bring is a kept one when there is
+   * one to start from: it goes back in as it was left, then what changed
+   * from its entry to the arriving one (another state of that page) is
+   * swapped as usual. An entry without bridge's state is the
+   * browser's own: adopted. The scroll goes back only if no later travel
+   * took over meanwhile.
    */
   private async travel(written: Entry | undefined): Promise<void> {
     if (!written) return this.adopt()
     const arriving = indexed(written)
     const trip = this.depart()
-    const targets = changedBetween(this.shown, arriving)
+    const url = new URL(arriving.url)
     const direction = arriving.index < this.current.index ? 'back' : 'forward'
     this.current = arriving
-    if (targets.length)
-      await this.restore(new URL(arriving.url), targets, direction)
+    let targets = changedBetween(this.shown, arriving)
+    const kept = targets.includes(TOP) ? this.take(arriving) : undefined
+    if (kept) {
+      await this.restore(url, [TOP], direction, kept.left)
+      if (this.trip !== trip) return
+      this.shown = kept.entry
+      targets = changedBetween(kept.entry, arriving)
+    }
+    if (targets.length) await this.restore(url, targets, direction)
     if (this.trip === trip) this.arrived(arriving)
+  }
+
+  /** The kept page `arriving` is reached from without a whole page (its own entry, or another state of the same page), taken out of the kept ones: it goes back in. None from before a change. */
+  private take(arriving: Entry): Kept | undefined {
+    const { era } = this.cache
+    const index = this.pages.findIndex(
+      (kept) =>
+        kept.era === era && !changedBetween(kept.entry, arriving).includes(TOP),
+    )
+    return index < 0 ? undefined : this.pages.splice(index, 1)[0]
   }
 
   /** The travel is still the latest: what it shows is the entry's, its scroll goes back. */

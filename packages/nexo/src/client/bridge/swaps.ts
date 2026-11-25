@@ -205,11 +205,15 @@ function animationsOf(element: Element): Animation[] {
   return element.getAnimations({ subtree: true })
 }
 
-/** `data-bridge-persist`: the element itself takes its twin's place in what comes in. */
+/** `data-bridge-persist`: the element itself takes its twin's place in what comes in, and the twin its place in what goes — a page kept as it was left has it again when it comes back. */
 export function carryPersisted(current: Element, incoming: Element): void {
   for (const kept of current.querySelectorAll(`[${PERSIST}][id]`)) {
     const twin = incoming.querySelector(`[id="${CSS.escape(kept.id)}"]`)
-    if (twin?.hasAttribute(PERSIST)) twin.replaceWith(kept)
+    if (!twin?.hasAttribute(PERSIST)) continue
+    const spot = new Comment()
+    twin.replaceWith(spot)
+    kept.replaceWith(twin)
+    spot.replaceWith(kept)
   }
 }
 

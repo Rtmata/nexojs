@@ -2,8 +2,14 @@ import { STARTED, TOP } from '../../shared/bridge/vocabulary'
 import { HeadMerge } from './head'
 import type { Loaded } from './loader'
 import { lives } from './lives'
-import type { Prepared, Swapper } from './swapper'
+import type { PageKeeper, Prepared, Swapper } from './swapper'
 import { carryPersisted, Leave } from './swaps'
+
+/** A page a whole-page swap took out: `<html>`'s attributes and the head, copied into `page`, and its body, the live node itself. */
+export interface LeftPage {
+  page: Document
+  body: HTMLElement
+}
 
 /**
  * The response goes in as the whole page (`data-bridge-target="_top"`, or
@@ -11,6 +17,8 @@ import { carryPersisted, Leave } from './swaps'
  * merged, the root's attributes and the body replaced, nothing executed.
  * A tracked asset that changed (a deploy) means the page comes the
  * browser's way instead. Nowhere further to land: the browser is next.
+ * The page that goes is handed to the keeper as it was, to come back the
+ * same way, with its own body, when the visitor returns to it.
  */
 export class WholePage implements Swapper {
   readonly targets = [TOP]
@@ -23,7 +31,7 @@ export class WholePage implements Swapper {
     return [document.documentElement]
   }
 
-  prepare(loaded: Loaded): Prepared {
+  prepare(loaded: Loaded, keeper: PageKeeper): Prepared {
     const head = new HeadMerge(loaded.page)
     const leave = new Leave()
     return {
@@ -31,7 +39,13 @@ export class WholePage implements Swapper {
       ready: (signal) => head.loadStyles(signal),
       leave: (live) => leave.run([document.body], live),
       stay: () => leave.stay(),
-      apply: () => [replace(loaded.page, head)],
+      apply: () => {
+        const left = leftPage() // before the head and the root change
+        const body = replace(loaded, head)
+        leave.stay() // kept as it was before its leave: no exit marks
+        keeper.keep(left)
+        return [body]
+      },
     }
   }
 
@@ -40,15 +54,25 @@ export class WholePage implements Swapper {
   }
 }
 
-/** The new document takes over: root attributes (bridge's own mark stays), head (merged) and body, which is the new element. */
-function replace(page: Document, head: HeadMerge): Element {
-  takeRootAttributes(page.documentElement)
+/** The new document takes over: root attributes (bridge's own mark stays), head (merged) and body — the response's, or a kept page's own, whose ended lives start anew. */
+function replace(loaded: Loaded, head: HeadMerge): Element {
+  takeRootAttributes(loaded.page.documentElement)
   head.apply()
-  const body = document.adoptNode(page.body)
+  const body = loaded.body ?? document.adoptNode(loaded.page.body)
   carryPersisted(document.body, body)
   lives.end(document.body)
   document.body.replaceWith(body)
+  lives.renew(body)
   return body
+}
+
+/** The page as it is now: `<html>`'s attributes and the head copied into a document of their own (an empty body), and the body itself. */
+function leftPage(): LeftPage {
+  const page = document.implementation.createHTMLDocument()
+  const root = page.importNode(document.documentElement, false)
+  root.append(page.importNode(document.head, true), page.createElement('body'))
+  page.replaceChild(root, page.documentElement)
+  return { page, body: document.body }
 }
 
 /** `<html>`'s attributes become the new page's, all but bridge's own mark: it still runs. */

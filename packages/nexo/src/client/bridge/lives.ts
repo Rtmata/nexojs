@@ -30,6 +30,13 @@ class Lives {
     this.controllers.get(element)?.abort()
   }
 
+  /** The element is back on the page after its life ended (a page kept as it was left): it and the owners inside whose lives ended start new ones. */
+  renew(element: Element): void {
+    for (const owner of [element, ...element.querySelectorAll(OWNER)])
+      if (this.controllers.get(owner)?.signal.aborted)
+        this.controllers.delete(owner)
+  }
+
   private controllerOf(element: Element): AbortController {
     let controller = this.controllers.get(element)
     if (controller) return controller
@@ -80,12 +87,14 @@ export function arrivals(fn: Arrival, options: { signal: AbortSignal }): void {
 }
 
 /**
- * One `arrivals` call: what it was given, so an append or prepend arriving
- * on its container again doesn't hand it the owners already alive inside;
- * kept per call, so a second call still gets every segment.
+ * One `arrivals` call: what it was given, with the life it was given, so
+ * an append or prepend arriving on its container again doesn't hand it the
+ * owners already alive inside, while a page coming back as it was left
+ * (its lives ended meanwhile) is handed whole; kept per call, so a second
+ * call still gets every segment.
  */
 class Subscriber {
-  private readonly given = new WeakSet<Element>()
+  private readonly given = new WeakMap<Element, AbortSignal>()
 
   constructor(
     private readonly fn: Arrival,
@@ -94,7 +103,7 @@ class Subscriber {
 
   /** An arrived element and the owners inside it, deepest first, itself last. */
   visit(root: Element): void {
-    const again = this.given.has(root)
+    const again = this.given.get(root)?.aborted === false
     const inside = [...root.querySelectorAll(OWNER)]
       .reverse()
       .filter((element) => !again || !this.given.has(element))
@@ -103,8 +112,8 @@ class Subscriber {
 
   /** Each life ends with its segment, or with this call's signal. */
   private arrive(element: Element): void {
-    this.given.add(element)
     const life = AbortSignal.any([lives.of(element), this.signal])
+    this.given.set(element, life)
     arrive(this.fn, element, life)
   }
 }

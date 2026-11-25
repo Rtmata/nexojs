@@ -26,7 +26,7 @@ import { arrivals as everyArrival, type Arrival } from './lives'
 import { Loader, type Wanted } from './loader'
 import { Navigation, type Session } from './navigation'
 import { optionsOf, type Options, type VisitOptions } from './options'
-import { WholePage } from './page'
+import { WholePage, type LeftPage } from './page'
 import { BySegments } from './segments'
 import { swapperFor, type Swapper } from './swapper'
 import { Prefetch } from './prefetch'
@@ -105,8 +105,8 @@ class Running {
   private readonly watchers: Watcher[]
 
   constructor(private readonly signal: AbortSignal) {
-    const restore: Restore = (url, targets, way) =>
-      this.restore(url, targets, way)
+    const restore: Restore = (url, targets, way, left) =>
+      this.restore(url, targets, way, left)
     this.session = sessionFor(restore, signal)
     this.api = new Api(this.session)
     this.watchers = watchersFor(this.session, signal)
@@ -177,11 +177,12 @@ class Running {
     void this.navigation(trigger, wanted, swapper, options, fallback).run()
   }
 
-  /** Back/forward: what changed to reach that entry is swapped again (a stale copy will do), nothing recorded; whatever fails rewrites the entry, never adds one. */
+  /** Back/forward: what changed to reach that entry is swapped again (a stale copy will do), nothing recorded; a page kept as it was left (`left`) goes in as it is, with no request; whatever fails rewrites the entry, never adds one. */
   private restore(
     url: URL,
     targets: string[],
     direction: ReturnDirection,
+    left?: LeftPage,
   ): Promise<void> {
     const root = document.documentElement
     const options = { ...restoreOptions(root), direction }
@@ -191,7 +192,10 @@ class Running {
       : new BySegments(targets, options)
     const fallback = new BrowserFallback(root, wanted, RETURN)
     const back = this.navigation(root, wanted, swapper, options, fallback)
-    return back.run().then(() => {})
+    const done = left
+      ? back.arrive({ ...left, url, status: 200, whole: true })
+      : back.run()
+    return done.then(() => {})
   }
 
   private navigation(
@@ -217,12 +221,13 @@ type Steps = [
   BrowserFallback,
 ]
 
-/** The loader, the requests in flight and the history, shared by every navigation. */
+/** The loader, the requests in flight and the history, shared by every navigation; the history lets its kept pages go when the cache is dropped. */
 function sessionFor(restore: Restore, signal: AbortSignal): Session {
+  const cache = new ResponseCache(CACHE_TTL)
   return {
-    loader: new Loader(new ResponseCache(CACHE_TTL)),
+    loader: new Loader(cache),
     inflight: new Inflight(),
-    history: new HistoryKeeper(restore, signal),
+    history: new HistoryKeeper(restore, cache, signal),
   }
 }
 

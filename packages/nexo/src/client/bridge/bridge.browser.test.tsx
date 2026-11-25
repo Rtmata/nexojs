@@ -337,6 +337,11 @@ class Shelf extends Component<{ n: number; q: URLSearchParams }> {
             outside hover
           </a>
           {q.has('lazy') ? <LazyBits n={n} /> : null}
+          {q.has('radio') ? (
+            <div id="radio" data-bridge-persist>
+              radio {n}
+            </div>
+          ) : null}
         </body>
       </html>
     )
@@ -459,6 +464,14 @@ class Top extends Component<{
             </a>{' '}
             note {n}
           </Segment>
+          <form
+            id="post"
+            action="/top-note"
+            method="post"
+            data-bridge-target="note"
+          >
+            <button id="post-go">post</button>
+          </form>
           {lazy ? <div class="tall" /> : null}
           {lazy ? (
             <Segment
@@ -600,6 +613,14 @@ const router = boat()
     const props = { theme, lazy: q.has('lazy'), etag: q.has('etag') }
     return render(<Top n={Number(ctx.params.n)} {...props} />, { headers })
   })
+  .post('/top-note', (ctx) =>
+    render(
+      <Segment name="note" tag="p">
+        posted
+      </Segment>,
+      { only: only(ctx.url) },
+    ),
+  )
   .get('/themes/:name', () => css('body{}'))
   .get('/pages/:n', (ctx) => css(`#title{color:rgb(${ctx.params.n},0,0)}`))
   .get('/side', (ctx) => {
@@ -696,6 +717,14 @@ const sameDocument = () =>
     () => (window as unknown as { marker?: boolean }).marker === true,
   )
 const text = (selector: string) => page.textContent(selector)
+
+/** Whole pages on by `#next`, from Top `from` to Top `to`. */
+async function topsTo(from: number, to: number): Promise<void> {
+  for (let n = from; n <= to; n++) {
+    await page.click('#next')
+    await page.waitForSelector(`h1:text-is("Top ${n}")`)
+  }
+}
 
 describe.if(chrome)('a link inside a segment', () => {
   test('replaces just its segment, asked for alone, and leaves the URL', async () => {
@@ -2103,10 +2132,9 @@ describe.if(chrome)('the whole page (_top)', () => {
     version = 1
     await page.click('#etag')
     await page.waitForSelector('text=v1')
-    await page.goBack()
-    await page.waitForSelector('h1:has-text("Top 1")')
+    await topsTo(3, 13) // eleven pages on: the one with the ETag is no longer kept, the cache still has it
     version = 2
-    await page.goForward() // stale v1 at once; the revalidation takes 200 ms
+    await page.evaluate(() => history.go(-11)) // stale v1 at once; the revalidation takes 200 ms
     await page.waitForSelector('text=v1')
     await page.click('#note-link')
     await page.waitForSelector('text=note 3')
@@ -2188,10 +2216,12 @@ describe.if(chrome)('the whole page (_top)', () => {
     expect(await sameDocument()).toBe(false)
   })
 
-  test('a return to a page whose tracked asset changed rewrites the entry; forward stays', async () => {
+  test('a return to a page no longer kept whose tracked asset changed rewrites the entry; forward stays', async () => {
     await open('/top/1')
     await page.click('#next')
     await page.waitForSelector('text=Top 2')
+    await page.click('#post-go') // a POST: the page left is let go
+    await page.waitForSelector('text=posted')
     topTheme = 'dark' // a deploy while the visitor was away
     await page.goBack()
     await page.waitForSelector('text=Top 1')
@@ -2206,6 +2236,183 @@ describe.if(chrome)('the whole page (_top)', () => {
     await page.click('#none')
     await page.waitForSelector('text=Top 2')
     expect(await sameDocument()).toBe(false)
+  })
+})
+
+describe.if(chrome)('a page left whole comes back as it was', () => {
+  const api = `import('@nexoamigos/nexo/bridge/client')`
+  const call = (code: string) =>
+    page.evaluate(`${api}.then((bridge) => ${code})`) as Promise<unknown>
+  const whole = (path: string) =>
+    call(`bridge.visit('${path}', { target: '_top' })`)
+  /** The body now, under a name: later, whether a page came back itself or was built again. */
+  const remember = (name: string) =>
+    page.evaluate((name) => {
+      const w = window as unknown as { bodies?: Record<string, HTMLElement> }
+      w.bodies = { ...w.bodies, [name]: document.body }
+    }, name)
+  const isBody = (name: string) =>
+    page.evaluate(
+      (name) =>
+        (window as unknown as { bodies: Record<string, HTMLElement> }).bodies[
+          name
+        ] === document.body,
+      name,
+    )
+  const scrollAfterFrames = () =>
+    page.evaluate(
+      () =>
+        new Promise<number>((done) =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => done(scrollY)),
+          ),
+        ),
+    )
+
+  test('what arrived from other URLs, the scroll and the page itself are back, with no request', async () => {
+    await open('/shelf/1?tall&nostore')
+    await call(`bridge.visit('/shelf/2', { target: 'shelf', swap: 'append' })`)
+    await call(`bridge.visit('/shelf/3', { target: 'shelf', swap: 'append' })`)
+    await page.evaluate(() => scrollTo({ top: 1500, behavior: 'instant' }))
+    await page.waitForTimeout(300) // the position settles into the entry
+    await remember('first')
+    await whole('/shelf/9')
+    expect(await text('#title')).toBe('Shelf 9')
+    requests.length = 0
+    await page.goBack()
+    await page.waitForSelector('h1:text-is("Shelf 1")')
+    const games = await page.$$eval('[data-bridge-segment="shelf"] li', (li) =>
+      li.map((item) => item.textContent),
+    )
+    expect(games).toEqual(['game 1', 'game 2', 'game 3'])
+    expect(await scrollAfterFrames()).toBe(1500)
+    expect(await isBody('first')).toBe(true)
+    expect(requests).toEqual([])
+  })
+
+  test('what starts on arrival starts again with the page, and ends with the page that leaves', async () => {
+    await open('/shelf/1?nostore')
+    await call(`(() => {
+      window.given = []
+      const signal = new AbortController().signal
+      bridge.arrivals((element, run) => window.given.push({ element, signal: run.signal }), { signal })
+    })()`)
+    await remember('first')
+    await whole('/shelf/9')
+    await page.evaluate(() => {
+      const w = window as any
+      w.ninth = w.given.filter((g: any) => document.body.contains(g.element))
+    })
+    await page.goBack()
+    await page.waitForSelector('h1:text-is("Shelf 1")')
+    const lives = await page.evaluate(() => {
+      const w = window as any
+      const alive = w.given.filter((g: any) => !g.signal.aborted)
+      return {
+        ninthEnded: w.ninth.every((g: any) => g.signal.aborted),
+        aliveHere: alive.every((g: any) => document.body.contains(g.element)),
+        owners: document.querySelectorAll('[data-bridge-segment]').length + 1,
+        alive: alive.length,
+        body: w.given
+          .filter((g: any) => g.element === document.body)
+          .map((g: any) => (g.signal.aborted ? 'ended' : 'alive')),
+      }
+    })
+    expect(lives).toEqual({
+      ninthEnded: true,
+      aliveHere: true,
+      owners: lives.owners,
+      alive: lives.owners, // every segment of the page that came back, and its body
+      body: ['ended', 'alive'], // the same body: its first life ended when it left
+    })
+    expect(await isBody('first')).toBe(true)
+  })
+
+  test('forward again brings back the page left by going back, its fields as they were', async () => {
+    await open('/shelf/1?nostore')
+    await whole('/shelf/9?nostore')
+    await page.fill('#q', 'ken')
+    await remember('ninth')
+    await page.goBack()
+    await page.waitForSelector('h1:text-is("Shelf 1")')
+    requests.length = 0
+    await page.goForward()
+    await page.waitForSelector('h1:text-is("Shelf 9")')
+    expect(await page.inputValue('#q')).toBe('ken')
+    expect(await isBody('ninth')).toBe(true)
+    expect(requests).toEqual([])
+  })
+
+  test('two entries back, to an earlier state of a kept page: the page comes back, then only its segment is asked for', async () => {
+    await open('/shelf/1?nostore')
+    await remember('first')
+    await page.click('#push')
+    await page.waitForSelector('text=game 2')
+    await whole('/shelf/9')
+    requests.length = 0
+    await page.evaluate(() => history.go(-2))
+    await page.waitForSelector('h1:text-is("Shelf 1")')
+    await page.waitForSelector(
+      '[data-bridge-segment="shelf"] li:text-is("game 1")',
+    )
+    expect(await isBody('first')).toBe(true)
+    expect(requests).toEqual(['/shelf/1?nostore&_segment=shelf,counter'])
+  })
+
+  test('past ten pages kept, the oldest is asked for again', async () => {
+    await open('/top/1')
+    await remember('first')
+    await topsTo(2, 2)
+    await remember('second')
+    await topsTo(3, 12)
+    requests.length = 0
+    await page.evaluate(() => history.go(-10))
+    await page.waitForSelector('h1:text-is("Top 2")')
+    expect(await isBody('second')).toBe(true)
+    await page.goBack()
+    await page.waitForSelector('h1:text-is("Top 1")')
+    expect(await isBody('first')).toBe(false)
+    expect(requests).toEqual(['/top/1'])
+  })
+
+  test('a POST lets go of the pages kept: going back asks again', async () => {
+    await open('/shelf/1?nostore')
+    await remember('first')
+    await whole('/shelf/9')
+    await page.click('#ping-go')
+    await page.waitForSelector('text=pinged')
+    requests.length = 0
+    await page.goBack()
+    await page.waitForSelector('h1:text-is("Shelf 1")')
+    expect(await isBody('first')).toBe(false)
+    expect(requests).toEqual(['/shelf/1?nostore'])
+  })
+
+  test("the document's title, its head and <html> come back with the page", async () => {
+    await open('/top/1')
+    await page.evaluate(() => (document.title = 'Top 1, read'))
+    await topsTo(2, 2)
+    expect(await page.title()).toBe('Top 2')
+    await page.goBack()
+    await page.waitForSelector('h1:text-is("Top 1")')
+    expect(await page.title()).toBe('Top 1, read')
+    expect(await page.getAttribute('html', 'lang')).toBe('l1')
+    expect(await page.$('#style-1')).not.toBeNull()
+    expect(await page.$('#style-2')).toBeNull()
+  })
+
+  test('an element carried across (data-bridge-persist) goes back with its page', async () => {
+    await open('/shelf/1?radio')
+    await page.evaluate(() =>
+      document.getElementById('radio')!.setAttribute('data-mark', 'first'),
+    )
+    await whole('/shelf/9?radio')
+    await page.goBack()
+    await page.waitForSelector('h1:text-is("Shelf 1")')
+    expect(await page.getAttribute('#radio', 'data-mark')).toBe('first')
+    await page.goForward()
+    await page.waitForSelector('h1:text-is("Shelf 9")')
+    expect(await page.getAttribute('#radio', 'data-mark')).toBe('first')
   })
 })
 

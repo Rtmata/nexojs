@@ -1,6 +1,6 @@
 import type { Loaded } from './loader'
 import type { Options } from './options'
-import { WholePage } from './page'
+import { WholePage, type LeftPage } from './page'
 import { BySegments } from './segments'
 
 /**
@@ -17,8 +17,8 @@ export interface Swapper {
   segments(): string[]
   /** The elements that carry `aria-busy` while the request runs. */
   busy(): Element[]
-  /** The swap, ready to run; throws when the response has nothing to swap. */
-  prepare(loaded: Loaded): Prepared
+  /** The swap, ready to run; throws when the response has nothing to swap. A whole page hands the page it takes out to `keeper`. */
+  prepare(loaded: Loaded, keeper: PageKeeper): Prepared
   /** Where a response that couldn't be swapped lands: another strategy, or null for the browser. */
   landing(): Swapper | null
 }
@@ -28,6 +28,11 @@ export function swapperFor(options: Options): Swapper | null {
   const { target } = options
   if (target.kind === 'segments') return new BySegments(target.names, options)
   return target.kind === 'top' ? new WholePage() : null
+}
+
+/** Where a page a whole-page swap took out is kept (the history), to come back as it was. */
+export interface PageKeeper {
+  keep(left: LeftPage): void
 }
 
 export interface Prepared {

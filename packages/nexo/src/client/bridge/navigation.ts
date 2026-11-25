@@ -104,7 +104,7 @@ export class Navigation {
   private async show(loaded: Loaded, flight: Flight): Promise<void> {
     let prepared: Prepared
     try {
-      prepared = this.swapper.prepare(loaded)
+      prepared = this.swapper.prepare(loaded, this.session.history)
     } catch (error) {
       flight.end()
       this.outcome = await this.land(loaded, error)

@@ -11,6 +11,8 @@ export interface Loaded {
   whole: boolean
   /** For a stale page shown going back: whether a newer one arrived and is in the cache now. */
   revalidated?: Promise<boolean>
+  /** A page kept as it was left: its own body, live (`page` holds its head and `<html>`). */
+  body?: HTMLElement
 }
 
 /** What to fetch: a URL, how, and with which body (forms). */
