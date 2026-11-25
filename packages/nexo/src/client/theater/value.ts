@@ -388,7 +388,7 @@ export function isValueCall(
  * curve, or a fling from the first one; time divided by `speed`.
  * The one builder for `animate` and a sequence's value parts.
  *
- *   valueTrack([0, 1200], { duration: 800 }, speedOf(document.documentElement))
+ *   valueTrack([0, 1200], { duration: 800 }, pageSpeed())
  */
 export function valueTrack(
   keyframes: number[],

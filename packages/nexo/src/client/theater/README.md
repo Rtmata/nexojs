@@ -95,6 +95,27 @@ Every piece takes a `signal`: aborting it stops what the piece started. Nothing 
 
 `afterAnimations` is a frame source for line's `ticker`: its ticks run last on theater's frame loop, after every value is written, by animations and by the scroll. `ticker(() => draw(), { signal, source: afterAnimations })` draws, each frame, what theater wrote in that same frame. On its own `requestAnimationFrame` a ticker may run before theater (an animation started after it asks for its frame later), and draw the frame before.
 
+## In a worker
+
+Values, sequences of values and functions, value `tween`s, `afterAnimations` and the frame loop run in a dedicated worker, on the worker's own `requestAnimationFrame`, with the same code as on the page. Elements animate only on the page (WAAPI): in a worker an element target throws, saying so. The rest of theater listens to the page (scroll, view, pointer) and stays there.
+
+A worker has no `<html>` and no `matchMedia`, so the page forwards its speed and the visitor's motion preference as plain messages, and the worker follows them:
+
+```ts
+// page
+const offscreen = canvas.transferControlToOffscreen()
+worker.postMessage({ canvas: offscreen }, [offscreen])
+forwardMotion(worker, { signal })
+
+// worker, when it starts
+followMotion(self, { signal })
+animate([0, 1], (t) => (logo.alpha = t), { duration: 300 }) // at the page's speed
+```
+
+- `forwardMotion(worker, { signal })` posts `{ type: 'theater:motion', speed, reduced }` now and each time either changes: `speed` is the `--theater-speed` that reaches `<html>`, read again on every change of `<html>`'s attributes (its `style`, so `setSpeed(document.documentElement, …)`, and a class or `data-` attribute a rule reads); `reduced` is `prefers-reduced-motion`, watched through its media query. A custom property has no change event: a stylesheet added or changed later reaches the worker with `<html>`'s next change.
+- `followMotion(self, { signal })` makes theater in that worker use what the page posts: `animate` on values and sequences runs at that speed, and `reducedMotion()` and `reduce: 'jump'` follow that preference. Until the first message it is speed 1 and no reduced motion. It listens from the moment it is called: call it when the worker starts, or start `forwardMotion` after the message that makes the worker call it.
+- Your own `onmessage` sees those messages too: skip the `theater:` ones. Aborting either signal stops it: the page posts nothing more, the worker hears nothing more and keeps what it last heard.
+
 ## Speed and reduced motion
 
 - **Speed** is one inherited CSS custom property, `--theater-speed`. `setSpeed(document.documentElement, 0.5)` makes everything below half as fast; `speedOf(el)` reads it. Durations are divided by it, in theater, in bridge's view changes, and in your CSS: `transition: opacity calc(300ms / var(--theater-speed, 1))`.

@@ -10,7 +10,7 @@ import {
   type SequenceItem,
   type SequenceOptions,
 } from './sequence'
-import { speedOf } from '../motion/speed'
+import { pageSpeed } from '../motion/speed'
 import { listOf, type Targets } from './targets'
 import {
   isValueCall,
@@ -70,23 +70,27 @@ function animateElements(
   keyframes: Keyframes,
   options: AnimateOptions,
 ): Playback {
+  const list = listOf(targets) // first: in a worker it says elements are the page's
   if (targets instanceof Element) {
     return animateElement(targets, keyframes, options)
   }
-  const list = listOf(targets)
   const delay = (i: number) => delayOf(options, i, list.length)
   const each = (el: Element, i: number) =>
     animateElement(el, keyframes, { ...options, delay: delay(i) })
   return new AnimationGroup(list.map(each))
 }
 
-/** A value on theater's frame loop. Reduced motion leaves it alone unless `reduce: 'jump'`. */
+/**
+ * A value on theater's frame loop, at the speed that reaches `<html>` (in
+ * a worker, the page's as `followMotion` heard it). Reduced motion leaves
+ * it alone unless `reduce: 'jump'`.
+ */
 function animateValue(
   keyframes: number[],
   target: ValueTarget<number>,
   options: AnimateOptions,
 ): ValueAnimation {
-  const speed = speedOf(document.documentElement)
+  const speed = pageSpeed()
   const track = valueTrack(keyframes, options, speed)
   return startValue(track, writerOf(target), options, speed)
 }

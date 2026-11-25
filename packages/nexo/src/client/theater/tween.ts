@@ -209,8 +209,13 @@ export function tween(
   initial: Styles | number,
   options: AnimateOptions = {},
 ): Tween<Styles> | Tween<number> {
-  if (target instanceof Element) {
+  // a worker has no elements: there a tween is always a value's
+  if (typeof Element !== 'undefined' && target instanceof Element) {
     return new ElementTween(target, initial as Styles, options)
   }
-  return new ValueTween(target, initial as number, options)
+  return new ValueTween(
+    target as ValueTarget<number>,
+    initial as number,
+    options,
+  ) // not an element: a value's
 }

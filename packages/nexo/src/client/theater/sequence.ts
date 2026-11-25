@@ -39,7 +39,7 @@ import {
 import { cssName } from '../../shared/theater/reduce'
 import { writerOf, type Playback, type ValueTarget } from './playback'
 import { reducedMotion } from '../motion/reduce'
-import { speedOf } from '../motion/speed'
+import { pageSpeed } from '../motion/speed'
 import { listOf, type Targets } from './targets'
 import { isValueCall, ValueAnimation, valueTrack, type Track } from './value'
 
@@ -637,6 +637,8 @@ export class Sequence extends AnimationGroup {
   }
 
   private retire(): void {
+    // a worker has no WAAPI, and no element parts to settle
+    if (typeof Animation === 'undefined') return
     for (const member of this.members) {
       if (member instanceof Animation) settleReporting(member)
     }
@@ -656,9 +658,10 @@ function settleReporting(animation: Animation): void {
  * Plays segments as one: with no position a segment goes after
  * the previous one; `with: 'previous'` or `with: <label>` starts it there;
  * a number `delay` shifts it; `at` is absolute. A string is a label. The
- * whole sequence reads its speed from `<html>`. `iterations` and
- * `direction` repeat all of it together, every part back at its start each
- * time through (a nested sequence takes them in its own options too). A
+ * whole sequence reads its speed from `<html>` (in a worker, the page's as
+ * `followMotion` heard it). `iterations` and `direction` repeat all of it
+ * together, every part back at its start each time through (a nested
+ * sequence takes them in its own options too). A
  * function (`[fn]`, `[fn, { with, at, delay }]`) runs when the sequence's
  * own time reaches it moving forwards (see `Calls`).
  *
@@ -673,7 +676,7 @@ export function animateSequence(
   items: SequenceItem[],
   options: SequenceOptions = {},
 ): Sequence {
-  const speed = speedOf(document.documentElement)
+  const speed = pageSpeed()
   const whole = new SequencePart(items, speed, options.signal)
   const repeat = {
     length: whole.once,

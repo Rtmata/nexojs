@@ -1,4 +1,5 @@
 import { isSpeed, SPEED_PROPERTY, speedAt } from '../settle/speed'
+import { followed } from './followed'
 
 /**
  * The speed of every animation below an element: one inherited CSS
@@ -32,4 +33,15 @@ export function setSpeed(el: HTMLElement, speed: number): void {
  */
 export function speedOf(el: Element): number {
   return speedAt(el, 'theater')
+}
+
+/**
+ * The speed that reaches `<html>`, what a value or a sequence (which have
+ * no element of their own) runs at. In a worker, where there is no
+ * `<html>`, it is what the page last posted (`followMotion`), or 1 until
+ * it posts.
+ */
+export function pageSpeed(): number {
+  if (typeof document === 'undefined') return followed.speed
+  return speedOf(document.documentElement)
 }

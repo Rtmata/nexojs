@@ -6,6 +6,11 @@ export type Targets = Element | Iterable<Element>
  * "search from which root?" would be a hidden rule.
  */
 export function listOf(targets: Targets): Element[] {
+  if (typeof Element === 'undefined') {
+    throw new Error(
+      'theater: elements animate on the page (WAAPI), and a worker has none; in a worker, animate values (animate([0, 1], (v) => …)) and sequences of values and functions',
+    )
+  }
   if (targets instanceof Element) return [targets]
   if (typeof targets === 'string' || !(Symbol.iterator in Object(targets))) {
     throw new TypeError(
