@@ -20,6 +20,11 @@ class Lives {
     return this.controllerOf(element).signal
   }
 
+  /** The life an element is part of: its own when it lives on its own, else its closest owner's, else the page root's. */
+  around(element: Element): AbortSignal {
+    return this.of(element.closest(OWNER) ?? document.body)
+  }
+
   /** Whether the element already has a life (it arrived before). */
   has(element: Element): boolean {
     return this.controllers.has(element)

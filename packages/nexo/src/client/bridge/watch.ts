@@ -1,4 +1,5 @@
 import { ATTRIBUTE_PREFIX } from '../../shared/bridge/vocabulary'
+import { lives } from './lives'
 
 /** How far ahead of the viewport "visible" starts: half a screen, so content is there before the user is. */
 const MARGIN = '0px 0px 50% 0px'
@@ -11,12 +12,17 @@ const MARGIN = '0px 0px 50% 0px'
  * retries in a loop while the element just sits there. The attribute is
  * inherited like any other, except from a candidate: what one carries is
  * its own, never its content's — a self-loading segment's `eager` fills
- * the segment, not every link that arrives inside it.
+ * the segment, not every link that arrives inside it. An element is
+ * watched while the segment it is in lives: the observer holds what it
+ * watches, so a segment or a page that leaves takes its elements out of
+ * it, and a kept page that comes back is scanned again.
  */
 export class Watch {
   private readonly taken = new WeakSet<Element>()
   /** Released elements still in view: they wait to leave it first. */
   private readonly resting = new WeakSet<Element>()
+  /** What the observer watches now: a scan of content that is already watched adds nothing. */
+  private readonly watching = new WeakSet<Element>()
   private readonly observer = new IntersectionObserver(
     (entries) => this.seen(entries),
     { rootMargin: MARGIN },
@@ -38,7 +44,7 @@ export class Watch {
       if (this.taken.has(element)) continue
       const when = this.whenOf(element)
       if (when === 'eager') this.take(element)
-      else if (when === 'viewport') this.observer.observe(element)
+      else if (when === 'viewport') this.observe(element)
     }
   }
 
@@ -60,7 +66,23 @@ export class Watch {
   release(element: Element): void {
     this.taken.delete(element)
     this.resting.add(element)
+    this.observe(element)
+  }
+
+  /** Watched until it is taken or its segment's life ends. */
+  private observe(element: Element): void {
+    if (this.watching.has(element)) return
+    const life = lives.around(element)
+    if (life.aborted) return
+    this.watching.add(element)
     this.observer.observe(element)
+    const leave = () => this.unobserve(element)
+    life.addEventListener('abort', leave, { once: true })
+  }
+
+  private unobserve(element: Element): void {
+    this.watching.delete(element)
+    this.observer.unobserve(element)
   }
 
   private seen(entries: IntersectionObserverEntry[]): void {
@@ -71,7 +93,7 @@ export class Watch {
   }
 
   private take(element: Element): void {
-    this.observer.unobserve(element)
+    this.unobserve(element)
     if (this.taken.has(element)) return
     this.taken.add(element)
     this.act(element)

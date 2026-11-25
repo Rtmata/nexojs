@@ -54,6 +54,11 @@ class Shelf extends Component<{ n: number; q: URLSearchParams }> {
               </Segment>
             ) : null}
             {q.has('tall') ? <div class="tall" /> : null}
+            {q.has('watched') ? (
+              <a id="far" href="/shelf/40" data-bridge-prefetch="viewport">
+                far, prefetched on sight
+              </a>
+            ) : null}
             <ul>
               <li>game {n}</li>
             </ul>
@@ -2890,3 +2895,81 @@ describe.if(chrome)('changes cut short, and other edges', () => {
     ])
   })
 })
+
+describe.if(chrome)(
+  'what is watched for the viewport leaves with its page',
+  () => {
+    /** Every element an IntersectionObserver of the page watches, by `window.observed()`: what the page holds on to. */
+    const trackObserved = () => {
+      const observers: Set<Element>[] = []
+      const Native = IntersectionObserver
+      const w = window as unknown as Record<string, unknown>
+      w.observed = () => observers.flatMap((targets) => [...targets])
+      w.IntersectionObserver = class extends Native {
+        private readonly targets = new Set<Element>()
+        constructor(...args: ConstructorParameters<typeof Native>) {
+          super(...args)
+          observers.push(this.targets)
+        }
+        override observe(target: Element) {
+          this.targets.add(target)
+          super.observe(target)
+        }
+        override unobserve(target: Element) {
+          this.targets.delete(target)
+          super.unobserve(target)
+        }
+        override disconnect() {
+          this.targets.clear()
+          super.disconnect()
+        }
+      }
+    }
+    /** Watched elements no longer on the page, by id or segment name. */
+    const strays = () =>
+      page.evaluate(() =>
+        (window as unknown as { observed: () => Element[] })
+          .observed()
+          .filter((element) => !element.isConnected)
+          .map((e) => e.id || e.getAttribute('data-bridge-segment')),
+      )
+    let shared: Page
+    beforeAll(async () => {
+      if (!chrome) return
+      shared = page
+      page = await (await browser.newContext()).newPage()
+      await page.addInitScript(trackObserved)
+    })
+    afterAll(async () => {
+      if (!chrome) return
+      await page.context().close()
+      page = shared
+    })
+
+    test('a segment that leaves lets go of what it watched', async () => {
+      await open('/shelf/1?tall&watched')
+      const watched = await page.evaluate(() =>
+        (window as unknown as { observed: () => Element[] })
+          .observed()
+          .map((e) => e.id),
+      )
+      expect(watched).toContain('far')
+      await page.evaluate(() => document.getElementById('next')!.click()) // no scroll: #far stays out of view
+      await page.waitForSelector('text=game 2')
+      expect(await strays()).toEqual([])
+    })
+
+    test('a page that leaves whole lets go of what it watched, and watches it again when it comes back', async () => {
+      await open('/top/1?lazy')
+      await page.click('#next')
+      await page.waitForSelector('h1:text-is("Top 2")')
+      expect(await strays()).toEqual([])
+      await page.goBack()
+      await page.waitForSelector('h1:text-is("Top 1")')
+      await page
+        .locator('[data-bridge-segment="footer"]')
+        .scrollIntoViewIfNeeded()
+      await page.waitForSelector('text=footer loaded')
+    })
+  },
+)
