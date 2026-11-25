@@ -461,6 +461,37 @@ const panels = registry({
 
 Dragging and pinching need a way without them (WCAG 2.5.7): give buttons, or use theater's `drag(…).set()` / `pinch(…).set()` from JS.
 
+## sound
+
+The markup layer over a sound trigger: `soundPanel(trigger, cues)` takes the trigger as a value (the audio module's, or any function of a cue: `TriggerPiece`) and the cues by name. panel imports no audio module.
+
+```ts
+import { registry, soundPanel } from '@nexoamigos/nexo/panel'
+
+const panels = registry({
+  sound: soundPanel(trigger, { primary, secondary, icon }),
+})
+```
+
+```html
+<button data-panel="sound" data-sound-cue="primary">Play</button>
+
+<!-- another event, and beside another panel -->
+<dialog
+  data-panel="sound dialog"
+  data-sound-cue="secondary"
+  data-sound-on="close"
+>
+  …
+</dialog>
+```
+
+```tsx
+<button {...panels.markup({ sound: { cue: 'primary' } })}>Play</button>
+```
+
+`data-sound-cue` names the cue by its key in `cues`, and is required: missing, or a name `cues` hasn't, it is reported and that element stays off. `data-sound-on` is the DOM event that sounds it (`click`). The sound only adds to what the element does: it works beside other panels on the same element, and the page is the same without it.
+
 ## Native already: markup and docs, no panel
 
 These APG patterns are the platform's own; write the element and style it.

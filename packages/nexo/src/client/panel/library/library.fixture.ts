@@ -42,7 +42,12 @@ import {
   parallaxPanel,
   dragPanel,
   pinchPanel,
+  soundPanel,
 } from '../index'
+
+/** What a fake trigger was asked to sound, in order: the cues' values. */
+const sounded: string[] = []
+const trigger = (cue: string) => void sounded.push(cue)
 
 const panels = registry({
   dialog,
@@ -77,7 +82,22 @@ const panels = registry({
   parallax: parallaxPanel(parallax),
   drag: dragPanel(drag),
   pinch: pinchPanel(pinch),
+  sound: soundPanel(trigger, {
+    primary: 'primary.ogg',
+    secondary: 'secondary.ogg',
+    icon: 'icon.ogg',
+  }),
 })
+
+/** The cues sounded since the last call, taken out. */
+export function takeSounded(): string[] {
+  return sounded.splice(0)
+}
+
+/** The scenario's panels end, as a removed segment's do. */
+export function endScenario(): void {
+  current.abort()
+}
 
 /** The panels of the previous scenario end with it: no listener outlives its markup. */
 let current = new AbortController()

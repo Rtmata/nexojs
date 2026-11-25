@@ -3005,3 +3005,115 @@ for (const [name, engine] of engines) {
     })
   })
 }
+
+for (const [name, engine] of engines) {
+  // Launched outside any hook or test: when a test times out,
+  // bun kills every process they started.
+  const browser = await engine.launch()
+  describe(`sound in ${name}`, () => {
+    let page: Page
+    const call = (fn: string, ...args: unknown[]) =>
+      page.evaluate(
+        ([f, a]) => (window as any).library[f as string](...(a as unknown[])),
+        [fn, args] as const,
+      )
+
+    beforeAll(async () => {
+      page = await browser.newPage()
+      await page.setContent(
+        '<!doctype html><title>library</title><body></body>',
+      )
+      await page.evaluate(async (code) => {
+        const url = URL.createObjectURL(
+          new Blob([code], { type: 'text/javascript' }),
+        )
+        ;(window as any).library = await import(url)
+      }, code)
+    })
+    beforeEach(async () => {
+      await call('takeSounded')
+    })
+    afterAll(async () => {
+      await browser?.close()
+    })
+
+    test('a click sounds its cue through the trigger given', async () => {
+      await call(
+        'setup',
+        `<button id="p" data-panel="sound" data-sound-cue="primary">Play</button>
+         <button id="i" data-panel="sound" data-sound-cue="icon">★</button>`,
+      )
+      await page.click('#p')
+      await page.click('#i')
+      await page.click('#p')
+      expect(await call('takeSounded')).toEqual([
+        'primary.ogg',
+        'icon.ogg',
+        'primary.ogg',
+      ])
+    })
+
+    test('data-sound-on names the event that sounds it instead of a click', async () => {
+      await call(
+        'setup',
+        '<button id="s" data-panel="sound" data-sound-cue="secondary" data-sound-on="pointerdown">Press</button>',
+      )
+      await page.click('#s') // pressed, then clicked: only the press sounds
+      await page.focus('#s')
+      await page.keyboard.press('Enter') // a click with no press
+      expect(await call('takeSounded')).toEqual(['secondary.ogg'])
+    })
+
+    test("a cue missing, or one the panel wasn't given, is reported and that element stays off", async () => {
+      expect(
+        await call(
+          'setupError',
+          '<button id="x" data-panel="sound" data-sound-cue="tertiary">x</button>',
+        ),
+      ).toBe(
+        'panel: sound.cue: expected one of primary, secondary, icon, got "tertiary"',
+      )
+      await page.click('#x')
+      expect(
+        await call(
+          'setupError',
+          '<button id="y" data-panel="sound">y</button>',
+        ),
+      ).toBe(
+        'panel: sound: <button data-panel="sound"> needs data-sound-cue, one of primary, secondary, icon',
+      )
+      await page.click('#y')
+      expect(await call('takeSounded')).toEqual([])
+    })
+
+    test('once its signal aborts, a click sounds nothing', async () => {
+      await call(
+        'setup',
+        '<button id="p" data-panel="sound" data-sound-cue="primary">Play</button>',
+      )
+      await call('endScenario')
+      await page.click('#p')
+      expect(await call('takeSounded')).toEqual([])
+    })
+
+    test('with other panels on the same element: each does its own', async () => {
+      await call(
+        'setup',
+        `<dialog id="d" data-panel="sound dialog" data-sound-cue="secondary" data-sound-on="close">
+           <h2 id="t">Ys</h2>
+         </dialog>`,
+      )
+      await page.evaluate(() => {
+        const d = document.getElementById('d') as HTMLDialogElement
+        d.showModal()
+        d.close()
+      })
+      await page.waitForFunction(
+        () => !(document.getElementById('d') as HTMLDialogElement).open,
+      )
+      await page.evaluate(() => new Promise((done) => setTimeout(done))) // close fires a task later
+      expect(await call('takeSounded')).toEqual(['secondary.ogg'])
+      expect(await call('dialogState')).toMatchObject({ labelledby: 't' })
+    })
+  })
+}
