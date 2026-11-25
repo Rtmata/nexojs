@@ -15,8 +15,8 @@ export interface TextureLike {
    * How many of its pixels make one scene pixel: 0.5 for a sheet packed
    * at half size (an atlas's `resolution`), 2 for an SVG drawn at twice
    * its size. A node that takes its size from the texture (or a frame of
-   * it, or a nine-slice's borders) divides by it, so it is drawn at the
-   * full-size picture's size. 1 when left out.
+   * it) divides by it, so it is drawn at the full-size picture's size. 1
+   * when left out.
    */
   readonly resolution?: number
 }

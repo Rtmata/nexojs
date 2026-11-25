@@ -65,6 +65,7 @@ test('by default the frame is what the node covers in its own space, from its co
   expect(made[0].given).toEqual({
     antialias: false,
     topRowFirst: true,
+    resolution: 2, // its texture says so: a sprite of it is the node's size
     signal: life.signal,
   })
   expect(clears).toEqual([[0, 0, 0, 0]])

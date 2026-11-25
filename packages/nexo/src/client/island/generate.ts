@@ -36,8 +36,10 @@ export interface GeneratedTexture {
  * `resolution` real pixels per scene pixel (the renderer's by default),
  * over `clearColor` (see-through by default), antialiased as the surface
  * is unless `antialias` says. The node's own place, turn and scale are
- * left out: its top-left corner is the frame's. Its top row is stored
- * first, so it is upright as a sprite. What it returns is the backend's
+ * left out: its top-left corner is the frame's. Its texture carries
+ * the resolution it was drawn at, as Pixi's does, so a sprite of it is
+ * the frame's size in scene pixels at any resolution. Its top row is
+ * stored first, so it is upright as a sprite. What it returns is the backend's
  * framebuffer (`.texture` is the picture), freed when `signal` aborts.
  * Only the GPU holds its pixels: after a lost context comes back it is
  * empty, so make it again in cable's `onContextRestored`.
@@ -81,6 +83,7 @@ export function generateTexture(
     {
       antialias,
       topRowFirst: true,
+      resolution: r, // drawn at r: a sprite of it is the frame's size in scene pixels
       signal: options.signal,
     },
   )

@@ -9,6 +9,7 @@ import {
   group,
   particles,
   renderer,
+  sizeOf,
   sprite,
 } from './index'
 
@@ -77,6 +78,38 @@ function ends(pixels: Uint8Array, width: number) {
       size: [made.texture.width, made.texture.height],
       read,
       shown: ends(readPixels(gpu), 20),
+    }
+  },
+  /**
+   * A texture generated on a renderer at resolution 2 (its default), and
+   * a sprite of it drawn on a 40 × 40 canvas, by that renderer and by one
+   * at resolution 1: the sprite is the node's 20 × 20 scene pixels.
+   */
+  generatedAtTwo() {
+    const canvas = document.createElement('canvas')
+    Object.assign(canvas, { width: 40, height: 40 })
+    const gpu = cable.cable(canvas, { ...life, antialias: false })
+    const hiDpi = renderer(gpu, { ...life, backend: cable, resolution: 2 })
+    const made = generateTexture(hiDpi, redOverBlue(gpu), life)
+    const shown = sprite(made.texture)
+    const pixel = (x: number, y: number) => [
+      ...readPixels(gpu, { rect: { x, y, width: 1, height: 1 } }),
+    ]
+    clear(gpu, [0, 0, 0, 1])
+    draw(hiDpi, shown)
+    const onHiDpi = [pixel(5, 5), pixel(5, 35)] // red over blue, the whole canvas
+    clear(gpu, [0, 0, 0, 1])
+    draw(renderer(gpu, { ...life, backend: cable }), shown)
+    const onOne = [pixel(5, 5), pixel(5, 15), pixel(25, 25)] // red over blue, its top-left 20 × 20
+    return {
+      texture: [
+        made.texture.width,
+        made.texture.height,
+        made.texture.resolution,
+      ],
+      size: sizeOf(shown),
+      onHiDpi,
+      onOne,
     }
   },
   /** An advanced blend inside a generated texture reads its backdrop the right way up. */

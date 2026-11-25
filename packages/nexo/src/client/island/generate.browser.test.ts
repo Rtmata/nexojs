@@ -59,6 +59,17 @@ for (const [name, launch, skip] of glEngines) {
         expect(shown).toEqual([RED, BLUE])
       })
 
+    test('a texture generated at resolution 2 carries it: a sprite of it is the node’s size, on a renderer at 2 and at 1', async () => {
+      const { texture, size, onHiDpi, onOne } = await play(
+        page,
+        'generatedAtTwo',
+      )
+      expect(texture).toEqual([40, 40, 2])
+      expect(size).toEqual({ width: 20, height: 20 })
+      expect(onHiDpi).toEqual([RED, BLUE])
+      expect(onOne).toEqual([RED, BLUE, [0, 0, 0, 255]])
+    })
+
     test('an advanced blend mode inside a generated texture mixes with what is below it, right way up', async () => {
       expect(await play(page, 'blendInside')).toEqual([
         [0, 255, 255, 255],

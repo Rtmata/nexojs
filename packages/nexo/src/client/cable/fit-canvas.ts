@@ -28,7 +28,8 @@ type SizeMessage = {
  * With `resolution`, the density used is what it makes of
  * `devicePixelRatio`, asked again on every change of density: the
  * buffer, the renderer's `resolution`, `onResize` and the worker's
- * message all carry it.
+ * message all carry it. What it gives must be a number above 0, or it
+ * throws.
  *
  *   fitCanvas(canvas, { signal, renderer: view, resolution: (dpr) => Math.max(dpr, 2) }) // at least 2: supersampled on a 1x screen
  *   fitCanvas(canvas, { signal, renderer: view, resolution: (dpr) => Math.min(dpr, 2) }) // at most 2: fewer pixels on a 3x phone
@@ -70,6 +71,10 @@ export function fitCanvas(
   /** The buffer for a CSS size, at the density now (as `resolution` makes it): set, or posted to the worker; then told, when it changed. */
   const fit = (cssWidth: number, cssHeight: number) => {
     const resolution = densityOf(devicePixelRatio)
+    if (!(Number.isFinite(resolution) && resolution > 0))
+      throw new Error(
+        `cable: fitCanvas's resolution gave ${resolution} for devicePixelRatio ${devicePixelRatio}; it must be a number above 0`,
+      )
     const width = Math.max(1, Math.round(cssWidth * resolution))
     const height = Math.max(1, Math.round(cssHeight * resolution))
     if (renderer) renderer.resolution = resolution

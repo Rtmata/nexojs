@@ -124,7 +124,8 @@ export interface QuadBackend<
    * A target of its own, exactly `size`, freed with `signal`: what
    * `generateTexture` and `cacheAsTexture` draw into. `topRowFirst`
    * stores its top row first, as an image, so its texture is upright as
-   * a sprite; `scaleMode` is how its texture is read.
+   * a sprite; `scaleMode` is how its texture is read; `resolution`, how
+   * many of its texture's pixels make one scene pixel (1 by default).
    */
   framebuffer(
     gpu: Gpu,
@@ -133,6 +134,7 @@ export interface QuadBackend<
       antialias?: boolean
       scaleMode?: 'nearest' | 'linear' | 'sharp'
       topRowFirst?: boolean
+      resolution?: number
       signal?: AbortSignal
     },
   ): Target

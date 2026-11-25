@@ -162,19 +162,17 @@ function tilingPiece(node: Tiling): Piece {
 }
 
 /**
- * Three columns and three rows: the borders keep their texture size
- * (over its resolution), the middle stretches. A box smaller than its
- * borders shrinks them all alike, as Pixi's NineSliceGeometry, so its
- * columns never cross.
+ * Three columns and three rows: the borders keep their size in scene
+ * pixels, the middle stretches. A box smaller than its borders shrinks
+ * them all alike, as Pixi's NineSliceGeometry, so its columns never
+ * cross.
  */
 function nineSlicePieces(node: NineSlice): Piece[] {
   const { width: boxWidth, height: boxHeight } = sizeOf(node)
   const [left, top, right, bottom] = boxOf(node.anchor, boxWidth, boxHeight)
-  // the borders and the texture in scene pixels: both over its resolution, so where they read it stays put
+  // the borders in scene pixels, as Pixi's leftWidth…; they read the texture over its size in scene pixels, so the same borders serve a 1x and a @0.5x texture
   const resolution = node.texture.resolution ?? 1
-  const [l, t, r, b] = node.borders.map(
-    (side) => side / resolution,
-  ) as typeof node.borders
+  const [l, t, r, b] = node.borders
   const fit = Math.min(
     boxWidth >= l + r ? 1 : boxWidth / (l + r), // >=: no borders is 1, never 0 / 0
     boxHeight >= t + b ? 1 : boxHeight / (t + b),

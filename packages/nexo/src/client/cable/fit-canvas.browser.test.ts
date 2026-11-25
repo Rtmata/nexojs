@@ -143,6 +143,32 @@ for (const [name, engine] of engines) {
       await context.close()
     })
 
+    test('a resolution that gives no number above 0 throws, at the start and at a later change of density', async () => {
+      const context = await browser.newContext({ deviceScaleFactor: 2 })
+      const page = await context.newPage()
+      await page.setContent(
+        '<!doctype html><title>fit</title><body style="margin:0">',
+      )
+      await page.addScriptTag({ content: code })
+      const reported: string[] = []
+      page.on('pageerror', (error) => reported.push(error.message))
+      const thrown = (rule: string) =>
+        page.evaluate((rule) => (window as any).fitTest.thrown(rule), rule)
+      expect(await thrown('zero')).toBe(
+        "cable: fitCanvas's resolution gave 0 for devicePixelRatio 2; it must be a number above 0",
+      )
+      expect(await thrown('notANumber')).toBe(
+        "cable: fitCanvas's resolution gave NaN for devicePixelRatio 2; it must be a number above 0",
+      )
+      expect(await thrown('wrongAtThree')).toBeNull()
+      await page.evaluate(() => (window as any).fitTest.density(3))
+      expect(await sizeOf(page)).toEqual([200, 100]) // left as the last right density made it
+      expect(reported).toContain(
+        "cable: fitCanvas's resolution gave Infinity for devicePixelRatio 3; it must be a number above 0",
+      ) // thrown in the density's listener: the page reports it
+      await context.close()
+    })
+
     test("a renderer's resolution starts at the density and follows its changes, the buffer with it", async () => {
       const context = await browser.newContext({ deviceScaleFactor: 2 })
       const page = await context.newPage()

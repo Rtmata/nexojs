@@ -31,7 +31,9 @@ export interface Framebuffer {
  * option does: draws go to a multisampled twin (4 samples, or fewer if
  * the GPU has fewer), and `resolveSamples` turns them into the texture.
  * `topRowFirst` stores the top row first, as an image: what is drawn into
- * it is upright when its texture is drawn as a picture.
+ * it is upright when its texture is drawn as a picture. `resolution` is
+ * its texture's, as `texture`'s: how many of its pixels make one scene
+ * pixel (1 by default), for a picture drawn into it at that density.
  *
  *   const pass = framebuffer(gpu, { width: 320, height: 240 })
  *   render(gpu, { …, target: pass })
@@ -43,6 +45,7 @@ export function framebuffer(
     readonly scaleMode?: ScaleMode
     readonly antialias?: boolean
     readonly topRowFirst?: boolean
+    readonly resolution?: number
     readonly signal?: AbortSignal
   } = {},
 ): Framebuffer {

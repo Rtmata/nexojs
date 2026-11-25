@@ -42,7 +42,7 @@ export interface Texture {
   handle: WebGLTexture
   readonly width: number
   readonly height: number
-  /** How many of its pixels make one scene pixel: 1 unless made with another (a framebuffer's is 1). */
+  /** How many of its pixels make one scene pixel: 1 unless made with another (a framebuffer's too). */
   readonly resolution: number
   /** Whether its smaller copies are kept, remade on every `upload`. */
   readonly mipmaps: boolean

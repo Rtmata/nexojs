@@ -139,7 +139,7 @@ export interface Tiling extends Leaf {
 /** A texture stretched in the middle, its corners kept as they are. */
 export interface NineSlice extends Leaf {
   readonly kind: 'nineSlice'
-  /** `[left, top, right, bottom]` in the texture's pixels, as a frame: what doesn't stretch. */
+  /** `[left, top, right, bottom]` in scene pixels, as Pixi's `leftWidth`…: what doesn't stretch, the same for a texture at any resolution. */
   borders: [number, number, number, number]
 }
 

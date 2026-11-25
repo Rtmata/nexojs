@@ -356,15 +356,16 @@ describe("a texture's resolution: a half-size sheet draws as its full-size twin"
     })
   })
 
-  test("a tiling's tiles and a nine-slice's borders, in the texture's pixels as a frame, are the full-size twin's", () => {
+  test("a tiling's tiles, and a nine-slice's borders in scene pixels, are the full-size twin's", () => {
     expect(sizeOf(tiling(half))).toEqual({ width: 64, height: 32 })
     const floor = (texture: TextureLike) =>
       tiling(texture, { width: 128, height: 32, offset: [16, 0] })
     expect(piecesOf(floor(half))).toStrictEqual(piecesOf(floor(full)))
     expect(sizeOf(nineSlice(half))).toEqual({ width: 64, height: 32 })
     const box = { width: 100, height: 60 }
+    // the same borders for both, as Pixi's leftWidth…: they read each texture over its own resolution
     const framed = nineSlice(full, { ...box, borders: [10, 6, 10, 6] })
-    const twin = nineSlice(half, { ...box, borders: [5, 3, 5, 3] })
+    const twin = nineSlice(half, { ...box, borders: [10, 6, 10, 6] })
     expect(piecesOf(twin)).toStrictEqual(piecesOf(framed))
   })
 })

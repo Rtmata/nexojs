@@ -26,6 +26,10 @@ const view = renderer(null, {
 const RULES: Record<string, (devicePixelRatio: number) => number> = {
   atLeastTwo: (dpr) => Math.max(dpr, 2),
   atMostTwo: (dpr) => Math.min(dpr, 2),
+  zero: () => 0,
+  notANumber: () => NaN,
+  /** Right at a density of 2; at 3, a mistake: Infinity. */
+  wrongAtThree: (dpr) => (dpr === 3 ? Infinity : dpr),
 }
 
 ;(window as any).fitTest = {
@@ -51,6 +55,15 @@ const RULES: Record<string, (devicePixelRatio: number) => number> = {
     const { signal } = new AbortController()
     fitCanvas(canvas, { signal, worker, resolution: RULES[rule] })
     return messages
+  },
+  /** The message fitCanvas throws under `rule`, or null when it doesn't. */
+  thrown(rule: string) {
+    try {
+      ;(window as any).fitTest.start(rule)
+      return null
+    } catch (error) {
+      return (error as Error).message
+    }
   },
   /** What onResize was called with so far. */
   resized: () => (window as any).resized,
