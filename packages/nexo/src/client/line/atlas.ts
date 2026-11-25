@@ -7,6 +7,8 @@ export interface AtlasSheet {
   readonly frames: Record<string, Frame>
   /** Each animation's frames in order, by its name. */
   readonly animations: Record<string, Frame[]>
+  /** Each frame's ms, by its name, for the frames the file gives one (Aseprite's `duration`). */
+  readonly durations: Record<string, number>
 }
 
 /** One frame as TexturePacker writes it. */
@@ -19,6 +21,8 @@ interface PackedFrame {
   readonly spriteSourceSize?: { x: number; y: number }
   /** The picture's size before trimming. */
   readonly sourceSize?: { w: number; h: number }
+  /** How many ms it shows, as Aseprite writes it. */
+  readonly duration?: number
 }
 
 /**
@@ -34,7 +38,8 @@ export function readAtlas(json: unknown, url: string): AtlasSheet {
   const { frames, meta, animations } = (json ?? {}) as Packed
   if (typeof meta?.image !== 'string')
     throw new Error(`line: ${url} names no meta.image`)
-  const named = Object.fromEntries(entriesOf(frames, url).map(read(url)))
+  const entries = entriesOf(frames, url)
+  const named = Object.fromEntries(entries.map(read(url)))
   return {
     image: new URL(meta.image, url).href,
     frames: named,
@@ -49,6 +54,11 @@ export function readAtlas(json: unknown, url: string): AtlasSheet {
           )
         }),
       ]),
+    ),
+    durations: Object.fromEntries(
+      entries.flatMap(([name, packed]) =>
+        packed.duration === undefined ? [] : [[name, packed.duration]],
+      ),
     ),
   }
 }

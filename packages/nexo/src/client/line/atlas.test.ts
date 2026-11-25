@@ -16,6 +16,25 @@ test('frames by name (the hash form), the image against the file', () => {
     image: 'http://museo.test/img/hero.png',
     frames: { walk_0: [0, 0, 16, 16] },
     animations: {},
+    durations: {},
+  })
+})
+
+test("each frame's ms (Aseprite's duration) by its name; a frame without one has none", () => {
+  const sheet = readAtlas(
+    {
+      frames: {
+        'digit 0.ase': { frame: { x: 0, y: 0, w: 8, h: 8 }, duration: 100 },
+        'digit 1.ase': { frame: { x: 8, y: 0, w: 8, h: 8 }, duration: 250 },
+        still: { frame: { x: 16, y: 0, w: 8, h: 8 } },
+      },
+      meta: { image: 'digits.png' },
+    },
+    url,
+  )
+  expect(sheet.durations).toStrictEqual({
+    'digit 0.ase': 100,
+    'digit 1.ase': 250,
   })
 })
 

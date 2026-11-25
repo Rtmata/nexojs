@@ -32,11 +32,12 @@ interface Fetching {
   readonly priority?: RequestPriority
 }
 
-/** An atlas: its image, its frames by name, and its animations' frames by name. */
+/** An atlas: its image, its frames by name, its animations' frames by name, and each frame's ms when the file gives them. */
 export interface Atlas {
   readonly image: ImageBitmap
   readonly frames: Record<string, Frame>
   readonly animations: Record<string, Frame[]>
+  readonly durations: Record<string, number>
 }
 
 /**
@@ -140,7 +141,9 @@ export function loadAnimatedImage(
 }
 
 /**
- * A TexturePacker JSON atlas and its image: `{ image, frames, animations }`.
+ * A TexturePacker JSON atlas and its image: `{ image, frames, animations,
+ * durations }`; `durations` has each frame's ms when the file gives them
+ * (Aseprite's `duration`).
  *
  *   const atlas = await loadAtlas('/img/hero.json', { signal })
  *   sprite(texture(gpu, atlas.image), { frame: atlas.frames.walk_0 })
@@ -456,7 +459,8 @@ async function atlasOf(
   const response = await fetched(url, fetching)
   const sheet = readAtlas(await response.json(), response.url) // absolute: the image resolves against it
   const image = await bitmapOf(sheet.image, fetching, cache)
-  return { image, frames: sheet.frames, animations: sheet.animations }
+  const { frames, animations, durations } = sheet
+  return { image, frames, animations, durations }
 }
 
 async function bitmapFontOf(
