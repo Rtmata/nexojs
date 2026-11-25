@@ -851,6 +851,24 @@ describe('segments', () => {
     expect(await renderToString(<Page n={1} />, undefined, ['nope'])).toBe('')
   })
 
+  test('render(only) of a document with none of the segments asked for answers it whole, so bridge needs no second request; a fragment stays empty', async () => {
+    const text = await (
+      await render(
+        <html>
+          <body>
+            <Page n={2} />
+          </body>
+        </html>,
+        { only: ['nope'] },
+      )
+    ).text()
+    expect(text).toStartWith('<!doctype html><html><body><main><h1>Arcade</h1>')
+    expect(text).toContain('data-bridge-segment="shelf"')
+    expect(
+      await (await render(<Page n={2} />, { only: ['nope'] })).text(),
+    ).toBe('')
+  })
+
   test('nested segments: the outer one includes the inner, both can be asked for', async () => {
     const tree = (
       <Segment name="room">

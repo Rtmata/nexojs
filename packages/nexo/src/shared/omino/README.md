@@ -132,7 +132,7 @@ That is the whole transformation: TypeScript and Bun turn `<h1 class="x">` into 
 ## Rendering on the server
 
 - `render(tree, init?)` returns a `Response`: `<!doctype html>`, the HTML, and an HTML content type unless `init.headers` sets one. `init` is a normal `ResponseInit` (`{ status: 404 }`) plus `context` and `only`.
-- `<Segment name="shelf">` marks a region bridge can replace alone (`<div data-bridge-segment="shelf">`; `tag` picks the element). `render(page, { only: ['shelf'] })` answers with just those segments.
+- `<Segment name="shelf">` marks a region bridge can replace alone (`<div data-bridge-segment="shelf">`; `tag` picks the element). `render(page, { only: ['shelf'] })` answers with just those segments; a document (an `<html>`) with none of them answers whole (a link inside a segment that leads to another kind of page), which bridge takes as it is, in one request; a fragment with none of them answers empty.
 - On the server every changeable value is read once.
 
 ## In the browser

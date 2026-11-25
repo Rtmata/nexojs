@@ -49,6 +49,11 @@ export class SegmentPicker {
       this.found.set(name, html)
   }
 
+  /** Whether the page had any of the wanted segments. */
+  foundAny(): boolean {
+    return this.found.size > 0
+  }
+
   /** The wanted segments found, joined; a segment the page lacks adds nothing. */
   html(): string {
     return this.wanted.map((name) => this.found.get(name) ?? '').join('')

@@ -20,7 +20,8 @@ export type RenderOptions = ResponseInit & {
    * Answer with these `<Segment>`s only, no doctype, in this order: what
    * bridge asks for with `?_segment=` (an empty list asks for the whole
    * page). The whole page is still rendered; a name the page lacks adds
-   * nothing.
+   * nothing, and a document (an `<html>`) with none of them answers whole,
+   * as bridge takes it.
    */
   only?: readonly string[]
 } & ({} extends RenderContext
@@ -62,14 +63,25 @@ export async function render(
   return new Response(html, { ...init, headers: htmlHeaders(init.headers) })
 }
 
-/** The whole document with its doctype, or just the segments asked for. */
+/**
+ * The whole document with its doctype, or just the segments asked for. A
+ * document (an `<html>`) with none of them, as a link in a segment leading
+ * to another kind of page, answers whole: it is rendered already, and
+ * bridge takes a whole page as it is instead of asking again. A fragment
+ * with none of them stays empty: bridge then brings its page another way.
+ */
 async function documentOrSegments(
   tree: Child,
-  context: RenderContext | undefined,
+  context: RenderContext = EMPTY_CONTEXT,
   only: readonly string[] | undefined,
 ): Promise<string> {
-  if (only?.length) return renderToString(tree, context, only)
-  return '<!doctype html>' + (await renderToString(tree, context))
+  const picker = only?.length ? new SegmentPicker(only) : undefined
+  const renderer = new Renderer(context, undefined, false, picker)
+  const html = await renderer.page(tree)
+  const document = /^<html[\s>]/i.test(html)
+  if (picker && (picker.foundAny() || !document))
+    return renderer.sheets.into(picker.html())
+  return '<!doctype html>' + renderer.sheets.into(html)
 }
 
 function htmlHeaders(given: HeadersInit | undefined): Headers {
