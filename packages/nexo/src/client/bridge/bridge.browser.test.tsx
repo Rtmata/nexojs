@@ -31,7 +31,10 @@ class Shelf extends Component<{ n: number; q: URLSearchParams }> {
             })}
           </script>
           <script type="module" src="/_nexo/bridge.js" />
-          <style>{'body { margin: 0 } .tall { height: 3000px }'}</style>
+          <style>
+            {'body { margin: 0 } .tall { height: 3000px }' +
+              (q.has('smooth') ? ' html { scroll-behavior: smooth }' : '')}
+          </style>
         </head>
         <body>
           <h1 id="title">Shelf {n}</h1>
@@ -541,6 +544,19 @@ const router = boat()
       { only: only(ctx.url) },
     )
   })
+  .get('/document', (ctx) =>
+    render(
+      <html>
+        <head>
+          <title>Document</title>
+        </head>
+        <body>
+          <h2>A page of another kind</h2>
+        </body>
+      </html>,
+      { only: only(ctx.url) },
+    ),
+  )
   .get('/account', (ctx) =>
     render(
       <main>
@@ -1029,6 +1045,35 @@ describe.if(chrome)('focus after a swap', () => {
     expect(
       await page.evaluate(() => document.body.hasAttribute('tabindex')),
     ).toBe(true)
+  })
+
+  test("a whole page starts at the top at once, and back puts the scroll back at once, whatever the page's scroll-behavior", async () => {
+    await open('/shelf/1?tall&smooth')
+    await page.evaluate(() => scrollTo({ top: 2000, behavior: 'instant' }))
+    await page.waitForTimeout(300) // the position settles into the entry
+    await page.evaluate(() => {
+      const link = document.createElement('a')
+      link.id = 'to-smooth'
+      link.href = '/shelf/2?tall&smooth'
+      link.dataset.bridgeTarget = '_top'
+      link.textContent = 'whole page'
+      document.body.append(link)
+      link.click()
+    })
+    await page.waitForSelector('h1:has-text("Shelf 2")')
+    const afterFrames = () =>
+      page.evaluate(
+        () =>
+          new Promise<number>((done) =>
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => done(scrollY)),
+            ),
+          ),
+      )
+    expect(await afterFrames()).toBe(0)
+    await page.goBack()
+    await page.waitForSelector('h1:has-text("Shelf 1")')
+    expect(await afterFrames()).toBe(2000)
   })
 
   test('a return moves nothing', async () => {
@@ -2533,6 +2578,18 @@ describe.if(chrome)('changes cut short, and other edges', () => {
       ]),
     )
     expect(await text('[data-bridge-segment="shelf"] li')).toBe('game 2')
+  })
+
+  test('a link in a segment to a document without that segment: one request, the page whole', async () => {
+    await open('/shelf/1')
+    const asked: string[] = []
+    page.on('request', (r) => {
+      if (new URL(r.url()).pathname === '/document') asked.push(r.url())
+    })
+    await call(`bridge.visit('/document', { target: 'shelf' })`)
+    await page.waitForSelector('h2:has-text("A page of another kind")')
+    expect(asked).toHaveLength(1)
+    expect(page.url()).toBe(url('/document'))
   })
 
   test('the landing of a visit stops with its signal', async () => {

@@ -98,7 +98,7 @@ export class HistoryKeeper {
   private kept(): Entry | null {
     const kept: Entry | undefined = history.state?.bridge
     if (!kept) return null
-    scrollTo(0, kept.scrollY)
+    scrollTo({ top: kept.scrollY, behavior: 'instant' })
     return { ...indexed(kept), url: location.href }
   }
 
@@ -156,7 +156,7 @@ export class HistoryKeeper {
   private arrived(arriving: Entry): void {
     this.trip = null
     this.shown = arriving
-    scrollTo(0, arriving.scrollY)
+    scrollTo({ top: arriving.scrollY, behavior: 'instant' }) // at once, as the browser's own return, whatever the page's scroll-behavior
   }
 
   /** A travel begins: a pending write of the scroll is dropped, it was the page we are leaving. */

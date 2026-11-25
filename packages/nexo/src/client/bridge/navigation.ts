@@ -226,7 +226,8 @@ export class Navigation {
   private scroll(elements: Element[], hash: string): void {
     const anchor = anchorOf(hash)
     if (anchor) return anchor.scrollIntoView()
-    if (this.options.scroll === 'top') scrollTo(0, 0)
+    // a new page starts at the top at once, as the browser's own navigation, whatever the page's scroll-behavior
+    if (this.options.scroll === 'top') scrollTo({ top: 0, behavior: 'instant' })
     if (this.options.scroll === 'target') elements[0]?.scrollIntoView()
   }
 
