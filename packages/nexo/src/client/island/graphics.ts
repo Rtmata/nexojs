@@ -704,7 +704,8 @@ export function image(
   options: ImageOptions = {},
 ): void {
   const { tint, x = 0, y = 0 } = options
-  const { width = texture.width, height = texture.height } = options
+  const r = texture.resolution ?? 1
+  const { width = texture.width / r, height = texture.height / r } = options
   if (![x, y, width, height].every(Number.isFinite))
     throw new Error(
       `island: image takes finite x, y, width and height, not ${x}, ${y}, ${width} and ${height}`,

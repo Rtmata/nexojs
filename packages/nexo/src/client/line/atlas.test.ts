@@ -17,7 +17,26 @@ test('frames by name (the hash form), the image against the file', () => {
     frames: { walk_0: [0, 0, 16, 16] },
     animations: {},
     durations: {},
+    resolution: 1,
   })
+})
+
+test("meta.scale (TexturePacker writes it as a string) is the atlas's resolution; its frames stay in the image's pixels", () => {
+  const frames = { walk_0: { frame: { x: 0, y: 0, w: 8, h: 8 } } }
+  const half = readAtlas(
+    { frames, meta: { image: 'a.png', scale: '0.5' } },
+    url,
+  )
+  expect(half.resolution).toBe(0.5)
+  expect(half.frames).toStrictEqual({ walk_0: [0, 0, 8, 8] })
+  const double = readAtlas({ frames, meta: { image: 'a.png', scale: 2 } }, url)
+  expect(double.resolution).toBe(2)
+  for (const scale of ['half', '0', -1, 'Infinity'])
+    expect(() =>
+      readAtlas({ frames, meta: { image: 'a.png', scale } }, url),
+    ).toThrow(
+      `line: ${url}'s meta.scale is ${JSON.stringify(scale)}; it's a number above 0 (TexturePacker writes "0.5" for a half-size sheet), or left out for 1`,
+    )
 })
 
 test("each frame's ms (Aseprite's duration) by its name; a frame without one has none", () => {

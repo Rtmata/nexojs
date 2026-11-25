@@ -57,6 +57,17 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
+    test("a sprite and a particle of a half-size texture (resolution 0.5) cover its full-size twin's pixels", async () => {
+      const [R, K] = [
+        [255, 0, 0, 255],
+        [0, 0, 0, 255],
+      ]
+      expect(await play(page, 'halfResolution')).toEqual({
+        sprite: [R, K, K],
+        particle: [R, K, K],
+      })
+    })
+
     test('a hidden group draws nothing inside it', async () => {
       expect(await play(page, 'hidden')).toEqual([0, 0, 0, 255])
     })

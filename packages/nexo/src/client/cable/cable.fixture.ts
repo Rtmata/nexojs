@@ -403,6 +403,25 @@ const scenarios = {
     fill(gpu, SAMPLED, { samplers: { u_image: image } })
     return [0, 1, 2, 3].map((x) => pixel(gpu.gl, x, 0)[0])
   },
+  /** A texture's resolution as made, 1 by default and a framebuffer's; one not above 0 is refused. */
+  resolutions() {
+    const gpu = start(1, 1)
+    const data = new ImageData(new Uint8ClampedArray([255, 0, 0, 255]), 1, 1)
+    const refused = [0, -1, NaN].map((resolution) => {
+      try {
+        texture(gpu, data, { resolution })
+        return 'made'
+      } catch (error) {
+        return (error as Error).message
+      }
+    })
+    return {
+      made: texture(gpu, data).resolution,
+      half: texture(gpu, data, { resolution: 0.5 }).resolution,
+      framebuffer: framebuffer(gpu, { width: 1, height: 1 }).texture.resolution,
+      refused,
+    }
+  },
   /** Half-transparent red over black: premultiplied, it's half red, no dark fringe or overshoot. */
   premultiplied() {
     const gpu = start(1, 1)

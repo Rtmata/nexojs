@@ -119,6 +119,19 @@ test('a texture is a pattern with an image at the address href gives; without hr
   expect(text).toContain('filter="url(#nexo-paint-0-tint)"')
 })
 
+test('a global pattern of a half-size texture (resolution 0.5) is written as its full-size twin: the same tile', () => {
+  const written = (tile: object) => {
+    const g = graphics()
+    rect(g, 0, 0, 8, 8)
+    fill(g, pattern(tile as never, { repetition: 'repeat' }))
+    return svgOf(g, { href: () => 't.png' })
+  }
+  const repeat = { wrapS: 'repeat', wrapT: 'repeat' }
+  expect(written({ width: 2, height: 1, resolution: 0.5, ...repeat })).toBe(
+    written({ width: 4, height: 2, ...repeat }),
+  )
+})
+
 test("a pattern that doesn't repeat both ways can't be written", () => {
   const tile = { width: 2, height: 2, wrapS: 'repeat', wrapT: 'clamp' }
   const g = graphics()

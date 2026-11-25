@@ -100,6 +100,49 @@ for (const [name, engine] of engines) {
       await context.close()
     })
 
+    test('resolution: Math.max(dpr, 2) draws a page at density 1 at 2 (supersampled), and follows a higher density', async () => {
+      const context = await browser.newContext({ deviceScaleFactor: 1 })
+      const page = await context.newPage()
+      await page.setContent(
+        '<!doctype html><title>fit</title><body style="margin:0">',
+      )
+      await page.addScriptTag({ content: code })
+      const resolution = () =>
+        page.evaluate(() => (window as any).fitTest.resolution())
+      await page.evaluate(() => (window as any).fitTest.start('atLeastTwo'))
+      expect([await sizeOf(page), await resolution()]).toEqual([[200, 100], 2])
+      await page.evaluate(() => (window as any).fitTest.density(3))
+      expect([await sizeOf(page), await resolution()]).toEqual([[300, 150], 3])
+      expect(
+        await page.evaluate(() => (window as any).fitTest.resized()),
+      ).toEqual([
+        { width: 200, height: 100, resolution: 2 },
+        { width: 300, height: 150, resolution: 3 },
+      ])
+      await context.close()
+    })
+
+    test("resolution: Math.min(dpr, 2) caps a denser display at 2, and the cap goes to a worker's message too", async () => {
+      const context = await browser.newContext({ deviceScaleFactor: 3 })
+      const page = await context.newPage()
+      await page.setContent(
+        '<!doctype html><title>fit</title><body style="margin:0">',
+      )
+      await page.addScriptTag({ content: code })
+      const resolution = () =>
+        page.evaluate(() => (window as any).fitTest.resolution())
+      await page.evaluate(() => (window as any).fitTest.start('atMostTwo'))
+      expect([await sizeOf(page), await resolution()]).toEqual([[200, 100], 2])
+      expect(
+        await page.evaluate(() => (window as any).fitTest.posted('atMostTwo')),
+      ).toEqual([
+        { type: 'cable:size', width: 200, height: 100, resolution: 2 },
+      ])
+      await page.evaluate(() => (window as any).fitTest.density(1))
+      expect([await sizeOf(page), await resolution()]).toEqual([[100, 50], 1])
+      await context.close()
+    })
+
     test("a renderer's resolution starts at the density and follows its changes, the buffer with it", async () => {
       const context = await browser.newContext({ deviceScaleFactor: 2 })
       const page = await context.newPage()

@@ -80,6 +80,8 @@ test("a path strip is two triangles per segment, width across, u from point to p
 test('a path strip of one point draws nothing; its width is the texture height by default', () => {
   expect(stripOf(alongPath(image, [5, 5])).positions).toEqual([])
   expect(alongPath(image, [0, 0, 1, 0]).width).toBe(4)
+  const half = { ...image, height: 2, resolution: 0.5 } // a half-size twin: as wide as the full-size texture is high
+  expect(alongPath(half, [0, 0, 1, 0]).width).toBe(4)
 })
 
 /** Where the lines through (a, b) and (c, d) cross. */

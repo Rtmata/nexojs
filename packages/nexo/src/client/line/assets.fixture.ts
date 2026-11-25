@@ -177,6 +177,24 @@ const message = (p: Promise<unknown>) =>
     mine.abort()
     return [before, font.atlas.width, font.signal === mine.signal]
   },
+  /** The red 1×1 frame of a sheet packed at half size: as its full-size twin's 2×2, in the corner of the 4×4 canvas; its first three rows. */
+  async halfSheet() {
+    const atlas = await loadAtlas('/sheets/half.json', life)
+    const { gpu, view } = start()
+    const sheet = texture(gpu, atlas.image, {
+      scaleMode: 'nearest',
+      resolution: atlas.resolution,
+    })
+    const stage = group()
+    add(stage, sprite(sheet, { frame: atlas.frames.red! }), life)
+    draw(view, stage)
+    const rows = readPixels(gpu, { rect: { x: 0, y: 0, width: 4, height: 3 } })
+    const at = (i: number) => [...rows.slice(i * 4, i * 4 + 4)]
+    return {
+      resolution: atlas.resolution,
+      rows: [0, 1, 2].map((y) => [0, 1, 2, 3].map((x) => at(y * 4 + x))),
+    }
+  },
   /** A rotated frame, trimmed out of a 4×1 picture: drawn over the 4×4 canvas, its top row. */
   async rotated() {
     const atlas = await loadAtlas('/sheets/rotated.json', life)

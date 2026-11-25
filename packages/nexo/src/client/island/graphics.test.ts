@@ -829,6 +829,16 @@ test('image adds the texture as a filled rectangle of its own, its own size at 0
   expect(small!.color).toEqual([1, 0, 0, 1])
 })
 
+test("image's own size is a half-size texture's (resolution 0.5) full-size twin's", () => {
+  const g = graphics()
+  image(g, { width: 20, height: 15, resolution: 0.5 })
+  const [whole] = g.drawn as Extract<
+    Graphics['drawn'][number],
+    { kind: 'fill' }
+  >[]
+  expect(whole!.path[2]).toEqual({ op: 'line', x: 40, y: 30 })
+})
+
 test('image takes finite numbers only', () => {
   expect(() => image(graphics(), { width: 4, height: 4 }, { x: NaN })).toThrow(
     'island: image takes finite x, y, width and height, not NaN, 0, 4 and 4',

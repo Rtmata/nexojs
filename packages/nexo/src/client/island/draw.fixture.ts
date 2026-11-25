@@ -81,6 +81,41 @@ const solid = (gpu: any, rgba: number[]) =>
     return shown
   },
   /**
+   * A 2 × 2 red texture at resolution 0.5, as its full-size twin's 4 × 4:
+   * a sprite in the corner and a particle at x 10. Read inside and just
+   * past each one's edge.
+   */
+  halfResolution() {
+    const { gpu, view } = start()
+    const red = new Uint8ClampedArray(16).map((_, i) =>
+      i % 4 === 1 || i % 4 === 2 ? 0 : 255,
+    )
+    const half = texture(gpu, new ImageData(red, 2, 2), {
+      scaleMode: 'nearest',
+      resolution: 0.5,
+    })
+    const stage = group()
+    add(stage, sprite(half), life)
+    const sparks = particles(half, { capacity: 1, x: 10 })
+    addParticle(sparks, {})
+    add(stage, sparks, life)
+    draw(view, stage)
+    const at = (points: number[][]) =>
+      points.map(([x, y]) => pixel(gpu.gl, x!, y!))
+    return {
+      sprite: at([
+        [3, 3],
+        [4, 3],
+        [3, 4],
+      ]),
+      particle: at([
+        [13, 3],
+        [14, 3],
+        [13, 4],
+      ]),
+    }
+  },
+  /**
    * A yellow group (red and green), with in it, each in a 4-pixel column:
    * a white sprite, white text and white bitmap text (a full block),
    * a cyan particle (green and blue). Read at the middle of each column,

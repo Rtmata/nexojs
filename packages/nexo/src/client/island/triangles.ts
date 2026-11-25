@@ -83,7 +83,8 @@ export function alongPath(
   points: number[],
   options: { width?: number } & Partial<Common> = {},
 ): PathStrip {
-  const { width = texture.height, ...fields } = options
+  const { width = texture.height / (texture.resolution ?? 1), ...fields } =
+    options
   return { ...COMMON(), ...fields, points, width, kind: 'pathStrip', texture }
 }
 

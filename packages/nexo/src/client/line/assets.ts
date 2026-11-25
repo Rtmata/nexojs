@@ -32,12 +32,14 @@ interface Fetching {
   readonly priority?: RequestPriority
 }
 
-/** An atlas: its image, its frames by name, its animations' frames by name, and each frame's ms when the file gives them. */
+/** An atlas: its image, its frames by name, its animations' frames by name, each frame's ms when the file gives them, and its resolution. */
 export interface Atlas {
   readonly image: ImageBitmap
   readonly frames: Record<string, Frame>
   readonly animations: Record<string, Frame[]>
   readonly durations: Record<string, number>
+  /** Its image's pixels per scene pixel, its `meta.scale` (0.5 for AssetPack's `@0.5x`): give it to the texture. */
+  readonly resolution: number
 }
 
 /**
@@ -97,7 +99,7 @@ export interface ImageSize {
  *
  *   const sheet = await loadImage('/img/hero.png', { signal })
  *   const logo = await loadImage('/img/logo.svg', { signal, resolution: 2 })
- *   sprite(cable.texture(gpu, logo), { width: logo.width / 2, height: logo.height / 2 })
+ *   sprite(cable.texture(gpu, logo, { resolution: 2 })) // drawn at its own size, sharp on a density of 2
  */
 export function loadImage(
   url: string,
@@ -142,11 +144,14 @@ export function loadAnimatedImage(
 
 /**
  * A TexturePacker JSON atlas and its image: `{ image, frames, animations,
- * durations }`; `durations` has each frame's ms when the file gives them
- * (Aseprite's `duration`).
+ * durations, resolution }`; `durations` has each frame's ms when the
+ * file gives them (Aseprite's `duration`), `resolution` is its
+ * `meta.scale` (1 when left out). Given to the texture, a sheet packed
+ * at half size draws as its full-size twin.
  *
  *   const atlas = await loadAtlas('/img/hero.json', { signal })
- *   sprite(texture(gpu, atlas.image), { frame: atlas.frames.walk_0 })
+ *   const sheet = texture(gpu, atlas.image, { resolution: atlas.resolution })
+ *   sprite(sheet, { frame: atlas.frames.walk_0 })
  */
 export function loadAtlas(url: string, options: LoadOptions): Promise<Atlas> {
   return load(`atlas ${url}`, options, (fetching) =>
@@ -459,8 +464,8 @@ async function atlasOf(
   const response = await fetched(url, fetching)
   const sheet = readAtlas(await response.json(), response.url) // absolute: the image resolves against it
   const image = await bitmapOf(sheet.image, fetching, cache)
-  const { frames, animations, durations } = sheet
-  return { image, frames, animations, durations }
+  const { frames, animations, durations, resolution } = sheet
+  return { image, frames, animations, durations, resolution }
 }
 
 async function bitmapFontOf(

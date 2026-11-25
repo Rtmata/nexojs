@@ -22,8 +22,14 @@ const view = renderer(null, {
   backend: {} as never,
 })
 
+/** The density rules a test asks for by name: a function can't cross into the page. */
+const RULES: Record<string, (devicePixelRatio: number) => number> = {
+  atLeastTwo: (dpr) => Math.max(dpr, 2),
+  atMostTwo: (dpr) => Math.min(dpr, 2),
+}
+
 ;(window as any).fitTest = {
-  start() {
+  start(rule?: string) {
     const canvas = document.createElement('canvas')
     canvas.style.cssText = 'display:block;width:100px;height:50px'
     document.body.append(canvas)
@@ -32,7 +38,19 @@ const view = renderer(null, {
     ;(window as any).resized = []
     const onResize = (size: object) => (window as any).resized.push(size)
     const signal = (window as any).stop.signal
-    fitCanvas(canvas, { signal, renderer: view, onResize })
+    const resolution = rule === undefined ? undefined : RULES[rule]
+    fitCanvas(canvas, { signal, renderer: view, onResize, resolution })
+  },
+  /** What fitCanvas posts to a worker for a 100 × 50 canvas, under `rule`. */
+  posted(rule: string) {
+    const canvas = document.createElement('canvas')
+    canvas.style.cssText = 'display:block;width:100px;height:50px'
+    document.body.append(canvas)
+    const messages: unknown[] = []
+    const worker = { postMessage: (message: unknown) => messages.push(message) }
+    const { signal } = new AbortController()
+    fitCanvas(canvas, { signal, worker, resolution: RULES[rule] })
+    return messages
   },
   /** What onResize was called with so far. */
   resized: () => (window as any).resized,

@@ -35,20 +35,23 @@ export function piecesOf(node: Leaf): Piece[] {
 /**
  * A leaf's size in scene pixels: its own `width` and `height`, or where
  * they are `null` what it shows: a sprite's frame (a trimmed one before
- * trimming), a tiling's or a nine-slice's whole texture. Everything that
- * draws, measures or hits a leaf reads its size here.
+ * trimming), a tiling's or a nine-slice's whole texture, over the
+ * texture's resolution. Everything that draws, measures or hits a leaf
+ * reads its size here.
  */
 export function sizeOf(node: Leaf): { width: number; height: number } {
+  const r = node.texture.resolution ?? 1
   if (node.kind !== 'sprite')
     return {
-      width: node.width ?? node.texture.width,
-      height: node.height ?? node.texture.height,
+      width: node.width ?? node.texture.width / r,
+      height: node.height ?? node.texture.height / r,
     }
   const frame = node.frame // a trimmed or turned one's size, upright and before trimming, is its seventh and eighth numbers
   return {
-    width: node.width ?? (frame ? (frame[6] ?? frame[2]) : node.texture.width),
+    width:
+      node.width ?? (frame ? (frame[6] ?? frame[2]) : node.texture.width) / r,
     height:
-      node.height ?? (frame ? (frame[7] ?? frame[3]) : node.texture.height),
+      node.height ?? (frame ? (frame[7] ?? frame[3]) : node.texture.height) / r,
   }
 }
 
@@ -67,7 +70,8 @@ export function boxOf(
  * node's box being the whole picture. A turned one's corners read its
  * rectangle as Pixi's `Texture.updateUvs` does, and on a quarter turn
  * its rectangle stands with its sides swapped, as Pixi's
- * `updateQuadBounds` draws a rotated atlas frame.
+ * `updateQuadBounds` draws a rotated atlas frame. The frame is in the
+ * texture's pixels: its own size is scaled by the texture's resolution.
  */
 function spritePiece(node: Sprite): Piece {
   // number by number, with no frame, size or box made in between: this runs for every sprite, every frame
@@ -84,8 +88,9 @@ function spritePiece(node: Sprite): Piece {
   const uprightHeight = vertical ? w : h
   const sourceWidth = frame?.[6] ?? uprightWidth
   const sourceHeight = frame?.[7] ?? uprightHeight
-  const width = node.width ?? sourceWidth
-  const height = node.height ?? sourceHeight
+  const resolution = texture.resolution ?? 1
+  const width = node.width ?? sourceWidth / resolution
+  const height = node.height ?? sourceHeight / resolution
   const sx = width / sourceWidth
   const sy = height / sourceHeight
   const l = 0 - node.anchor[0] * width + (frame?.[4] ?? 0) * sx // never -0, as boxOf
@@ -143,10 +148,11 @@ const READS = UX.flatMap((_, turn) =>
   ]),
 )
 
-/** The pattern runs past 1, moved back by the offset, each tile the texture's size times tileScale. */
+/** The pattern runs past 1, moved back by the offset, each tile the texture's size (over its resolution) times tileScale. */
 function tilingPiece(node: Tiling): Piece {
-  const width = node.texture.width * node.tileScale[0]
-  const height = node.texture.height * node.tileScale[1]
+  const r = node.texture.resolution ?? 1
+  const width = (node.texture.width / r) * node.tileScale[0]
+  const height = (node.texture.height / r) * node.tileScale[1]
   const [u0, v0] = [(0 - node.offset[0]) / width, (0 - node.offset[1]) / height] // never -0
   const size = sizeOf(node)
   return {
@@ -156,19 +162,25 @@ function tilingPiece(node: Tiling): Piece {
 }
 
 /**
- * Three columns and three rows: the borders keep their texture size, the
- * middle stretches. A box smaller than its borders shrinks them all alike,
- * as Pixi's NineSliceGeometry, so its columns never cross.
+ * Three columns and three rows: the borders keep their texture size
+ * (over its resolution), the middle stretches. A box smaller than its
+ * borders shrinks them all alike, as Pixi's NineSliceGeometry, so its
+ * columns never cross.
  */
 function nineSlicePieces(node: NineSlice): Piece[] {
   const { width: boxWidth, height: boxHeight } = sizeOf(node)
   const [left, top, right, bottom] = boxOf(node.anchor, boxWidth, boxHeight)
-  const [l, t, r, b] = node.borders
+  // the borders and the texture in scene pixels: both over its resolution, so where they read it stays put
+  const resolution = node.texture.resolution ?? 1
+  const [l, t, r, b] = node.borders.map(
+    (side) => side / resolution,
+  ) as typeof node.borders
   const fit = Math.min(
     boxWidth >= l + r ? 1 : boxWidth / (l + r), // >=: no borders is 1, never 0 / 0
     boxHeight >= t + b ? 1 : boxHeight / (t + b),
   )
-  const { width: w, height: h } = node.texture
+  const w = node.texture.width / resolution
+  const h = node.texture.height / resolution
   const xs = [left, left + l * fit, right - r * fit, right]
   const ys = [top, top + t * fit, bottom - b * fit, bottom]
   const us = [0, l / w, 1 - r / w, 1]

@@ -254,3 +254,17 @@ test("a trimmed or turned frame is refused, by the draw and by a particle's quad
     )
   }
 })
+
+test("a particle of a half-size texture (resolution 0.5) is its full-size twin's quad", () => {
+  const full = particles({ width: 10, height: 20 }, { capacity: 1 })
+  const half = particles(
+    { width: 5, height: 10, resolution: 0.5 },
+    { capacity: 1 },
+  )
+  for (const sparks of [full, half])
+    addParticle(sparks, { x: 3, scaleX: 2, rotation: Math.PI / 2 })
+  const world = [1, 0, 0, 1, 100, 0] as const
+  expect(round(particleCorners(half, 0, [...world]))).toEqual(
+    round(particleCorners(full, 0, [...world])),
+  )
+})

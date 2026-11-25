@@ -1,6 +1,6 @@
 import type { Frame } from './nodes'
 
-/** What an atlas file says: where its image is, each frame by name, and its animations. */
+/** What an atlas file says: where its image is, each frame by name, its animations, and its resolution. */
 export interface AtlasSheet {
   /** The image's URL, resolved against the atlas file's own. */
   readonly image: string
@@ -9,6 +9,13 @@ export interface AtlasSheet {
   readonly animations: Record<string, Frame[]>
   /** Each frame's ms, by its name, for the frames the file gives one (Aseprite's `duration`). */
   readonly durations: Record<string, number>
+  /**
+   * How many of the image's pixels make one scene pixel: its `meta.scale`,
+   * 1 when left out; 0.5 for a sheet packed at half size (AssetPack's
+   * `@0.5x`). Its frames stay in the image's pixels; give it to the
+   * texture (`resolution`) and a sprite draws at the full-size sheet's size.
+   */
+  readonly resolution: number
 }
 
 /** One frame as TexturePacker writes it. */
@@ -32,7 +39,8 @@ interface PackedFrame {
  * sat and the size it was before trimming, so a sprite draws it in its
  * place. A rotated frame is read as Pixi's Spritesheet reads it: its
  * rectangle with the sides swapped, as it lies in the image, and `turn`
- * 2, so a sprite draws it upright.
+ * 2, so a sprite draws it upright. `meta.scale` is its `resolution`,
+ * read as Pixi's Spritesheet reads it (a string, as TexturePacker writes it).
  */
 export function readAtlas(json: unknown, url: string): AtlasSheet {
   const { frames, meta, animations } = (json ?? {}) as Packed
@@ -40,6 +48,11 @@ export function readAtlas(json: unknown, url: string): AtlasSheet {
     throw new Error(`line: ${url} names no meta.image`)
   const entries = entriesOf(frames, url)
   const named = Object.fromEntries(entries.map(read(url)))
+  const resolution = meta.scale === undefined ? 1 : parseFloat(`${meta.scale}`)
+  if (!(Number.isFinite(resolution) && resolution > 0))
+    throw new Error(
+      `line: ${url}'s meta.scale is ${JSON.stringify(meta.scale)}; it's a number above 0 (TexturePacker writes "0.5" for a half-size sheet), or left out for 1`,
+    )
   return {
     image: new URL(meta.image, url).href,
     frames: named,
@@ -60,13 +73,14 @@ export function readAtlas(json: unknown, url: string): AtlasSheet {
         packed.duration === undefined ? [] : [[name, packed.duration]],
       ),
     ),
+    resolution,
   }
 }
 
 /** The file as TexturePacker writes it, before anything is checked. */
 interface Packed {
   readonly frames?: unknown
-  readonly meta?: { readonly image?: unknown }
+  readonly meta?: { readonly image?: unknown; readonly scale?: unknown }
   readonly animations?: Record<string, string[]>
 }
 

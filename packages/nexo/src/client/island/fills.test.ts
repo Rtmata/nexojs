@@ -279,6 +279,19 @@ test('a pattern is one texture pixel per node pixel; a texture fill is placed by
   expect(placed.slice(0, 6)).toEqual([0, 0, 1, 0, 1, 1])
 })
 
+test('a global pattern of a half-size texture (resolution 0.5) repeats as its full-size twin', () => {
+  const repeat = { wrapS: 'repeat', wrapT: 'repeat' } as const
+  const full = pattern(
+    { width: 10, height: 5, ...repeat },
+    { repetition: 'repeat' },
+  )
+  const half = pattern(
+    { width: 5, height: 2.5, resolution: 0.5, ...repeat },
+    { repetition: 'repeat' },
+  )
+  expect(uvsOf(box, half, around)).toEqual(uvsOf(box, full, around))
+})
+
 test("a pattern is global by default and placed by its matrix, local over the shape's box, as Pixi's FillPattern", () => {
   const tile: PatternTexture = {
     width: 10,

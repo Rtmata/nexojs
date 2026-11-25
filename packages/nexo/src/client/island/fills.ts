@@ -478,10 +478,11 @@ export function uvsOf(
       (positions[i + 1]! - top) / height,
     )
     if (paint.kind === 'pattern' || paint.kind === 'texture') {
-      // a local texture's space is already 0 to 1 over it; a global one's is its pixels
+      // a local texture's space is already 0 to 1 over it; a global one's is its pixels, over its resolution
+      const r = paint.texture.resolution ?? 1
       const [across, down] = local
         ? [1, 1]
-        : [paint.texture.width, paint.texture.height]
+        : [paint.texture.width / r, paint.texture.height / r]
       uvs[i] = x / across
       uvs[i + 1] = y / down
     } else if (paint.kind === 'linearGradient') {

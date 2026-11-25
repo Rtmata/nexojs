@@ -114,6 +114,17 @@ for (const [name, launch, skip] of glEngines) {
       expect(await play(page, 'sharp')).toEqual([0, 0, 255, 255])
     })
 
+    test("a texture keeps its resolution, 1 by default and a framebuffer's; one not above 0 throws", async () => {
+      const refused = (n: number) =>
+        `cable: a texture's resolution is ${n}; it's how many of its pixels make one scene pixel, a number above 0 (1 by default)`
+      expect(await play(page, 'resolutions')).toEqual({
+        made: 1,
+        half: 0.5,
+        framebuffer: 1,
+        refused: [refused(0), refused(-1), refused(NaN)],
+      })
+    })
+
     test('alpha is premultiplied: half-transparent red over black is half red', async () => {
       const [r, g, b, a] = await play(page, 'premultiplied')
       expect(Math.abs(r - 128)).toBeLessThanOrEqual(1)

@@ -146,7 +146,8 @@ export interface DrawParticlesOptions {
 
 /**
  * Draws `count` particles of `texture` in one call, in their order (a
- * later one on top). Each is a quad of its frame, scaled and turned
+ * later one on top). Each is a quad of its frame (over the texture's
+ * resolution), scaled and turned
  * around its anchor and placed at its x, y, worked out on the GPU from
  * the columns, then put through `matrix`. A particle with no alpha
  * covers nothing, not even a mask's stencil. While the context is lost
@@ -208,6 +209,7 @@ export function drawParticles(
       u_grid: [...(grid?.origin ?? [0, 0]), grid?.size ?? 0], // a side of 0: no snapping
       u_tint: options.tint ?? [1, 1, 1, 1],
       u_textureSize: [texture.width, texture.height],
+      u_textureResolution: texture.resolution, // the frames are in its pixels: a quad is its frame over this, in scene pixels
       u_sharp: texture.scaleMode === 'sharp' ? 1 : 0,
     })
     gl.uniform1i(program.uniforms.get('u_texture')!.location, 0)
@@ -243,6 +245,7 @@ uniform mat3 u_matrix;
 uniform vec3 u_grid;
 uniform vec4 u_tint;
 uniform vec2 u_textureSize;
+uniform float u_textureResolution;
 uniform highp sampler2D u_frames;
 in float a_x;
 in float a_y;
@@ -264,7 +267,7 @@ void main() {
   if (a_alpha <= 0.0) { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); return; } // all four corners on one point: nothing drawn
   vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
   vec4 frame = texelFetch(u_frames, ivec2(int(a_frame), 0), 0);
-  vec2 local = (corner - vec2(a_anchorX, a_anchorY)) * frame.zw * vec2(a_scaleX, a_scaleY);
+  vec2 local = (corner - vec2(a_anchorX, a_anchorY)) * frame.zw / u_textureResolution * vec2(a_scaleX, a_scaleY);
   float c = cos(a_rotation);
   float s = sin(a_rotation);
   vec2 placed = vec2(a_x + local.x * c - local.y * s, a_y + local.x * s + local.y * c);

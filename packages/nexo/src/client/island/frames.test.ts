@@ -317,3 +317,54 @@ describe('a leaf follows its texture while its size is null', () => {
     expect(piecesOf(box)[8]!.rect).toEqual([36, 16, 40, 20])
   })
 })
+
+describe("a texture's resolution: a half-size sheet draws as its full-size twin", () => {
+  // the same picture packed at full size and at half (AssetPack's @0.5x): frames in each one's own pixels
+  const full: TextureLike = { width: 64, height: 32 }
+  const half: TextureLike = { width: 32, height: 16, resolution: 0.5 }
+
+  test('the whole texture, and a frame: the same size, the same rectangle, the same part of the picture', () => {
+    expect(sizeOf(sprite(half))).toEqual({ width: 64, height: 32 })
+    expect(piecesOf(sprite(half))).toStrictEqual(piecesOf(sprite(full)))
+    const coin = sprite(full, { frame: [32, 0, 16, 16], anchor: [0.5, 1] })
+    const twin = sprite(half, { frame: [16, 0, 8, 8], anchor: [0.5, 1] })
+    expect(sizeOf(twin)).toEqual({ width: 16, height: 16 })
+    expect(piecesOf(twin)).toStrictEqual(piecesOf(coin))
+  })
+
+  test('a trimmed frame lands where it sat, and a turned one stands upright, as in the full-size sheet', () => {
+    const trimmed = sprite(full, {
+      frame: [32, 0, 10, 12, 3, 4, 16, 16],
+      anchor: [0.5, 0.5],
+    })
+    const twin = sprite(half, {
+      frame: [16, 0, 5, 6, 1.5, 2, 8, 8],
+      anchor: [0.5, 0.5],
+    })
+    expect(sizeOf(twin)).toEqual(sizeOf(trimmed))
+    expect(piecesOf(twin)).toStrictEqual(piecesOf(trimmed))
+    trimmed.frame = [16, 8, 16, 8, 2, 1, 12, 20, 6]
+    twin.frame = [8, 4, 8, 4, 1, 0.5, 6, 10, 6]
+    expect(sizeOf(twin)).toEqual({ width: 12, height: 20 })
+    expect(piecesOf(twin)).toStrictEqual(piecesOf(trimmed))
+  })
+
+  test('a width of its own stays whatever the resolution', () => {
+    expect(sizeOf(sprite(half, { width: 10 }))).toEqual({
+      width: 10,
+      height: 32,
+    })
+  })
+
+  test("a tiling's tiles and a nine-slice's borders, in the texture's pixels as a frame, are the full-size twin's", () => {
+    expect(sizeOf(tiling(half))).toEqual({ width: 64, height: 32 })
+    const floor = (texture: TextureLike) =>
+      tiling(texture, { width: 128, height: 32, offset: [16, 0] })
+    expect(piecesOf(floor(half))).toStrictEqual(piecesOf(floor(full)))
+    expect(sizeOf(nineSlice(half))).toEqual({ width: 64, height: 32 })
+    const box = { width: 100, height: 60 }
+    const framed = nineSlice(full, { ...box, borders: [10, 6, 10, 6] })
+    const twin = nineSlice(half, { ...box, borders: [5, 3, 5, 3] })
+    expect(piecesOf(twin)).toStrictEqual(piecesOf(framed))
+  })
+})

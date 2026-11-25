@@ -25,6 +25,14 @@ type SizeMessage = {
  *   fitCanvas(canvas, { signal, renderer: view })
  *   fitCanvas(canvas, { signal, onResize: () => clear(gpu, 'black') })
  *
+ * With `resolution`, the density used is what it makes of
+ * `devicePixelRatio`, asked again on every change of density: the
+ * buffer, the renderer's `resolution`, `onResize` and the worker's
+ * message all carry it.
+ *
+ *   fitCanvas(canvas, { signal, renderer: view, resolution: (dpr) => Math.max(dpr, 2) }) // at least 2: supersampled on a 1x screen
+ *   fitCanvas(canvas, { signal, renderer: view, resolution: (dpr) => Math.min(dpr, 2) }) // at most 2: fewer pixels on a 3x phone
+ *
  * Only on the page: a worker has no ResizeObserver, matchMedia or
  * `devicePixelRatio`. A canvas handed to a worker can't be resized from
  * the page: give `worker`, and the size and density are posted to it
@@ -47,6 +55,8 @@ export function fitCanvas(
       readonly height: number
       readonly resolution: number
     }) => void
+    /** The density to draw at, from the display's: `devicePixelRatio` itself by default. */
+    readonly resolution?: (devicePixelRatio: number) => number
   },
 ): void {
   if (typeof ResizeObserver === 'undefined')
@@ -54,11 +64,12 @@ export function fitCanvas(
       'cable: fitCanvas needs the page (ResizeObserver, matchMedia), not a worker; on the page, fitCanvas(canvas, { signal, worker }) measures the canvas and posts its size, and in the worker followSize(gpu, self, { signal }) sets it',
     )
   const { signal, renderer, worker, onResize } = options
+  const densityOf = options.resolution ?? ((ratio: number) => ratio)
   if (signal.aborted) return
   let fitted = { width: 0, height: 0, resolution: 0 } // what the last fit set: none yet
-  /** The buffer for a CSS size, at the density now: set, or posted to the worker; then told, when it changed. */
+  /** The buffer for a CSS size, at the density now (as `resolution` makes it): set, or posted to the worker; then told, when it changed. */
   const fit = (cssWidth: number, cssHeight: number) => {
-    const resolution = devicePixelRatio
+    const resolution = densityOf(devicePixelRatio)
     const width = Math.max(1, Math.round(cssWidth * resolution))
     const height = Math.max(1, Math.round(cssHeight * resolution))
     if (renderer) renderer.resolution = resolution

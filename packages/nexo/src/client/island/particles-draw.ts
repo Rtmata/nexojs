@@ -107,7 +107,8 @@ export function particleCorners(
   const cut = node.frames[node.columns.frame[i]!]
   if (!cut) throw pastFrames(node, i)
   if (cut.length > 4) throw trimmedFrame(node.columns.frame[i]!)
-  const [w, h] = [cut[2] * scaleX[i]!, cut[3] * scaleY[i]!]
+  const r = node.texture.resolution ?? 1 // the frame is in the texture's pixels
+  const [w, h] = [(cut[2] / r) * scaleX[i]!, (cut[3] / r) * scaleY[i]!]
   const [left, top] = [-anchorX[i]! * w, -anchorY[i]! * h]
   const [cos, sin] = [Math.cos(rotation[i]!), Math.sin(rotation[i]!)]
   const corners = new Array<number>(8)

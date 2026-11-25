@@ -258,8 +258,11 @@ function paintOf(
     throw new Error(
       `island: svgOf: a ${paint.kind === 'pattern' ? 'pattern' : 'texture fill'} of a ${paint.texture.width} × ${paint.texture.height} texture has no address to write; pass href, which gives each texture's`,
     )
-  const { width, height } = paint.texture
-  // a local texture or pattern spans 0 to 1 of its box: one texture pixel is 1 / its size of it
+  // its size in scene pixels, over its resolution, as it is drawn
+  const resolution = paint.texture.resolution ?? 1
+  const width = paint.texture.width / resolution
+  const height = paint.texture.height / resolution
+  // a local texture or pattern spans 0 to 1 of its box: one of its pixels is 1 / its size of it
   const own: Matrix =
     paint.textureSpace === 'local'
       ? [1 / width, 0, 0, 1 / height, 0, 0]

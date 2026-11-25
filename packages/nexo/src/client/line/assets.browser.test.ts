@@ -53,6 +53,10 @@ const FILES: Record<string, { contentType: string; body: string | Buffer }> = {
     animations: { flash: ['blue', 'red'] },
     meta: { image: '../strip.png' },
   }),
+  '/sheets/half.json': json({
+    frames: { red: frame(0) },
+    meta: { image: '../strip.png', scale: '0.5' },
+  }),
   '/sheets/list.json': json({
     frames: [{ filename: 'blue', ...frame(1) }],
     meta: { image: '../strip.png' },
@@ -190,6 +194,21 @@ for (const [name, launch, skip] of glEngines) {
           ],
         },
         image: 2,
+      })
+    })
+
+    test("a half-size sheet's frame (meta.scale 0.5), its resolution given to the texture, draws at the full-size sheet's size", async () => {
+      const [R, K] = [
+        [255, 0, 0, 255],
+        [0, 0, 0, 255],
+      ]
+      expect(await play(page, 'halfSheet')).toEqual({
+        resolution: 0.5,
+        rows: [
+          [R, R, K, K],
+          [R, R, K, K],
+          [K, K, K, K],
+        ],
       })
     })
 

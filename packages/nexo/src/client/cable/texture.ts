@@ -26,6 +26,13 @@ export interface TextureOptions {
   readonly wrapT?: Wrap
   /** Smaller copies made with the texture, for when it's drawn much smaller than its size: no shimmer or moiré. */
   readonly mipmaps?: boolean
+  /**
+   * How many of its pixels make one scene pixel, as Pixi's
+   * `TextureSource.resolution`: 1 by default; an atlas's `resolution` (0.5
+   * for a sheet packed at half size), or 2 for an SVG loaded at twice its
+   * size. A scene draws it at its size over this, kept with the texture.
+   */
+  readonly resolution?: number
   readonly signal?: AbortSignal
 }
 
@@ -35,6 +42,8 @@ export interface Texture {
   handle: WebGLTexture
   readonly width: number
   readonly height: number
+  /** How many of its pixels make one scene pixel: 1 unless made with another (a framebuffer's is 1). */
+  readonly resolution: number
   /** Whether its smaller copies are kept, remade on every `upload`. */
   readonly mipmaps: boolean
   /** How it is sampled: a batch reads `sharp` ones its own way. */
@@ -58,6 +67,7 @@ export interface Texture {
  * on the texture's next use. An empty one comes back empty.
  *
  *   const image = texture(gpu, bitmap, { scaleMode: 'nearest' })
+ *   const hero = texture(gpu, atlas.image, { resolution: atlas.resolution })
  */
 export function texture(
   gpu: Cable,
@@ -86,8 +96,12 @@ export function madeTexture(
       )
   }
   const { mipmaps = false, scaleMode = 'linear', wrap = 'clamp' } = options
-  const { wrapS = wrap, wrapT = wrap } = options
-  const reading = { mipmaps, scaleMode, wrapS, wrapT }
+  const { wrapS = wrap, wrapT = wrap, resolution = 1 } = options
+  if (!(Number.isFinite(resolution) && resolution > 0))
+    throw new Error(
+      `cable: a texture's resolution is ${resolution}; it's how many of its pixels make one scene pixel, a number above 0 (1 by default)`,
+    )
+  const reading = { mipmaps, scaleMode, wrapS, wrapT, resolution }
   const made: Texture = {
     handle: gl.createTexture()!,
     ...reading,

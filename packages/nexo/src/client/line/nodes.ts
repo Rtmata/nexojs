@@ -6,10 +6,19 @@
 
 import type { Listeners } from './events'
 
-/** What a module reads of a texture: its size. cable's textures have it. */
+/** What a module reads of a texture: its size, and its resolution. cable's textures have them. */
 export interface TextureLike {
+  /** In the texture's own pixels, as its frames are. */
   readonly width: number
   readonly height: number
+  /**
+   * How many of its pixels make one scene pixel: 0.5 for a sheet packed
+   * at half size (an atlas's `resolution`), 2 for an SVG drawn at twice
+   * its size. A node that takes its size from the texture (or a frame of
+   * it, or a nine-slice's borders) divides by it, so it is drawn at the
+   * full-size picture's size. 1 when left out.
+   */
+  readonly resolution?: number
 }
 
 /** A rectangle of a target, in its pixels, y down. */

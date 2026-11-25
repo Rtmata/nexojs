@@ -18,6 +18,7 @@ export interface GeneratedTexture {
     readonly handle: WebGLTexture
     readonly width: number
     readonly height: number
+    readonly resolution: number
     readonly mipmaps: boolean
     readonly scaleMode: 'nearest' | 'linear' | 'sharp'
     readonly wrapS: 'clamp' | 'repeat' | 'mirror'
