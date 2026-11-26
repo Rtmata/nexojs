@@ -174,10 +174,26 @@ for (const [name, launch, skip] of glEngines) {
       )
     })
 
-    test('without WebGL2 it says so', async () => {
-      expect(await play(page, 'noWebgl2')).toContain(
-        'cable: this browser gives no WebGL2 context here',
+    test('without WebGL2 it says so (Chromium with its own reason: the canvas has another kind)', async () => {
+      expect(await play(page, 'noWebgl2')).toMatch(
+        /^cable: (this browser gives )?no WebGL2 context here/,
       )
+    })
+
+    test('a canvas that gives no context the first time is asked once more, at once, and the context it gives then draws', async () => {
+      expect(await play(page, 'refusedOnce')).toEqual({
+        asked: 2,
+        message: 'no error',
+        drawn: [255, 0, 0, 255],
+      })
+    })
+
+    test("a canvas that gives no context twice throws with the browser's own reason, asked no more", async () => {
+      expect(await play(page, 'alwaysRefused')).toEqual({
+        asked: 2,
+        message:
+          'cable: no WebGL2 context here (the GPU process is still starting); asked twice, the browser gave none, so the page shows its HTML',
+      })
     })
 
     for (const surface of ['canvas', 'OffscreenCanvas'])

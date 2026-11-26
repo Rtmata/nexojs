@@ -111,6 +111,9 @@ export interface Kept {
  *
  * An engine whose workers have no WebGL2 (WebKit on Linux, Safari 16)
  * throws saying so; the same code then runs on the page's thread.
+ * A first ask the browser refuses is asked again at once (Chromium's
+ * GPU process may still be settling); refused twice, it throws with the
+ * browser's own reason when it gave one.
  *
  * A context the browser takes away (a driver reset, too many contexts)
  * is asked back: until it comes, cable draws nothing and nothing throws;
@@ -167,8 +170,21 @@ function contextOf(
 ): WebGL2RenderingContext {
   const antialias = options.antialias ?? false
   const attributes = { antialias, premultipliedAlpha: true, stencil: true } // stencil: masks
-  const gl = surface.getContext('webgl2', attributes)
+  let reason = '' // the browser's own, when it fires one (Chromium does, during getContext)
+  const heard = (event: Event) => {
+    reason = (event as WebGLContextEvent).statusMessage
+  }
+  surface.addEventListener('webglcontextcreationerror', heard)
+  // asked again at once: Chromium reports a transient failure while its GPU process is still settling, and the second ask gets a context
+  const gl =
+    surface.getContext('webgl2', attributes) ??
+    surface.getContext('webgl2', attributes)
+  surface.removeEventListener('webglcontextcreationerror', heard)
   if (gl) return gl as WebGL2RenderingContext
+  if (reason)
+    throw new Error(
+      `cable: no WebGL2 context here (${reason}); asked twice, the browser gave none, so the page shows its HTML`,
+    )
   if (typeof document === 'undefined')
     throw new Error(
       "cable: this browser gives no WebGL2 context in a worker (some give a worker's OffscreenCanvas only 2D, as WebKit on Linux and Safari 16 do, or the canvas already has another kind); run cable on the page's thread, on the same OffscreenCanvas",

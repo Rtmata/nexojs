@@ -539,6 +539,31 @@ const scenarios = {
     canvas.getContext('2d')
     return caught(() => cable(canvas, { signal: new AbortController().signal }))
   },
+  /**
+   * A canvas that refuses its first ask for a context, firing the
+   * browser's reason as Chromium does while its GPU process settles:
+   * how many times cable asked, and what the context it got draws.
+   */
+  refusedOnce() {
+    const canvas = document.createElement('canvas')
+    const asked = refusing(canvas, 1)
+    let drawn: number[] = []
+    const message = caught(() => {
+      const gpu = cable(canvas, { signal: new AbortController().signal })
+      clear(gpu, [1, 0, 0, 1])
+      drawn = pixel(gpu.gl)
+    })
+    return { asked: asked.count, message, drawn }
+  },
+  /** A canvas that refuses every ask, firing its reason each time: how many times cable asked, and what it threw. */
+  alwaysRefused() {
+    const canvas = document.createElement('canvas')
+    const asked = refusing(canvas, Infinity)
+    const message = caught(() =>
+      cable(canvas, { signal: new AbortController().signal }),
+    )
+    return { asked: asked.count, message }
+  },
   /** A program freed by its own signal while the context lives on. */
   freed() {
     const gpu = start()
@@ -657,6 +682,28 @@ const scenarios = {
       canvasUntouched: canvas.getContext('2d') !== null,
     }
   },
+}
+
+/**
+ * Makes `canvas` give no context to its first `times` asks, each firing
+ * `webglcontextcreationerror` with a reason, as Chromium does; the asks
+ * after get the real one. `count` is how many times it was asked.
+ */
+function refusing(canvas: HTMLCanvasElement, times: number) {
+  const asked = { count: 0 }
+  const real = canvas.getContext.bind(canvas) as (...args: unknown[]) => unknown
+  Object.assign(canvas, {
+    getContext(...args: unknown[]) {
+      asked.count++
+      if (asked.count > times) return real(...args)
+      const statusMessage = 'the GPU process is still starting'
+      canvas.dispatchEvent(
+        new WebGLContextEvent('webglcontextcreationerror', { statusMessage }),
+      )
+      return null
+    },
+  })
+  return asked
 }
 
 function caught(fn: () => unknown): string {

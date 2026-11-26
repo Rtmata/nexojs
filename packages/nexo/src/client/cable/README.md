@@ -142,6 +142,8 @@ self.onmessage = ({ data }) => {
 
 WebKit on Linux (and Safari before 17) gives a worker's `OffscreenCanvas` no WebGL2: there cable throws saying so, and the same code runs on the page's thread, on the same `OffscreenCanvas`.
 
+Chromium sometimes refuses the first context in a worker while its GPU process is still settling, and reports the failure as one that can be retried: cable asks once more, at once, on the same canvas. Refused twice, it throws with the reason the browser gave (`webglcontextcreationerror`'s `statusMessage`), when it gave one.
+
 ## A lost context
 
 The browser can take the GPU away: a driver reset, too many contexts on one page, a phone putting the tab to sleep. cable cancels the loss (the WebGL way of asking for the context back) and waits; on a `<canvas>` and on an `OffscreenCanvas`, in a worker too.
