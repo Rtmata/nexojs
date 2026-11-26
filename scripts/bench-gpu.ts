@@ -28,7 +28,11 @@ if (asked !== undefined && asked !== 'nvidia')
  * refused too. So every frame reads WebGL's buffer back (about 1.3 ms)
  * and waits for the GPU, and whatever else runs shows in the frame times:
  * a busy machine is refused. Headless composites on the GPU, but its
- * frames then stop waiting for the GPU at all.
+ * frames then stop waiting for the GPU at all. The NVIDIA launch says
+ * so up front (`--disable-gpu-compositing`), as the tests' Chromium
+ * does: its frames are composited where they already were. The
+ * browser's own GPU is launched as it was: whether its window composites
+ * on the GPU isn't measured, and the flag could change its numbers.
  */
 export function benchLaunch(): LaunchOptions {
   const busy = tooBusy({ load: loadavg()[0]!, cores: availableParallelism() })
@@ -36,7 +40,11 @@ export function benchLaunch(): LaunchOptions {
   if (asked !== 'nvidia') return { headless: false }
   return {
     headless: false,
-    args: ['--use-angle=gl-egl', '--ignore-gpu-blocklist'],
+    args: [
+      '--use-angle=gl-egl',
+      '--ignore-gpu-blocklist',
+      '--disable-gpu-compositing',
+    ],
     env: {
       ...process.env,
       __NV_PRIME_RENDER_OFFLOAD: '1',

@@ -2,7 +2,10 @@
  * Browsers with WebGL2 for tests, each in the one way it gives a context
  * on a Linux machine without a GPU path for headless browsers:
  * - Chromium in a real window (headless binds to the GPU and fails):
- *   it needs a display (`DISPLAY`), and is skipped without one;
+ *   it needs a display (`DISPLAY`), and is skipped without one. Told
+ *   to composite on the CPU, as it does in a nested X server (Xephyr)
+ *   anyway, it gives a worker its first WebGL context every time;
+ *   otherwise it often refuses that first one (cable asks again);
  * - Firefox headless on Mesa's software renderer (llvmpipe);
  * - WebKit headless, as it is.
  */
@@ -19,7 +22,11 @@ const SOFTWARE_GL = {
 export const glEngines: [string, () => Promise<Browser>, boolean][] = [
   [
     'chromium',
-    () => chromium.launch({ headless: false }),
+    () =>
+      chromium.launch({
+        headless: false,
+        args: ['--disable-gpu-compositing'],
+      }),
     !process.env.DISPLAY,
   ],
   ['webkit', () => webkit.launch(), false],
