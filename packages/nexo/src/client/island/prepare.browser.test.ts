@@ -40,6 +40,14 @@ for (const [name, launch, skip] of glEngines) {
       expect(result).toMatchObject({ newTextures: 0, newPrograms: 0 })
     })
 
+    test("prepare compiles a tiling of a frame's shader; the draw after links no program", async () => {
+      const result = await page.evaluate(() =>
+        (window as any).prepareTest.tilingAhead(),
+      )
+      expect(result.afterPrepare).toBeGreaterThan(0)
+      expect(result.newInDraw).toBe(0)
+    })
+
     test('prepare compiles the shaders of filters, a soft mask and a blend mode; the draw after links no program', async () => {
       const result = await page.evaluate(() =>
         (window as any).prepareTest.filtersAhead(),

@@ -228,6 +228,8 @@ export interface QuadBackend<
    * maps it into the frame and reads half a texel inside it.
    */
   renderTiling(gpu: Gpu, texture: Picture, tiling: TilingRenderer): void
+  /** Compiles now the shader `renderTiling` compiles on its first draw, drawing nothing: what `prepare` makes ahead. */
+  prepareTiling(gpu: Gpu): void
   /** A particle container's own room on the GPU (Pixi's `ParticleBuffer`), for `capacity` particles, freed with `signal`. */
   particleBuffers(
     gpu: Gpu,

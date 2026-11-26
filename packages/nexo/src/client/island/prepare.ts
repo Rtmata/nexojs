@@ -10,8 +10,8 @@ import { checkedCurveTolerance } from './vector/mesh'
  * Makes now what drawing `node` would make the first time, so that draw
  * doesn't stall the frame it lands in: text textures, bitmap fonts'
  * atlases, graphics' triangles and gradients, render groups' recordings,
- * the batches and their shaders, the shaders of filters, soft masks and
- * blend modes. All
+ * the batches and their shaders, the shaders of filters, soft masks,
+ * blend modes and tilings of a frame. All
  * under `node` is made, whatever its alpha or `visible` say (a level
  * fading in from alpha 0 is prepared too), masks' nodes and every layer
  * included; nothing is culled (what is off the screen now may come in
@@ -143,6 +143,8 @@ function workOf(renderer: Renderer, node: Node): (() => void)[] {
         work.push(() => prepareRenderGroup(recorder, at, world)) // its leaves really added, into its recording on the GPU
     } else {
       work.push(() => DRAWERS[at.kind](probe, at as never, world, WHITE)) // opaque: one that fades in later is made now
+      if (at.kind === 'tiling' && at.frame)
+        work.push(() => real.prepareTiling(view.gpu)) // a tiling of a frame is drawn apart, by the backend's own shader
       const curves = probe.curveTolerance
       if (at.kind === 'graphics')
         work.push(() => prepareKept(view, at, world, curves)) // by the renderer itself, not the probe: its recording is copied to the GPU now

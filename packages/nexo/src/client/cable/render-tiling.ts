@@ -73,6 +73,18 @@ export function renderTiling(
   })
 }
 
+/**
+ * Compiles now the shader `renderTiling` compiles on its first draw, and
+ * draws nothing: compiling stalls the frame it lands in, so island's
+ * `prepare` calls this on a loading screen, as `prepareFilters` for
+ * filters. It is compiled once per context.
+ *
+ *   prepareTiling(gpu)
+ */
+export function prepareTiling(gpu: Cable): void {
+  programFor(gpu, { vertex: VERTEX, fragment: FRAGMENT })
+}
+
 /** A strip: top-left, top-right, bottom-left, bottom-right; the corners come top-left first, clockwise. */
 const VERTEX = `uniform mat3 uProjectionMatrix;
 uniform vec4 uCornersX;

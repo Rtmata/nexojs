@@ -8,7 +8,7 @@ import { draw } from './draw'
 import type { BitmapFont } from './font/bitmap-font'
 import { bitmapText } from './font/bitmap-text'
 import { circle, fill, graphics } from './graphics'
-import { group, sprite } from './nodes'
+import { group, sprite, tiling } from './nodes'
 import { prepare, prepareInSteps } from './prepare'
 import { renderer } from './renderer'
 import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
@@ -23,6 +23,7 @@ function recording(signal = life.signal) {
     textures: [] as unknown[],
     shaders: [] as string[],
     recordings: 0,
+    tilingPrograms: 0,
   }
   const drawn = { quads: 0, flushes: 0, replays: 0 }
   const backend = {
@@ -48,6 +49,7 @@ function recording(signal = life.signal) {
           [...p.passes, ...(p.screened ?? [])].map((pass) => pass.fragment),
         ),
       ),
+    prepareTiling: () => void made.tilingPrograms++,
     MASK_FRAGMENT: 'mask',
     BLEND_FRAGMENTS: { overlay: 'overlay' },
   } as unknown as QuadBackend<null>
@@ -206,6 +208,20 @@ test("prepare compiles the shaders a draw runs nodes through: filters', screened
     'mask',
     'hidden',
   ])
+})
+
+test("prepare and prepareInSteps compile the shader of a tiling of a frame (drawn apart, by the backend's own), a faded one too; a tiling of a whole texture is batched and asks for none", () => {
+  const { view, made } = recording()
+  const stage = group()
+  add(stage, tiling(box, { width: 40, height: 40 }), life)
+  add(stage, tiling(box, { frame: [0, 0, 5, 5], width: 40 }), life)
+  add(stage, tiling(box, { frame: [5, 0, 5, 5], alpha: 0 }), life)
+  prepare(view, stage)
+  expect(made.tilingPrograms).toBe(2)
+  const steps = recording()
+  const job = prepareInSteps(steps.view, stage)
+  while (!job.done) job.step({ ms: 0 })
+  expect(steps.made.tilingPrograms).toBe(2)
 })
 
 /** Three bitmap texts over atlases of their own, one through a filter. */

@@ -11,6 +11,7 @@ import {
   renderer,
   sprite,
   text,
+  tiling,
 } from './index'
 
 const life = { signal: new AbortController().signal }
@@ -71,10 +72,29 @@ const life = { signal: new AbortController().signal }
     draw(view, stage)
     return { afterPrepare, newInDraw: counted.programs - afterPrepare }
   },
+  /** A tiling of a frame, drawn apart by cable's `renderTiling`, prepared, then drawn: programs the GPU linked during each. */
+  tilingAhead() {
+    const canvas = document.createElement('canvas')
+    Object.assign(canvas, { width: 20, height: 20 })
+    const gpu = cable.cable(canvas, life)
+    const view = renderer(gpu, { ...life, backend: cable })
+    const counted = { programs: 0 }
+    const link = gpu.gl.createProgram.bind(gpu.gl)
+    gpu.gl.createProgram = () => (counted.programs++, link())
+    const white = texture(
+      gpu,
+      new ImageData(new Uint8ClampedArray(2 * 2 * 4).fill(255), 2, 2),
+    )
+    const floor = tiling(white, { frame: [0, 0, 1, 1], width: 8, height: 8 })
+    prepare(view, floor)
+    const afterPrepare = counted.programs
+    draw(view, floor)
+    return { afterPrepare, newInDraw: counted.programs - afterPrepare }
+  },
   /**
-   * Texts, one off the canvas and one faded out, and filtered sprites,
-   * prepared a step at a time: steps taken, then textures made and
-   * programs linked by the draw after.
+   * Texts, one off the canvas and one faded out, filtered sprites and a
+   * tiling of a frame, prepared a step at a time: steps taken, then
+   * textures made and programs linked by the draw after.
    */
   stepsAhead() {
     const canvas = document.createElement('canvas')
@@ -100,6 +120,7 @@ const life = { signal: new AbortController().signal }
     add(stage, text('Yo', { fill: 'white', alpha: 0 }), life)
     add(stage, sprite(white, { filters: [blur(), glow()] }), life)
     add(stage, sprite(white, { x: 8, blendMode: 'overlay' }), life)
+    add(stage, tiling(white, { frame: [0, 0, 1, 1], y: 8, width: 8 }), life)
     const job = prepareInSteps(view, stage)
     let steps = 0
     while (!job.done) {
