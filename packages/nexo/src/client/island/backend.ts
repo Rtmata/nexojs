@@ -125,7 +125,9 @@ export interface QuadBackend<
    * `generateTexture` and `cacheAsTexture` draw into. `topRowFirst`
    * stores its top row first, as an image, so its texture is upright as
    * a sprite; `scaleMode` is how its texture is read; `resolution`, how
-   * many of its texture's pixels make one scene pixel (1 by default).
+   * many of its texture's pixels make one scene pixel (1 by default);
+   * `wrap`, `wrapS` and `wrapT`, how it is read past its edges, as a
+   * `texture`'s (`clamp` by default).
    */
   framebuffer(
     gpu: Gpu,
@@ -135,6 +137,9 @@ export interface QuadBackend<
       scaleMode?: 'nearest' | 'linear' | 'sharp'
       topRowFirst?: boolean
       resolution?: number
+      wrap?: 'clamp' | 'repeat' | 'mirror'
+      wrapS?: 'clamp' | 'repeat' | 'mirror'
+      wrapT?: 'clamp' | 'repeat' | 'mirror'
       signal?: AbortSignal
     },
   ): Target

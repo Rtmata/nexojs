@@ -5,7 +5,8 @@ import { add } from '../line/tree'
 import type { QuadBackend } from './backend'
 import { generateTexture } from './generate'
 import { circle, fill, graphics } from './graphics'
-import { group, sprite } from './nodes'
+import { group, sprite, tiling } from './nodes'
+import { draw } from './draw'
 import { renderer } from './renderer'
 import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
 
@@ -116,6 +117,29 @@ test('antialiased as the surface unless asked; an antialiased one is resolved be
   const sharp = recording({ antialias: true })
   generateTexture(sharp.view, placed(), { ...life, antialias: false })
   expect([sharp.made[0].given.antialias, sharp.resolved]).toEqual([false, []])
+})
+
+test("wrap, wrapS and wrapT go to the backend's target as given, as cable's texture takes them", () => {
+  const { view, made } = recording()
+  generateTexture(view, placed(), { ...life, wrap: 'repeat' })
+  generateTexture(view, placed(), { ...life, wrapS: 'repeat', wrapT: 'mirror' })
+  expect(made[0].given.wrap).toBe('repeat')
+  expect([made[1].given.wrapS, made[1].given.wrapT]).toEqual([
+    'repeat',
+    'mirror',
+  ])
+})
+
+test("a tiling of a whole texture that wasn't made to repeat throws when drawn, saying to make it so; one made to repeat, or a frame of either, draws", () => {
+  const { view, corners } = recording()
+  const clamped = { width: 10, height: 10, wrapS: 'clamp', wrapT: 'repeat' }
+  const repeated = { width: 10, height: 10, wrapS: 'repeat', wrapT: 'repeat' }
+  expect(() => draw(view, tiling(clamped, { width: 30, height: 30 }))).toThrow(
+    "island: tiling: a whole texture is repeated by the GPU's own wrap, and this one was made with wrapS: 'clamp' and wrapT: 'repeat'; make it with wrap: 'repeat' (cable's texture and framebuffer, generateTexture), or tile a frame of it",
+  )
+  draw(view, tiling(repeated, { width: 30, height: 30 }))
+  draw(view, tiling(clamped, { frame: [0, 0, 10, 10], width: 30, height: 30 }))
+  expect(corners).toHaveLength(1) // the whole one, batched; a frame's is drawn by the backend's own shader
 })
 
 test('a node that covers nothing, or is scaled to nothing, is refused with what to do', () => {

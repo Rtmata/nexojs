@@ -85,6 +85,15 @@ for (const [name, launch, skip] of glEngines) {
       expect(await play(page, 'upscaledInto')).toEqual([RED, BLUE])
     })
 
+    test('a texture generated with wrap repeat tiles: a tiling of it repeats it; one generated without throws, saying to', async () => {
+      const { wraps, column, refused } = await play(page, 'tiledRepeat')
+      expect(wraps).toEqual(['repeat', 'repeat'])
+      expect(column).toEqual([RED, RED, BLUE, BLUE, RED, RED, BLUE, BLUE])
+      expect(refused).toStartWith(
+        "island: tiling: a whole texture is repeated by the GPU's own wrap, and this one was made with wrapS: 'clamp' and wrapT: 'clamp'",
+      )
+    })
+
     test('its signal frees it', async () => {
       expect(await play(page, 'freed')).toEqual([true, false])
     })

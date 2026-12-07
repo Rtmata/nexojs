@@ -422,6 +422,33 @@ const scenarios = {
       refused,
     }
   },
+  /** A framebuffer's wrap, as a texture's: kept on its texture and set on the GPU. */
+  framebufferWraps() {
+    const gpu = start(1, 1)
+    const { gl } = gpu
+    const wrapOf = (fb: ReturnType<typeof framebuffer>) => {
+      gl.bindTexture(gl.TEXTURE_2D, fb.texture.handle)
+      const names = new Map([
+        [gl.CLAMP_TO_EDGE, 'clamp'],
+        [gl.REPEAT, 'repeat'],
+        [gl.MIRRORED_REPEAT, 'mirror'],
+      ])
+      return [
+        fb.texture.wrapS,
+        fb.texture.wrapT,
+        names.get(gl.getTexParameter(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S)),
+        names.get(gl.getTexParameter(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T)),
+      ]
+    }
+    const size = { width: 4, height: 4 }
+    return {
+      plain: wrapOf(framebuffer(gpu, size)),
+      repeat: wrapOf(framebuffer(gpu, size, { wrap: 'repeat' })),
+      apart: wrapOf(
+        framebuffer(gpu, size, { wrapS: 'repeat', wrapT: 'mirror' }),
+      ),
+    }
+  },
   /** Half-transparent red over black: premultiplied, it's half red, no dark fringe or overshoot. */
   premultiplied() {
     const gpu = start(1, 1)

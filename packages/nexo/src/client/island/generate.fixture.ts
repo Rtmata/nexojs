@@ -11,6 +11,7 @@ import {
   renderer,
   sizeOf,
   sprite,
+  tiling,
 } from './index'
 
 const life = { signal: new AbortController().signal }
@@ -159,6 +160,38 @@ function ends(pixels: Uint8Array, width: number) {
       target: upright,
     })
     return ends(readPixels(gpu, { target: upright }), 20)
+  },
+  /**
+   * Red over blue, 20 × 20, generated to repeat and tiled over 20 × 40:
+   * the pixels down its left edge, every 5, show it twice. Then the same
+   * generated without wrap, tiled: the draw's error.
+   */
+  tiledRepeat() {
+    const canvas = document.createElement('canvas')
+    Object.assign(canvas, { width: 20, height: 40 })
+    const gpu = cable.cable(canvas, { ...life, antialias: false })
+    const view = renderer(gpu, { ...life, backend: cable })
+    const made = generateTexture(view, redOverBlue(gpu), {
+      ...life,
+      wrap: 'repeat',
+    })
+    clear(gpu, [0, 0, 0, 1])
+    draw(view, tiling(made.texture, { width: 20, height: 40 }))
+    const column = [2, 7, 12, 17, 22, 27, 32, 37].map((y) => [
+      ...readPixels(gpu, { rect: { x: 10, y, width: 1, height: 1 } }),
+    ])
+    const plain = generateTexture(view, redOverBlue(gpu), life)
+    let refused = 'drawn'
+    try {
+      draw(view, tiling(plain.texture, { width: 20, height: 40 }))
+    } catch (error) {
+      refused = (error as Error).message
+    }
+    return {
+      wraps: [made.texture.wrapS, made.texture.wrapT],
+      column,
+      refused,
+    }
   },
   /** Its signal frees it. */
   freed() {

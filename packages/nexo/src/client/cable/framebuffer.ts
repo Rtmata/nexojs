@@ -1,6 +1,6 @@
 import type { Rect } from '../line/nodes'
 import { current, keep, type Cable } from './cable'
-import { madeTexture, type ScaleMode, type Texture } from './texture'
+import { madeTexture, type ScaleMode, type Texture, type Wrap } from './texture'
 
 /** A texture `render` can draw into, and then read like any other. */
 export interface Framebuffer {
@@ -34,15 +34,21 @@ export interface Framebuffer {
  * it is upright when its texture is drawn as a picture. `resolution` is
  * its texture's, as `texture`'s: how many of its pixels make one scene
  * pixel (1 by default), for a picture drawn into it at that density.
+ * `wrap`, `wrapS` and `wrapT` are its texture's too, as `texture`'s:
+ * how it is read past its edges, `clamp` by default.
  *
  *   const pass = framebuffer(gpu, { width: 320, height: 240 })
  *   render(gpu, { …, target: pass })
+ *   const tile = framebuffer(gpu, { width: 64, height: 64 }, { wrap: 'repeat' }) // drawn into once, then repeated
  */
 export function framebuffer(
   gpu: Cable,
   size: Size,
   options: {
     readonly scaleMode?: ScaleMode
+    readonly wrap?: Wrap
+    readonly wrapS?: Wrap
+    readonly wrapT?: Wrap
     readonly antialias?: boolean
     readonly topRowFirst?: boolean
     readonly resolution?: number

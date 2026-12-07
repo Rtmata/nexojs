@@ -562,10 +562,11 @@ function drawLeaf(view: Drawing, node: Leaf, world: Matrix, tint: Tint): void {
 
 /**
  * A tiling of a whole texture is a quad in the batch, repeated by the
- * GPU. One of a frame is drawn apart, by the backend's own shader
- * (`renderTiling`): the GPU's repeat can't repeat part of a texture. What
- * is batched before it draws first; a filter measuring itself only needs
- * where it lands.
+ * GPU: the texture must say it was made to repeat both ways (island
+ * reads it as it was made, as `pattern` does). One of a frame is drawn
+ * apart, by the backend's own shader (`renderTiling`): the GPU's repeat
+ * can't repeat part of a texture. What is batched before it draws first;
+ * a filter measuring itself only needs where it lands.
  */
 function renderTiling(
   view: Drawing,
@@ -573,7 +574,16 @@ function renderTiling(
   world: Matrix,
   tint: Tint,
 ): void {
-  if (!node.frame) return drawLeaf(view, node, world, tint)
+  if (!node.frame) {
+    // a texture that says how it wraps (cable's all do) must say repeat
+    const { wrapS, wrapT } = node.texture as { wrapS?: string; wrapT?: string }
+    const says = wrapS !== undefined || wrapT !== undefined
+    if (says && (wrapS !== 'repeat' || wrapT !== 'repeat'))
+      throw new Error(
+        `island: tiling: a whole texture is repeated by the GPU's own wrap, and this one was made with wrapS: '${wrapS}' and wrapT: '${wrapT}'; make it with wrap: 'repeat' (cable's texture and framebuffer, generateTexture), or tile a frame of it`,
+      )
+    return drawLeaf(view, node, world, tint)
+  }
   if (tint[3] <= 0) return
   const [{ rect, uv }] = piecesOf(node)
   const placed = cornersOf(rect!, world)

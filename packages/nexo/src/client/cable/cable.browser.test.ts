@@ -125,6 +125,14 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
+    test('a framebuffer takes wrap, wrapS and wrapT as a texture does, clamp by default', async () => {
+      expect(await play(page, 'framebufferWraps')).toEqual({
+        plain: ['clamp', 'clamp', 'clamp', 'clamp'],
+        repeat: ['repeat', 'repeat', 'repeat', 'repeat'],
+        apart: ['repeat', 'mirror', 'repeat', 'mirror'],
+      })
+    })
+
     test('alpha is premultiplied: half-transparent red over black is half red', async () => {
       const [r, g, b, a] = await play(page, 'premultiplied')
       expect(Math.abs(r - 128)).toBeLessThanOrEqual(1)

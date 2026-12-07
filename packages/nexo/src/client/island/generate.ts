@@ -42,10 +42,15 @@ export interface GeneratedTexture {
  * stored first, so it is upright as a sprite. What it returns is the backend's
  * framebuffer (`.texture` is the picture), freed when `signal` aborts.
  * Only the GPU holds its pixels: after a lost context comes back it is
- * empty, so make it again in cable's `onContextRestored`.
+ * empty, so make it again in cable's `onContextRestored`. `wrap` (or
+ * `wrapS` across and `wrapT` down) says how its texture is read past
+ * its edges, as cable's `texture`: `repeat` for a `tiling` or a
+ * `pattern` of it, `clamp` by default.
  *
  *   const star = generateTexture(view, starShape, { signal, resolution: 2 })
  *   const field = particles(star.texture, { capacity: 1000 })
+ *   const bricks = generateTexture(view, brickShape, { signal, wrap: 'repeat' })
+ *   const wall = tiling(bricks.texture, { width: 800, height: 200 })
  */
 export function generateTexture(
   renderer: Renderer,
@@ -56,6 +61,9 @@ export function generateTexture(
     readonly frame?: Rect
     readonly antialias?: boolean
     readonly clearColor?: ColorSource
+    readonly wrap?: 'clamp' | 'repeat' | 'mirror'
+    readonly wrapS?: 'clamp' | 'repeat' | 'mirror'
+    readonly wrapT?: 'clamp' | 'repeat' | 'mirror'
   },
 ): GeneratedTexture {
   const view = drawingOf(renderer)
@@ -84,6 +92,9 @@ export function generateTexture(
       antialias,
       topRowFirst: true,
       resolution: r, // drawn at r: a sprite of it is the frame's size in scene pixels
+      wrap: options.wrap,
+      wrapS: options.wrapS,
+      wrapT: options.wrapT,
       signal: options.signal,
     },
   )
