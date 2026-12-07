@@ -18,4 +18,10 @@ export type {
 } from '../nodes'
 /** `scene`: a canvas in an element, drawn every frame, cable and line given as values. */
 export { scene } from '../scene'
-export type { Scene, SceneCable, SceneLine, SceneOptions } from '../scene'
+export type {
+  CanvasSize,
+  Scene,
+  SceneCable,
+  SceneLine,
+  SceneOptions,
+} from '../scene'

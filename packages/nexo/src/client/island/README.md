@@ -102,7 +102,7 @@ ticker(
 
 ### A scene in one call
 
-`scene(el, { cable, line, signal, background, antialias, onContextLost, onContextRestored })` writes the steps every page with a scene starts with: a canvas that fills `el`, a context, a renderer, the canvas kept at its size, the root group and its pointer events, hit as the renderer draws (`hitTestOf(view)`). cable and line come in as values, as `renderer`'s backend does: island imports neither. The canvas has its size as soon as it is made (so `screenOf(view)` is right at once) and shows `background` then and again after each new size or density (a new size blanks a canvas), cleared by `fitCanvas`'s `onResize`, so it isn't empty while pictures load; only the background, the stage is drawn by `draw`. It starts no loop. It gives back what it made, as plain values: `{ canvas, gpu, view, stage, draw }`, where `draw()` clears the canvas with `background` and draws `stage`, and `draw({ layer })` draws only that layer's nodes over it, uncleared (see Layers). Call it last in your own ticker, so what the frame changed shows in that frame.
+`scene(el, { cable, line, signal, background, antialias, onContextLost, onContextRestored, resolution, onResize })` writes the steps every page with a scene starts with: a canvas that fills `el`, a context, a renderer, the canvas kept at its size, the root group and its pointer events, hit as the renderer draws (`hitTestOf(view)`). cable and line come in as values, as `renderer`'s backend does: island imports neither. The canvas has its size as soon as it is made (so `screenOf(view)` is right at once) and shows `background` then and again after each new size or density (a new size blanks a canvas), cleared by `fitCanvas`'s `onResize`, so it isn't empty while pictures load; only the background, the stage is drawn by `draw`. It starts no loop. It gives back what it made, as plain values: `{ canvas, gpu, view, stage, draw }`, where `draw()` clears the canvas with `background` and draws `stage`, and `draw({ layer })` draws only that layer's nodes over it, uncleared (see Layers). Call it last in your own ticker, so what the frame changed shows in that frame.
 
 ```ts
 import * as cable from '@nexoamigos/nexo/cable'
@@ -153,6 +153,7 @@ line.ticker(
 
 - `background` is any `ColorSource`; see-through by default, so `el`'s own background shows. A colour that isn't one throws at once.
 - `antialias`, `onContextLost` and `onContextRestored` are passed to `cable` as they are.
+- `resolution` and `onResize` are passed to `fitCanvas` as they are: `resolution: (dpr) => Math.min(dpr, 2)` draws fewer pixels on a 3x phone. On each new size or density the scene first clears the canvas with `background`, then calls your `onResize` with `{ width, height, resolution }` (the buffer in real pixels, and the density) and the scene itself, `{ canvas, gpu, view, stage, draw }`. Its first call comes while `scene` runs, before it returns, so lay out from the scene it is handed: `onResize: (size, { stage }) => layout(stage, size)`.
 - Aborting `signal` ends the events and the context, and the canvas leaves `el`; your ticker ends with its own signal.
 - When you need another renderer (`pixelPerfect`, `roundPixels`) or a worker, write the steps by hand: each is one line above.
 

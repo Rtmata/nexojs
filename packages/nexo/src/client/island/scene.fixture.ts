@@ -231,6 +231,56 @@ const frame = () => new Promise((next) => requestAnimationFrame(next))
     box.remove()
     return { stage, layer }
   },
+  /**
+   * A scene of its own drawing at 3 real pixels per CSS pixel, whatever
+   * the display, with an onResize of its own: the buffer, the renderer's
+   * resolution, what onResize was told, the order of the scene's clear
+   * and the caller's onResize, and whether the scene onResize was handed
+   * on its first call (inside scene) is the one scene gave back.
+   */
+  ownDensity() {
+    const own = new AbortController()
+    const box = Object.assign(document.createElement('div'), {
+      style:
+        'position: absolute; left: 0; top: 120px; width: 10px; height: 10px',
+    })
+    document.body.append(box)
+    const told: unknown[] = []
+    const order: string[] = []
+    const handed: unknown[] = []
+    const logged = {
+      ...cable,
+      clear: (...args: Parameters<typeof cable.clear>) => {
+        order.push('clear')
+        cable.clear(...args)
+      },
+    }
+    const made = scene(box, {
+      cable: logged,
+      line,
+      signal: own.signal,
+      background: '#1099bb',
+      resolution: () => 3,
+      onResize: (size, made) => {
+        told.push(size)
+        order.push('onResize')
+        handed.push(made)
+      },
+    })
+    const read = {
+      buffer: [made.canvas.width, made.canvas.height],
+      resolution: made.view.resolution,
+      told,
+      order,
+      handedTheScene: handed.length === 1 && handed[0] === made,
+      handedItsStage:
+        handed[0] !== undefined &&
+        (handed[0] as typeof made).stage === made.stage,
+    }
+    own.abort()
+    box.remove()
+    return read
+  },
   taps: () => taps,
   ended() {
     controller.abort()

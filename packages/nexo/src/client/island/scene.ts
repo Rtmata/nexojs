@@ -27,9 +27,17 @@ export interface SceneCable<Gpu> extends QuadBackend<Gpu, any, any, any> {
     options: {
       signal: AbortSignal
       renderer: { resolution: number }
-      onResize: () => void
+      onResize: (size: CanvasSize) => void
+      resolution?: (devicePixelRatio: number) => number
     },
   ): void
+}
+
+/** The canvas's buffer in real pixels, and the density it was sized at: what `fitCanvas` tells `onResize`. */
+export interface CanvasSize {
+  readonly width: number
+  readonly height: number
+  readonly resolution: number
 }
 
 /**
@@ -53,6 +61,10 @@ export interface SceneOptions<Gpu> {
   readonly onContextLost?: () => void
   /** Passed to `cable`: called when the GPU is back; remake what only the GPU held (a `generateTexture`). */
   readonly onContextRestored?: () => void
+  /** Passed to `fitCanvas`: the density to draw at, from the display's (`devicePixelRatio` itself by default). */
+  readonly resolution?: (devicePixelRatio: number) => number
+  /** Passed to `fitCanvas`: called with the buffer's size and density on the first sizing and each change, after the scene clears the canvas with `background`, and with the scene itself: the first call comes while `scene` runs, before it returns. */
+  readonly onResize?: (size: CanvasSize, scene: Scene<Gpu>) => void
 }
 
 /** What `scene` made, as plain values: each is what the steps by hand would have given. */
@@ -78,8 +90,8 @@ export interface Scene<Gpu> {
  * resolution kept at its size on screen (`cable.fitCanvas`), the root
  * group and pointer events for it (`line.events`). The canvas shows
  * `background` from the start and after each new size or density, before
- * any draw: `fitCanvas`'s `onResize` clears it.
- * It starts no loop:
+ * any draw: `fitCanvas`'s `onResize` clears it, then calls yours.
+ * `resolution` goes to `fitCanvas` as it is. It starts no loop:
  * `draw` clears with `background` and draws the stage, called last in
  * your own ticker, so what the frame changed shows in that frame (then
  * `draw({ layer })` for a layer over it). cable
@@ -107,12 +119,6 @@ export function scene<Gpu>(
   const context = { signal, antialias, onContextLost, onContextRestored }
   const gpu = cable.cable(canvas, context)
   const view = renderer(gpu, { signal, backend: cable })
-  // the background shows before the first draw (while pictures load), and
-  // again after a new size or density, which blanks the canvas until the
-  // next draw: fitCanvas calls onResize on its first sizing, now, and after
-  // each change. Only the background: the stage is drawn by draw, in your frame
-  const onResize = () => cable.clear(gpu, background)
-  cable.fitCanvas(canvas, { signal, renderer: view, onResize })
   const stage = group()
   const hitTest = hitTestOf(view) // curves hit as this renderer draws them
   line.events(canvas, stage, { signal, view: mapPosition(view), hitTest })
@@ -120,5 +126,19 @@ export function scene<Gpu>(
     if (layer === undefined) cable.clear(gpu, background) // a layer goes over the frame the stage drew
     draw(view, stage, { layer })
   }
-  return { canvas, gpu, view, stage, draw: drawStage }
+  // made before the canvas is fitted, so the caller's onResize is handed it
+  // on the first call too, which comes before scene returns
+  const made: Scene<Gpu> = { canvas, gpu, view, stage, draw: drawStage }
+  // the background shows before the first draw (while pictures load), and
+  // again after a new size or density, which blanks the canvas until the
+  // next draw: fitCanvas calls onResize on its first sizing, now, and after
+  // each change. Only the background: the stage is drawn by draw, in your
+  // frame. Then the caller's own onResize, over the cleared canvas
+  const onResize = (size: CanvasSize) => {
+    cable.clear(gpu, background)
+    options.onResize?.(size, made)
+  }
+  const { resolution } = options
+  cable.fitCanvas(canvas, { signal, renderer: view, onResize, resolution })
+  return made
 }

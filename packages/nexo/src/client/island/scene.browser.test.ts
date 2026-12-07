@@ -84,6 +84,17 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
+    test("resolution and onResize go to fitCanvas as they are: the canvas at the density resolution makes; the background is cleared before the caller's onResize runs, which is handed the scene even on its first call, inside scene", async () => {
+      expect(await play(page, 'ownDensity')).toEqual({
+        buffer: [30, 30],
+        resolution: 3,
+        told: [{ width: 30, height: 30, resolution: 3 }],
+        order: ['clear', 'onResize'], // the first sizing, while scene runs
+        handedTheScene: true,
+        handedItsStage: true,
+      })
+    })
+
     test("the stage's events are wired to the canvas", async () => {
       await page.mouse.click(23, 3) // the square, moved to x 20, drawn there
       expect(await play(page, 'taps')).toBe(1)
