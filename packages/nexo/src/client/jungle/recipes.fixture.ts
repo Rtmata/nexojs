@@ -5,9 +5,11 @@ import { animate } from '../theater/pieces/animate'
 import {
   cue,
   decibelsToGain,
+  noise,
   play,
   rampTo,
   readLevel,
+  reverbImpulse,
   toAudioTime,
   trigger,
 } from './index'
@@ -237,6 +239,54 @@ async function running() {
       muffled: await levels(true),
       echo: await echo(),
     }
+  },
+
+  /** White noise for 200 ms, through the recipe's high-pass or not: how loud its lows (below 1000 Hz) are, at 44.1 kHz so 7000 Hz is inside it. */
+  async filteredNoise() {
+    const level = async (filtered: boolean) => {
+      const context = new OfflineAudioContext(1, 44100 / 4, 44100)
+      const effects = new GainNode(context)
+      const lows = new BiquadFilterNode(context, { frequency: 1000 }) // the test's ear, not the recipe
+      effects.connect(lows).connect(context.destination)
+      let into: AudioNode = effects
+      if (filtered) {
+        // the recipe
+        const bright = new BiquadFilterNode(context, {
+          type: 'highpass',
+          frequency: 7000,
+        })
+        bright.connect(effects)
+        into = bright
+      }
+      noise(context, into, { color: 'white', duration: 200 })
+      return rms((await context.startRendering()).getChannelData(0))
+    }
+    return { open: await level(false), bright: await level(true) }
+  },
+
+  /** A click into the recipe's cave: the dry part at once, the room's tail after it; none with the wet gain at 0. */
+  async send() {
+    const tailOf = async (wetGain: number) => {
+      const context = offline(1)
+      const effects = new GainNode(context)
+      effects.connect(context.destination)
+      // the recipe
+      const cave = new GainNode(context)
+      const dry = new GainNode(context, { gain: 0.7 })
+      const wet = new GainNode(context, { gain: wetGain })
+      const room = new ConvolverNode(context, {
+        buffer: reverbImpulse(context, { decay: 1800, preDelay: 30 }),
+      })
+      cave.connect(dry).connect(effects)
+      cave.connect(wet).connect(room).connect(effects)
+      play(steady(1, 1 / RATE), cave)
+      const data = (await context.startRendering()).getChannelData(0)
+      return {
+        now: at(data, 0),
+        tail: rms(data.subarray(RATE * 0.1, RATE * 0.5)),
+      }
+    }
+    return { sent: await tailOf(0.3), dryOnly: await tailOf(0) }
   },
 
   async theaterMoment() {

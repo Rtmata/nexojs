@@ -5,6 +5,7 @@ import {
   cue,
   loadSound,
   microphone,
+  noise,
   placeAt,
   placeListener,
   play,
@@ -13,6 +14,8 @@ import {
   readLevel,
   readSpectrum,
   resumeOnInput,
+  reverbImpulse,
+  scheduleAhead,
   toAudioTime,
   toPageTime,
   tone,
@@ -61,6 +64,16 @@ async function running() {
   await wait(100) // the output has played something: its timestamp means something
   return context
 }
+/** The loudest sample within 1 ms of `seconds`, to two decimals: a 1000 Hz note's level there. */
+function peakAt(data: Float32Array, seconds: number) {
+  const i = Math.round(seconds * RATE)
+  return (
+    Math.round(Math.max(...data.subarray(i - 8, i + 8).map(Math.abs)) * 100) /
+    100
+  )
+}
+const rms = (data: Float32Array) =>
+  Math.sqrt(data.reduce((sum, v) => sum + v * v, 0) / data.length)
 /** A ConstantSource at 1 through a gain starting at `start`: the gain is what the output shows. */
 function constantThrough(context: BaseAudioContext, start: number) {
   const one = new ConstantSourceNode(context)
@@ -554,15 +567,196 @@ function constantThrough(context: BaseAudioContext, start: number) {
     })
     const data = (await context.startRendering()).getChannelData(0)
     await voice.ended
-    const peak = (s: number) => {
-      const i = Math.round(s * RATE)
-      return (
-        Math.round(
-          Math.max(...data.subarray(i - 8, i + 8).map(Math.abs)) * 100,
-        ) / 100
-      )
+    return [0.05, 0.1, 0.15, 0.3, 0.45, 0.6].map((s) => peakAt(data, s))
+  },
+
+  /**
+   * A note held (no duration) or released early (a duration with a
+   * signal), its signal aborted at `abortAt` seconds while the offline
+   * context renders: its peaks at `times`.
+   */
+  async toneReleased(options: {
+    abortAt: number
+    duration?: number
+    attack: number
+    times: number[]
+  }) {
+    const context = offline()
+    const stop = new AbortController()
+    const envelope = {
+      attack: options.attack,
+      decay: 0,
+      sustain: 1,
+      release: 100,
     }
-    return [0.05, 0.1, 0.15, 0.3, 0.45, 0.6].map(peak)
+    const voice = tone(context, context.destination, {
+      frequency: 1000,
+      type: 'sine',
+      volume: 0.8,
+      envelope,
+      signal: stop.signal,
+      ...(options.duration !== undefined && { duration: options.duration }),
+    } as Parameters<typeof tone>[2])
+    context.suspend(options.abortAt).then(() => {
+      stop.abort()
+      context.resume()
+    })
+    const data = (await context.startRendering()).getChannelData(0)
+    await voice.ended
+    return options.times.map((s) => peakAt(data, s))
+  },
+
+  /** A note, held and with a duration, whose signal aborted before its `when`: it never sounds, and it ends. */
+  async abortedNeverSounds() {
+    const loudest = async (duration?: number) => {
+      const context = offline()
+      const stop = new AbortController()
+      stop.abort()
+      const voice = tone(context, context.destination, {
+        frequency: 1000,
+        type: 'sine',
+        when: 0.2,
+        signal: stop.signal,
+        ...(duration !== undefined && { duration }),
+      })
+      const data = (await context.startRendering()).getChannelData(0)
+      await voice.ended
+      return Math.max(...data.map(Math.abs))
+    }
+    return [await loudest(), await loudest(300)]
+  },
+
+  /** Two white noises at once into two channels, then silence; the buffers kept per colour and context. */
+  async noiseShape() {
+    const context = offline(1, 2)
+    const merger = new ChannelMergerNode(context, { numberOfInputs: 2 })
+    merger.connect(context.destination)
+    const [left, right] = [0, 1].map((i) => {
+      const gain = new GainNode(context)
+      gain.connect(merger, 0, i)
+      return gain
+    })
+    const options = { color: 'white', duration: 400, volume: 0.8 } as const
+    const first = noise(context, left!, options)
+    const second = noise(context, right!, options)
+    const pink = noise(context, right!, { ...options, color: 'pink' })
+    const other = offline()
+    const elsewhere = noise(other, other.destination, options)
+    const rendered = await context.startRendering()
+    await Promise.all([first.ended, second.ended, pink.ended])
+    const [a, b] = [0, 1].map((c) => rendered.getChannelData(c))
+    const during = (data: Float32Array) =>
+      data.subarray(RATE * 0.05, RATE * 0.35)
+    return {
+      loud: rms(during(a!)) > 0.2,
+      bounded: Math.max(...a!.map(Math.abs)) <= 0.8 + 1e-6,
+      different: during(a!).some((v, i) => v !== during(b!)[i]),
+      after: Math.max(...a!.subarray(RATE * 0.45).map(Math.abs)),
+      sameBuffer: first.source.buffer === second.source.buffer,
+      otherColour: first.source.buffer !== pink.source.buffer,
+      otherContext: first.source.buffer !== elsewhere.source.buffer,
+      looped: first.source.loop,
+    }
+  },
+
+  /** Held pink noise, released at 0.5 s with a 50 ms release: sounding before, silent after. */
+  async noiseHeld() {
+    const context = offline()
+    const stop = new AbortController()
+    const voice = noise(context, context.destination, {
+      color: 'pink',
+      envelope: { attack: 5, decay: 0, sustain: 1, release: 50 },
+      signal: stop.signal,
+    })
+    context.suspend(0.5).then(() => {
+      stop.abort()
+      context.resume()
+    })
+    const data = (await context.startRendering()).getChannelData(0)
+    await voice.ended
+    return {
+      before: rms(data.subarray(RATE * 0.1, RATE * 0.45)) > 0.05,
+      after: Math.max(...data.subarray(RATE * 0.58).map(Math.abs)),
+    }
+  },
+
+  /** An impulse of 500 ms after 50 ms of silence, read; then a click through a ConvolverNode made with it. */
+  async impulse() {
+    const context = offline()
+    const room = reverbImpulse(context, { decay: 500, preDelay: 50 })
+    const [left, right] = [0, 1].map((c) => room.getChannelData(c))
+    const window = (data: Float32Array, from: number, to: number) =>
+      rms(data.subarray(Math.round(RATE * from), Math.round(RATE * to)))
+    const read = {
+      shape: [room.numberOfChannels, room.length, room.sampleRate],
+      silentFirst: [left!, right!].every((data) =>
+        data.subarray(0, RATE * 0.05).every((v) => v === 0),
+      ),
+      soundsAfter: left![RATE * 0.05 + 1] !== 0 || left![RATE * 0.05 + 2] !== 0,
+      independent: left!.some((v, i) => v !== right![i]),
+      fallsAbout60dB:
+        20 * Math.log10(window(left!, 0.5, 0.55) / window(left!, 0.05, 0.1)),
+    } // read before the convolver takes it: Firefox detaches its arrays then
+    const convolver = new ConvolverNode(context, { buffer: room })
+    convolver.connect(context.destination)
+    play(steady(1, 1 / RATE), convolver)
+    const tail = (await context.startRendering()).getChannelData(0)
+    return { ...read, echoes: window(tail, 0.1, 0.2) > 0 }
+  },
+
+  /**
+   * scheduleAhead on a running context: every window it gives, with the
+   * clock when it was given; the main thread blocked for 250 ms midway;
+   * then aborted. The Worker it makes, counted.
+   */
+  async windows() {
+    const context = await running()
+    const made: Worker[] = []
+    let terminated = 0
+    const Platform = window.Worker
+    window.Worker = class extends Platform {
+      constructor(...args: ConstructorParameters<typeof Worker>) {
+        super(...args)
+        made.push(this)
+      }
+      override terminate() {
+        terminated++
+        super.terminate()
+      }
+    }
+    const given: { from: number; to: number; now: number }[] = []
+    const stop = new AbortController()
+    const startedAt = context.currentTime
+    scheduleAhead(
+      context,
+      ({ from, to }) => given.push({ from, to, now: context.currentTime }),
+      { lookahead: 100, signal: stop.signal },
+    )
+    const aborted = new AbortController()
+    aborted.abort()
+    let calledAborted = 0
+    scheduleAhead(context, () => calledAborted++, { signal: aborted.signal })
+    window.Worker = Platform
+    await wait(300)
+    const beforeBlock = given.length
+    const until = performance.now() + 250
+    while (performance.now() < until); // jank: the main thread busy
+    await wait(200)
+    stop.abort()
+    const whenStopped = given.length
+    await wait(200)
+    await context.close()
+    return {
+      startsNow: Math.abs(given[0]!.from - startedAt) < 0.01,
+      contiguous: given.every((w, i) => i === 0 || w.from === given[i - 1]!.to),
+      ahead: given.every((w) => w.to - w.now >= 0.1 - 0.01), // the clock may move on within a task
+      notFurther: given.every((w) => w.to - w.now <= 0.1 + 0.03),
+      lateCovered: given.slice(beforeBlock).some((w) => w.from < w.now),
+      wakes: beforeBlock,
+      afterAbort: given.length - whenStopped,
+      workers: [made.length, terminated],
+      calledAborted,
+    }
   },
 
   async worker(code: string) {

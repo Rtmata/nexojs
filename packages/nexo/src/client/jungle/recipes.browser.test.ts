@@ -119,6 +119,20 @@ for (const [name, launch] of engines) {
       expect(echo).toEqual([1, 1])
     })
 
+    test('noise through a high-pass keeps only its highs', async () => {
+      const { open, bright } = await run(page, 'filteredNoise')
+      expect(open).toBeGreaterThan(0.1)
+      expect(bright).toBeLessThan(open / 10)
+    })
+
+    test('a send: the dry sound at once, and the room made by reverbImpulse after it, only through the wet gain', async () => {
+      const { sent, dryOnly } = await run(page, 'send')
+      expect(sent.now).toBe(0.7)
+      expect(dryOnly.now).toBe(0.7)
+      expect(sent.tail).toBeGreaterThan(0.001)
+      expect(dryOnly.tail).toBe(0)
+    })
+
     test('a function segment of a theater sequence sounds a cue when the sequence reaches it, not before', async () => {
       const { early, late } = await run(page, 'theaterMoment')
       expect(early).toBe(0)

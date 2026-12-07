@@ -3,8 +3,8 @@ import { rampTo } from './ramp-to'
 /**
  * A sound playing: its source node, the volume of its own `GainNode`
  * (to fade it with `rampTo`), and a promise that resolves when it ends.
- * A `play` gives one with an `AudioBufferSourceNode`; a `tone` with an
- * `OscillatorNode`.
+ * A `play` or a `noise` gives one with an `AudioBufferSourceNode`; a
+ * `tone` with an `OscillatorNode`.
  */
 export interface Voice<
   Source extends AudioScheduledSourceNode = AudioBufferSourceNode,

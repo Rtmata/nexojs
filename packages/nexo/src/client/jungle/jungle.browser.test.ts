@@ -329,6 +329,113 @@ for (const [name, launch] of engines) {
         const expected = [0.5, 1, 0.75, 0.5, 0.25, 0].map((v) => v * 0.8)
         peaks.forEach((peak, i) => expect(peak).toBeCloseTo(expected[i]!, 1))
       })
+
+      // Firefox's OfflineAudioContext has no suspend(): there a held note is checked before rendering, below
+      test.skipIf(name === 'firefox')(
+        'held, with no duration: it sustains until its signal aborts, then releases from there',
+        async () => {
+          const peaks = await run(page, 'toneReleased', {
+            abortAt: 0.512, // on a render quantum's edge (128 frames at 8000 Hz), where suspend stops
+            attack: 10,
+            times: [0.3, 0.45, 0.562, 0.65],
+          })
+          const expected = [0.8, 0.8, 0.4, 0]
+          peaks.forEach((peak: number, i: number) =>
+            expect(peak).toBeCloseTo(expected[i]!, 1),
+          )
+        },
+      )
+
+      test.skipIf(name === 'firefox')(
+        'with a duration and a signal, aborting releases it early',
+        async () => {
+          const peaks = await run(page, 'toneReleased', {
+            abortAt: 0.304,
+            duration: 800,
+            attack: 10,
+            times: [0.2, 0.354, 0.45, 0.6],
+          })
+          const expected = [0.8, 0.4, 0, 0]
+          peaks.forEach((peak: number, i: number) =>
+            expect(peak).toBeCloseTo(expected[i]!, 1),
+          )
+        },
+      )
+
+      test.skipIf(name === 'firefox')(
+        'released during its attack, the release starts from the level it has reached, not from the top',
+        async () => {
+          const peaks = await run(page, 'toneReleased', {
+            abortAt: 0.096,
+            attack: 200,
+            times: [0.09, 0.146, 0.25],
+          })
+          expect(peaks[0]).toBeCloseTo(0.36, 1) // 0.8 × 0.45 of the way up
+          expect(peaks[1]).toBeCloseTo(0.19, 1) // halfway down from 0.8 × 0.48, where it was
+          expect(peaks[2]).toBe(0)
+        },
+      )
+
+      test('held or with a duration, a note whose signal aborted before its `when` never sounds, and ends', async () => {
+        expect(await run(page, 'abortedNeverSounds')).toEqual([0, 0])
+      })
+    })
+
+    describe('noise', () => {
+      test('loud through its envelope, then silent; two at once differ; one buffer per colour and context, looped', async () => {
+        expect(await run(page, 'noiseShape')).toEqual({
+          loud: true,
+          bounded: true,
+          different: true,
+          after: 0,
+          sameBuffer: true,
+          otherColour: true,
+          otherContext: true,
+          looped: true,
+        })
+      })
+
+      test.skipIf(name === 'firefox')(
+        'held, it sounds until its signal aborts, then releases',
+        async () => {
+          expect(await run(page, 'noiseHeld')).toEqual({
+            before: true,
+            after: 0,
+          })
+        },
+      )
+    })
+
+    describe('reverbImpulse', () => {
+      test('stereo, silent for preDelay, then independent noise falling about 60 dB over decay; a ConvolverNode takes it', async () => {
+        const result = await run(page, 'impulse')
+        expect(result.shape).toEqual([2, 4400, 8000])
+        expect(result).toMatchObject({
+          silentFirst: true,
+          soundsAfter: true,
+          independent: true,
+          echoes: true,
+        })
+        expect(result.fallsAbout60dB).toBeGreaterThan(-60)
+        expect(result.fallsAbout60dB).toBeLessThan(-48)
+      })
+    })
+
+    describe('scheduleAhead', () => {
+      test('windows from now, contiguous, a lookahead ahead of the clock; a late wake covers the gap; abort ends the worker', async () => {
+        const result = await run(page, 'windows')
+        expect(result).toMatchObject({
+          startsNow: true,
+          contiguous: true,
+          ahead: true,
+          notFurther: true,
+          lateCovered: true,
+          afterAbort: 0,
+          workers: [1, 1],
+          calledAborted: 0,
+        })
+        expect(result.wakes).toBeGreaterThanOrEqual(4) // about every 50 ms for 300 ms
+      })
     })
 
     describe('postSound and playMessages', () => {

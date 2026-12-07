@@ -1,6 +1,6 @@
 # jungle
 
-Sound for Nexo, on the platform's own Web Audio graph: a bus is a `GainNode`, a page `<audio>` joins as a `MediaElementAudioSourceNode`, an effect is the platform's node for it. jungle adds pieces only for what the platform lacks: loading with a cache, playing a buffer as a voice you can fade and stop, eased ramps that can turn midway, resuming after the first gesture, sound events with takes and limits, clocks, space, meters, the microphone, notes, and sounds asked for by a worker. The name is from The Witness: the jungle's panels are solved by listening.
+Sound for Nexo, on the platform's own Web Audio graph: a bus is a `GainNode`, a page `<audio>` joins as a `MediaElementAudioSourceNode`, an effect is the platform's node for it. jungle adds pieces only for what the platform lacks: loading with a cache, playing a buffer as a voice you can fade and stop, eased ramps that can turn midway, resuming after the first gesture, sound events with takes and limits, clocks, space, meters, the microphone, notes and noise, rooms to reverberate in, sounds placed ahead on the audio clock, and sounds asked for by a worker. The name is from The Witness: the jungle's panels are solved by listening.
 
 ## At a glance
 
@@ -61,11 +61,11 @@ controller.abort()
 
 ## Setup
 
-Every piece has its own import path: `@nexoamigos/nexo/jungle/load-sound`, `jungle/play`, `jungle/ramp-to`, `jungle/resume-on-input`, `jungle/cue`, `jungle/decibels`, `jungle/audio-time`, `jungle/next-beat`, `jungle/place`, `jungle/read-level`, `jungle/read-spectrum`, `jungle/microphone`, `jungle/tone`, `jungle/play-messages` (`postSound` and `playMessages`). The index `@nexoamigos/nexo/jungle` lists them all. Nothing runs at import.
+Every piece has its own import path: `@nexoamigos/nexo/jungle/load-sound`, `jungle/play`, `jungle/ramp-to`, `jungle/resume-on-input`, `jungle/cue`, `jungle/decibels`, `jungle/audio-time`, `jungle/next-beat`, `jungle/place`, `jungle/read-level`, `jungle/read-spectrum`, `jungle/microphone`, `jungle/tone`, `jungle/noise`, `jungle/reverb-impulse`, `jungle/schedule-ahead`, `jungle/play-messages` (`postSound` and `playMessages`). The index `@nexoamigos/nexo/jungle` lists them all. Nothing runs at import.
 
 jungle imports no other module. line's cache fits `loadSound` because jungle declares the shape it uses (`SoundCache`: a `signal` and its `entries`); theater's easings fit `rampTo` because an easing is a function `t → t`.
 
-Everything runs on the page, except `postSound`: no engine gives a worker Web Audio, so a worker posts sounds by name and the page plays them.
+Everything runs on the page, except `postSound`: no engine gives a worker Web Audio, so a worker posts sounds by name and the page plays them. (`scheduleAhead` makes a worker of its own, for its timer only.)
 
 ## The graph
 
@@ -129,11 +129,33 @@ A cue is a sound event as FMOD and Wwise have one, as a plain value: `cue({ soun
 
 `gainToDecibels(gain)` and `decibelsToGain(decibels)`: 1 is 0 dB, 0.5 about -6 dB, 0 is `-Infinity`.
 
-## Timing: toAudioTime, toPageTime, nextBeat
+## Timing: toAudioTime, toPageTime, nextBeat, scheduleAhead
 
 - `toAudioTime(context, pageTime)`: a page time (`performance.now()`, an event's `timeStamp`, a frame's time, in ms) as the audio time at which the speakers play it, the `when` that sounds at that moment. It uses the platform's `getOutputTimestamp`, which counts the output's latency. On a context that isn't running the clock stands still, so the match is where it stands.
 - `toPageTime(context, audioTime)`: the other way, to show something when it is heard.
 - `nextBeat(time, { bpm, start?, division? })`: the next beat at or after `time` on a tempo's grid (audio clock seconds, as `when`); `division: 2` for eighth notes in 4/4. Before `start`, the first beat is `start`.
+- `scheduleAhead(context, fn, { lookahead?, signal })`: the two clocks of web.dev's "A tale of two clocks", for music and anything else placed on the beat. A timer wakes about every `lookahead / 2` ms and calls `fn({ from, to })` with the next window of the audio clock, in seconds as `when`, reaching `lookahead` ms past the clock (100 by default); `fn` places the sounds that fall inside it with `when`. The timer is loose, the audio clock exact, and the lookahead covers the difference. The windows follow each other with no gap and no overlap, the first from now: a wake that comes late (a long frame, a garbage collection) gets a window that starts where the last one ended, already in the past, so no beat is skipped (a sound placed in the past plays at once). While the context is suspended its clock stands still, nothing new comes due, and `fn` isn't called. `signal` is required, as nothing else ends it: aborting it stops the timer. The timer runs in a worker made from a `Blob`, as Tone.js's does, because the browser holds a worker's timers back less than the page's, in a background tab above all (it may still slow them, and a context the browser suspends there stops the clock anyway). `fn` itself runs on the page: a busy page delays it, and the next window reaches back to where the last one ended. Tempo, swing, notes and parts are your code: `nextBeat` finds the beats inside a window.
+
+```ts
+const songStart = context.currentTime + 0.1
+scheduleAhead(
+  context,
+  ({ from, to }) => {
+    for (
+      let beat = nextBeat(from, { bpm: 120, start: songStart });
+      beat < to;
+      beat += 0.5
+    )
+      tone(context, music, {
+        frequency: 440,
+        type: 'square',
+        duration: 50,
+        when: beat,
+      })
+  },
+  { signal },
+)
+```
 
 ## Space: placeAt and placeListener
 
@@ -153,7 +175,48 @@ Web Audio's axes: x right, y up, z towards the listener's back; a listener faces
 
 ## tone
 
-`tone(context, destination, { frequency, type, duration, envelope?, volume?, when? })` plays a synthesized note: an oscillator through an envelope `{ attack, decay, sustain, release }` (ms, and `sustain` 0 to 1), held for `duration` ms with its release after. It gives a `Voice` whose `source` is the `OscillatorNode`. Without an envelope: 5 ms up, held, 20 ms down, so it doesn't click.
+`tone(context, destination, { frequency, type, duration?, envelope?, volume?, when?, signal? })` plays a synthesized note: an oscillator through an envelope `{ attack, decay, sustain, release }` (ms, and `sustain` 0 to 1), held for `duration` ms with its release after. It gives a `Voice` whose `source` is the `OscillatorNode`. Without an envelope: 5 ms up, held, 20 ms down, so it doesn't click.
+
+- **Held:** without `duration`, the note is held at `sustain` until `signal` aborts, then released: a key held down, an engine's hum. `signal` is then required, as nothing else would end it (the type says so, as `play`'s `loop` does).
+- **Released early:** with both, aborting `signal` releases the note before its `duration` is up. Aborted after its own release has started, it changes nothing.
+- The release starts from the level the note has reached, mid-attack too, so it never jumps; aborted before its `when`, the note never sounds. A note that a signal may release is shaped with straight ramps, which can be cut short in every engine (Firefox can't cancel a value curve under way, as with `rampTo`); one with only a `duration` keeps its one curve.
+
+```ts
+const key = new AbortController()
+tone(context, effects, {
+  frequency: 220,
+  type: 'sawtooth',
+  envelope: { attack: 10, decay: 80, sustain: 0.6, release: 200 },
+  signal: key.signal,
+})
+// on key up
+key.abort()
+```
+
+## noise
+
+`noise(context, destination, { color, duration?, envelope?, volume?, when?, signal? })` plays noise through the same envelope as `tone`, held and released by the same rules: for `duration` ms, or until `signal` aborts. `color` is `'white'` (as loud low as high: a hiss, a snare), `'pink'` (3 dB down each octave: rain, wind) or `'brown'` (6 dB: surf, a rumble). It gives a `Voice` whose `source` is an `AudioBufferSourceNode`.
+
+Each context makes one buffer of each colour (5 seconds, at its rate, its loudest sample at full scale) on its first use, and keeps it; every voice loops it from a random place, so two hits in a row don't sound alike. Shape it with the platform's `BiquadFilterNode` (see recipes): a high-pass for a hi-hat, a low-pass for wind.
+
+```ts
+noise(context, effects, {
+  color: 'white',
+  duration: 40,
+  envelope: { attack: 1, decay: 30, sustain: 0, release: 10 },
+})
+const wind = noise(context, ambience, { color: 'pink', volume: 0.3, signal })
+```
+
+## reverbImpulse
+
+`reverbImpulse(context, { decay, preDelay? })` makes a room's impulse response for the platform's `ConvolverNode`, instead of loading a recording of one: a stereo `AudioBuffer`, each channel its own noise, silent for `preDelay` ms (the time sound takes to reach the walls and come back, 0 by default), then falling exponentially, 60 dB over `decay` ms (a room's reverb time, RT60). It is worked out in one go at the context's rate: make it once and keep it. Firefox takes the buffer's arrays when a `ConvolverNode` takes the buffer, so read it before, if at all.
+
+```ts
+const hall = new ConvolverNode(context, {
+  buffer: reverbImpulse(context, { decay: 2000, preDelay: 20 }),
+})
+```
 
 ## In a worker
 
@@ -289,7 +352,7 @@ For a thing that moves, `rampTo(context, pan.pan, …, { duration: 20 })` each f
 
 ### Filters and effects
 
-The platform's nodes, between a sound and its bus: `BiquadFilterNode` (low-pass for underwater or behind a wall), `ConvolverNode` (a room's reverb from an impulse response, loaded with `loadSound`), `DelayNode`, `WaveShaperNode`.
+The platform's nodes, between a sound and its bus: `BiquadFilterNode` (low-pass for underwater or behind a wall), `ConvolverNode` (a room's reverb from an impulse response, loaded with `loadSound` or made with `reverbImpulse`), `DelayNode`, `WaveShaperNode`.
 
 ```ts
 const muffled = new BiquadFilterNode(context, {
@@ -299,6 +362,32 @@ const muffled = new BiquadFilterNode(context, {
 muffled.connect(effects)
 play(voiceLine, muffled)
 rampTo(context, muffled.frequency, 20000, { duration: 800 }) // surfacing
+```
+
+`noise` gives the filter its colour: a hi-hat is white noise with its lows cut.
+
+```ts
+const bright = new BiquadFilterNode(context, {
+  type: 'highpass',
+  frequency: 7000,
+})
+bright.connect(effects)
+noise(context, bright, { color: 'white', duration: 40 })
+```
+
+A room heard behind the sound, not instead of it, is a send: each sound goes to a bus that feeds two gains, the dry one straight on, the wet one through the room. The two gains are the mix, and `rampTo` moves it.
+
+```ts
+const cave = new GainNode(context)
+const dry = new GainNode(context, { gain: 0.7 })
+const wet = new GainNode(context, { gain: 0.3 })
+const room = new ConvolverNode(context, {
+  buffer: reverbImpulse(context, { decay: 1800, preDelay: 30 }),
+})
+cave.connect(dry).connect(effects)
+cave.connect(wet).connect(room).connect(effects)
+play(drip, cave)
+rampTo(context, wet.gain, 0.6, { duration: 500 }) // deeper in
 ```
 
 ### A sound at a moment of a theater sequence

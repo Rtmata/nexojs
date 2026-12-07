@@ -5,9 +5,13 @@ import {
   decibelsToGain,
   gainToDecibels,
   nextBeat,
+  noise,
   play,
+  reverbImpulse,
+  scheduleAhead,
   tone,
 } from './index'
+import { noiseSamples } from './noise'
 
 describe('decibels', () => {
   test('a gain of 1 is 0 dB, half is about -6 dB, silence is -Infinity', () => {
@@ -105,6 +109,90 @@ describe('tone', () => {
       }),
     ).toThrow("jungle: tone's duration is 0; it's ms above 0")
   })
+
+  test('a note with neither duration nor signal is an error: nothing would end it', () => {
+    const context = { currentTime: 0 } as BaseAudioContext
+    const options = { frequency: 440, type: 'sine' } as const
+    expect(() => tone(context, {} as AudioNode, options as any)).toThrow(
+      'jungle: tone has neither duration nor signal, so nothing would end it; give it a duration in ms, or a signal that releases it',
+    )
+  })
+})
+
+describe('noise', () => {
+  const LENGTH = 48_000
+  /** How far each sample moves from the one before, on average: white jumps, brown drifts. */
+  const step = (data: Float32Array) => {
+    let sum = 0
+    for (let i = 1; i < data.length; i++)
+      sum += Math.abs(data[i]! - data[i - 1]!)
+    return sum / (data.length - 1)
+  }
+
+  test('every colour stays inside -1 to 1 and centres on 0', () => {
+    for (const color of ['white', 'pink', 'brown'] as const) {
+      const data = noiseSamples(color, LENGTH)
+      expect(data).toHaveLength(LENGTH)
+      expect(data.every((v) => v >= -1 && v <= 1)).toBe(true)
+      const mean = data.reduce((sum, v) => sum + v, 0) / LENGTH
+      expect(Math.abs(mean)).toBeLessThan(0.1)
+    }
+  })
+
+  test('white jumps the most from sample to sample, pink less, brown least: the lows grow louder down the colours', () => {
+    const [white, pink, brown] = (['white', 'pink', 'brown'] as const).map(
+      (color) => step(noiseSamples(color, LENGTH)),
+    )
+    expect(white).toBeGreaterThan(2 * pink!)
+    expect(pink).toBeGreaterThan(2 * brown!)
+  })
+
+  test('a colour that is not one is an error, before any node is made', () => {
+    const context = { currentTime: 0, sampleRate: 8000 } as BaseAudioContext
+    expect(() =>
+      noise(context, {} as AudioNode, {
+        color: 'blue' as 'white',
+        duration: 100,
+      }),
+    ).toThrow("jungle: noise's color is blue; it's 'white', 'pink' or 'brown'")
+  })
+
+  test('as tone: a duration not above 0, or neither duration nor signal, is an error', () => {
+    const context = { currentTime: 0, sampleRate: 8000 } as BaseAudioContext
+    expect(() =>
+      noise(context, {} as AudioNode, { color: 'white', duration: -1 }),
+    ).toThrow("jungle: noise's duration is -1; it's ms above 0")
+    expect(() =>
+      noise(context, {} as AudioNode, { color: 'white' } as any),
+    ).toThrow(
+      'jungle: noise has neither duration nor signal, so nothing would end it; give it a duration in ms, or a signal that releases it',
+    )
+  })
+})
+
+describe('reverbImpulse', () => {
+  test('a decay not above 0, or a preDelay below 0, is an error', () => {
+    const context = { sampleRate: 8000 } as BaseAudioContext
+    expect(() => reverbImpulse(context, { decay: 0 })).toThrow(
+      "jungle: reverbImpulse's decay is 0; it's ms above 0",
+    )
+    expect(() => reverbImpulse(context, { decay: 500, preDelay: -5 })).toThrow(
+      "jungle: reverbImpulse's preDelay is -5; it's ms from 0",
+    )
+  })
+})
+
+describe('scheduleAhead', () => {
+  test('a lookahead not above 0 is an error, before any worker is made', () => {
+    const context = { currentTime: 0 } as BaseAudioContext
+    const { signal } = new AbortController()
+    for (const lookahead of [0, -10, NaN])
+      expect(() =>
+        scheduleAhead(context, () => {}, { lookahead, signal }),
+      ).toThrow(
+        `jungle: scheduleAhead's lookahead is ${lookahead}; it's ms above 0`,
+      )
+  })
 })
 
 describe('types', () => {
@@ -116,6 +204,29 @@ describe('types', () => {
       play(buffer, destination, { loop: true })
       // @ts-expect-error loopStart only means something in a loop
       play(buffer, destination, { loopStart: 100 })
+    }
+    expect(call).toBeFunction()
+  })
+
+  test('a held note or noise needs a signal; scheduleAhead always does', () => {
+    const context = {} as BaseAudioContext
+    const destination = {} as AudioNode
+    const { signal } = new AbortController()
+    const call = () => {
+      // @ts-expect-error held, with no signal: nothing would release it
+      tone(context, destination, { frequency: 440, type: 'sine' })
+      tone(context, destination, { frequency: 440, type: 'sine', signal })
+      tone(context, destination, {
+        frequency: 440,
+        type: 'sine',
+        duration: 100,
+        signal,
+      })
+      // @ts-expect-error held, with no signal: nothing would release it
+      noise(context, destination, { color: 'pink' })
+      noise(context, destination, { color: 'pink', signal })
+      // @ts-expect-error nothing but its signal ends it
+      scheduleAhead(context, () => {}, {})
     }
     expect(call).toBeFunction()
   })
