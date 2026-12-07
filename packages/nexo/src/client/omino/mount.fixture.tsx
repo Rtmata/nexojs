@@ -6,6 +6,7 @@ import * as connector from '../../shared/connector/index'
 import {
   computed,
   flush,
+  lens,
   signal,
   SignalArray,
 } from '../../shared/connector/index'
@@ -943,6 +944,43 @@ export function bindFilesAndEditable() {
   div.textContent = 'typed'
   div.dispatchEvent(new InputEvent('input', { bubbles: true }))
   return { file: files.get()?.[0]?.name, first, text: text.get() }
+}
+
+export function bindLens() {
+  type Layers = Record<string, { enabled: boolean }>
+  const draft = signal<{ background: { layers: Layers } }>({
+    background: {
+      layers: { sky: { enabled: true }, hills: { enabled: false } },
+    },
+  })
+  const name: string = 'sky'
+  const { el } = run(
+    <input
+      type="checkbox"
+      bind:checked={lens(draft, 'background', 'layers', name, 'enabled')}
+    />,
+  )
+  const box = el.querySelector('input')!
+  const first = box.checked
+  const before = draft.get()
+  box.checked = false
+  change(box)
+  const unchecked = draft.get().background.layers.sky!.enabled
+  const replaced = draft.get() !== before
+  flush() // the hole has seen the change before the next one comes
+  draft.set({
+    background: {
+      layers: { sky: { enabled: true }, hills: { enabled: true } },
+    },
+  })
+  flush()
+  return {
+    first,
+    unchecked,
+    replaced,
+    kept: before.background.layers.sky!.enabled,
+    back: box.checked,
+  }
 }
 
 export function bindTransform() {

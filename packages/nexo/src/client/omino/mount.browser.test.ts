@@ -359,6 +359,16 @@ for (const [name, engine] of engines) {
       })
     })
 
+    test('a connector lens binds a checkbox to a field deep in a draft: the draft is replaced by a changed copy, and a new draft checks it again', async () => {
+      expect(await play('bindLens')).toEqual({
+        first: true,
+        unchecked: false,
+        replaced: true,
+        kept: true,
+        back: true,
+      })
+    })
+
     test('bind:open on details, bind:volume on media', async () => {
       expect(await play('bindDetailsAndVolume')).toEqual({
         open: true,

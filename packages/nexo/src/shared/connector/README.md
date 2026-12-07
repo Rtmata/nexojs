@@ -42,10 +42,27 @@ A reactive read always looks like a call: `.get()`. Reading without depending on
 | `computed(fn, options?)`     | A value worked out from others, only when read and only if they changed. An error is its result too, until a change. |
 | `asReadonly()`               | The same node without `set`, for a class to expose: `#page = signal(1); readonly page = this.#page.asReadonly()`.    |
 | `Readable<T>`, `Writable<T>` | Anything with `.get()` / with `.get()` and `.set()`: what `watch`, `bind:` and the renderer accept.                  |
+| `lens(source, ...keys)`      | A part of a signal's value as a `Writable`: read out of it, written by replacing it with a changed copy. See below.  |
 
 Options: `equals` (when a new value counts as the same, `Object.is` by default) and `name`, shown in errors and by `sources()`.
 
 A signal notifies if and only if `!equals(old, new)`, so to change an object, replace it: `user.update((u) => ({ ...u, name }))`. Writing a signal while a computed runs is an error.
+
+### A part of a value: lens
+
+A form often edits one field deep inside a draft. `lens` gives that field as a `Writable` of its own, which `bind:`, `watch` and anything else that takes one accept:
+
+```tsx
+const draft = signal(level) // { background: { layers: { sky: { enabled: true, … } } }, … }
+const sky = lens(draft, 'background', 'layers', name, 'enabled') // Writable<boolean>
+<input type="checkbox" bind:checked={sky} />
+```
+
+- **By keys,** `lens(source, ...keys)`: the path to the part, up to five keys. TypeScript checks each key against the value the ones before it lead to, and the lens has the part's type: a key the value doesn't have, or a value of the wrong type, is an error in the editor.
+- **By read and write,** `lens(source, read, write)`: `read(value)` gives the part, `write(copy, part)` changes the copy it is given. For a part that isn't one field: `lens(draft, (d) => d.date.slice(0, 4), (copy, year) => { copy.date = year + copy.date.slice(4) })`. The keys' form is this one, with `read` and `write` made from the path.
+- `get()` reads the part out of `source.get()`, so a computed or an effect that reads the lens depends on the source, as if it read the source itself.
+- `set(part)` copies the source's value with `structuredClone`, writes the part into the copy, and sets the source to the copy: the source is a new value, so it notifies by `Object.is`, as any `set` does. Its read of the source isn't tracked: an effect that sets a lens doesn't depend on the source. Set to the part it already has, it changes nothing, as a signal's own `set`.
+- **Plain data only:** `structuredClone` copies objects, arrays, `Map`, `Set`, `Date` and the like; a function, a class's methods or a signal inside the value throw `DataCloneError` on `set`. Every `set` copies the whole value: keep a lens's source a draft, not the whole app.
 
 ## Effects
 
@@ -172,5 +189,5 @@ effect(() => list(query.get()))
 - **Two kinds of effect.** `effect` tracks what it reads, for small things. `watch` names its sources, so what wakes it is written where you can see it; hidden dependencies in effects were the bugs to avoid.
 - **One scheduler concept at every height.** When an effect runs is a value you pass (`microtask`, `frame`, `later(ms)`, your own), not a set of special APIs. `batch`, `flush` and the loop limit are defined on it.
 - **Lifetimes are `AbortSignal`s.** The same signal ends a screen's effects, listeners, `fetch`es and events, because the platform already uses it for all of them. Each run also gets its own signal, so a load that a newer change made stale is dropped.
-- **No deep reactivity.** A signal notifies when its value is a different value (`Object.is` by default). In-place change lives only in `SignalArray`, `SignalSet` and `SignalMap`, which are plain signals inside. Deep proxies would track writes nobody can see in the code.
+- **No deep reactivity.** A signal notifies when its value is a different value (`Object.is` by default). In-place change lives only in `SignalArray`, `SignalSet` and `SignalMap`, which are plain signals inside. Deep proxies would track writes nobody can see in the code. A `lens` keeps to it: it is a value you make where you use it, its writes replace the whole value with a changed copy, and whoever reads the source hears of it as of any other `set`; nothing tracks a field on its own.
 - **State and events are different things.** A signal is something that is; an `event` is something that happens. `changed()` is the one bridge between them, written where it is used.
