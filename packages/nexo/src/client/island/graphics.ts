@@ -1,4 +1,4 @@
-import { premultiplied } from '../color/css'
+import { premultiplied, straight } from '../color/css'
 import { checkPlacing, type FillStyle, type Paint } from './fills'
 import { IDENTITY } from './matrix'
 import type { ColorSource, TextureLike } from '../line/nodes'
@@ -663,12 +663,13 @@ export function arcToSvg(
 /**
  * Fills the path written since the last fill or stroke, and starts a new
  * one; with nothing written since, it fills the last one's path again
- * (stroke a line, then fill it), as Pixi does. It fills with any `ColorSource` (kept premultiplied), a
- * `linearGradient` or `radialGradient`, a `pattern`, or `{ texture,
- * matrix?, color?, textureSpace? }`.
+ * (stroke a line, then fill it), as Pixi does. It fills with any `ColorSource` (kept premultiplied), Pixi's
+ * `{ color, alpha }`, a `linearGradient` or `radialGradient`, a
+ * `pattern`, or `{ texture, matrix?, color?, textureSpace? }`.
  *
  *   fill(g, 'tomato')
  *   fill(g, [1, 0, 0, 0.5]) // half-transparent red
+ *   fill(g, { color: 0xff0000, alpha: 0.5 }) // the same, as Pixi writes it
  *   fill(g, sky) // a gradient
  */
 export function fill(g: Graphics | SmoothGraphics, style: FillStyle): void {
@@ -766,7 +767,7 @@ function dashOf(
   return { dash: long, gap }
 }
 
-/** A colour premultiplied; a gradient or pattern as it is (frozen), over white; a texture fill copied, so a later change to it doesn't reach the shape. */
+/** A colour premultiplied, an alpha beside it multiplied in; a gradient or pattern as it is (frozen), over white; a texture fill copied, so a later change to it doesn't reach the shape. */
 function keptStyle(
   style: FillStyle,
   use: string,
@@ -774,6 +775,25 @@ function keptStyle(
   const white = [1, 1, 1, 1] as const
   if (typeof style === 'object' && 'kind' in style)
     return { color: white, paint: style }
+  if (typeof style === 'object' && 'color' in style && !('texture' in style)) {
+    // Pixi's { color, alpha }: the alpha said once, in the colour or beside it
+    const { color, alpha } = style
+    if (alpha === undefined)
+      return { color: premultiplied(color, 'island'), paint: null }
+    const [r, g, b, a] = straight(color, 'island')
+    if (!(alpha >= 0 && alpha <= 1))
+      throw new Error(`island: ${use}: alpha is ${alpha}; it's from 0 to 1`)
+    if (a < 1) {
+      const shown =
+        typeof color === 'string'
+          ? `"${color}"`
+          : `[${(color as readonly number[]).join(', ')}]`
+      throw new Error(
+        `island: ${use}: ${shown} has an alpha of its own, and alpha: ${alpha} beside it; write the alpha in one place: in the colour, or the colour opaque and alpha beside it`,
+      )
+    }
+    return { color: [r * alpha, g * alpha, b * alpha, alpha], paint: null }
+  }
   if (typeof style !== 'object' || !('texture' in style))
     return { color: premultiplied(style, 'island'), paint: null }
   const { texture, matrix = IDENTITY, color, textureSpace = 'local' } = style

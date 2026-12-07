@@ -389,6 +389,38 @@ test('fill and stroke take a colour in any form and keep it premultiplied; a wro
   expect(g.path).toHaveLength(5) // still there to fill
 })
 
+test("fill and a stroke's fill take Pixi's { color, alpha }: the alpha multiplies into the colour", () => {
+  const g = graphics()
+  rect(g, 0, 0, 10, 10)
+  fill(g, { color: 0xff0000, alpha: 0.5 })
+  rect(g, 0, 0, 10, 10)
+  stroke(g, { width: 2, fill: { color: [0, 1, 0], alpha: 0.25 } })
+  rect(g, 0, 0, 10, 10)
+  fill(g, { color: [0, 0, 1, 0.5] }) // no alpha beside it: the colour's own
+  expect(g.drawn.map((d) => d.color)).toEqual([
+    [0.5, 0, 0, 0.5],
+    [0, 0.25, 0, 0.25],
+    [0, 0, 0.5, 0.5],
+  ])
+})
+
+test('a colour with an alpha of its own and an alpha beside it throws, saying to write it in one place; so does an alpha outside 0 to 1', () => {
+  const g = graphics()
+  rect(g, 0, 0, 10, 10)
+  expect(() => fill(g, { color: [1, 0, 0, 0.5], alpha: 0.5 })).toThrow(
+    'island: fill: [1, 0, 0, 0.5] has an alpha of its own, and alpha: 0.5 beside it; write the alpha in one place: in the colour, or the colour opaque and alpha beside it',
+  )
+  expect(() =>
+    stroke(g, { width: 1, fill: { color: [1, 0, 0, 0.5], alpha: 1 } }),
+  ).toThrow(
+    'island: stroke: [1, 0, 0, 0.5] has an alpha of its own, and alpha: 1 beside it',
+  )
+  expect(() => fill(g, { color: 0xff0000, alpha: 2 })).toThrow(
+    "island: fill: alpha is 2; it's from 0 to 1",
+  )
+  expect(g.path).toHaveLength(5) // still there to fill
+})
+
 /** A 100 × 100 square stroked `width` wide with a gradient running left to right over its local box. */
 function gradientStroke(width: number) {
   const g = graphics()

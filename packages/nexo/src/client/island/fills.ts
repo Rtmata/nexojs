@@ -86,9 +86,25 @@ export interface TextureFill {
   readonly textureSpace?: TextureSpace
 }
 
-/** What `fill` and `stroke` paint with: a colour, a gradient, a pattern, or a texture. */
+/**
+ * A colour and an alpha beside it, as Pixi's `{ color, alpha }`: the
+ * alpha multiplies into the colour. A colour with an alpha of its own
+ * takes none beside it: the alpha is written in one place.
+ */
+export interface ColorFill {
+  readonly color: ColorSource
+  /** From 0 to 1; the colour's own when left out. */
+  readonly alpha?: number
+}
+
+/** What `fill` and `stroke` paint with: a colour (alone, or with an alpha beside it), a gradient, a pattern, or a texture. */
 export type FillStyle =
-  ColorSource | LinearGradient | RadialGradient | Pattern | TextureFill
+  | ColorSource
+  | ColorFill
+  | LinearGradient
+  | RadialGradient
+  | Pattern
+  | TextureFill
 
 /** What a fill or stroke keeps of a style that isn't a colour alone: a gradient, a pattern, or a texture and its placing. */
 export type Paint =
