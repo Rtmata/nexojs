@@ -47,8 +47,13 @@ export interface QuadBackend<
    * comes back (`contextRestoresOf` counts it) it is recorded again.
    */
   recording(gpu: Gpu, options: { signal?: AbortSignal }): any
-  /** Copies a recording to the GPU, once. */
+  /** Copies a recording to the GPU, over its buffers when it fits in them. */
   seal(recording: any): void
+  /**
+   * Empties a sealed recording to record other triangles into it, its GL
+   * objects kept: what a kept graphics node that changed is recorded into.
+   */
+  rerecord(recording: any): void
   /**
    * Smooth shapes recorded on the GPU, sealed: each point a joint placed
    * where it lands, its edges' coverage worked out there (Pixi's

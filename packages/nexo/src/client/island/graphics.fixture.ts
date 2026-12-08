@@ -8,6 +8,7 @@ import {
   cut,
   draw,
   ellipse,
+  erase,
   fill,
   graphics,
   group,
@@ -22,6 +23,7 @@ import {
   radialGradient,
   rect,
   renderer,
+  resourcesOf,
   roundRect,
   sprite,
   stroke,
@@ -1080,6 +1082,75 @@ void main() { color = vec4(1); }`,
       back,
       changed,
       newShape: pixel(gpu.gl, 25, 25, 40),
+    }
+  },
+  /**
+   * One kept square changed before every draw, the same size each time,
+   * moved and given another colour: how many recordings were made, how
+   * many replayed, the bufferData calls after its first draw, and pixels
+   * where it was and where it is. Then drawn at two sizes, changed, at
+   * one: the recordings held after the next change, the other freed.
+   */
+  keptChanged() {
+    const { gpu } = start(20)
+    const { gl } = gpu
+    const made: unknown[] = []
+    const replayed = new Set<unknown>()
+    const backend = {
+      ...cable,
+      recording: (...args: Parameters<typeof cable.recording>) => {
+        const recorded = cable.recording(...args)
+        made.push(recorded)
+        return recorded
+      },
+      replay: (...args: Parameters<typeof cable.replay>) => {
+        replayed.add(args[1])
+        cable.replay(...args)
+      },
+    }
+    const view = renderer(gpu, { ...life, backend })
+    let bufferData = 0
+    {
+      // each bufferData counted, then passed on
+      const original = gl.bufferData.bind(gl) as (...args: unknown[]) => void
+      gl.bufferData = ((...args: unknown[]) => (
+        bufferData++,
+        original(...args)
+      )) as typeof gl.bufferData
+    }
+    const g = graphics({ batchMode: 'no-batch' })
+    const frame = (x: number, colour: ColorSource) => {
+      erase(g)
+      rect(g, x, 0, 6, 6)
+      fill(g, colour)
+      clear(gpu, [0, 0, 0, 1])
+      draw(view, g)
+    }
+    frame(0, red)
+    bufferData = 0
+    frame(4, 'lime')
+    frame(8, 'yellow')
+    frame(12, 0x0000ff)
+    const changed = {
+      recordings: made.length,
+      replayed: replayed.size,
+      bufferData,
+      where: pixel(gl, 1, 1),
+      now: pixel(gl, 13, 1),
+    }
+    // two sizes, then one: the one left over is freed at the change after
+    g.scaleX = g.scaleY = 2
+    draw(view, g)
+    const twoSizes = resourcesOf(view).recordings
+    g.scaleX = g.scaleY = 1
+    frame(0, red)
+    const oneSize = resourcesOf(view).recordings
+    frame(0, red)
+    return {
+      ...changed,
+      twoSizes,
+      oneSize,
+      afterNextChange: resourcesOf(view).recordings,
     }
   },
   /** For the eye: shapes, a donut, the three joins and caps, curves; antialias on. */

@@ -286,14 +286,27 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
-    test('batchMode: auto keeps a large shape on the GPU and not a small one; batch and no-batch decide alone; a kept shape is recorded once per size, and again when it changes', async () => {
+    test('batchMode: auto keeps a large shape on the GPU and not a small one; batch and no-batch decide alone; a kept shape is recorded once per size, and changed it is recorded again into a recording it had', async () => {
       expect(await play(page, 'keptByMode')).toEqual({
         modes: { auto: 1, batch: 0, noBatch: 2 },
         again: 0,
         larger: 1,
         back: 1,
-        changed: 2,
+        changed: 1,
         newShape: [0, 0, 255, 255],
+      })
+    })
+
+    test('a kept shape changed before every draw, never larger, is recorded again into the one recording it had, with no bufferData after its first draw, and shows where it is now; a size no longer drawn is freed at the change after', async () => {
+      expect(await play(page, 'keptChanged')).toEqual({
+        recordings: 1,
+        replayed: 1,
+        bufferData: 0,
+        where: [0, 0, 0, 255],
+        now: [0, 0, 255, 255],
+        twoSizes: 2,
+        oneSize: 2,
+        afterNextChange: 1,
       })
     })
 

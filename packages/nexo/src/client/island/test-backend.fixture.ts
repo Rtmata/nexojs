@@ -39,5 +39,6 @@ export const WITHOUT_GPU_FILTERS = {
   smoothRecording: () => null,
   addSmooth: () => {},
   seal: () => {},
+  rerecord: () => {},
   replay: () => {},
 }

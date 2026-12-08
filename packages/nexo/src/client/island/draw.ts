@@ -682,11 +682,23 @@ export function prepareKept(
   if (keptOnGpu(node, meshes)) recordingOf(view, node, meshes)
 }
 
-/** A node's recordings in one renderer: for which version and restore of the context, by the triangles they hold, and their life. */
+/**
+ * A node's recordings in one renderer, for one restore of the context:
+ * those of its current version by the triangles they hold, and those of
+ * the version before not recorded into again yet. `life` ends them all
+ * (`release`, or a context that came back without them); each has its
+ * own too, to free one left over.
+ */
 interface Kept {
-  readonly version: number
+  version: number
   readonly restores: number
-  readonly byMeshes: Map<readonly Mesh[], unknown>
+  byMeshes: Map<readonly Mesh[], KeptRecording>
+  spare: KeptRecording[]
+  readonly life: AbortController
+}
+
+interface KeptRecording {
+  readonly recording: unknown
   readonly life: AbortController
 }
 
@@ -694,7 +706,10 @@ interface Kept {
  * The node's triangles for this size and curve tolerance (`meshes`, made
  * once for each by `meshesOf`), recorded on the GPU: made on their first
  * draw, kept while the node is unchanged and the context isn't lost.
- * Every size drawn is kept; a change frees them all.
+ * Every size drawn is kept. A change records the new triangles into
+ * the recordings it had (cable's `rerecord`: no new GL objects, and no
+ * new memory on the GPU while the shape doesn't grow); one no size took
+ * by the change after is freed then.
  */
 function recordingOf(
   view: Drawing,
@@ -704,32 +719,49 @@ function recordingOf(
   const { backend, gpu } = view
   const restores = backend.contextRestoresOf(gpu)
   let kept = view.made.get(node) as Kept | undefined
-  if (kept?.version !== node.version || kept.restores !== restores) {
-    // another shape, or a context that came back without them: start over, the old ones freed
+  if (kept?.restores !== restores) {
+    // none yet, or a context that came back without them: start over, the stale ones freed
     kept?.life.abort()
     const life = new AbortController()
-    kept = { version: node.version, restores, byMeshes: new Map(), life }
+    const byMeshes = new Map()
+    kept = { version: node.version, restores, byMeshes, spare: [], life }
     view.made.set(node, kept)
+  }
+  if (kept.version !== node.version) {
+    // another shape: its recordings are recorded into again as sizes are drawn; those left over from the change before are freed
+    for (const left of kept.spare) left.life.abort()
+    kept.spare = [...kept.byMeshes.values()]
+    kept.byMeshes = new Map()
+    kept.version = node.version
   }
   let recorded = kept.byMeshes.get(meshes)
   if (recorded === undefined) {
-    // each mesh in its own colour; the node's tint and place are given at each replay
-    const signal = AbortSignal.any([view.signal, kept.life.signal])
-    recorded = backend.recording(gpu, { signal })
-    counted(view, 'recordings', signal)
+    // one the version before had, emptied, or a new one; each mesh in its own colour, and the node's tint and place given at each replay
+    recorded = kept.spare.pop()
+    if (recorded) backend.rerecord(recorded.recording)
+    else {
+      const life = new AbortController()
+      const signal = AbortSignal.any([
+        view.signal,
+        kept.life.signal,
+        life.signal,
+      ])
+      recorded = { recording: backend.recording(gpu, { signal }), life }
+      counted(view, 'recordings', signal)
+    }
     for (const { positions, color, paint, uvs } of meshes) {
       const { texture, gradient } = paintOf(view, paint)
-      backend.addTriangles(recorded, texture, {
+      backend.addTriangles(recorded.recording, texture, {
         positions,
         ...(uvs && { uvs }),
         tint: color,
         ...(gradient && { gradient }),
       })
     }
-    backend.seal(recorded)
+    backend.seal(recorded.recording)
     kept.byMeshes.set(meshes, recorded)
   }
-  return recorded
+  return recorded.recording
 }
 
 /**
