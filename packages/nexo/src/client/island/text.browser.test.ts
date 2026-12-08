@@ -64,6 +64,21 @@ for (const [name, launch, skip] of glEngines) {
       expect(drawn - changed).toBeWithin(0, 1) // the drawn canvas is whole pixels: up to one more
     })
 
+    test('a text asked for its bounds again, nothing changed, is not measured again', async () => {
+      const { measures, contexts } = await play(page, 'measuredOnce')
+      expect(measures).toBe(0)
+      expect(contexts).toBe(0)
+    })
+
+    test('a text whose style is changed in place is measured at its new size before the next draw', async () => {
+      const { before, changed, drawn } = await play(
+        page,
+        'measuredAfterStyleChange',
+      )
+      expect(changed / before).toBeCloseTo(2, 1)
+      expect(drawn - changed).toBeWithin(0, 1) // the drawn canvas is whole pixels: up to one more
+    })
+
     test("a text's own resolution paints its texture that many pixels per CSS pixel, its size unchanged; null takes the renderer's", async () => {
       const { painted, widths } = await play(page, 'ownResolution')
       expect(painted).toHaveLength(3)

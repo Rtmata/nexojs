@@ -808,6 +808,52 @@ const block = () =>
     return { stale, changed, drawn: title.width }
   },
   /**
+   * A drawn text asked for its bounds three times, nothing changed: how
+   * many times the browser measured text, and how many 2D contexts were
+   * made for it, in those three.
+   */
+  measuredOnce() {
+    const { view } = start(200, 80)
+    const stage = group()
+    const title = text('Arcade', { fontSize: 30 })
+    add(stage, title, life)
+    draw(view, stage)
+    const counted = { measures: 0, contexts: 0 }
+    const measure = OffscreenCanvasRenderingContext2D.prototype.measureText
+    const context = OffscreenCanvas.prototype.getContext
+    OffscreenCanvasRenderingContext2D.prototype.measureText = function (t) {
+      counted.measures++
+      return measure.call(this, t)
+    }
+    OffscreenCanvas.prototype.getContext = function (
+      this: OffscreenCanvas,
+      ...args: Parameters<OffscreenCanvas['getContext']>
+    ) {
+      counted.contexts++
+      return context.apply(this, args)
+    } as OffscreenCanvas['getContext']
+    try {
+      for (let i = 0; i < 3; i++) boundsOf(title, { root: stage })
+    } finally {
+      OffscreenCanvasRenderingContext2D.prototype.measureText = measure
+      OffscreenCanvas.prototype.getContext = context
+    }
+    return counted
+  },
+  /** A drawn text whose style object is changed in place: its width before, after, and drawn after. */
+  measuredAfterStyleChange() {
+    const { view } = start(400, 120)
+    const stage = group()
+    const title = text('Arcade', { fontSize: 20 })
+    add(stage, title, life)
+    draw(view, stage)
+    const before = boundsOf(title, { root: stage }).width
+    title.style.fontSize = 40
+    const changed = boundsOf(title, { root: stage }).width
+    draw(view, stage)
+    return { before, changed, drawn: title.width }
+  },
+  /**
    * The widths of the textures a text is painted into, at renderer
    * resolution 1: as the draw's (null), at its own 2, back to null; and
    * its width in CSS pixels each time.

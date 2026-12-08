@@ -371,20 +371,37 @@ interface Line {
   readonly height: number
 }
 
+/** Each text's last layout and what it was laid out from, by value, as its texture is kept: a style changed in place lays it out again. */
+const layouts = new WeakMap<Text, { key: string; layout: Layout }>()
+
 /**
  * The text's lines, each its pieces in their styles, measured on the
  * browser's canvas: the block they make, half the widest stroke around
  * it (`inset`, inside the text's box), the room stroke and shadow are
- * painted in (`pad`), and with `trim` where the letters' ink is.
+ * painted in (`pad`), and with `trim` where the letters' ink is. Asked
+ * again with the same content and style (its bounds, every frame), the
+ * last one, not measured again.
  */
 export function laidOut(node: Text): Layout {
+  const key = JSON.stringify([node.content, node.style])
+  const known = layouts.get(node)
+  if (known?.key === key) return known.layout
+  const layout = measuredLayout(node)
+  layouts.set(node, { key, layout })
+  return layout
+}
+
+/** The 2D context texts are measured on: one, kept, its font set for each style it measures. */
+let measuring: Context2d | null = null
+
+function measuredLayout(node: Text): Layout {
   const base = node.style
   const runs: readonly TextRun[] =
     typeof node.content === 'string' ? [{ text: node.content }] : node.content
   const styles = runs.map((run) =>
     run.style ? { ...base, ...run.style } : base,
   )
-  const ctx = context2d(1, 1)
+  const ctx = (measuring ??= context2d(1, 1))
   let using: TextStyle | null = null
   const use = (style: TextStyle) => {
     if (using === style) return
