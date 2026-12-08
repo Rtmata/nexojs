@@ -127,6 +127,8 @@ export function smoothRecording(
     start: { indices: 0, vertices: 0 },
     draws: [],
     sealed: false,
+    bytes: { vertices: 0, indices: 0 },
+    rerecorded: false,
   }
   const floats = dashes ? DASHED_FLOATS : FLOATS
   const parts = buffers(gpu, shader.attributes, 0, floats) // empty: `seal` fills them

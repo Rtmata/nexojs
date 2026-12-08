@@ -88,8 +88,12 @@ export interface Recorded {
     first: number
     count: number
   }[]
-  /** Copied to the GPU by `seal`: nothing more can be added. */
+  /** Copied to the GPU by `seal`: nothing more can be added until `rerecord`. */
   sealed: boolean
+  /** How many bytes its vertex and index buffers hold on the GPU: what `seal` writes over in place when what it copies fits. */
+  readonly bytes: { vertices: number; indices: number }
+  /** Recorded again at least once (`rerecord`): a shape that changes, whose buffers `seal` makes larger with room to spare, as dynamic ones. */
+  rerecorded: boolean
 }
 
 /**
@@ -104,9 +108,10 @@ const RECORDED_QUADS = 16_384
 /**
  * An empty recording on `gpu`: `addQuad` and `addTriangles` write into it
  * as into a batch, `seal` copies it to the GPU, `replay` draws it, as
- * often as you like. Its GL objects are freed with the context, or with
+ * often as you like; `rerecord` empties it to record other triangles
+ * into the same GL objects. Those are freed with the context, or with
  * `signal`. It keeps no copy: after a lost context comes back, `replay`
- * throws, and you record it again.
+ * throws, and you make another.
  *
  *   const star = recording(gpu, { signal })
  *   addTriangles(star, null, { positions, tint })
@@ -129,6 +134,8 @@ export function recording(
     start: { indices: 0, vertices: 0 },
     draws: [],
     sealed: false,
+    bytes: { vertices: 0, indices: 0 },
+    rerecorded: false,
   }
   const sizes = { capacity: RECORDED_QUADS, vertices: 1024, indices: 2048 } // to start with: they double as they fill
   const made = room(gpu, shader, white, parts, sizes, recorded) as Recording
@@ -143,8 +150,13 @@ export function recording(
 }
 
 /**
- * Copies what `recording` holds to the GPU, once (static buffers, 32-bit
- * indices), and lets go of it on the CPU. Adding to it after throws.
+ * Copies what `recording` holds to the GPU (32-bit indices), and lets go
+ * of it on the CPU. Adding to it after throws, until `rerecord`. What
+ * fits in its buffers is written over them (`bufferSubData`), as Pixi
+ * updates a buffer; only more than they hold makes them larger
+ * (`bufferData`): on a first seal, exactly its size and static; after a
+ * `rerecord`, half again its size and dynamic, so a shape that grows a
+ * little each frame doesn't take new memory each frame.
  *
  *   seal(star)
  */
@@ -154,29 +166,84 @@ export function seal(recording: Recording): void {
   if (stale(gpu, recording)) throw staleRecording() // its buffers went with a lost context
   cut(recording, recorded) // the last draw call
   {
-    // into the buffers its vertex array reads, once
+    // into the buffers its vertex array reads: over what they hold when it fits, into larger ones when not
     const { gl } = gpu
-    gl.bindVertexArray(recording.vertexArray)
-    gl.bindBuffer(gl.ARRAY_BUFFER, recording.vertexBuffer)
-    const data = recording.data.subarray(
-      0,
-      recording.vertices * recording.floats,
-    )
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW)
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, recording.indexBuffer)
-    const indexData = recording.indexData.subarray(0, recording.indices)
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indexData, gl.STATIC_DRAW)
+    const { rerecorded, bytes } = recorded
+    const usage = rerecorded ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW
+    const margin = rerecorded ? 1.5 : 1
+    const uploads = [
+      {
+        target: gl.ARRAY_BUFFER,
+        buffer: recording.vertexBuffer,
+        data: recording.data.subarray(0, recording.vertices * recording.floats),
+        which: 'vertices',
+      },
+      {
+        target: gl.ELEMENT_ARRAY_BUFFER,
+        buffer: recording.indexBuffer,
+        data: recording.indexData.subarray(0, recording.indices),
+        which: 'indices',
+      },
+    ] as const
+    gl.bindVertexArray(recording.vertexArray) // the index buffer is the vertex array's own
+    for (const { target, buffer, data, which } of uploads) {
+      gl.bindBuffer(target, buffer)
+      if (data.byteLength > bytes[which]) {
+        const size = Math.ceil((data.byteLength * margin) / 4) * 4 // whole floats and indices
+        gl.bufferData(target, size, usage)
+        bytes[which] = size
+      }
+      gl.bufferSubData(target, 0, data)
+    }
     gl.bindVertexArray(null)
   }
   recorded.sealed = true
-  recording.data = new Float32Array(0) // no copy kept: a recording is remade by recording it again
+  recording.data = new Float32Array(0) // no copy kept: other triangles are recorded anew (`rerecord`)
   recording.indexData = new Uint32Array(0)
 }
 
 const sealedAlready = () =>
   new Error(
-    'cable: this recording is sealed; record another one for other triangles',
+    'cable: this recording is sealed; rerecord it, or record another one, for other triangles',
   )
+
+/**
+ * Empties a sealed recording to record other triangles into it, with
+ * the same `addQuad` and `addTriangles`, then `seal`: its vertex array
+ * and buffers are kept, so a shape that changes every frame makes no
+ * new GL objects and declares no attributes again, and `seal` writes
+ * over its buffers what fits in them. Its room on the CPU is made again
+ * as large as what it held last, which a shape the same size fills
+ * without growing. One not sealed, freed by its signal, or made before
+ * the context was lost (its buffers went with it) throws.
+ *
+ *   rerecord(star) // the star changed
+ *   addTriangles(star, null, { positions, tint })
+ *   seal(star)
+ */
+export function rerecord(recording: Recording): void {
+  const { recorded, gpu } = recording
+  if (!recorded.sealed)
+    throw new Error(
+      "cable: rerecord: this recording isn't sealed; record into it as it is, or seal it first",
+    )
+  if (!gpu.kept.remakes.has(recording))
+    throw new Error(
+      'cable: rerecord: this recording was freed when its signal aborted; make another with recording()',
+    )
+  if (stale(gpu, recording))
+    throw new Error(
+      'cable: rerecord: this recording was made before the context was lost, and its buffers went with it; make another with recording()',
+    )
+  recorded.rerecorded = true
+  recorded.sealed = false
+  recorded.draws.length = 0
+  recorded.start = { indices: 0, vertices: 0 }
+  recording.data = new Float32Array(recording.vertices * recording.floats)
+  recording.indexData = new Uint32Array(recording.indices)
+  recording.vertices = 0
+  recording.indices = 0
+}
 
 const staleRecording = () =>
   new Error(

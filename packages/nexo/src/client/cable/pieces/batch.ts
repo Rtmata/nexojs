@@ -6,6 +6,7 @@ export {
   flush,
   recording,
   replay,
+  rerecord,
   seal,
 } from '../batch'
 export type {

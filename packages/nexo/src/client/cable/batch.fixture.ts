@@ -9,6 +9,7 @@ import {
   readPixels,
   recording,
   replay,
+  rerecord,
   seal,
   texture,
   type Cable,
@@ -329,7 +330,104 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
       recorded: [calls(textures.recorded), calls(many.recorded)],
     }
   },
-  /** Adding to a sealed recording, sealing it twice and replaying one not sealed throw, each saying so. */
+  /**
+   * One recording sealed, rerecorded with other triangles three times:
+   * fewer than at first, more, then a few more again. After each seal,
+   * how many bufferData and bufferSubData calls it made, whether its
+   * vertex array and buffers are still the ones it was made with, and
+   * pixels where each shape is (y from the top).
+   */
+  rerecorded() {
+    const gpu = start()
+    const { gl } = gpu
+    const calls = { bufferData: 0, bufferSubData: 0 }
+    {
+      // each upload counted, then passed on
+      const data = gl.bufferData.bind(gl) as (...args: unknown[]) => void
+      const sub = gl.bufferSubData.bind(gl) as (...args: unknown[]) => void
+      gl.bufferData = ((...args: unknown[]) => (
+        calls.bufferData++,
+        data(...args)
+      )) as typeof gl.bufferData
+      gl.bufferSubData = ((...args: unknown[]) => (
+        calls.bufferSubData++,
+        sub(...args)
+      )) as typeof gl.bufferSubData
+    }
+    const sealed = (kept: typeof shape) => {
+      Object.assign(calls, { bufferData: 0, bufferSubData: 0 })
+      seal(kept)
+      return { ...calls }
+    }
+    const red = [1, 0, 0, 1] as const
+    const blue = [0, 0, 1, 1] as const
+    const green = [0, 1, 0, 1] as const
+    const topLeft = [0, 0, 4, 0, 0, 4, 4, 0, 4, 4, 0, 4] // two triangles: the square 0 to 4
+    const bottomRight = [8, 8, 8, 2, 2, 8]
+    const shape = recording(gpu)
+    addTriangles(shape, null, { positions: topLeft, tint: red })
+    const first = sealed(shape)
+    const made = [shape.vertexArray, shape.vertexBuffer, shape.indexBuffer]
+    // fewer: three points where there were six
+    rerecord(shape)
+    addTriangles(shape, null, { positions: bottomRight, tint: blue })
+    const fewer = sealed(shape)
+    clear(gpu, [0, 0, 0, 1])
+    replay(gpu, shape)
+    const afterFewer = { old: pixel(gl, 1, 1, 8), now: pixel(gl, 6, 6, 8) }
+    // more: nine points
+    rerecord(shape)
+    addTriangles(shape, null, {
+      positions: [...topLeft, ...bottomRight],
+      tint: green,
+    })
+    const more = sealed(shape)
+    clear(gpu, [0, 0, 0, 1])
+    replay(gpu, shape)
+    const afterMore = [pixel(gl, 1, 1, 8), pixel(gl, 6, 6, 8)]
+    // a few more again: twelve points, within the room the last growth left
+    rerecord(shape)
+    addTriangles(shape, null, {
+      positions: [...topLeft, ...bottomRight, 8, 0, 8, 1, 7, 0],
+      tint: red,
+    })
+    const fewMore = sealed(shape)
+    const kept = [shape.vertexArray, shape.vertexBuffer, shape.indexBuffer]
+    return {
+      first,
+      fewer,
+      more,
+      fewMore,
+      sameObjects: kept.every((object, i) => object === made[i]),
+      afterFewer,
+      afterMore,
+    }
+  },
+  /**
+   * A recording sealed with nothing in it, rerecorded, then two squares
+   * added one at a time: its room on the CPU, made again at none, grows
+   * to hold them. Pixels in each square and beside them (y from the top).
+   */
+  rerecordedFromEmpty() {
+    const gpu = start()
+    const shape = recording(gpu)
+    seal(shape)
+    rerecord(shape)
+    const blue = [0, 0, 1, 1] as const
+    const topLeft = [0, 0, 4, 0, 0, 4, 4, 0, 4, 4, 0, 4]
+    addTriangles(shape, null, { positions: topLeft, tint: blue })
+    const bottomRight = topLeft.map((at) => at + 4)
+    addTriangles(shape, null, { positions: bottomRight, tint: blue })
+    seal(shape)
+    clear(gpu, [0, 0, 0, 1])
+    replay(gpu, shape)
+    return [
+      pixel(gpu.gl, 1, 1, 8),
+      pixel(gpu.gl, 6, 6, 8),
+      pixel(gpu.gl, 6, 1, 8),
+    ]
+  },
+  /** Adding to a sealed recording, sealing it twice, replaying one not sealed, and rerecording one not sealed or freed throw, each saying so. */
   recordedMistakes() {
     const gpu = start()
     const red = solid(gpu, [255, 0, 0, 255])
@@ -345,10 +443,16 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
     const notSealed = thrown(() => replay(gpu, open))
     const done = recording(gpu)
     seal(done)
+    const own = new AbortController()
+    const freed = recording(gpu, { signal: own.signal })
+    seal(freed)
+    own.abort()
     return {
       notSealed,
       added: thrown(() => addQuad(done, red, { corners: square(0, 0, 1) })),
       twice: thrown(() => seal(done)),
+      rerecordOpen: thrown(() => rerecord(open)),
+      rerecordFreed: thrown(() => rerecord(freed)),
     }
   },
   /**
@@ -423,8 +527,8 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
   },
   /**
    * A recording while the context is lost: replaying it draws nothing and
-   * throws nothing; once the context is back it throws, saying to record
-   * it again, and a new one draws.
+   * throws nothing; once the context is back replaying or rerecording it
+   * throws, saying to record another, and a new one draws.
    */
   async recordedLost() {
     const gpu = start()
@@ -455,12 +559,18 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
     } catch (error) {
       after = (error as Error).message
     }
+    let rerecorded = 'nothing'
+    try {
+      rerecord(before)
+    } catch (error) {
+      rerecorded = (error as Error).message
+    }
     clear(gpu, [0, 0, 0, 1])
     const again = recording(gpu)
     addTriangles(again, null, shape)
     seal(again)
     replay(gpu, again)
-    return { whileLost, after, drawn: pixel(gpu.gl, 1, 1, 8) }
+    return { whileLost, after, rerecorded, drawn: pixel(gpu.gl, 1, 1, 8) }
   },
   /**
    * A row of 16 pixels over a 2-texel strip, red to blue, read as a

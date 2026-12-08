@@ -109,13 +109,42 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
-    test('a recording refuses additions once sealed, a second seal, and a replay before its seal', async () => {
+    test('a recording rerecorded keeps its vertex array and buffers: what fits is written over them (bufferSubData), what is larger takes larger ones, half again as large, and pixels show the new shape', async () => {
+      const black = [0, 0, 0, 255]
+      expect(await play(page, 'rerecorded')).toEqual({
+        first: { bufferData: 2, bufferSubData: 2 },
+        fewer: { bufferData: 0, bufferSubData: 2 },
+        more: { bufferData: 2, bufferSubData: 2 },
+        fewMore: { bufferData: 0, bufferSubData: 2 },
+        sameObjects: true,
+        afterFewer: { old: black, now: [0, 0, 255, 255] },
+        afterMore: [
+          [0, 255, 0, 255],
+          [0, 255, 0, 255],
+        ],
+      })
+    })
+
+    test('a recording sealed empty and rerecorded grows to hold what is added after', async () => {
+      const blue = [0, 0, 255, 255]
+      expect(await play(page, 'rerecordedFromEmpty')).toEqual([
+        blue,
+        blue,
+        [0, 0, 0, 255],
+      ])
+    })
+
+    test('a recording refuses additions once sealed, a second seal, a replay before its seal, and a rerecord before its seal or once freed', async () => {
       expect(await play(page, 'recordedMistakes')).toEqual({
         notSealed: "cable: replay: this recording isn't sealed; seal it first",
         added:
-          'cable: this recording is sealed; record another one for other triangles',
+          'cable: this recording is sealed; rerecord it, or record another one, for other triangles',
         twice:
-          'cable: this recording is sealed; record another one for other triangles',
+          'cable: this recording is sealed; rerecord it, or record another one, for other triangles',
+        rerecordOpen:
+          "cable: rerecord: this recording isn't sealed; record into it as it is, or seal it first",
+        rerecordFreed:
+          'cable: rerecord: this recording was freed when its signal aborted; make another with recording()',
       })
     })
 
@@ -143,11 +172,13 @@ for (const [name, launch, skip] of glEngines) {
       )
     })
 
-    test('a recording draws nothing while the context is lost, throws once it is back, and a new one draws', async () => {
+    test('a recording draws nothing while the context is lost, throws once it is back, replayed or rerecorded, and a new one draws', async () => {
       expect(await play(page, 'recordedLost')).toEqual({
         whileLost: 'nothing',
         after:
           'cable: this recording was made before the context was lost, and it keeps no copy to make again; record it again',
+        rerecorded:
+          'cable: rerecord: this recording was made before the context was lost, and its buffers went with it; make another with recording()',
         drawn: [255, 0, 0, 255],
       })
     })
