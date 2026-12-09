@@ -110,7 +110,7 @@ button({ intent: 'quiet' }) // 'button button--intent-quiet button--size-medium'
 
 - `vars` are the recipe's own custom properties with their defaults (`--button-bg`). `base` and each part read them as `v.bg`.
 - **A variant only changes vars.** It never writes properties, so it wins over the base without fighting specificity.
-- Nest CSS's own selectors anywhere: `'&:hover': { … }`, `'@media (width > 60rem)': { … }`.
+- Nest CSS's own selectors anywhere: `'&:hover': { … }`, `'@media (width > 60rem)': { … }`. In a variant, a nested selector is a condition on the root itself (`&:hover`, `&:nth-child(2n)`), written inside `:where()` (`&:where(:hover)`): every variant weighs one class, so of two groups that set the same var the one declared later wins. A selector past the root (`& .icon`) throws: what is inside reads the vars by inheritance.
 - `when: [{ intent: 'quiet', size: 'small', set: { pad: '0' } }]` changes vars when several values meet.
 - `parts: { icon: (v) => ({ … }) }` makes the call return `{ root, icon }`, each part reading the root's vars by inheritance.
 - TS checks every var, group and value. A typo is an error before it runs.

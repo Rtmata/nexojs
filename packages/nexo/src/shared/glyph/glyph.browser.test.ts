@@ -59,6 +59,16 @@ const button = recipe('button', {
   parts: { icon: (v) => ({ 'padding-left': v.pad }) },
 })
 
+/** Two groups, the first with a condition nested on the root: the group declared later still wins. */
+const row = recipe('row', {
+  vars: { bg: 'white' },
+  base: (v) => ({ 'background-color': v.bg }),
+  variants: {
+    stripe: { on: { '&:nth-child(odd)': { bg: 'rgb(1, 1, 1)' } } },
+    tone: { red: { bg: 'rgb(255, 0, 0)' } },
+  },
+})
+
 /** A theme that takes the scheme of the room around it. */
 const inner = defineTheme(tokens, 'inner', { colorScheme: 'inherit' })
 /** A name with everything that could end its selector or its <style>. */
@@ -80,6 +90,7 @@ const PAGE = `<!doctype html><title>glyph</title>
 <style>${inner.css}</style>
 <style>${button.css}</style>
 <style>${odd.css}</style>
+<style>${row.css}</style>
 <style>
   @layer glyph.recipes { .probe { color: rgb(0, 0, 1) } }
   @layer glyph.reset { #probe.probe { color: rgb(0, 0, 2) } }
@@ -96,6 +107,7 @@ const PAGE = `<!doctype html><title>glyph</title>
 <p id="odd" data-theme="modo &quot;noche&quot; \\ &lt;/style&gt;">any text names a theme</p>
 <p id="primary" class="${button().root}"><i id="icon" class="${button().icon}">i</i></p>
 <p id="ghost-small" class="${button({ intent: 'ghost', size: 'small' }).root}">g</p>
+<div><p id="row" class="${row({ stripe: 'on', tone: 'red' })}">r</p></div>
 <span id="mix" style="color: color-mix(in oklch, #3b82f6 20%, white)">mix</span>
 <section id="night" data-theme="night">
   <p id="night-text">a dark room</p>
@@ -208,6 +220,12 @@ for (const [name, engine] of engines) {
         'rgba(0, 0, 0, 0)',
       )
       expect(await computed(page, 'ghost-small', 'padding-top')).toBe('0px')
+    })
+
+    test('a variant with a nested condition weighs one class: the group declared later wins', async () => {
+      expect(await computed(page, 'row', 'background-color')).toBe(
+        'rgb(255, 0, 0)',
+      )
     })
 
     test("colorMix computes what the browser's color-mix(in oklch) shows", async () => {

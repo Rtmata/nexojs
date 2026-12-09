@@ -79,7 +79,7 @@ describe('recipe (D)', () => {
     )
   })
 
-  test('variants nest selectors too, and set vars there', () => {
+  test('variants nest conditions on the root too, inside :where(): every variant weighs one class', () => {
     const link = recipe('link', {
       vars: { fg: 'blue' },
       base: (v) => ({ color: v.fg }),
@@ -95,13 +95,56 @@ describe('recipe (D)', () => {
     })
     expect(link.css).toContain(`    .link--tone-muted {
       --link-fg: gray;
-      &:hover {
+      &:where(:hover) {
         --link-fg: black;
       }
       @media (width > 60rem) {
         --link-fg: navy;
       }
     }`)
+    const row = recipe('row', {
+      vars: { bg: 'white' },
+      base: (v) => ({ background: v.bg }),
+      variants: {
+        stripe: {
+          on: {
+            '&:nth-child(2n + 1), &:hover': { bg: 'gray' },
+            '@media (width > 60rem)': { '&:focus-within': { bg: 'navy' } },
+          },
+        },
+      },
+      when: [{ stripe: 'on', set: { '&[open]': { bg: 'black' } } }],
+    })
+    expect(row.css).toContain(`    .row--stripe-on {
+      &:where(:nth-child(2n + 1), :hover) {
+        --row-bg: gray;
+      }
+      @media (width > 60rem) {
+        &:where(:focus-within) {
+          --row-bg: navy;
+        }
+      }
+    }
+    .row--stripe-on {
+      &:where([open]) {
+        --row-bg: black;
+      }
+    }`)
+  })
+
+  test('a variant nests no selector past the root: what is inside reads its vars by inheritance', () => {
+    for (const key of ['& .icon', '&:hover > i', '&:hover, .x', '&']) {
+      const dark = { [key]: { bg: 'black' } } as { '&:x': { bg: 'black' } } // TS reads a computed key as any string
+      expect(() =>
+        recipe('x', {
+          vars: { bg: 'red' },
+          base: () => ({}),
+          variants: { tone: { dark } },
+        }),
+      ).toThrow(
+        `glyph: recipe "x" variants.tone.dark: "${key}" can't nest in a variant: a variant sets vars on the root, under conditions of the root itself ("&:hover", "&:nth-child(2n)"), and what is inside reads them by inheritance`,
+      )
+    }
   })
 
   test('the types: vars, groups and values are checked, typos are errors', () => {

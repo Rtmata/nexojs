@@ -24,16 +24,19 @@ export const BREAKS_OUT = /[;{}\n\r]|<\/style/i
 /**
  * A block as lines, nested rules indented inside their own braces. `name`
  * turns a key into the property written — as written for a style, `--<recipe>-<var>`
- * for a variant's vars — or says why it can't be one.
+ * for a variant's vars — or says why it can't be one; `selectorOf` turns
+ * a nested key into the selector written (a variant's weighs no more than
+ * its class), as written by default.
  */
 export function blockLines(
   block: StyleObject,
   name: (key: string) => string,
   where: string,
+  selectorOf: (key: string) => string = (key) => key,
 ): string[] {
   return Object.entries(block).flatMap(([key, value]) =>
     isNested(key)
-      ? nestedLines(key, value, name, where)
+      ? nestedLines(key, value, name, where, selectorOf)
       : [`${name(key)}: ${valueText(value, `${where} ${key}`)};`],
   )
 }
@@ -43,6 +46,7 @@ function nestedLines(
   value: CssValue | StyleObject,
   name: (key: string) => string,
   where: string,
+  selectorOf: (key: string) => string,
 ): string[] {
   if (BREAKS_OUT.test(key))
     throw new Error(`glyph: ${where}: "${key}" can't be a selector here`)
@@ -50,7 +54,8 @@ function nestedLines(
     throw new Error(
       `glyph: ${where} ${key}: a nested rule holds an object of declarations`,
     )
-  return ruleLines(key, blockLines(value, name, `${where} ${key}`))
+  const lines = blockLines(value, name, `${where} ${key}`, selectorOf)
+  return ruleLines(selectorOf(key), lines)
 }
 
 /** `selector {`, the lines indented, `}`. */
@@ -78,4 +83,26 @@ export function valueText(value: unknown, where: string): string {
   throw new Error(
     `glyph: ${where}: ${JSON.stringify(value)} can't be a CSS value here; write text without ; { } or line breaks, or a number`,
   )
+}
+
+/**
+ * `text` cut at each of `separators` that stands outside parentheses,
+ * brackets and quotes: `:is(a, b), c` at commas is `:is(a, b)` and ` c`.
+ */
+export function topLevelParts(text: string, separators: string): string[] {
+  const parts = ['']
+  let depth = 0
+  let quote: string | null = null
+  for (const char of text) {
+    if (quote) quote = char === quote ? null : quote
+    else if (char === '"' || char === "'") quote = char
+    else if (char === '(' || char === '[') depth++
+    else if (char === ')' || char === ']') depth--
+    else if (depth === 0 && separators.includes(char)) {
+      parts.push('')
+      continue
+    }
+    parts[parts.length - 1] += char
+  }
+  return parts
 }

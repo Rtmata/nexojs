@@ -11,6 +11,7 @@ import {
   blockLines,
   propertyName,
   ruleLines,
+  topLevelParts,
   valueText,
   type StyleObject,
 } from './style-block'
@@ -202,7 +203,7 @@ class RecipeDefinition {
         `glyph: ${where}: "${key}" is not a var of this recipe; a variant changes vars only`,
       )
     }
-    return blockLines(set, name, where)
+    return blockLines(set, name, where, (key) => onTheRoot(key, where))
   }
 
   private varProperty(v: string): string {
@@ -294,4 +295,25 @@ class RecipeDefinition {
   private mistake(text: string): Error {
     return new Error(`glyph: recipe "${this.name}": ${text}`)
   }
+}
+
+/**
+ * A variant's nested selector, weighing nothing past the variant's own
+ * class: `&:hover` is written `&:where(:hover)`, so every variant weighs
+ * one class (a `when`, its classes) and the group declared later wins.
+ * At-rules stay as they are. Only conditions on the root itself nest: a
+ * variant sets vars, and what is inside reads them by inheritance.
+ */
+function onTheRoot(key: string, where: string): string {
+  if (key.startsWith('@')) return key
+  const conditions = topLevelParts(key, ',').map((part) => part.trim())
+  const onRoot = (condition: string) =>
+    condition.startsWith('&') &&
+    condition.length > 1 &&
+    topLevelParts(condition.slice(1), ' >+~').length === 1
+  if (!conditions.every(onRoot))
+    throw new Error(
+      `glyph: ${where}: "${key}" can't nest in a variant: a variant sets vars on the root, under conditions of the root itself ("&:hover", "&:nth-child(2n)"), and what is inside reads them by inheritance`,
+    )
+  return `&:where(${conditions.map((c) => c.slice(1)).join(', ')})`
 }
