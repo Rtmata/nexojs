@@ -4,6 +4,7 @@ import { IDENTITY } from './matrix'
 import type { ColorSource, TextureLike } from '../line/nodes'
 import { COMMON, type Common } from './nodes'
 import { arcCurves, sweepOf, type Command } from './vector/path'
+import type { FillRule } from './vector/crossing'
 import type { StrokeStyle } from './vector/stroke'
 
 /** A colour as `fill` and `stroke` keep it: four numbers from 0 to 1, premultiplied as the backend draws it (half-transparent red is `[0.5, 0, 0, 0.5]`). */
@@ -22,6 +23,8 @@ export type Drawn =
       readonly color: Color
       readonly paint: Paint | null
       readonly holes: Command[][]
+      /** Which parts of an outline that crosses itself are inside. */
+      readonly rule: FillRule
     }
   | {
       readonly kind: 'stroke'
@@ -665,17 +668,26 @@ export function arcToSvg(
  * one; with nothing written since, it fills the last one's path again
  * (stroke a line, then fill it), as Pixi does. It fills with any `ColorSource` (kept premultiplied), Pixi's
  * `{ color, alpha }`, a `linearGradient` or `radialGradient`, a
- * `pattern`, or `{ texture, matrix?, color?, textureSpace? }`.
+ * `pattern`, or `{ texture, matrix?, color?, textureSpace? }`. Where an
+ * outline crosses itself (a star drawn in one stroke), `rule` says what
+ * is inside, as Canvas 2D's `fill(rule)` and SVG's `fill-rule`:
+ * `'nonzero'` (the default) what the outline goes round at all,
+ * `'evenodd'` what it goes round an odd number of times.
  *
  *   fill(g, 'tomato')
  *   fill(g, [1, 0, 0, 0.5]) // half-transparent red
  *   fill(g, { color: 0xff0000, alpha: 0.5 }) // the same, as Pixi writes it
  *   fill(g, sky) // a gradient
+ *   fill(g, 'gold', 'evenodd') // a star drawn in one stroke, its middle left empty
  */
-export function fill(g: Graphics | SmoothGraphics, style: FillStyle): void {
+export function fill(
+  g: Graphics | SmoothGraphics,
+  style: FillStyle,
+  rule: FillRule = 'nonzero',
+): void {
   const kept = keptStyle(style, 'fill')
   const path = pathToPaint(g, 'fill')
-  g.drawn.push({ kind: 'fill', path, ...kept, holes: [] })
+  g.drawn.push({ kind: 'fill', path, ...kept, holes: [], rule })
 }
 
 /** Where `image` puts a texture, and what it multiplies it by. */
@@ -719,7 +731,7 @@ export function image(
     { op: 'line', x, y: y + height },
     { op: 'close' },
   ]
-  g.drawn.push({ kind: 'fill', path, ...kept, holes: [] })
+  g.drawn.push({ kind: 'fill', path, ...kept, holes: [], rule: 'nonzero' })
   g.version++
 }
 

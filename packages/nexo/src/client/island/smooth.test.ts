@@ -129,6 +129,16 @@ test('a concave fill is its triangles pulled in a pixel, and two fringe triangle
   expect(triangles).toBe(3 + 2 * 5) // n - 2 inside, 2 per edge
 })
 
+test('a star drawn in one stroke is smoothed round the star it fills: its ten corners, not the five it was drawn with', () => {
+  const g = smoothGraphics()
+  poly(g, [0, -100, 59, 81, -95, -31, 95, -31, -59, 81]) // each line to the tip after next
+  fill(g, 0xff0000)
+  const [part] = smoothPartsOf(g, 1, 0.25)
+  const triangles = part!.indices.length / 3
+  // inside, n - 2 but one: cutting off the top tip leaves a straight corner, a triangle of no area; 2 per edge
+  expect(triangles).toBe(7 + 2 * 10)
+})
+
 test("an open line's joints are Pixi's: a miter at the corner after a butt cap, a cap at the end", () => {
   const g = smoothGraphics()
   moveTo(g, 0, 0)

@@ -53,7 +53,7 @@ export function svgOf(
       const paint = paintOf(drawn, box, defs, { n, href, id: defs.length })
       elements.push(
         drawn.kind === 'fill'
-          ? `<path d="${d}" fill="${paint.ref}"${paint.opacity('fill')}${holes.length > 0 ? ' fill-rule="evenodd"' : ''}${paint.filter}/>`
+          ? `<path d="${d}" fill="${paint.ref}"${paint.opacity('fill')}${holes.length > 0 || drawn.rule === 'evenodd' ? ' fill-rule="evenodd"' : ''}${paint.filter}/>`
           : `<path d="${d}" fill="none" stroke="${paint.ref}"${paint.opacity('stroke')}${strokeAttributes(drawn, n)}${paint.filter}/>`,
       )
     }

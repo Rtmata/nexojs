@@ -1,5 +1,6 @@
 import { uvsOf, type Paint } from '../fills'
 import type { Color, Drawn, Graphics, SmoothGraphics } from '../graphics'
+import type { FillRule } from './crossing'
 import { fillTriangles } from './fill'
 import { flatten, type Command, type Contour } from './path'
 import { pixelSegments, strokeTriangles, type StrokeStyle } from './stroke'
@@ -31,6 +32,7 @@ interface Shape {
   readonly kind: 'fill' | 'stroke'
   readonly path: readonly Command[]
   readonly holes: readonly (readonly Command[])[]
+  readonly rule: FillRule
   readonly style: StrokeStyle | null
   readonly runs: readonly {
     readonly end: number
@@ -147,7 +149,7 @@ function meshOf(drawn: Drawn, tolerance: number): Mesh {
             banded(drawn.style),
             tolerance,
           )
-        : fillTriangles(contour.points, holesIn(contour, holes))
+        : fillTriangles(contour.points, holesIn(contour, holes), drawn.rule)
     for (const p of own) positions.push(p)
     // this shape's own box: a local paint is laid over it alone (a pixel line has no width of its own in it)
     const [left, top, width, height] = boxOf([contour])
@@ -159,6 +161,7 @@ function meshOf(drawn: Drawn, tolerance: number): Mesh {
     kind: drawn.kind,
     path: drawn.path,
     holes: drawn.kind === 'fill' ? [...drawn.holes] : [],
+    rule: drawn.kind === 'fill' ? drawn.rule : 'nonzero',
     style: drawn.kind === 'stroke' ? drawn.style : null,
     runs,
   }
@@ -237,8 +240,8 @@ function repainted(
 }
 
 /**
- * Whether two fills or strokes have the same geometry: kind, path, holes
- * and stroke style but its dashes. What smooth graphics compare to keep
+ * Whether two fills or strokes have the same geometry: kind, path, holes,
+ * fill rule and stroke style but its dashes. What smooth graphics compare to keep
  * a shape's joints from one version to the next.
  */
 export function sameGeometry(a: Drawn, b: Drawn): boolean {
@@ -246,13 +249,14 @@ export function sameGeometry(a: Drawn, b: Drawn): boolean {
     kind: a.kind,
     path: a.path,
     holes: a.kind === 'fill' ? a.holes : [],
+    rule: a.kind === 'fill' ? a.rule : 'nonzero',
     style: a.kind === 'stroke' ? a.style : null,
     runs: [],
   }
   return sameShape(shape, b)
 }
 
-/** Whether `drawn` would make the triangles `shape` made: the same kind, path, holes and stroke style. */
+/** Whether `drawn` would make the triangles `shape` made: the same kind, path, holes, fill rule and stroke style. */
 function sameShape(shape: Shape, drawn: Drawn): boolean {
   if (shape.kind !== drawn.kind || !samePath(shape.path, drawn.path))
     return false
@@ -267,6 +271,7 @@ function sameShape(shape: Shape, drawn: Drawn): boolean {
     )
   }
   return (
+    shape.rule === drawn.rule &&
     shape.holes.length === drawn.holes.length &&
     shape.holes.every((hole, i) => samePath(hole, drawn.holes[i]!))
   )

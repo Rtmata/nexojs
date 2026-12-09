@@ -49,6 +49,17 @@ test('each shape of a path is a path of its own; a hole is cut out of the shape 
   expect(text).toContain('<path d="M20 0L30 0L30 10L20 10Z" fill="#ff0000"/>')
 })
 
+test("a fill with the 'evenodd' rule says so", () => {
+  const g = graphics()
+  moveTo(g, 0, -10)
+  lineTo(g, 6, 8)
+  lineTo(g, -9, -3)
+  lineTo(g, 9, -3)
+  lineTo(g, -6, 8)
+  fill(g, red, 'evenodd')
+  expect(svgOf(g)).toContain('fill="#ff0000" fill-rule="evenodd"/>')
+})
+
 test('a see-through colour is its colour and an opacity', () => {
   const g = graphics()
   rect(g, 0, 0, 1, 1)

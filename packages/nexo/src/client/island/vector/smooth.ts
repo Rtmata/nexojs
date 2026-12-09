@@ -1,6 +1,7 @@
 import { uvsOf, type Paint } from '../fills'
 import type { Color, Drawn, SmoothGraphics } from '../graphics'
-import { fillTriangles } from './fill'
+import type { FillRule } from './crossing'
+import { crossedShapes, fillTriangles } from './fill'
 import {
   boxOf,
   holesIn,
@@ -139,7 +140,7 @@ function partsOf(drawn: Drawn, tolerance: number): SmoothPart[] {
     const joints: Joints = { verts: [], joints: [] }
     if (drawn.kind === 'fill') {
       const inner = holesIn(contour, holes).map((h) => [...h])
-      fillJoints([...contour.points], inner, joints)
+      fillJoints([...contour.points], inner, joints, drawn.rule)
     } else strokeJoints(contour, drawn.style, joints)
     const { vertices, travel, indices } = packed(joints)
     if (indices.length === 0) continue
@@ -335,19 +336,30 @@ function reversed(points: number[]): number[] {
   return points
 }
 
+/**
+ * Whether an outline is convex: every corner turns the same way (one
+ * nearly straight counts either way), and it goes round once (its steps
+ * across change direction twice), so a star drawn in one stroke, whose
+ * corners all turn the same way, isn't.
+ */
 function isConvex(points: readonly number[]): boolean {
   const n = points.length / 2
-  let sign = 0
+  let [sign, changes, first, last] = [0, 0, 0, 0]
   for (let i = 0; i < n; i++) {
     const [i1, i2] = [((i + 1) % n) * 2, ((i + 2) % n) * 2]
     const cross =
       (points[i1]! - points[i * 2]!) * (points[i2 + 1]! - points[i1 + 1]!) -
       (points[i1 + 1]! - points[i * 2 + 1]!) * (points[i2]! - points[i1]!)
+    const across = Math.sign(points[i1]! - points[i * 2]!)
+    if (across && last && across !== last) changes++
+    if (across && !first) first = across
+    if (across) last = across
     if (Math.abs(cross) < EPS) continue
     if (sign === 0) sign = Math.sign(cross)
     else if (sign !== Math.sign(cross)) return false
   }
-  return true
+  if (first && last !== first) changes++
+  return changes <= 2
 }
 
 /**
@@ -360,7 +372,12 @@ function isConvex(points: readonly number[]): boolean {
  * outside is found from the outline's turn (outlines one way, holes the
  * other), not from the triangle that owns it.
  */
-function fillJoints(outline: number[], holes: number[][], out: Joints): void {
+function fillJoints(
+  outline: number[],
+  holes: number[][],
+  out: Joints,
+  rule: FillRule,
+): void {
   withoutRepeats(outline)
   const rings = holes.map(withoutRepeats).filter((h) => h.length >= 6)
   if (outline.length < 6) return
@@ -425,7 +442,17 @@ function fillJoints(outline: number[], holes: number[][], out: Joints): void {
     const indexOf = new Map<string, number>()
     for (let i = n - 1; i >= 0; i--)
       indexOf.set(`${points[i * 2]},${points[i * 2 + 1]}`, i)
-    const triangles = fillTriangles(outline, rings)
+    const triangles = fillTriangles(outline, rings, rule)
+    // an outline that crosses itself has corners where it crosses, with no bisector: each outline of what is filled is smoothed on its own
+    const crossed = triangles.some(
+      (v, k) => k % 2 === 0 && !indexOf.has(`${v},${triangles[k + 1]}`),
+    )
+    const shapes = crossed ? crossedShapes(outline, rings, rule) : null
+    if (shapes) {
+      for (const shape of shapes)
+        fillJoints(shape.outline, shape.holes, out, 'nonzero')
+      return
+    }
     for (let t = 0; t < triangles.length; t += 6) {
       const corners = [0, 1, 2].map(
         (k) =>
