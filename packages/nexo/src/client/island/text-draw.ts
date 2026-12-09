@@ -4,7 +4,7 @@ import type { Matrix } from './matrix'
 import { batchFor, checkedResolution, counted, type Drawing } from './renderer'
 import { premultiplied } from '../color/css'
 import { boxOf, cornersOf, snapped, WHOLE_PIXELS } from './shapes'
-import { paintText, type Box, type Text } from './text'
+import { laidOut, paintText, type Box, type Layout, type Text } from './text'
 import { premultipliedTint, type Tint } from './tint'
 
 /** A browser-drawn text's texture, made again only when what it shows changed. */
@@ -13,6 +13,8 @@ interface Made {
   texture: unknown
   life: AbortController
   size: [number, number]
+  /** The layout it was painted from: another (a web font arrived) paints it again. */
+  layout: Layout
   /** How the texture is read: a text's `scaleMode` when it was made. */
   scaleMode: Text['scaleMode']
   /** The painted canvas in CSS pixels, and where the text's box is in it. */
@@ -44,8 +46,9 @@ function textTexture(view: Drawing, node: Text): Made {
   const resolution = checkedResolution(node.resolution ?? view.resolution) // the text's own, or the draw's
   const { scaleMode } = node
   const key = JSON.stringify([node.content, node.style, resolution, scaleMode])
+  const layout = laidOut(node)
   const made = view.made.get(node) as Made | undefined
-  if (made?.key === key) return made
+  if (made?.key === key && made.layout === layout) return made
   const painted = paintText(node, resolution)
   Object.assign(node, { width: painted.box.width, height: painted.box.height })
   const placed = {
@@ -60,10 +63,16 @@ function textTexture(view: Drawing, node: Text): Made {
     made.size[1] === size[1]
   if (made && same) {
     reuse(view, made, painted.canvas, key)
-    made.painted = placed
+    Object.assign(made, { painted: placed, layout })
     return made
   }
-  return fresh(view, node, painted.canvas, { key, size, made, painted: placed })
+  return fresh(view, node, painted.canvas, {
+    key,
+    size,
+    made,
+    painted: placed,
+    layout,
+  })
 }
 
 /** Same size: the texture keeps its place and takes the new pixels. */
@@ -87,6 +96,7 @@ function fresh(
     size: [number, number]
     made?: Made
     painted: Made['painted']
+    layout: Layout
   },
 ): Made {
   next.made?.life.abort()
@@ -102,6 +112,7 @@ function fresh(
     texture,
     life,
     painted: next.painted,
+    layout: next.layout,
   }
   view.made.set(node, made)
   return made

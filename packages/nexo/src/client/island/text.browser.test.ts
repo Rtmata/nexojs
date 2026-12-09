@@ -7,6 +7,10 @@ const entry = new URL('./text.fixture.ts', import.meta.url).pathname
 const built = await Bun.build({ entrypoints: [entry], format: 'iife' })
 if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
 const code = await built.outputs[0]!.text()
+// DejaVu Sans Mono (Bitstream Vera license), served at http://island.test/late.ttf
+const lateFont = await Bun.file(
+  new URL('../glyph/fixtures/DejaVuSansMono.ttf', import.meta.url),
+).bytes()
 
 const play = (page: Page, name: string) =>
   page.evaluate((name) => (window as any).textTest[name](), name)
@@ -21,6 +25,13 @@ for (const [name, launch, skip] of glEngines) {
 
     beforeAll(async () => {
       page = await browser.newPage()
+      await page.route('http://island.test/late.ttf', (route) =>
+        route.fulfill({
+          body: Buffer.from(lateFont),
+          contentType: 'font/ttf',
+          headers: { 'Access-Control-Allow-Origin': '*' },
+        }),
+      )
       await page.setContent(
         '<!doctype html><title>text</title><body style="margin:0">',
       )
@@ -68,6 +79,13 @@ for (const [name, launch, skip] of glEngines) {
       const { measures, contexts } = await play(page, 'measuredOnce')
       expect(measures).toBe(0)
       expect(contexts).toBe(0)
+    })
+
+    test('a text drawn before its web font arrives loads the font, and is drawn in it once it has', async () => {
+      const { arrived, before, drawn, expected } = await play(page, 'lateFont')
+      expect(arrived).toBe(true)
+      expect(Math.abs(expected - before)).toBeGreaterThan(10) // the fallback was another width
+      expect(drawn - expected).toBeWithin(0, 1) // the drawn canvas is whole pixels: up to one more
     })
 
     test('a text whose style is changed in place is measured at its new size before the next draw', async () => {

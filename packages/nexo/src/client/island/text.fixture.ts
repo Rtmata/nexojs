@@ -854,6 +854,33 @@ const block = () =>
     return { before, changed, drawn: title.width }
   },
   /**
+   * A text in a web font nobody waited for, drawn before it arrives, then
+   * again the frame after it has: its width each time, whether the font
+   * arrived (nothing here loads it but the text), and the width the font
+   * gives.
+   */
+  async lateFont() {
+    const face = new FontFace('Late Mono', 'url(http://island.test/late.ttf)')
+    document.fonts.add(face)
+    const { view } = start(400, 120)
+    const stage = group()
+    const title = text('iiiii', { fontFamily: '"Late Mono"', fontSize: 40 })
+    add(stage, title, life)
+    draw(view, stage)
+    const before = title.width
+    const arrived = await Promise.race([
+      face.loaded.then(() => true),
+      new Promise<boolean>((done) => setTimeout(() => done(false), 3000)),
+    ])
+    await new Promise(requestAnimationFrame)
+    draw(view, stage)
+    const ctx = new OffscreenCanvas(1, 1).getContext('2d')!
+    ctx.font = '40px "Late Mono"'
+    const expected = ctx.measureText('iiiii').width
+    document.fonts.delete(face)
+    return { arrived, before, drawn: title.width, expected }
+  },
+  /**
    * The widths of the textures a text is painted into, at renderer
    * resolution 1: as the draw's (null), at its own 2, back to null; and
    * its width in CSS pixels each time.

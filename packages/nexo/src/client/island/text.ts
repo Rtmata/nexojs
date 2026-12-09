@@ -371,8 +371,15 @@ interface Line {
   readonly height: number
 }
 
-/** Each text's last layout and what it was laid out from, by value, as its texture is kept: a style changed in place lays it out again. */
-const layouts = new WeakMap<Text, { key: string; layout: Layout }>()
+/**
+ * Each text's last layout and what it was laid out from, by value, as its
+ * texture is kept: a style changed in place lays it out again. `stale`
+ * once a web font it was measured without has arrived.
+ */
+const layouts = new WeakMap<
+  Text,
+  { key: string; layout: Layout; stale: boolean }
+>()
 
 /**
  * The text's lines, each its pieces in their styles, measured on the
@@ -380,15 +387,55 @@ const layouts = new WeakMap<Text, { key: string; layout: Layout }>()
  * it (`inset`, inside the text's box), the room stroke and shadow are
  * painted in (`pad`), and with `trim` where the letters' ink is. Asked
  * again with the same content and style (its bounds, every frame), the
- * last one, not measured again.
+ * last one, not measured again, unless a web font it was measured
+ * without (the fallback stood in) has arrived since.
  */
 export function laidOut(node: Text): Layout {
   const key = JSON.stringify([node.content, node.style])
   const known = layouts.get(node)
-  if (known?.key === key) return known.layout
+  if (known?.key === key && !known.stale) return known.layout
   const layout = measuredLayout(node)
-  layouts.set(node, { key, layout })
+  const kept = { key, layout, stale: false }
+  layouts.set(node, kept)
+  // a font that fails to load leaves the fallback, as a browser does
+  for (const [font, text] of missingFonts(layout))
+    fontSet()!
+      .load(font, text)
+      .then(
+        () => void (kept.stale = true),
+        () => {},
+      )
   return layout
+}
+
+/** The page's fonts, or in a worker its own; none where there is neither (a server, a test runner). */
+function fontSet(): FontFaceSet | undefined {
+  // DOM's types describe only the page's global; a worker's holds its fonts too.
+  return (
+    (globalThis as { fonts?: FontFaceSet }).fonts ?? globalThis.document?.fonts
+  )
+}
+
+/** The fonts a layout's pieces are in that aren't loaded yet, each with the text it writes: CSS `font`, text. */
+function missingFonts(layout: Layout): [string, string][] {
+  const set = fontSet()
+  if (!set) return []
+  // check() costs Chromium as much as several measures: asked only of a font that names a family still to load
+  const pending: string[] = []
+  set.forEach(({ status, family }) => {
+    if (status === 'unloaded' || status === 'loading')
+      pending.push(family.replace(/^["']|["']$/g, '').toLowerCase())
+  })
+  if (!pending.length) return []
+  const texts = new Map<string, string>()
+  for (const line of layout.lines)
+    for (const { style, text } of line.pieces) {
+      const family = style.fontFamily.toLowerCase()
+      if (!pending.some((name) => family.includes(name))) continue
+      const font = fontOf(style)
+      texts.set(font, (texts.get(font) ?? '') + text)
+    }
+  return [...texts].filter(([font, text]) => !set.check(font, text))
 }
 
 /** The 2D context texts are measured on: one, kept, its font set for each style it measures. */
@@ -535,7 +582,7 @@ function inkOf(
 }
 
 /** A text laid out: its lines, the block they make (CSS pixels), half the widest stroke (`inset`), the room stroke and shadow are painted in (`pad`), its alignment, and with `trim` its ink, `[left, top, right, bottom]` in the block. */
-interface Layout {
+export interface Layout {
   readonly lines: readonly Line[]
   readonly width: number
   readonly height: number
