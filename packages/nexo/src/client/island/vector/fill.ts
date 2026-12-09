@@ -6,7 +6,9 @@
  * outline to clip. Holes may touch the outline and each other, at a
  * point or along a side, as earcut (Pixi's) allows. Quadratic in the
  * points or worse: fine for drawn shapes, not for a map of thousands of
- * points.
+ * points. A convex outline without holes, the most drawn (rectangles,
+ * circles, rounded boxes), skips all that: it is cut as a fan from its
+ * first corner, in one pass, as Pixi does.
  */
 
 type Point = [number, number]
@@ -17,9 +19,45 @@ export function fillTriangles(
   holes: readonly (readonly number[])[] = [],
 ): number[] {
   let ring = oriented(points(outline), 1)
+  if (!holes.length && convex(ring)) return fan(ring)
   const inner = holes.map((h) => oriented(points(h), -1)).sort(byRightmost)
   inner.forEach((hole, i) => (ring = bridged(ring, hole, inner.slice(i + 1))))
   return clip(ring).flat(2)
+}
+
+/**
+ * Whether a ring that turns the positive way is convex: every corner
+ * turns that way, and it goes round once (its steps across change
+ * direction twice), so a star drawn in one stroke, whose corners all turn
+ * the same way, isn't.
+ */
+function convex(ring: readonly Point[]): boolean {
+  const n = ring.length
+  if (n < 3) return false
+  let [changes, first, last] = [0, 0, 0]
+  for (let i = 0; i < n; i++) {
+    const [a, b, c] = [ring[i]!, ring[(i + 1) % n]!, ring[(i + 2) % n]!]
+    const turn = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+    if (turn < 0) return false
+    const across = Math.sign(b[0] - a[0])
+    if (!across) continue
+    if (last && across !== last) changes++
+    if (!first) first = across
+    last = across
+  }
+  if (first && last !== first) changes++
+  return changes <= 2
+}
+
+/** A convex ring's triangles: each pair of neighbours with its first point. */
+function fan(ring: readonly Point[]): number[] {
+  const [x, y] = ring[0]!
+  const triangles: number[] = []
+  for (let i = 1; i + 1 < ring.length; i++) {
+    const [b, c] = [ring[i]!, ring[i + 1]!]
+    triangles.push(x, y, b[0], b[1], c[0], c[1])
+  }
+  return triangles
 }
 
 function points(flat: readonly number[]): Point[] {

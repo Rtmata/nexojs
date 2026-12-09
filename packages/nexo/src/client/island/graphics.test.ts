@@ -186,6 +186,39 @@ test('a concave shape is filled without spilling over its notch', () => {
   expect(area(fillTriangles(l))).toBeCloseTo(64, 6)
 })
 
+test('a convex outline without holes is filled as a fan: every triangle has its first corner', () => {
+  const dodecagon: number[] = []
+  for (let i = 0; i < 12; i++) {
+    const angle = (i * 2 * Math.PI) / 12
+    dodecagon.push(
+      Math.round(100 * Math.cos(angle)),
+      Math.round(100 * Math.sin(angle)),
+    )
+  }
+  const positions = fillTriangles(dodecagon)
+  expect(positions.length / 6).toBe(10)
+  for (let i = 0; i < positions.length; i += 6) {
+    const corners = positions.slice(i, i + 6)
+    const hasFirst = [0, 2, 4].some(
+      (j) => corners[j] === dodecagon[0] && corners[j + 1] === dodecagon[1],
+    )
+    expect(hasFirst).toBe(true)
+  }
+})
+
+test('a star drawn in one stroke, whose corners all turn the same way, covers nothing outside its outline', () => {
+  const star: number[] = []
+  for (const k of [0, 2, 4, 1, 3]) {
+    const angle = -Math.PI / 2 + (k * 2 * Math.PI) / 5
+    star.push(
+      Math.round(100 * Math.cos(angle)),
+      Math.round(100 * Math.sin(angle)),
+    )
+  }
+  // between the top tip and the upper right one, past the inner corner
+  expect(covering(fillTriangles(star), 45, -55)).toBe(0)
+})
+
 test('a stroke of a straight line covers its length by its width; square caps add a half-width at each end', () => {
   expect(
     area(strokeTriangles([0, 0, 100, 0], false, { width: 4 }, 0.25)),
