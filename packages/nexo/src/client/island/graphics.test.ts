@@ -207,14 +207,14 @@ test('a convex outline without holes is filled as a fan: every triangle has its 
   }
 })
 
-/** A five-pointed star drawn in one stroke, each line to the tip after next, radius 100 round (0, 0), whole numbers. */
+/** A five-pointed star drawn in one stroke, each line to the tip after next, radius 85 round (100, 108), to a tenth, as an SVG file writes one. */
 function oneStrokeStar(): number[] {
   const star: number[] = []
   for (const k of [0, 2, 4, 1, 3]) {
     const angle = -Math.PI / 2 + (k * 2 * Math.PI) / 5
     star.push(
-      Math.round(100 * Math.cos(angle)),
-      Math.round(100 * Math.sin(angle)),
+      Number((100 + 85 * Math.cos(angle)).toFixed(1)),
+      Number((108 + 85 * Math.sin(angle)).toFixed(1)),
     )
   }
   return star
@@ -222,7 +222,7 @@ function oneStrokeStar(): number[] {
 
 test('a star drawn in one stroke, whose corners all turn the same way, covers nothing outside its outline', () => {
   // between the top tip and the upper right one, past the inner corner
-  expect(covering(fillTriangles(oneStrokeStar()), 45, -55)).toBe(0)
+  expect(covering(fillTriangles(oneStrokeStar()), 138, 61)).toBe(0)
 })
 
 test('a star drawn in one stroke is filled whole, once, as Canvas 2D and SVG fill it by default (nonzero)', () => {
@@ -230,9 +230,9 @@ test('a star drawn in one stroke is filled whole, once, as Canvas 2D and SVG fil
   poly(g, oneStrokeStar())
   fill(g, red)
   const { positions } = meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)[0]!
-  expect(covering(positions, 0, -80)).toBe(1) // the top tip, gone round once
-  expect(covering(positions, 0, 3)).toBe(1) // the middle, gone round twice
-  expect(covering(positions, 45, -55)).toBe(0)
+  expect(covering(positions, 100, 40)).toBe(1) // the top tip, gone round once
+  expect(covering(positions, 100, 110)).toBe(1) // the middle, gone round twice
+  expect(covering(positions, 138, 61)).toBe(0)
 })
 
 test("with 'evenodd', the middle of a star drawn in one stroke is left empty", () => {
@@ -240,20 +240,20 @@ test("with 'evenodd', the middle of a star drawn in one stroke is left empty", (
   poly(g, oneStrokeStar())
   fill(g, red, 'evenodd')
   const { positions } = meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)[0]!
-  expect(covering(positions, 0, -80)).toBe(1)
-  expect(covering(positions, 0, 3)).toBe(0)
+  expect(covering(positions, 100, 40)).toBe(1)
+  expect(covering(positions, 100, 110)).toBe(0)
 })
 
 test('a hole cut in a star drawn in one stroke is left empty, the rest of it filled', () => {
   const g = graphics()
   poly(g, oneStrokeStar())
   fill(g, red)
-  rect(g, -4, -74, 8, 8) // in the top tip
+  rect(g, 96, 45, 8, 8) // in the top tip
   cut(g)
   const { positions } = meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)[0]!
-  expect(covering(positions, 0, -70)).toBe(0)
-  expect(covering(positions, 0, -85)).toBe(1)
-  expect(covering(positions, 0, 3)).toBe(1)
+  expect(covering(positions, 100, 49)).toBe(0)
+  expect(covering(positions, 100, 36)).toBe(1)
+  expect(covering(positions, 100, 110)).toBe(1)
 })
 
 test('a stroke of a straight line covers its length by its width; square caps add a half-width at each end', () => {

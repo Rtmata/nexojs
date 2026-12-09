@@ -128,11 +128,10 @@ for (const [name, launch, skip] of glEngines) {
       expect(got.left[0]).toBeGreaterThan(240)
       expect(got.right[2]).toBeGreaterThan(240)
       expect(got.ring).toEqual([0, 255, 0, 255])
-      expect(got.hole).toEqual([0, 0, 0, 255])
+      expect(got.hole).toEqual([0, 255, 0, 255]) // winds as its outline: nonzero fills it, as a browser does
       expect(Math.abs(got.circle[0] - 128)).toBeLessThanOrEqual(2)
       expect(got.line).toEqual([255, 255, 0, 255])
       expect(got.reported).toEqual([
-        "island: svg: a <path>'s fill-rule is nonzero and a hole winds the way its outline does, which nonzero fills; it is drawn as a hole (even-odd)",
         "island: svg: <text> isn't read; it is skipped",
       ])
     })
@@ -181,6 +180,14 @@ for (const [name, launch, skip] of glEngines) {
       const { most, reported } = await play(page, 'svgGradientsAsBrowser')
       expect(most).toBeLessThanOrEqual(2) // every channel of every pixel: rounding apart, as measured (1)
       expect(reported).toEqual([])
+    })
+
+    test('svg fills a path by its fill-rule as the browser does: a hole that winds as its outline, squares that overlap, an outline that crosses itself', async () => {
+      const files = await play(page, 'svgFillRulesAsBrowser')
+      for (const { most, reported } of files) {
+        expect(most).toBeLessThanOrEqual(2) // every channel of every pixel: rounding apart
+        expect(reported).toEqual([])
+      }
     })
 
     test('svg reads what a gradient leaves out from the one its href names, as SVG says, and paints a radial one of radius 0 in its last stop', async () => {

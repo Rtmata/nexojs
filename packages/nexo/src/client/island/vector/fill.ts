@@ -8,12 +8,13 @@
  * points or worse: fine for drawn shapes, not for a map of thousands of
  * points. A convex outline without holes, the most drawn (rectangles,
  * circles, rounded boxes), skips all that: it is cut as a fan from its
- * first corner, in one pass, as Pixi does. An outline that crosses
- * itself, which ear clipping can't finish, is first cut where it
- * crosses (crossing.ts) into the outlines of what `rule` fills.
+ * first corner, in one pass, as Pixi does. Any other is first checked
+ * for crossing itself (each pair of edges, those apart side to side or
+ * up and down passed at once); one that does is cut where it crosses
+ * (crossing.ts) into the outlines of what `rule` fills.
  */
 
-import { filledRings, type FillRule } from './crossing'
+import { edgesCross, filledShapes, type FillRule } from './crossing'
 
 type Point = [number, number]
 
@@ -25,14 +26,13 @@ export function fillTriangles(
 ): number[] {
   let ring = oriented(points(outline), 1)
   if (!holes.length && convex(ring)) return fan(ring)
+  // one that crosses itself is first cut where it crosses, into outlines that don't
+  const shapes = edgesCross([ring]) ? crossedShapes(outline, holes, rule) : null
+  if (shapes)
+    return shapes.flatMap((shape) => fillTriangles(shape.outline, shape.holes))
   const inner = holes.map((h) => oriented(points(h), -1)).sort(byRightmost)
   inner.forEach((hole, i) => (ring = bridged(ring, hole, inner.slice(i + 1))))
-  const triangles = clip(ring)
-  // a ring of n corners (a bridge's two ends counted twice) that doesn't cross itself is n - 2 triangles
-  if (triangles.length >= ring.length - 2) return triangles.flat(2)
-  const shapes = crossedShapes(outline, holes, rule)
-  if (!shapes) return triangles.flat(2) // not crossed: ear clipping's best, as before
-  return shapes.flatMap((shape) => fillTriangles(shape.outline, shape.holes))
+  return clip(ring).flat(2)
 }
 
 /**
@@ -45,14 +45,15 @@ export function crossedShapes(
   holes: readonly (readonly number[])[],
   rule: FillRule,
 ): { outline: number[]; holes: number[][] }[] | null {
-  const filled = filledRings(points(outline), rule)
-  if (!filled) return null
-  const inner = [...filled.holes, ...holes.map(points)]
-  return filled.outlines.map((own) => ({
-    outline: own.flat(),
-    holes: inner
-      .filter((hole) => hole.some((p) => encloses(own, p)))
-      .map((hole) => hole.flat()),
+  const { shapes, crossed } = filledShapes(
+    [points(outline)],
+    rule,
+    holes.map(points),
+  )
+  if (!crossed) return null
+  return shapes.map((shape) => ({
+    outline: shape.outline.flat(),
+    holes: shape.holes.map((hole) => hole.flat()),
   }))
 }
 

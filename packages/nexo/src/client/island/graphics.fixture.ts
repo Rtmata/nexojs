@@ -636,6 +636,27 @@ void main() { color = vec4(1); }`,
     return asBrowser(file)
   },
   /**
+   * Paths whose fill-rule decides what is inside, drawn by svg and by the
+   * browser on 60 × 60, each file alone: a hole that winds the way its
+   * outline does under nonzero; two squares that overlap, see-through,
+   * under nonzero and under evenodd; one outline that crosses itself
+   * under evenodd. How far apart each pair of pictures is, and what svg
+   * reported.
+   */
+  async svgFillRulesAsBrowser() {
+    const file = (rule: string, d: string) =>
+      `<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><path d="${d}" fill="#e8455a" fill-opacity="0.6" fill-rule="${rule}"/></svg>`
+    const overlap = 'M5 10H35V40H5Z M25 20H55V50H25Z'
+    return Promise.all(
+      [
+        file('nonzero', 'M5 5H55V55H5Z M20 20H40V40H20Z'),
+        file('nonzero', overlap),
+        file('evenodd', overlap),
+        file('evenodd', 'M10 30H40V50H25V10H50V40H10Z'),
+      ].map(asBrowser),
+    )
+  },
+  /**
    * Gradients that say part of what they are through `href`, and a radial
    * one of radius 0, drawn by svg and by the browser from the same file
    * on 60 × 60: how far apart the two pictures are, channel by channel.
