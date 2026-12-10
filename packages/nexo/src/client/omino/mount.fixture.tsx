@@ -953,7 +953,7 @@ export function bindLens() {
       layers: { sky: { enabled: true }, hills: { enabled: false } },
     },
   })
-  const name: string = 'sky'
+  const name: string = 'sky' // a key known only at run time, as a form's: the annotation is what is tested
   const { el } = run(
     <input
       type="checkbox"

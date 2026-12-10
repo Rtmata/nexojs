@@ -31,22 +31,32 @@ export type Ending =
     }
 
 /**
- * Throws, before any node is made, unless `duration` is ms above 0, or
- * left out with a `signal` to end the note. `owner` names the piece.
+ * Throws, before any node is made, unless `duration` is a finite number
+ * of ms above 0, or left out with a `signal` to end the note, and the
+ * envelope's times are finite ms from 0: what would otherwise leave a
+ * source started and never stopped. `owner` names the piece.
  */
-export function checkEnding(
+export function checkNote(
   owner: string,
   duration: number | undefined,
   signal: AbortSignal | undefined,
+  envelope: Envelope,
 ): void {
   if (duration === undefined && !signal)
     throw new Error(
       `jungle: ${owner} has neither duration nor signal, so nothing would end it; give it a duration in ms, or a signal that releases it`,
     )
-  if (duration !== undefined && !(duration > 0))
+  if (duration !== undefined && !(duration > 0 && Number.isFinite(duration)))
     throw new Error(
       `jungle: ${owner}'s duration is ${duration}; it's ms above 0`,
     )
+  for (const time of ['attack', 'decay', 'release'] as const) {
+    const ms = envelope[time]
+    if (!(ms >= 0 && Number.isFinite(ms)))
+      throw new Error(
+        `jungle: ${owner}'s envelope ${time} is ${ms}; it's ms from 0`,
+      )
+  }
 }
 
 /**
@@ -70,51 +80,36 @@ export function enveloped<Source extends AudioScheduledSourceNode>(
   const shape = new GainNode(context, { gain: 0 })
   const gain = new GainNode(context, { gain: volume })
   source.connect(shape).connect(gain).connect(destination)
-  const releaseAt =
+  // times in ms from `start`, which is seconds on the audio clock
+  const releaseAtMs =
     duration === undefined ? Infinity : Math.max(duration, attack + decay)
-  /** The level `t` ms into the note, before its release: up, down to sustain, held. */
-  const held = (t: number) =>
-    t < attack
-      ? t / attack
-      : t < attack + decay
-        ? 1 + ((sustain - 1) * (t - attack)) / decay
+  /** The level `ms` into the note, before its release: up, down to sustain, held. */
+  const held = (ms: number) =>
+    ms < attack
+      ? ms / attack
+      : ms < attack + decay
+        ? 1 + ((sustain - 1) * (ms - attack)) / decay
         : sustain
   const at = (ms: number) => start + ms / 1000
-  if (!signal) {
-    // a note of a known length: the whole envelope as one curve, a point
-    // each ms, the same in every engine
-    const length = releaseAt + release
-    const level = (t: number) =>
-      t < releaseAt
-        ? held(t)
-        : t < length
-          ? sustain * (1 - (t - releaseAt) / release)
-          : 0
-    const count = Math.ceil(length) + 1
-    const curve = new Float32Array(count)
-    for (let i = 0; i < count; i++) curve[i] = level((i * length) / (count - 1))
-    shape.gain.setValueCurveAtTime(curve, start, length / 1000)
-    source.stop(at(length))
-  } else {
-    // a note its signal may release: straight segments, not one value
-    // curve, since Firefox can't cancel a value curve under way
+  {
+    // straight segments, which a signal can cut short where it releases (Firefox can't cancel a value curve under way)
     shape.gain.setValueAtTime(0, start)
     shape.gain.linearRampToValueAtTime(1, at(attack))
     shape.gain.linearRampToValueAtTime(sustain, at(attack + decay))
-    if (releaseAt !== Infinity) {
-      shape.gain.setValueAtTime(sustain, at(releaseAt))
-      shape.gain.linearRampToValueAtTime(0, at(releaseAt + release))
-      source.stop(at(releaseAt + release))
+    if (releaseAtMs !== Infinity) {
+      shape.gain.setValueAtTime(sustain, at(releaseAtMs))
+      shape.gain.linearRampToValueAtTime(0, at(releaseAtMs + release))
+      source.stop(at(releaseAtMs + release))
     }
   }
   const releaseNow = () => {
     // from the level it has reached, worked out from the envelope: 0
     // before it starts, so one aborted before its `when` never sounds
     const now = context.currentTime
-    const into = (now - start) * 1000
-    if (into >= releaseAt) return // its own release is under way already
+    const intoMs = (now - start) * 1000
+    if (intoMs >= releaseAtMs) return // its own release is under way already
     shape.gain.cancelScheduledValues(now)
-    shape.gain.setValueAtTime(into > 0 ? held(into) : 0, now)
+    shape.gain.setValueAtTime(intoMs > 0 ? held(intoMs) : 0, now)
     shape.gain.linearRampToValueAtTime(0, now + release / 1000)
     source.stop(now + release / 1000) // a later stop replaces an earlier one
   }

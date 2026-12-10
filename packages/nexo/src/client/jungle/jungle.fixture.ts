@@ -556,18 +556,29 @@ function constantThrough(context: BaseAudioContext, start: number) {
     return { before, after: track.readyState, none }
   },
 
-  async toneShape() {
+  /** A note of 400 ms, with a signal never aborted or none: its peaks at `times` (0.05 … 0.6 s by default). */
+  async toneShape(
+    options: { signal?: boolean; decay?: number; times?: number[] } = {},
+  ) {
     const context = offline()
+    const stop = new AbortController()
     const voice = tone(context, context.destination, {
       frequency: 1000,
       type: 'sine',
       duration: 400,
       volume: 0.8,
-      envelope: { attack: 100, decay: 100, sustain: 0.5, release: 100 },
+      envelope: {
+        attack: 100,
+        decay: options.decay ?? 100,
+        sustain: 0.5,
+        release: 100,
+      },
+      ...(options.signal && { signal: stop.signal }),
     })
     const data = (await context.startRendering()).getChannelData(0)
     await voice.ended
-    return [0.05, 0.1, 0.15, 0.3, 0.45, 0.6].map((s) => peakAt(data, s))
+    const times = options.times ?? [0.05, 0.1, 0.15, 0.3, 0.45, 0.6]
+    return times.map((s) => peakAt(data, s))
   },
 
   /**
@@ -736,6 +747,10 @@ function constantThrough(context: BaseAudioContext, start: number) {
     aborted.abort()
     let calledAborted = 0
     scheduleAhead(context, () => calledAborted++, { signal: aborted.signal })
+    const ownWindow = new AbortController() // a piece that ends within its first window
+    scheduleAhead(context, () => ownWindow.abort(), {
+      signal: ownWindow.signal,
+    })
     window.Worker = Platform
     await wait(300)
     const beforeBlock = given.length
@@ -754,9 +769,27 @@ function constantThrough(context: BaseAudioContext, start: number) {
       lateCovered: given.slice(beforeBlock).some((w) => w.from < w.now),
       wakes: beforeBlock,
       afterAbort: given.length - whenStopped,
-      workers: [made.length, terminated],
+      workersMade: made.length,
+      workersTerminated: terminated,
       calledAborted,
     }
+  },
+
+  /** scheduleAhead on a page whose CSP refuses a worker from a blob: what it says, thrown or reported. */
+  async refusedWorker() {
+    const context = await running()
+    const said: string[] = []
+    const original = window.reportError
+    window.reportError = (error) => said.push((error as Error).message)
+    try {
+      scheduleAhead(context, () => {}, { signal: new AbortController().signal })
+    } catch (error) {
+      said.push((error as Error).message)
+    }
+    await wait(300)
+    window.reportError = original
+    await context.close()
+    return said
   },
 
   async worker(code: string) {

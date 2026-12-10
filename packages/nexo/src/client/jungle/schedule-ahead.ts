@@ -51,24 +51,36 @@ export function scheduleAhead(
     placedUpTo = to
     fn({ from, to })
   }
-  next() // the first window now, not a wake later
   {
     // the timer, in a worker made from a Blob, as Tone.js's Ticker:
-    // the browser throttles a worker's timers less than the page's
+    // the browser throttles a worker's timers less than the page's.
+    // Made and tied to the signal before the first window: that window
+    // may end the piece (abort), and the worker must end with it
     const code = `const tick = () => { postMessage(0); setTimeout(tick, ${lookahead / 2}) }
 setTimeout(tick, ${lookahead / 2})`
     const url = URL.createObjectURL(
       new Blob([code], { type: 'text/javascript' }),
     )
-    const timer = new Worker(url)
+    const refused = () =>
+      new Error(
+        "jungle: scheduleAhead's timer worker didn't start: the page's Content-Security-Policy must allow it, with worker-src 'self' blob:",
+      )
+    let timer: Worker
+    try {
+      timer = new Worker(url)
+    } catch {
+      URL.revokeObjectURL(url)
+      throw refused() // refused on the spot (an engine may say so later, as an error event)
+    }
+    const end = () => {
+      timer.terminate()
+      URL.revokeObjectURL(url)
+    }
     timer.addEventListener('message', next, { signal }) // a tick already sent isn't heard after the abort
-    signal.addEventListener(
-      'abort',
-      () => {
-        timer.terminate()
-        URL.revokeObjectURL(url)
-      },
-      { once: true },
-    )
+    timer.addEventListener('error', () => (end(), reportError(refused())), {
+      signal,
+    })
+    signal.addEventListener('abort', end, { once: true })
   }
+  next() // the first window now, not a wake later
 }

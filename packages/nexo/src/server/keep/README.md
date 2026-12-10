@@ -172,6 +172,7 @@ keep({
     csp: {
       'default-src': ["'self'"],
       'script-src': ["'self'", 'nonce', "'inline-speculation-rules'"],
+      'worker-src': ["'self'", 'blob:'],
     },
     reportOnly: true, // Content-Security-Policy-Report-Only while you try it
   },
@@ -180,7 +181,7 @@ keep({
 <script nonce={ctx.nonce}>…</script>
 ```
 
-`'inline-speculation-rules'` lets bridge's prefetch rules through. An unknown directive name throws at setup.
+`'inline-speculation-rules'` lets bridge's prefetch rules through. `'worker-src'` with `blob:` lets jungle's `scheduleAhead` make its timer worker (without it, `worker-src` falls back to `script-src`, which doesn't allow `blob:`; never put `blob:` in `script-src` for it). An unknown directive name throws at setup.
 
 ## idempotency — a request sent twice is answered once
 

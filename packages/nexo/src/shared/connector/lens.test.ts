@@ -26,7 +26,7 @@ const draft = () =>
 describe('lens by keys', () => {
   test('get reads the part the keys lead to', () => {
     const source = draft()
-    const name: string = 'sky'
+    const name: string = 'sky' // a key known only at run time, as a form's: the annotation is what is tested
     expect(lens(source, 'background', 'layers', name, 'enabled').get()).toBe(
       true,
     )
@@ -97,6 +97,41 @@ describe('lens by keys', () => {
   test('a value that is not plain data throws: structuredClone copies it', () => {
     const source = signal({ run: () => 1, n: 1 })
     expect(() => lens(source, 'n').set(2)).toThrow()
+  })
+
+  test("a key the value doesn't have on the way, or __proto__, constructor or prototype, throws: it never reaches Object's prototype", () => {
+    const source = draft()
+    const name: string = '__proto__' // from outside: a URL, a name typed in
+    expect(() =>
+      lens(source, 'background', 'layers', name, 'enabled').set(false),
+    ).toThrow(
+      'connector: lens: "__proto__" in background.layers.__proto__ is not a key of the value there',
+    )
+    expect(({} as { enabled?: boolean }).enabled).toBeUndefined()
+    const missing: string = 'stars'
+    expect(() =>
+      lens(source, 'background', 'layers', missing, 'enabled').get(),
+    ).toThrow(
+      'connector: lens: "stars" in background.layers.stars is not a key of the value there',
+    )
+    const draftWith = signal<Record<string, number>>({ a: 1 })
+    expect(() => lens(draftWith, 'constructor').set(2)).toThrow(
+      'connector: lens: "constructor" in constructor is not a key of the value there',
+    )
+  })
+
+  test('a class instance in the value throws on set, saying where: a copy would lose its methods', () => {
+    class Point {
+      constructor(readonly x: number) {}
+      len() {
+        return Math.abs(this.x)
+      }
+    }
+    const source = signal({ at: { p: new Point(1) }, n: 1 })
+    expect(() => lens(source, 'n').set(2)).toThrow(
+      "connector: lens: at.p is a Point; a copy would lose its methods: keep plain data in a lens's source",
+    )
+    expect(source.get().at.p.len()).toBe(1)
   })
 })
 

@@ -110,6 +110,18 @@ describe('tone', () => {
     ).toThrow("jungle: tone's duration is 0; it's ms above 0")
   })
 
+  test("a note that never ends, or an envelope time that isn't ms from 0, is an error, before any node is made", () => {
+    const context = { currentTime: 0 } as BaseAudioContext
+    const note = { frequency: 440, type: 'sine' } as const
+    expect(() =>
+      tone(context, {} as AudioNode, { ...note, duration: Infinity }),
+    ).toThrow("jungle: tone's duration is Infinity; it's ms above 0")
+    const envelope = { attack: 5, decay: NaN, sustain: 1, release: 20 }
+    expect(() =>
+      tone(context, {} as AudioNode, { ...note, duration: 100, envelope }),
+    ).toThrow("jungle: tone's envelope decay is NaN; it's ms from 0")
+  })
+
   test('a note with neither duration nor signal is an error: nothing would end it', () => {
     const context = { currentTime: 0 } as BaseAudioContext
     const options = { frequency: 440, type: 'sine' } as const

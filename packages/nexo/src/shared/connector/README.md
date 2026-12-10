@@ -62,7 +62,8 @@ const sky = lens(draft, 'background', 'layers', name, 'enabled') // Writable<boo
 - **By read and write,** `lens(source, read, write)`: `read(value)` gives the part, `write(copy, part)` changes the copy it is given. For a part that isn't one field: `lens(draft, (d) => d.date.slice(0, 4), (copy, year) => { copy.date = year + copy.date.slice(4) })`. The keys' form is this one, with `read` and `write` made from the path.
 - `get()` reads the part out of `source.get()`, so a computed or an effect that reads the lens depends on the source, as if it read the source itself.
 - `set(part)` copies the source's value with `structuredClone`, writes the part into the copy, and sets the source to the copy: the source is a new value, so it notifies by `Object.is`, as any `set` does. Its read of the source isn't tracked: an effect that sets a lens doesn't depend on the source. Set to the part it already has, it changes nothing, as a signal's own `set`.
-- **Plain data only:** `structuredClone` copies objects, arrays, `Map`, `Set`, `Date` and the like; a function, a class's methods or a signal inside the value throw `DataCloneError` on `set`. Every `set` copies the whole value: keep a lens's source a draft, not the whole app.
+- **Plain data only:** `structuredClone` copies objects, arrays, `Map`, `Set`, `Date` and the like. On `set`, a function or a signal inside the value throws `DataCloneError`, and an instance of a class of your own throws naming where it is (a copy would be a plain object, its methods gone, without a word).
+- **Keys on the way are the value's own:** a key the value doesn't have (or `__proto__`, `constructor`, `prototype`, unless its own) throws naming the path, so a key from outside (a URL, a name typed in) never reaches `Object`'s prototype. The last key may be new: setting it adds the field. Every `set` copies the whole value: keep a lens's source a draft, not the whole app.
 
 ## Effects
 

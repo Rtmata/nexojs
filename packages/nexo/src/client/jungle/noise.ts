@@ -1,4 +1,4 @@
-import { checkEnding, enveloped, PLAIN } from './envelope'
+import { checkNote, enveloped, PLAIN } from './envelope'
 import type { Ending, Envelope } from './envelope'
 import type { Voice } from './play'
 
@@ -18,7 +18,7 @@ export type NoiseOptions = {
 const COLORS: readonly NoiseColor[] = ['white', 'pink', 'brown']
 
 /** How long each colour's buffer is, in seconds: long enough that its loop isn't heard. */
-const SECONDS = 5
+const BUFFER_SECONDS = 5
 
 /**
  * Each context's noise, one buffer per colour, made on its first use.
@@ -48,17 +48,17 @@ export function noise(
     throw new Error(
       `jungle: noise's color is ${color}; it's 'white', 'pink' or 'brown'`,
     )
-  checkEnding('noise', options.duration, options.signal)
+  checkNote('noise', options.duration, options.signal, envelope)
   const start = Math.max(options.when ?? 0, context.currentTime)
-  let made = buffers.get(context)
-  if (!made) buffers.set(context, (made = new Map()))
-  let buffer = made.get(color)
+  let byColor = buffers.get(context)
+  if (!byColor) buffers.set(context, (byColor = new Map()))
+  let buffer = byColor.get(color)
   if (!buffer) {
     // this context's buffer of this colour, made once at its rate
-    const length = Math.round(SECONDS * context.sampleRate)
+    const length = Math.round(BUFFER_SECONDS * context.sampleRate)
     buffer = new AudioBuffer({ length, sampleRate: context.sampleRate })
     buffer.copyToChannel(noiseSamples(color, length), 0)
-    made.set(color, buffer)
+    byColor.set(color, buffer)
   }
   const source = new AudioBufferSourceNode(context, { buffer, loop: true })
   source.start(start, Math.random() * buffer.duration) // before the envelope stops it
@@ -95,7 +95,7 @@ export function noiseSamples(
       b4 = 0.55 * b4 + white * 0.5329522
       b5 = -0.7616 * b5 - white * 0.016898
       data[i] = b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362
-      b6 = white * 0.115926
+      b6 = white * 0.115926 // after the sum: the sum takes the previous sample's b6
     } else {
       last = (last + 0.02 * white) / 1.02
       data[i] = last

@@ -422,6 +422,24 @@ for (const [name, launch] of engines) {
     })
 
     describe('scheduleAhead', () => {
+      test('a page whose CSP refuses a worker from a blob: hears why, and how to allow it', async () => {
+        const strict = await pageWith(
+          context,
+          {
+            '/': {
+              ...HOME,
+              headers: { 'Content-Security-Policy': "worker-src 'self'" },
+            },
+          },
+          code,
+        )
+        const said: string[] = await run(strict, 'refusedWorker')
+        await strict.close()
+        expect(said).toEqual([
+          "jungle: scheduleAhead's timer worker didn't start: the page's Content-Security-Policy must allow it, with worker-src 'self' blob:",
+        ])
+      })
+
       test('windows from now, contiguous, a lookahead ahead of the clock; a late wake covers the gap; abort ends the worker', async () => {
         const result = await run(page, 'windows')
         expect(result).toMatchObject({
@@ -431,7 +449,8 @@ for (const [name, launch] of engines) {
           notFurther: true,
           lateCovered: true,
           afterAbort: 0,
-          workers: [1, 1],
+          workersMade: 2, // one for the windows, one for a piece that ends within its first
+          workersTerminated: 2,
           calledAborted: 0,
         })
         expect(result.wakes).toBeGreaterThanOrEqual(4) // about every 50 ms for 300 ms

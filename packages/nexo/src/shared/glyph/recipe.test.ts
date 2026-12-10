@@ -133,7 +133,14 @@ describe('recipe (D)', () => {
   })
 
   test('a variant nests no selector past the root: what is inside reads its vars by inheritance', () => {
-    for (const key of ['& .icon', '&:hover > i', '&:hover, .x', '&']) {
+    for (const key of [
+      '& .icon',
+      '&:hover > i',
+      '&:hover, .x',
+      '&',
+      '&::before',
+      '&:after',
+    ]) {
       const dark = { [key]: { bg: 'black' } } as { '&:x': { bg: 'black' } } // TS reads a computed key as any string
       expect(() =>
         recipe('x', {

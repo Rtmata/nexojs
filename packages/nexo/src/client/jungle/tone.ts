@@ -1,4 +1,4 @@
-import { checkEnding, enveloped, PLAIN } from './envelope'
+import { checkNote, enveloped, PLAIN } from './envelope'
 import type { Ending, Envelope } from './envelope'
 import type { Voice } from './play'
 
@@ -32,7 +32,7 @@ export function tone(
   options: ToneOptions,
 ): Voice<OscillatorNode> {
   const { frequency, type, volume = 1, envelope = PLAIN } = options
-  checkEnding('tone', options.duration, options.signal)
+  checkNote('tone', options.duration, options.signal, envelope)
   const start = Math.max(options.when ?? 0, context.currentTime)
   const source = new OscillatorNode(context, { frequency, type })
   source.start(start) // before the envelope stops it

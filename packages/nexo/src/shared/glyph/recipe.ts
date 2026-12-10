@@ -203,7 +203,7 @@ class RecipeDefinition {
         `glyph: ${where}: "${key}" is not a var of this recipe; a variant changes vars only`,
       )
     }
-    return blockLines(set, name, where, (key) => onTheRoot(key, where))
+    return blockLines(set, name, where, (key) => variantSelector(key, where))
   }
 
   private varProperty(v: string): string {
@@ -298,22 +298,45 @@ class RecipeDefinition {
 }
 
 /**
- * A variant's nested selector, weighing nothing past the variant's own
- * class: `&:hover` is written `&:where(:hover)`, so every variant weighs
- * one class (a `when`, its classes) and the group declared later wins.
- * At-rules stay as they are. Only conditions on the root itself nest: a
- * variant sets vars, and what is inside reads them by inheritance.
+ * A variant's nested key as the selector written, weighing nothing past
+ * the variant's own class: `&:hover` is written `&:where(:hover)`, so
+ * every variant weighs one class (a `when`, its classes) and the group
+ * declared later wins. At-rules stay as they are. Only conditions on the
+ * root itself nest: a variant sets vars, and what is inside (a child, a
+ * pseudo-element, which `:where()` can't hold) reads them by inheritance.
  */
-function onTheRoot(key: string, where: string): string {
+function variantSelector(key: string, where: string): string {
   if (key.startsWith('@')) return key
   const conditions = topLevelParts(key, ',').map((part) => part.trim())
-  const onRoot = (condition: string) =>
-    condition.startsWith('&') &&
-    condition.length > 1 &&
-    topLevelParts(condition.slice(1), ' >+~').length === 1
-  if (!conditions.every(onRoot))
+  const isOnRoot = (condition: string) => {
+    const rest = condition.slice(1)
+    const hasCombinator = topLevelParts(rest, COMBINATORS).length > 1
+    // '::x' leaves an empty part between its colons; CSS 2's pseudo-elements take one
+    const pseudos = topLevelParts(rest, ':').slice(1)
+    const hasPseudoElement = pseudos.some(
+      (part) => part === '' || CSS2_PSEUDO_ELEMENTS.has(part.toLowerCase()),
+    )
+    return (
+      condition.startsWith('&') &&
+      rest.length > 0 &&
+      !hasCombinator &&
+      !hasPseudoElement
+    )
+  }
+  if (!conditions.every(isOnRoot))
     throw new Error(
       `glyph: ${where}: "${key}" can't nest in a variant: a variant sets vars on the root, under conditions of the root itself ("&:hover", "&:nth-child(2n)"), and what is inside reads them by inheritance`,
     )
   return `&:where(${conditions.map((c) => c.slice(1)).join(', ')})`
 }
+
+/** What joins a selector to another inside or beside it; the space is the descendant combinator. */
+const COMBINATORS = ' >+~'
+
+/** Pseudo-elements CSS 2 wrote with one colon, still read so. */
+const CSS2_PSEUDO_ELEMENTS = new Set([
+  'before',
+  'after',
+  'first-line',
+  'first-letter',
+])

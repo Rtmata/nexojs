@@ -81,7 +81,12 @@ export function wav(samples: ArrayLike<number>, rate = 8000): Buffer {
 
 export type Files = Record<
   string,
-  { contentType: string; body: string | Buffer }
+  {
+    contentType: string
+    body: string | Buffer
+    /** Response headers besides its type (a page's Content-Security-Policy). */
+    headers?: Record<string, string>
+  }
 >
 
 /** A fresh page at http://jungle.localhost/ serving `files`, with `code` on it, clicked once unless `untouched`. */
