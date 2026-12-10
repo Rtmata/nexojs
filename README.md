@@ -2,7 +2,7 @@
 
 A no-magic, server-first full-stack framework for [Bun](https://bun.sh).
 
-> **Status:** early development. Nothing is usable yet.
+> **Status:** in use in our own projects (a video game museum, ports of two PixiJS games), installed by linking its source with Bun. Not published yet: no npm package, no production build or starter, and the API still changes.
 
 ## Principles
 
