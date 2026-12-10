@@ -640,7 +640,8 @@ void main() { color = vec4(1); }`,
    * browser on 60 × 60, each file alone: a hole that winds the way its
    * outline does under nonzero; two squares that overlap, see-through,
    * under nonzero and under evenodd; one outline that crosses itself
-   * under evenodd. How far apart each pair of pictures is, and what svg
+   * under evenodd; two squares that cross with a hole apart from both.
+   * How far apart each pair of pictures is, and what svg
    * reported.
    */
   async svgFillRulesAsBrowser() {
@@ -653,6 +654,8 @@ void main() { color = vec4(1); }`,
         file('nonzero', overlap),
         file('evenodd', overlap),
         file('evenodd', 'M10 30H40V50H25V10H50V40H10Z'),
+        // two squares that cross, and a hole the other way round inside the first, apart from both
+        file('nonzero', 'M0 0H40V40H0Z M20 20H60V60H20Z M4 4V12H12V4Z'),
       ].map(asBrowser),
     )
   },

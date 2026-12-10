@@ -1,7 +1,7 @@
 import { uvsOf, type Paint } from '../fills'
 import type { Color, Drawn, Graphics, SmoothGraphics } from '../graphics'
 import type { FillRule } from './crossing'
-import { fillTriangles } from './fill'
+import { fillGroups, fillTriangles } from './fill'
 import { flatten, type Command, type Contour } from './path'
 import { pixelSegments, strokeTriangles, type StrokeStyle } from './stroke'
 import { moved, type Matrix } from '../matrix'
@@ -139,24 +139,36 @@ function meshOf(drawn: Drawn, tolerance: number): Mesh {
   const positions: number[] = []
   const runs: Shape['runs'][number][] = []
   const pixelLine = drawn.kind === 'stroke' && drawn.style.pixelLine === true
-  for (const contour of contours) {
-    const own = pixelLine
-      ? pixelSegments(contour.points, contour.closed)
-      : drawn.kind === 'stroke'
-        ? strokeTriangles(
+  if (drawn.kind === 'fill') {
+    // shapes that overlap are filled together, by the rule; a local paint is laid over each group's box
+    const groups = fillGroups(
+      contours.map((c) => c.points),
+      holes.map((h) => h.points),
+      drawn.rule,
+    )
+    for (const { members, pieces } of groups) {
+      for (const { outline, holes, rule } of pieces)
+        for (const p of fillTriangles(outline, holes, rule)) positions.push(p)
+      const box = boxOf(members.map((i) => contours[i]!))
+      runs.push({ end: positions.length, box })
+    }
+  } else
+    for (const contour of contours) {
+      const own = pixelLine
+        ? pixelSegments(contour.points, contour.closed)
+        : strokeTriangles(
             contour.points,
             contour.closed,
             banded(drawn.style),
             tolerance,
           )
-        : fillTriangles(contour.points, holesIn(contour, holes), drawn.rule)
-    for (const p of own) positions.push(p)
-    // this shape's own box: a local paint is laid over it alone (a pixel line has no width of its own in it)
-    const [left, top, width, height] = boxOf([contour])
-    const w = drawn.kind === 'stroke' && !pixelLine ? drawn.style.width : 0
-    const box = [left - w, top - w, width + 2 * w, height + 2 * w] as const
-    runs.push({ end: positions.length, box })
-  }
+      for (const p of own) positions.push(p)
+      // this shape's own box, grown by the width: a local paint is laid over it alone (a pixel line has no width of its own in it)
+      const [left, top, width, height] = boxOf([contour])
+      const w = pixelLine ? 0 : drawn.style.width
+      const box = [left - w, top - w, width + 2 * w, height + 2 * w] as const
+      runs.push({ end: positions.length, box })
+    }
   const shape: Shape = {
     kind: drawn.kind,
     path: drawn.path,

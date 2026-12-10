@@ -244,6 +244,39 @@ test("with 'evenodd', the middle of a star drawn in one stroke is left empty", (
   expect(covering(positions, 100, 110)).toBe(0)
 })
 
+/** How many times `ring` goes round (x, y), each turn counted with its way round. */
+function windingAt(ring: readonly number[], x: number, y: number): number {
+  let turns = 0
+  for (let i = 0; i < ring.length; i += 2) {
+    const [ax, ay] = [ring[i]!, ring[i + 1]!]
+    const [bx, by] = [
+      ring[(i + 2) % ring.length]!,
+      ring[(i + 3) % ring.length]!,
+    ]
+    if (ay <= y === by <= y) continue
+    if (ax + ((y - ay) * (bx - ax)) / (by - ay) > x) turns += by > ay ? 1 : -1
+  }
+  return turns
+}
+
+test('an outline with a corner lying on one of its own edges is filled where it goes round, by either rule', () => {
+  const ring = [19, 5, 4, 6, 18, 13, 3, 14, 8, 8, 10, 3, 12, 17] // (8, 8) lies on the edge from (4, 6) to (18, 13)
+  for (const rule of ['nonzero', 'evenodd'] as const) {
+    const positions = fillTriangles(ring, [], rule)
+    for (let x = 2.3137; x < 20; x += 0.7)
+      for (let y = 2.5317; y < 18; y += 0.7) {
+        const turns = windingAt(ring, x, y)
+        const inside = rule === 'nonzero' ? turns !== 0 : turns % 2 !== 0
+        expect([rule, x, y, covering(positions, x, y)]).toEqual([
+          rule,
+          x,
+          y,
+          inside ? 1 : 0,
+        ])
+      }
+  }
+})
+
 test('a hole cut in a star drawn in one stroke is left empty, the rest of it filled', () => {
   const g = graphics()
   poly(g, oneStrokeStar())
@@ -254,6 +287,41 @@ test('a hole cut in a star drawn in one stroke is left empty, the rest of it fil
   expect(covering(positions, 100, 49)).toBe(0)
   expect(covering(positions, 100, 36)).toBe(1)
   expect(covering(positions, 100, 110)).toBe(1)
+})
+
+test('a hole cut in the middle of a star filled nonzero is left empty: the middle is inside, gone round twice', () => {
+  const g = graphics()
+  poly(g, oneStrokeStar())
+  fill(g, red)
+  rect(g, 96, 106, 8, 8) // the middle
+  cut(g)
+  const { positions } = meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)[0]!
+  expect(covering(positions, 100, 110)).toBe(0)
+  expect(covering(positions, 100, 120)).toBe(1)
+  expect(covering(positions, 100, 40)).toBe(1)
+})
+
+test('shapes of one fill that overlap are filled together by its rule, as Canvas 2D fills a path: once under nonzero, the overlap left empty under evenodd', () => {
+  for (const rule of ['nonzero', 'evenodd'] as const) {
+    const g = graphics()
+    circle(g, 40, 40, 30)
+    circle(g, 70, 40, 30)
+    fill(g, red, rule)
+    const { positions } = meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)[0]!
+    expect(covering(positions, 55, 40)).toBe(rule === 'nonzero' ? 1 : 0) // where they overlap
+    expect(covering(positions, 20, 40)).toBe(1)
+    expect(covering(positions, 90, 40)).toBe(1)
+  }
+})
+
+test('the same rectangle twice in one fill is covered once', () => {
+  const g = graphics()
+  rect(g, 0, 0, 20, 20)
+  rect(g, 0, 0, 20, 20)
+  fill(g, red)
+  const { positions } = meshesOf(g, 1, DEFAULT_CURVE_TOLERANCE)[0]!
+  expect(covering(positions, 10.3, 9.7)).toBe(1)
+  expect(area(positions)).toBeCloseTo(400, 6)
 })
 
 test('a stroke of a straight line covers its length by its width; square caps add a half-width at each end', () => {

@@ -7,7 +7,6 @@ import {
   type FillStyle,
 } from './fills'
 import {
-  cut,
   ellipse,
   fill,
   graphics,
@@ -21,8 +20,6 @@ import {
 } from './graphics'
 import { apply, IDENTITY, scaleOf, times, type Matrix } from './matrix'
 import { pathCommands } from './svg-path'
-import { edgesCross, filledShapes, type FillRule } from './vector/crossing'
-import { contains } from './vector/mesh'
 import { flatten, sweepOf, type Command } from './vector/path'
 import { strokeTriangles, type Cap, type Join } from './vector/stroke'
 
@@ -159,16 +156,9 @@ export function svg(g: Graphics | SmoothGraphics, text: string): void {
         ? null
         : paintOf(look.fill, look.fillOpacity * look.opacity, matrix, read)
     if (filled !== null) {
-      const rule = look.fillRule === 'evenodd' ? 'evenodd' : 'nonzero'
-      for (const { outline, holes, by } of fillParts(shape, rule)) {
-        // each region filled, those just inside it cut out of it
-        write(g, ...outline)
-        fill(g, filled, by)
-        for (const hole of holes) {
-          write(g, ...hole)
-          cut(g)
-        }
-      }
+      // the subpaths together, as a browser fills a path: fill fills shapes that overlap by the rule
+      write(g, ...shape.flat())
+      fill(g, filled, look.fillRule === 'evenodd' ? 'evenodd' : 'nonzero')
     }
     const stroked = paintOf(
       look.stroke,
@@ -517,83 +507,6 @@ function shapeOf(element: Element): Command[][] | null {
     }
   }
   return null
-}
-
-/**
- * A path's subpaths as what `rule` fills, as a browser fills it: each a
- * shape to fill (by `by`) with the holes to cut out of it. One subpath is
- * filled by the rule itself, curves and all. Subpaths that don't cross
- * each other are nested: the region inside one and outside those just
- * inside it goes round as many times as the subpaths around it turn, and
- * is filled or not by that. Subpaths that cross each other are cut where
- * they cross (crossing.ts), their curves as straight runs a tenth of a
- * pixel close.
- */
-function fillParts(
-  subpaths: Command[][],
-  rule: FillRule,
-): { outline: Command[]; holes: Command[][]; by: FillRule }[] {
-  if (subpaths.length === 1)
-    return [{ outline: subpaths[0]!, holes: [], by: rule }]
-  const flat = subpaths.map((run) => flatten(run, 0.1)[0]?.points ?? [])
-  const rings = flat.map((points) => {
-    const ring: [number, number][] = []
-    for (let i = 0; i + 1 < points.length; i += 2)
-      ring.push([points[i]!, points[i + 1]!])
-    return ring
-  })
-  if (edgesCross(rings))
-    return filledShapes(rings, rule).shapes.map(({ outline, holes }) => ({
-      outline: polyline(outline),
-      holes: holes.map(polyline),
-      by: 'nonzero',
-    }))
-  // which way each subpath turns: the sign of its area (shoelace)
-  const turn = flat.map((p) => {
-    let twice = 0
-    for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2)
-      twice += p[j]! * p[i + 1]! - p[i]! * p[j + 1]!
-    return Math.sign(twice)
-  })
-  const inside = (i: number, j: number) =>
-    i !== j &&
-    flat[i]!.length >= 2 &&
-    flat[j]!.length >= 6 &&
-    contains(flat[j]!, flat[i]![0]!, flat[i]![1]!)
-  const depth = subpaths.map(
-    (_, i) => subpaths.filter((_, j) => inside(i, j)).length,
-  )
-  const turns = subpaths.map((_, i) =>
-    subpaths.reduce(
-      (sum, _, j) => (j === i || inside(i, j) ? sum + turn[j]! : sum),
-      0,
-    ),
-  )
-  const kept = (i: number) =>
-    rule === 'nonzero' ? turns[i] !== 0 : Math.abs(turns[i]!) % 2 === 1
-  return subpaths.flatMap((outline, i) =>
-    kept(i)
-      ? [
-          {
-            outline,
-            holes: subpaths.filter(
-              (_, j) => depth[j] === depth[i]! + 1 && inside(j, i),
-            ),
-            by: rule,
-          },
-        ]
-      : [],
-  )
-}
-
-/** A ring of points as a path: a move, lines, and back. */
-function polyline(ring: readonly [number, number][]): Command[] {
-  const [[x, y], ...rest] = ring as [[number, number], ...[number, number][]]
-  return [
-    { op: 'move', x, y },
-    ...rest.map(([x, y]) => ({ op: 'line' as const, x, y })),
-    { op: 'close' },
-  ]
 }
 
 /** How far inside a curve's own box the box of its cut corners may be, in pixels: a hundredth. */

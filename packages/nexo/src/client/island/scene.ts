@@ -1,7 +1,7 @@
 import { straight } from '../color/css'
 import type { EventsOptions } from '../line/events'
 import type { ColorSource } from '../line/nodes'
-import type { QuadBackend } from './backend'
+import type { AnyBackend } from './backend'
 import { draw } from './draw'
 import { hitTestOf, mapPosition } from './hit-test'
 import { group, type Group } from './nodes'
@@ -12,7 +12,7 @@ import { renderer, type Renderer } from './renderer'
  * '@nexoamigos/nexo/cable'`): what a renderer draws with, and how a
  * context is started on a canvas and the canvas kept at its size.
  */
-export interface SceneCable<Gpu> extends QuadBackend<Gpu, any, any, any> {
+export interface SceneCable<Gpu> extends AnyBackend<Gpu> {
   cable(
     canvas: HTMLCanvasElement,
     options: {

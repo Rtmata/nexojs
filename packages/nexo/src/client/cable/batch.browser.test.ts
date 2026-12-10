@@ -109,13 +109,13 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
-    test('a recording rerecorded keeps its vertex array and buffers: what fits is written over them (bufferSubData), what is larger takes larger ones, half again as large, and pixels show the new shape', async () => {
+    test('a recording rerecorded keeps its vertex array and buffers: what fits is written over them (bufferSubData), what is larger takes larger ones of its size, and pixels show the new shape', async () => {
       const black = [0, 0, 0, 255]
       expect(await play(page, 'rerecorded')).toEqual({
         first: { bufferData: 2, bufferSubData: 2 },
         fewer: { bufferData: 0, bufferSubData: 2 },
         more: { bufferData: 2, bufferSubData: 2 },
-        fewMore: { bufferData: 0, bufferSubData: 2 },
+        fewMore: { bufferData: 2, bufferSubData: 2 },
         sameObjects: true,
         afterFewer: { old: black, now: [0, 0, 255, 255] },
         afterMore: [
@@ -176,7 +176,7 @@ for (const [name, launch, skip] of glEngines) {
       expect(await play(page, 'recordedLost')).toEqual({
         whileLost: 'nothing',
         after:
-          'cable: this recording was made before the context was lost, and it keeps no copy to make again; record it again',
+          'cable: this recording was made before the context was lost, and it keeps no copy to make again; make another with recording()',
         rerecorded:
           'cable: rerecord: this recording was made before the context was lost, and its buffers went with it; make another with recording()',
         drawn: [255, 0, 0, 255],

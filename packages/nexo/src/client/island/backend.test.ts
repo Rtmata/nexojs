@@ -1,0 +1,24 @@
+/** What island holds of a backend: its own values as handles of their kind, checked by TypeScript (`bunx tsc --noEmit`). */
+import { expect, test } from 'bun:test'
+import type { Handle, HeldBackend } from './backend'
+
+test("island holds a batch, a recording and a pool as kinds of their own: one can't be passed where another goes", () => {
+  const mixUps = (
+    backend: HeldBackend,
+    batch: Handle<'batch'>,
+    recording: Handle<'recording'>,
+    pool: Handle<'pool'>,
+  ) => {
+    // @ts-expect-error a batch isn't sealed: only a recording is
+    backend.seal(batch)
+    // @ts-expect-error a recording isn't flushed: it is replayed
+    backend.flush(recording)
+    // @ts-expect-error a pool isn't a recording
+    backend.replay(null, pool)
+    backend.addQuad(recording, null, {
+      corners: [0, 0, 0, 0, 0, 0, 0, 0],
+      tint: [1, 1, 1, 1],
+    }) // a recording being filled takes quads as a batch does
+  }
+  expect(mixUps).toBeFunction()
+})

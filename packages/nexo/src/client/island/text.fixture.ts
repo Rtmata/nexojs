@@ -17,6 +17,7 @@ import {
   text,
 } from './index'
 import { textSize } from './text'
+import { loadFont } from '../glyph/load-font'
 import { add } from '../line/index'
 
 const life = { signal: new AbortController().signal }
@@ -879,6 +880,36 @@ const block = () =>
     const expected = ctx.measureText('iiiii').width
     document.fonts.delete(face)
     return { arrived, before, drawn: title.width, expected }
+  },
+  /**
+   * A text in a font glyph's `loadFont` is still loading (it puts the
+   * font in the page only once loaded), drawn before it arrives, then
+   * again the frame after: its width each time and the width the font
+   * gives.
+   */
+  async loadFontLate() {
+    const loading = new AbortController()
+    const font = loadFont(
+      {
+        family: 'Loaded Late',
+        files: [{ src: 'http://island.test/late.ttf' }],
+      },
+      { signal: loading.signal },
+    )
+    const { view } = start(400, 120)
+    const stage = group()
+    const title = text('iiiii', { fontFamily: '"Loaded Late"', fontSize: 40 })
+    add(stage, title, life)
+    draw(view, stage)
+    const before = title.width
+    await font
+    await new Promise(requestAnimationFrame)
+    draw(view, stage)
+    const ctx = new OffscreenCanvas(1, 1).getContext('2d')!
+    ctx.font = '40px "Loaded Late"'
+    const expected = ctx.measureText('iiiii').width
+    loading.abort()
+    return { before, drawn: title.width, expected }
   },
   /**
    * The widths of the textures a text is painted into, at renderer

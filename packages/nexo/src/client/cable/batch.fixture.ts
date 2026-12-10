@@ -385,7 +385,7 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
     clear(gpu, [0, 0, 0, 1])
     replay(gpu, shape)
     const afterMore = [pixel(gl, 1, 1, 8), pixel(gl, 6, 6, 8)]
-    // a few more again: twelve points, within the room the last growth left
+    // a few more again: twelve points, more than the nine the last growth made room for
     rerecord(shape)
     addTriangles(shape, null, {
       positions: [...topLeft, ...bottomRight, 8, 0, 8, 1, 7, 0],

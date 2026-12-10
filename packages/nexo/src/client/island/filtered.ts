@@ -4,7 +4,7 @@ import type {
   FilterPlan,
   TextureLike,
 } from '../line/nodes'
-import type { PixelGrid } from './backend'
+import type { Handle, PixelGrid } from './backend'
 import { areaOf, grown } from './filter-area'
 import {
   antialiasOf,
@@ -397,7 +397,7 @@ function globalFrameOf(
 }
 
 /** Where filters and pixel-perfect drawing borrow their targets, made when first needed. */
-export function poolOf(view: Drawing): unknown {
+export function poolOf(view: Drawing): Handle<'pool'> {
   view.pool ??= view.backend.pool(view.gpu, { signal: view.signal })
   return view.pool
 }

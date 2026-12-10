@@ -14,7 +14,7 @@
  * (crossing.ts) into the outlines of what `rule` fills.
  */
 
-import { edgesCross, filledShapes, type FillRule } from './crossing'
+import { edgesMeet, filledShapes, type FillRule } from './crossing'
 
 type Point = [number, number]
 
@@ -24,33 +24,136 @@ export function fillTriangles(
   holes: readonly (readonly number[])[] = [],
   rule: FillRule = 'nonzero',
 ): number[] {
-  let ring = oriented(points(outline), 1)
+  const ring = oriented(points(outline), 1)
   if (!holes.length && convex(ring)) return fan(ring)
-  // one that crosses itself is first cut where it crosses, into outlines that don't
-  const shapes = edgesCross([ring]) ? crossedShapes(outline, holes, rule) : null
-  if (shapes)
-    return shapes.flatMap((shape) => fillTriangles(shape.outline, shape.holes))
+  // one that crosses or touches itself is first cut there, into outlines that don't
+  if (edgesMeet([ring]))
+    return crossedShapes(outline, holes, rule).flatMap((shape) =>
+      earClipped(oriented(points(shape.outline), 1), shape.holes),
+    )
+  return earClipped(ring, holesInside(outline, holes))
+}
+
+/** The holes with a point inside the outline: any point, not the first, as a hole touching the outline can start on its edge. */
+export function holesInside(
+  outline: readonly number[],
+  holes: readonly (readonly number[])[],
+): (readonly number[])[] {
+  if (holes.length === 0) return []
+  const ring = points(outline)
+  return holes.filter((hole) => points(hole).some((p) => encloses(ring, p)))
+}
+
+/** A piece of a fill: an outline, the holes to cut out of it, and the rule its outline is filled by. */
+export interface FillPiece {
+  readonly outline: readonly number[]
+  readonly holes: readonly (readonly number[])[]
+  readonly rule: FillRule
+}
+
+/**
+ * A fill's contours, `holes` cut out, in groups, as Canvas 2D and SVG
+ * fill a path: a contour whose box touches no other contour's is a group
+ * alone, filled as it is with the holes in its box; contours whose boxes
+ * touch, one to the next, are cut together where they meet (crossing.ts)
+ * into outlines that don't, kept by `rule`, so shapes that overlap are
+ * filled once, or not at all where `evenodd` says. Each group: its
+ * contours, by index, in the order they come, and the pieces to fill.
+ */
+export function fillGroups(
+  contours: readonly (readonly number[])[],
+  holes: readonly (readonly number[])[],
+  rule: FillRule,
+): { members: number[]; pieces: FillPiece[] }[] {
+  // one shape, the most drawn: nothing to group (fillTriangles keeps the holes inside it)
+  if (contours.length === 1)
+    return [{ members: [0], pieces: [{ outline: contours[0]!, holes, rule }] }]
+  // the groups: contours joined while their boxes touch
+  const boxes = contours.map(boxOf)
+  const leader = contours.map((_, i) => i)
+  const leaderOf = (i: number): number =>
+    leader[i] === i ? i : (leader[i] = leaderOf(leader[i]!))
+  for (let i = 0; i < contours.length; i++)
+    for (let j = i + 1; j < contours.length; j++)
+      if (touch(boxes[i]!, boxes[j]!)) leader[leaderOf(i)] = leaderOf(j)
+  const byLeader = new Map<number, number[]>()
+  contours.forEach((_, i) => {
+    const members = byLeader.get(leaderOf(i)) ?? []
+    byLeader.set(leaderOf(i), [...members, i])
+  })
+  return [...byLeader.values()].map((members) => {
+    const box = members.map((i) => boxes[i]!).reduce(around)
+    const inBox = holes.filter((hole) => touch(boxOf(hole), box))
+    if (members.length === 1)
+      return {
+        members,
+        pieces: [
+          {
+            outline: contours[members[0]!]!,
+            holes: inBox,
+            rule,
+          },
+        ],
+      }
+    const shapes = filledShapes(
+      members.map((i) => points(contours[i]!)),
+      rule,
+      inBox.map(points),
+    )
+    // cut where they meet, the outlines don't cross: any rule fills them alike
+    const pieces = shapes.map((shape) => ({
+      outline: shape.outline.flat(),
+      holes: shape.holes.map((hole) => hole.flat()),
+      rule: 'nonzero' as const,
+    }))
+    return { members, pieces }
+  })
+}
+
+type Box = readonly [left: number, top: number, right: number, bottom: number]
+
+function boxOf(flat: readonly number[]): Box {
+  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity]
+  for (let i = 0; i + 1 < flat.length; i += 2) {
+    left = Math.min(left, flat[i]!)
+    right = Math.max(right, flat[i]!)
+    top = Math.min(top, flat[i + 1]!)
+    bottom = Math.max(bottom, flat[i + 1]!)
+  }
+  return [left, top, right, bottom]
+}
+
+const touch = (a: Box, b: Box) =>
+  a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
+const around = (a: Box, b: Box): Box => [
+  Math.min(a[0], b[0]),
+  Math.min(a[1], b[1]),
+  Math.max(a[2], b[2]),
+  Math.max(a[3], b[3]),
+]
+
+/** Ear clipping's triangles for a ring turning the positive way and its holes, joined first by bridges. */
+function earClipped(
+  outline: Point[],
+  holes: readonly (readonly number[])[],
+): number[] {
+  let ring = outline
   const inner = holes.map((h) => oriented(points(h), -1)).sort(byRightmost)
   inner.forEach((hole, i) => (ring = bridged(ring, hole, inner.slice(i + 1))))
   return clip(ring).flat(2)
 }
 
 /**
- * For an outline that crosses itself, what `rule` fills as outlines that
- * don't, each with the holes inside it (those the crossing leaves and
- * those in `holes`); `null` for one that doesn't cross itself.
+ * For an outline that crosses or touches itself, what `rule` fills as
+ * outlines that don't, each with the holes inside it (those the crossing
+ * leaves and those in `holes`).
  */
 export function crossedShapes(
   outline: readonly number[],
   holes: readonly (readonly number[])[],
   rule: FillRule,
-): { outline: number[]; holes: number[][] }[] | null {
-  const { shapes, crossed } = filledShapes(
-    [points(outline)],
-    rule,
-    holes.map(points),
-  )
-  if (!crossed) return null
+): { outline: number[]; holes: number[][] }[] {
+  const shapes = filledShapes([points(outline)], rule, holes.map(points))
   return shapes.map((shape) => ({
     outline: shape.outline.flat(),
     holes: shape.holes.map((hole) => hole.flat()),
@@ -58,19 +161,36 @@ export function crossedShapes(
 }
 
 /**
- * Whether a ring that turns the positive way is convex: every corner
- * turns that way, and it goes round once (its steps across change
- * direction twice), so a star drawn in one stroke, whose corners all turn
- * the same way, isn't.
+ * Whether an outline (`[x0, y0, …]`, either way round) is convex, as
+ * `convex` says; a corner turning the other way by no more than
+ * `tolerance` (twice its triangle's area) counts as straight.
  */
-function convex(ring: readonly Point[]): boolean {
+export function isConvex(outline: readonly number[], tolerance = 0): boolean {
+  return convex(oriented(points(outline), 1), tolerance)
+}
+
+/** Ear clipping's triangles for an outline known not to cross or touch itself, and the holes inside it. */
+export function simpleTriangles(
+  outline: readonly number[],
+  holes: readonly (readonly number[])[],
+): number[] {
+  return earClipped(oriented(points(outline), 1), holesInside(outline, holes))
+}
+
+/**
+ * Whether a ring that turns the positive way is convex: every corner
+ * turns that way (or by no more than `tolerance` the other), and it goes
+ * round once (its steps across change direction twice), so a star drawn
+ * in one stroke, whose corners all turn the same way, isn't.
+ */
+function convex(ring: readonly Point[], tolerance = 0): boolean {
   const n = ring.length
   if (n < 3) return false
   let [changes, first, last] = [0, 0, 0]
   for (let i = 0; i < n; i++) {
     const [a, b, c] = [ring[i]!, ring[(i + 1) % n]!, ring[(i + 2) % n]!]
     const turn = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
-    if (turn < 0) return false
+    if (turn < -tolerance) return false
     const across = Math.sign(b[0] - a[0])
     if (!across) continue
     if (last && across !== last) changes++

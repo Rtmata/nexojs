@@ -1,4 +1,5 @@
 import { straight } from '../color/css'
+import type { Wrap } from './backend'
 import type { ColorSource, Rect } from '../line/nodes'
 import { boundsAsDrawn } from './bounds'
 import { drawFramed } from './draw'
@@ -21,8 +22,8 @@ export interface GeneratedTexture {
     readonly resolution: number
     readonly mipmaps: boolean
     readonly scaleMode: 'nearest' | 'linear' | 'sharp'
-    readonly wrapS: 'clamp' | 'repeat' | 'mirror'
-    readonly wrapT: 'clamp' | 'repeat' | 'mirror'
+    readonly wrapS: Wrap
+    readonly wrapT: Wrap
     readonly topRowFirst: boolean
   }
   readonly multisampled: WebGLFramebuffer | null
@@ -61,9 +62,9 @@ export function generateTexture(
     readonly frame?: Rect
     readonly antialias?: boolean
     readonly clearColor?: ColorSource
-    readonly wrap?: 'clamp' | 'repeat' | 'mirror'
-    readonly wrapS?: 'clamp' | 'repeat' | 'mirror'
-    readonly wrapT?: 'clamp' | 'repeat' | 'mirror'
+    readonly wrap?: Wrap
+    readonly wrapS?: Wrap
+    readonly wrapT?: Wrap
   },
 ): GeneratedTexture {
   const view = drawingOf(renderer)

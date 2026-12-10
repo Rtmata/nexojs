@@ -1,5 +1,5 @@
 import type { Rect } from '../line/nodes'
-import type { QuadBackend } from './backend'
+import type { Handle, HeldBackend } from './backend'
 import type { Matrix } from './matrix'
 import type { Node } from './nodes'
 import type { Box, Drawing } from './renderer'
@@ -60,13 +60,10 @@ function measured(view: Drawing, world: Matrix, inside: Inside): Box {
 }
 
 /** The backend, but every quad and triangle only grows `box`, and nothing is drawn. */
-function measuring(
-  real: QuadBackend<any, any, any, any>,
-  box: Box,
-): QuadBackend<any, any, any, any> {
+function measuring(real: HeldBackend, box: Box): HeldBackend {
   return {
     ...real,
-    batch: () => null,
+    batch: () => null as unknown as Handle<'batch'>, // nothing is drawn: no batch is ever flushed
     flush: () => {},
     addQuad: (_batch, _texture, quad) => void covers(box, quad.corners),
     addTriangles: (_batch, _texture, set) => void covers(box, set.positions),

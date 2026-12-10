@@ -1,4 +1,11 @@
-import type { Flush, PixelGrid, QuadBackend, StencilStep } from './backend'
+import type {
+  AnyBackend,
+  Flush,
+  Handle,
+  HeldBackend,
+  PixelGrid,
+  StencilStep,
+} from './backend'
 import type { Cached } from './cache'
 import type { Matrix } from './matrix'
 import type { Node } from './nodes'
@@ -10,7 +17,7 @@ export type BatchKind = 'plain' | 'sdf' | 'smooth' | 'dashedSmooth'
 
 /** What draws scenes on one GPU: what you gave it. Its drawing state is island's own, kept apart. */
 export interface Renderer {
-  readonly backend: QuadBackend<any, any, any, any>
+  readonly backend: AnyBackend
   /**
    * Real pixels per scene pixel: the scene is written in CSS pixels. A
    * plain field read on every draw: cable's `fitCanvas(canvas, { signal,
@@ -40,7 +47,7 @@ export interface InWhole {
 
 /** A renderer's inside: its batches made when first needed, and what it is drawing now. Not public. */
 export interface Drawing {
-  readonly backend: QuadBackend<any, any, any, any>
+  readonly backend: HeldBackend
   readonly gpu: unknown
   readonly signal: AbortSignal
   readonly capacity: number
@@ -52,7 +59,7 @@ export interface Drawing {
   curveTolerance: number
   /** The grid the draw under way snaps vertices to, if any. */
   grid: PixelGrid | undefined
-  readonly batches: Map<BatchKind, unknown>
+  readonly batches: Map<BatchKind, Handle<'batch'>>
   /**
    * What the renderer made itself, by the node or source it is for:
    * textures (text, font atlases), particles' buffers, what a paint reads.
@@ -121,14 +128,14 @@ export interface Drawing {
    */
   recording: RecordingNow | null
   /** Where filters borrow their targets, made when first needed. */
-  pool: unknown
+  pool: Handle<'pool'> | undefined
   /** How many of each resource it holds now: one more as each is made, one less as its signal frees it. */
   readonly counts: Resources
 }
 
 /** A render group's recording under way (see `Drawing.recording`). */
 export interface RecordingNow {
-  current: unknown
+  current: Handle<'recording'> | null
   /** What `current` records: triangles, or smooth shapes, solid or with dashes (each kind its own run). */
   kind: 'plain' | 'smooth' | 'dashedSmooth' | null
   /** Seals `current` as a run of the group and starts none: what another kind of leaf, or one drawn live, does first. */
@@ -167,7 +174,7 @@ export interface DrawState {
 export interface RendererOptions<Gpu> {
   readonly signal: AbortSignal
   /** The GPU library's functions, as a value: `import * as cable from '@nexoamigos/nexo/cable'`. */
-  readonly backend: QuadBackend<Gpu, any, any, any>
+  readonly backend: AnyBackend<Gpu>
   /** Real pixels per scene pixel to start with (the renderer's `resolution` field, changeable); 1 by default. */
   readonly resolution?: number
   /** Quads drawn per call at most: 10 000 by default. */
@@ -210,7 +217,8 @@ export function renderer<Gpu>(
     options.curveTolerance ?? DEFAULT_CURVE_TOLERANCE,
   )
   const view: Renderer = { backend, resolution, curveTolerance }
-  const given = { backend, gpu, signal, capacity }
+  // its own values become handles here, once: island can't pass one kind where another goes
+  const given = { backend: backend as HeldBackend, gpu, signal, capacity }
   const pixels = { pixelPerfect, roundPixels }
   drawings.set(view, { ...given, ...pixels, ...nothingYet() })
   return view
@@ -239,7 +247,7 @@ function nothingYet() {
     viewport: [0, 0, 0, 0] as Box, // each draw sets it
     inWhole: { x: 0, y: 0, scale: 1, width: 0, height: 0 } as InWhole, // each draw sets it
     ...{ level: 0, inverted: 0, uncullable: 0, masking: undefined },
-    ...{ measuring: null as Box | null, pool: undefined as unknown },
+    ...{ measuring: null as Box | null, pool: undefined },
     recording: null as RecordingNow | null,
     grid: undefined as PixelGrid | undefined,
     resolution: 1, // each draw sets it
@@ -301,7 +309,10 @@ export function counted(
 }
 
 /** The batch of `kind`, after drawing the one in use if it's another kind. */
-export function batchFor(view: Drawing, kind: BatchKind): unknown {
+export function batchFor(
+  view: Drawing,
+  kind: BatchKind,
+): Handle<'batch'> | Handle<'recording'> {
   const now = view.recording
   if (now) {
     // a render group's leaves go into its recording, drawn later under the group's blend and mask; smooth shapes into one of their own, a run apart
@@ -334,7 +345,7 @@ export function batchFor(view: Drawing, kind: BatchKind): unknown {
 }
 
 /** The renderer's batch of `kind`, made (with its shader) the first time it is asked for. */
-export function batchOf(view: Drawing, kind: BatchKind): unknown {
+export function batchOf(view: Drawing, kind: BatchKind): Handle<'batch'> {
   return view.batches.get(kind) ?? madeBatch(view, kind)
 }
 
@@ -350,10 +361,10 @@ export function drawActive(view: Drawing): void {
   if (view.active === null) return
   const { blend, stencil } = view.held
   const options = { target: view.target, blend, stencil, pixelGrid: view.grid }
-  view.backend.flush(view.batches.get(view.active), options)
+  view.backend.flush(view.batches.get(view.active)!, options)
 }
 
-function madeBatch(view: Drawing, kind: BatchKind): unknown {
+function madeBatch(view: Drawing, kind: BatchKind): Handle<'batch'> {
   const { capacity, signal } = view
   if (kind === 'smooth' || kind === 'dashedSmooth') {
     const dashes = kind === 'dashedSmooth'

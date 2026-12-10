@@ -1,3 +1,4 @@
+import type { Handle } from './backend'
 import type { Matrix } from './matrix'
 import {
   PROPERTY_COLUMNS,
@@ -75,7 +76,7 @@ export function drawParticles(
 
 /** A container's buffers in one renderer, the `staticVersion` they hold, and their life. */
 interface Made {
-  readonly buffers: unknown
+  readonly buffers: Handle<'particles'>
   staticVersion: number
   readonly life: AbortController
 }

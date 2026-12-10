@@ -374,11 +374,12 @@ interface Line {
 /**
  * Each text's last layout and what it was laid out from, by value, as its
  * texture is kept: a style changed in place lays it out again. `stale`
- * once a web font it was measured without has arrived.
+ * once a web font it was measured without has arrived; `faces`, how many
+ * the page's (or the worker's) fonts held then.
  */
 const layouts = new WeakMap<
   Text,
-  { key: string; layout: Layout; stale: boolean }
+  { key: string; layout: Layout; stale: boolean; faces: number }
 >()
 
 /**
@@ -388,14 +389,18 @@ const layouts = new WeakMap<
  * painted in (`pad`), and with `trim` where the letters' ink is. Asked
  * again with the same content and style (its bounds, every frame), the
  * last one, not measured again, unless a web font it was measured
- * without (the fallback stood in) has arrived since.
+ * without (the fallback stood in) has arrived since, or a font was put in
+ * or taken out of the page (glyph's `loadFont` puts one in only once
+ * loaded, so it was never waited for).
  */
 export function laidOut(node: Text): Layout {
   const key = JSON.stringify([node.content, node.style])
   const known = layouts.get(node)
-  if (known?.key === key && !known.stale) return known.layout
+  const faces = fontCount()
+  if (known?.key === key && !known.stale && known.faces === faces)
+    return known.layout
   const layout = measuredLayout(node)
-  const kept = { key, layout, stale: false }
+  const kept = { key, layout, stale: false, faces }
   layouts.set(node, kept)
   // a font that fails to load leaves the fallback, as a browser does
   for (const [font, text] of missingFonts(layout))
@@ -415,6 +420,16 @@ function fontSet(): FontFaceSet | undefined {
     (globalThis as { fonts?: FontFaceSet }).fonts ?? globalThis.document?.fonts
   )
 }
+
+/** How many fonts the font set holds, read once a task (Chromium takes a microsecond each time: every text asks, every frame). */
+function fontCount(): number {
+  if (counted === null) {
+    counted = fontSet()?.size ?? 0
+    queueMicrotask(() => (counted = null))
+  }
+  return counted
+}
+let counted: number | null = null
 
 /** The fonts a layout's pieces are in that aren't loaded yet, each with the text it writes: CSS `font`, text. */
 function missingFonts(layout: Layout): [string, string][] {
@@ -438,8 +453,8 @@ function missingFonts(layout: Layout): [string, string][] {
   return [...texts].filter(([font, text]) => !set.check(font, text))
 }
 
-/** The 2D context texts are measured on: one, kept, its font set for each style it measures. */
-let measuring: Context2d | null = null
+/** The 2D context texts are measured on: one, kept while the page's fonts stay the same, its font set for each style it measures. */
+let measuring: { ctx: Context2d; faces: number } | null = null
 
 function measuredLayout(node: Text): Layout {
   const base = node.style
@@ -448,7 +463,10 @@ function measuredLayout(node: Text): Layout {
   const styles = runs.map((run) =>
     run.style ? { ...base, ...run.style } : base,
   )
-  const ctx = (measuring ??= context2d(1, 1))
+  // a new one when fonts came or went: WebKit's keeps a font it once found missing as missing
+  const faces = fontCount()
+  if (measuring?.faces !== faces) measuring = { ctx: context2d(1, 1), faces }
+  const { ctx } = measuring
   let using: TextStyle | null = null
   const use = (style: TextStyle) => {
     if (using === style) return

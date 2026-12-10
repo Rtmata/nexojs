@@ -10,6 +10,32 @@ import type { ParticleColumns } from './particles'
 
 export type { TextureLike }
 
+declare const kind: unique symbol
+/** A backend's own value that island only hands back to it: each kind its own type, so one can't be passed where another goes. */
+export type Handle<Kind extends string> = { readonly [kind]: Kind }
+
+/** Any backend, as `renderer` takes it: its own values are its business. */
+export type AnyBackend<Gpu = any> = QuadBackend<
+  Gpu,
+  any,
+  any,
+  any,
+  any,
+  any,
+  any
+>
+
+/** A backend as island holds it: batches, recordings, pools and particle buffers each a handle of its own kind. */
+export type HeldBackend = QuadBackend<
+  any,
+  Handle<'batch'>,
+  any,
+  any,
+  Handle<'recording'>,
+  Handle<'pool'>,
+  Handle<'particles'>
+>
+
 /**
  * What island needs from a GPU library, as a value.
  * cable meets it as it is (`import * as cable from '@nexoamigos/nexo/cable'`);
@@ -22,16 +48,23 @@ export interface QuadBackend<
   Batch = unknown,
   Picture extends TextureLike = TextureLike,
   Target extends { readonly texture: Picture } = { readonly texture: Picture },
+  /** What `recording`, `recordSmooth` and `smoothRecording` give, and `seal`, `rerecord` and `replay` take. */
+  Recording = unknown,
+  /** What `pool` gives, and `borrow`, `giveBack` and a pass's `pool` take. */
+  Pool = unknown,
+  /** What `particleBuffers` gives and `drawParticles` takes. */
+  Particles = unknown,
 > {
   /** `fragment`: the batch's own fragment shader, in the backend's language (cable: GLSL ES 3.00 after its header). */
   batch(
     gpu: Gpu,
     options: { capacity: number; signal?: AbortSignal; fragment?: string },
   ): Batch
-  addQuad(batch: Batch, texture: Picture, quad: Quad): void
+  /** Into a batch, or a recording being filled (it is one: a recording has a batch's fields). */
+  addQuad(batch: Batch | Recording, texture: Picture, quad: Quad): void
   /** Loose triangles in the same batch, so shapes and sprites keep their order; `null` draws in the tint alone. */
   addTriangles(
-    batch: Batch,
+    batch: Batch | Recording,
     texture: Picture | null,
     triangles: TriangleSet,
   ): void
@@ -46,14 +79,14 @@ export interface QuadBackend<
    * as often as asked. Freed with `signal`; after the GPU's context
    * comes back (`contextRestoresOf` counts it) it is recorded again.
    */
-  recording(gpu: Gpu, options: { signal?: AbortSignal }): any
+  recording(gpu: Gpu, options: { signal?: AbortSignal }): Recording
   /** Copies a recording to the GPU, over its buffers when it fits in them. */
-  seal(recording: any): void
+  seal(recording: Recording): void
   /**
    * Empties a sealed recording to record other triangles into it, its GL
    * objects kept: what a kept graphics node that changed is recorded into.
    */
-  rerecord(recording: any): void
+  rerecord(recording: Recording): void
   /**
    * Smooth shapes recorded on the GPU, sealed: each point a joint placed
    * where it lands, its edges' coverage worked out there (Pixi's
@@ -64,7 +97,7 @@ export interface QuadBackend<
     gpu: Gpu,
     shapes: readonly SmoothShape<Picture>[],
     options: { signal?: AbortSignal; dashes?: boolean },
-  ): any
+  ): Recording
   /**
    * Room for many small smooth shapes moved on the CPU and drawn in one
    * call (`flush`), as `batch` is for quads; only `addSmooth` writes it.
@@ -77,14 +110,14 @@ export interface QuadBackend<
   smoothRecording(
     gpu: Gpu,
     options: { signal?: AbortSignal; dashes?: boolean },
-  ): any
+  ): Recording
   /**
    * Smooth shapes into a smooth batch or recording, moved by `matrix`
    * (points, widths, where their paint is read) and tinted by `tint`
    * (premultiplied) on the way in.
    */
   addSmooth(
-    target: unknown,
+    target: Batch | Recording,
     shapes: readonly SmoothShape<Picture>[],
     place: {
       matrix?: readonly [number, number, number, number, number, number]
@@ -93,7 +126,7 @@ export interface QuadBackend<
     },
   ): void
   /** Draws a sealed recording as a flush would, its points moved by `matrix` and its tints multiplied by `tint` (premultiplied). */
-  replay(gpu: Gpu, recording: any, options?: Replay): void
+  replay(gpu: Gpu, recording: Recording, options?: Replay): void
   /**
    * One draw call with a program of the node's own (a `shaderMesh` node), as
    * cable's `render`: its inputs as given, the scene's values (matrices,
@@ -108,7 +141,7 @@ export interface QuadBackend<
     source: TexImageSource,
     options?: {
       scaleMode?: 'nearest' | 'linear'
-      wrap?: 'clamp' | 'repeat' | 'mirror'
+      wrap?: Wrap
       signal?: AbortSignal
     },
   ): Picture
@@ -117,14 +150,14 @@ export interface QuadBackend<
   /** The batch fragment for signed-distance glyphs, in the backend's language: island holds none. */
   readonly SDF_FRAGMENT: string
   /** Room to draw a filtered node into: a pool of targets, lent and given back (island only hands it back: its shape is the backend's). */
-  pool(gpu: Gpu, options: { signal: AbortSignal }): any
+  pool(gpu: Gpu, options: { signal: AbortSignal }): Pool
   /** A target at least `size`, its top row first, as passes read and draw. `antialias`: draws into it are smoothed, and `resolveSamples` must turn them into its texture before it is read. */
   borrow(
-    pool: any,
+    pool: Pool,
     size: { width: number; height: number },
     options?: { antialias?: boolean },
   ): Target
-  giveBack(pool: any, target: Target): void
+  giveBack(pool: Pool, target: Target): void
   /**
    * A target of its own, exactly `size`, freed with `signal`: what
    * `generateTexture` and `cacheAsTexture` draw into. `topRowFirst`
@@ -142,9 +175,9 @@ export interface QuadBackend<
       scaleMode?: 'nearest' | 'linear' | 'sharp'
       topRowFirst?: boolean
       resolution?: number
-      wrap?: 'clamp' | 'repeat' | 'mirror'
-      wrapS?: 'clamp' | 'repeat' | 'mirror'
-      wrapT?: 'clamp' | 'repeat' | 'mirror'
+      wrap?: Wrap
+      wrapS?: Wrap
+      wrapT?: Wrap
       signal?: AbortSignal
     },
   ): Target
@@ -184,7 +217,7 @@ export interface QuadBackend<
       targetResolution?: number
       blend?: GpuBlendMode
       stencil?: StencilStep
-      pool: any
+      pool: Pool
       area: { width: number; height: number }
       resolution: number
       /** Where the area sits in the draw's whole target, and its size, in real pixels: cable's `globalFrame`, the passes' `uGlobalFrame`. */
@@ -244,9 +277,13 @@ export interface QuadBackend<
   particleBuffers(
     gpu: Gpu,
     options: { capacity: number; signal?: AbortSignal },
-  ): any
+  ): Particles
   /** Particles drawn from their columns in one call, in order, their corners worked out on the GPU. */
-  drawParticles(buffers: any, texture: Picture, particles: ParticleDraw): void
+  drawParticles(
+    buffers: Particles,
+    texture: Picture,
+    particles: ParticleDraw,
+  ): void
 }
 
 /**
@@ -421,3 +458,6 @@ export interface TriangleSet {
 
 /** What a gradient does past its ends: keeps their colours, starts again, or goes back. */
 type Spread = 'clamp' | 'repeat' | 'mirror'
+
+/** How a texture is read past its edges: its edge pixels stretched, repeated, or repeated mirrored (cable's `Wrap`). */
+export type Wrap = 'clamp' | 'repeat' | 'mirror'

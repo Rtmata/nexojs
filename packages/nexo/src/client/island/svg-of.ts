@@ -4,7 +4,9 @@ import { localBoundsOf } from './bounds'
 import type { Paint } from './fills'
 import type { Color, Drawn, Graphics, SmoothGraphics } from './graphics'
 import { times, type Matrix } from './matrix'
-import { boxOf, holesIn, ownTolerance } from './vector/mesh'
+import { edgesMeet } from './vector/crossing'
+import { crossedShapes, fillGroups, holesInside } from './vector/fill'
+import { boxOf, ownTolerance } from './vector/mesh'
 import { flatten, sweepOf, type Command, type Contour } from './vector/path'
 
 /**
@@ -45,18 +47,25 @@ export function svgOf(
   const tolerance = ownTolerance(g, 1, 0.25)
   const defs: string[] = []
   const elements: string[] = []
-  for (const drawn of g.drawn)
-    for (const run of runsOf(drawn.path, tolerance)) {
-      const holes = drawn.kind === 'fill' ? holesOf(drawn, run, tolerance) : []
-      const d = [run, ...holes].map((r) => dOf(r.commands, n)).join('')
-      const box = paintBox(drawn, run.contour)
+  for (const drawn of g.drawn) {
+    if (drawn.kind === 'stroke') {
+      for (const run of runsOf(drawn.path, tolerance)) {
+        const box = paintBox(drawn, [run.contour])
+        const paint = paintOf(drawn, box, defs, { n, href, id: defs.length })
+        elements.push(
+          `<path d="${dOf(run.commands, n)}" fill="none" stroke="${paint.ref}"${paint.opacity('stroke')}${strokeAttributes(drawn, n)}${paint.filter}/>`,
+        )
+      }
+      continue
+    }
+    for (const { runs, d, evenOdd } of fillPaths(drawn, tolerance, n)) {
+      const box = paintBox(drawn, runs)
       const paint = paintOf(drawn, box, defs, { n, href, id: defs.length })
       elements.push(
-        drawn.kind === 'fill'
-          ? `<path d="${d}" fill="${paint.ref}"${paint.opacity('fill')}${holes.length > 0 || drawn.rule === 'evenodd' ? ' fill-rule="evenodd"' : ''}${paint.filter}/>`
-          : `<path d="${d}" fill="none" stroke="${paint.ref}"${paint.opacity('stroke')}${strokeAttributes(drawn, n)}${paint.filter}/>`,
+        `<path d="${d}" fill="${paint.ref}"${paint.opacity('fill')}${evenOdd ? ' fill-rule="evenodd"' : ''}${paint.filter}/>`,
       )
     }
+  }
   const { x, y, width, height } = localBoundsOf(g)
   const view = [x, y, width, height].map(n).join(' ')
   const block = defs.length > 0 ? `<defs>${defs.join('')}</defs>` : ''
@@ -143,20 +152,82 @@ function started(commands: Command[]): Command[] {
   return [{ op: 'move', x, y }, ...commands]
 }
 
-/** The holes cut out of this shape: those with a point inside it, as island fills them. */
-function holesOf(
+/**
+ * A fill as the paths a browser fills as island does: a `<path>` for each
+ * group of shapes that overlap (`fillGroups`), its contours (the runs
+ * it covers) and its data. Written as drawn, curves and all, with the
+ * fill's rule, where that is the same picture: a shape alone that
+ * doesn't cross itself, with its holes cut even-odd; shapes with no hole
+ * cut among them. Otherwise, as the outlines island fills, cut where they
+ * cross, and their holes, as straight runs, even-odd.
+ */
+function fillPaths(
   drawn: Extract<Drawn, { kind: 'fill' }>,
-  run: Run,
   tolerance: number,
-): Run[] {
-  const all = drawn.holes.flatMap((h) => runsOf(h, tolerance))
-  const inside = new Set(
-    holesIn(
-      run.contour,
-      all.map((h) => h.contour),
-    ),
+  n: (v: number) => string,
+): { runs: Contour[]; d: string; evenOdd: boolean }[] {
+  const runs = runsOf(drawn.path, tolerance)
+  const cuts = drawn.holes.flatMap((h) => runsOf(h, tolerance))
+  const groups = fillGroups(
+    runs.map((r) => r.contour.points),
+    cuts.map((h) => h.contour.points),
+    drawn.rule,
   )
-  return all.filter((h) => inside.has(h.contour.points))
+  return groups.map(({ members, pieces }) => {
+    const own = members.map((i) => runs[i]!)
+    const contours = own.map((r) => r.contour)
+    const outline = own.length === 1 ? own[0]!.contour.points : null
+    // a shape alone that doesn't cross itself: its holes cut even-odd
+    if (outline && !meetsItself(outline)) {
+      const cut = cuts.filter(
+        (h) => holesInside(outline, [h.contour.points]).length > 0,
+      )
+      return {
+        runs: contours,
+        d: [...own, ...cut].map((r) => dOf(r.commands, n)).join(''),
+        evenOdd: cut.length > 0 || drawn.rule === 'evenodd',
+      }
+    }
+    // shapes that meet with nothing cut among them: the browser reads them by the fill's rule as island does
+    const [left, top, width, height] = boxOf(contours)
+    const reaches = (h: Run) => {
+      const [l, t, w, hh] = boxOf([h.contour])
+      return (
+        l <= left + width && left <= l + w && t <= top + height && top <= t + hh
+      )
+    }
+    if (!cuts.some(reaches))
+      return {
+        runs: contours,
+        d: own.map((r) => dOf(r.commands, n)).join(''),
+        evenOdd: drawn.rule === 'evenodd',
+      }
+    const filled = outline
+      ? crossedShapes(outline, pieces[0]!.holes, drawn.rule)
+      : pieces
+    const rings = filled.flatMap((p) => [p.outline, ...p.holes])
+    return {
+      runs: contours,
+      d: rings.map((r) => ringData(r, n)).join(''),
+      evenOdd: true,
+    }
+  })
+}
+
+/** Whether a contour crosses or touches itself. */
+function meetsItself(flat: readonly number[]): boolean {
+  const ring: [number, number][] = []
+  for (let i = 0; i + 1 < flat.length; i += 2)
+    ring.push([flat[i]!, flat[i + 1]!])
+  return edgesMeet([ring])
+}
+
+/** A ring of points as SVG path data: a move, lines, and back. */
+function ringData(flat: readonly number[], n: (v: number) => string): string {
+  let d = `M${n(flat[0]!)} ${n(flat[1]!)}`
+  for (let i = 2; i + 1 < flat.length; i += 2)
+    d += `L${n(flat[i]!)} ${n(flat[i + 1]!)}`
+  return `${d}Z`
 }
 
 /** A run as SVG path data. */
@@ -202,9 +273,9 @@ function dOf(commands: readonly Command[], n: (v: number) => string): string {
 /** The box a `local` paint spans for this shape: a stroke's grown by its width on every side, as island's. */
 function paintBox(
   drawn: Drawn,
-  contour: Contour,
+  contours: readonly Contour[],
 ): [number, number, number, number] {
-  const [left, top, width, height] = boxOf([contour])
+  const [left, top, width, height] = boxOf(contours)
   const w =
     drawn.kind === 'stroke' && !drawn.style.pixelLine ? drawn.style.width : 0
   return [left - w, top - w, width + 2 * w, height + 2 * w]

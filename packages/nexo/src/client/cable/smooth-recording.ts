@@ -128,7 +128,6 @@ export function smoothRecording(
     draws: [],
     sealed: false,
     bytes: { vertices: 0, indices: 0 },
-    rerecorded: false,
   }
   const floats = dashes ? DASHED_FLOATS : FLOATS
   const parts = buffers(gpu, shader.attributes, 0, floats) // empty: `seal` fills them
@@ -379,7 +378,7 @@ function checked(shape: SmoothShape): void {
 
 const staleSmooth = () =>
   new Error(
-    'cable: this smooth recording was made before the context was lost, and it keeps no copy to make again; record it again',
+    'cable: this smooth recording was made before the context was lost, and it keeps no copy to make again; make another with recordSmooth()',
   )
 
 /** The vertex array, with each attribute's place in a vertex, and its two buffers: empty for a recording (`seal` fills them), room for `capacity` quads' worth for a batch, rewritten on each flush. */

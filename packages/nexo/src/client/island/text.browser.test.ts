@@ -88,6 +88,12 @@ for (const [name, launch, skip] of glEngines) {
       expect(drawn - expected).toBeWithin(0, 1) // the drawn canvas is whole pixels: up to one more
     })
 
+    test("a text drawn before glyph's loadFont has its font is drawn in it the frame after", async () => {
+      const { before, drawn, expected } = await play(page, 'loadFontLate')
+      expect(Math.abs(expected - before)).toBeGreaterThan(10) // the fallback was another width
+      expect(drawn - expected).toBeWithin(0, 1) // the drawn canvas is whole pixels: up to one more
+    })
+
     test('a text whose style is changed in place is measured at its new size before the next draw', async () => {
       const { before, changed, drawn } = await play(
         page,

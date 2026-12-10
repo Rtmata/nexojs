@@ -143,7 +143,7 @@ for (const [name, launch, skip] of glEngines) {
         expect(left[0]).toBeGreaterThan(left[2]! + 100)
       for (const right of [got.strokeRight, got.fillRight])
         expect(right[2]).toBeGreaterThan(right[0]! + 100)
-      // corner to corner of 20 × 10, both bars: the box's 0 to 1 laid over it, so the stripes stay square to the line in the box's 0 to 1
+      // the path's two bars are one fill; corner to corner of 20 × 10, both bars: the box's 0 to 1 laid over it, so the stripes stay square to the line in the box's 0 to 1
       expect(got.paints[0]).toMatchObject({
         start: [0, 0],
         end: [1, 1],
@@ -151,12 +151,12 @@ for (const [name, launch, skip] of glEngines) {
         textureSpace: 'global',
       })
       // a circle's box is square; an oval's is not, and its circles are ellipses over it (within the hundredth of a pixel its curves are cut to)
-      expect(got.paints[2]).toMatchObject({
+      expect(got.paints[1]).toMatchObject({
         center: [0.5, 0.5],
         outerRadius: 0.5,
         textureSpace: 'global',
       })
-      const [circle, oval] = [got.paints[2].matrix, got.paints[3].matrix]
+      const [circle, oval] = [got.paints[1].matrix, got.paints[2].matrix]
       expect(circle.map((n: number) => +n.toFixed(1))).toEqual([
         10, 0, 0, 10, 0, 0,
       ])

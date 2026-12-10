@@ -12,6 +12,8 @@ import {
   stroke,
 } from './graphics'
 import { svgOf } from './svg-of'
+import { svgPath } from './svg-path'
+import { DEFAULT_CURVE_TOLERANCE, meshesOf } from './vector/mesh'
 
 const red = [1, 0, 0, 1] as const
 
@@ -58,6 +60,42 @@ test("a fill with the 'evenodd' rule says so", () => {
   lineTo(g, -6, 8)
   fill(g, red, 'evenodd')
   expect(svgOf(g)).toContain('fill="#ff0000" fill-rule="evenodd"/>')
+})
+
+test('a star drawn in one stroke, filled nonzero with a hole cut in its middle, is written so a browser fills what island does', () => {
+  const g = graphics()
+  moveTo(g, 0, -10)
+  lineTo(g, 6, 8)
+  lineTo(g, -9, -3)
+  lineTo(g, 9, -3)
+  lineTo(g, -6, 8)
+  fill(g, red)
+  circle(g, 0, 1, 1.5)
+  cut(g)
+  // read back as a browser reads it: its d by its fill-rule
+  const text = svgOf(g)
+  const d = /<path d="([^"]+)"/.exec(text)![1]!
+  const rule = text.includes('fill-rule="evenodd"') ? 'evenodd' : 'nonzero'
+  const back = graphics()
+  svgPath(back, d)
+  fill(back, red, rule)
+  const { positions } = meshesOf(back, 1, DEFAULT_CURVE_TOLERANCE)[0]!
+  const inside = (x: number, y: number) => {
+    let count = 0
+    for (let i = 0; i < positions.length; i += 6) {
+      const [ax, ay, bx, by, cx, cy] = positions.slice(i, i + 6) as number[]
+      const s = [
+        (bx! - ax!) * (y - ay!) - (by! - ay!) * (x - ax!),
+        (cx! - bx!) * (y - by!) - (cy! - by!) * (x - bx!),
+        (ax! - cx!) * (y - cy!) - (ay! - cy!) * (x - cx!),
+      ]
+      if (s.every((v) => v > 0) || s.every((v) => v < 0)) count++
+    }
+    return count
+  }
+  expect(inside(0.2, 1.1)).toBe(0) // the hole
+  expect(inside(0.3, 3.3)).toBe(1) // the middle round it, gone round twice
+  expect(inside(0.1, -7)).toBe(1) // the top tip
 })
 
 test('a see-through colour is its colour and an opacity', () => {

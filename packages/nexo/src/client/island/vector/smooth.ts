@@ -1,10 +1,16 @@
 import { uvsOf, type Paint } from '../fills'
 import type { Color, Drawn, SmoothGraphics } from '../graphics'
 import type { FillRule } from './crossing'
-import { crossedShapes, fillTriangles } from './fill'
+import { edgesMeet } from './crossing'
+import {
+  crossedShapes,
+  fillGroups,
+  holesInside,
+  isConvex,
+  simpleTriangles,
+} from './fill'
 import {
   boxOf,
-  holesIn,
   holesOf,
   meshesOf,
   ownTolerance,
@@ -131,24 +137,34 @@ function restyled(part: SmoothPart, drawn: Drawn): SmoothPart {
 
 const NO_UV = [0, 0, 0, 0, 0, 0] as const
 
-/** A fill's or stroke's parts, one per contour. */
+/** A fill's or stroke's parts: a stroke's one per contour, a fill's one per group of shapes that overlap (filled together, by its rule). */
 function partsOf(drawn: Drawn, tolerance: number): SmoothPart[] {
   const contours = flatten(drawn.path, tolerance)
-  const holes = drawn.kind === 'fill' ? holesOf(drawn, tolerance) : []
+  const runs =
+    drawn.kind === 'fill'
+      ? fillGroups(
+          contours.map((c) => c.points),
+          holesOf(drawn, tolerance).map((h) => h.points),
+          drawn.rule,
+        ).map(({ members, pieces }) => ({
+          contours: members.map((i) => contours[i]!),
+          pieces,
+        }))
+      : contours.map((contour) => ({ contours: [contour], pieces: [] }))
   const parts: SmoothPart[] = []
-  for (const contour of contours) {
+  for (const run of runs) {
     const joints: Joints = { verts: [], joints: [] }
-    if (drawn.kind === 'fill') {
-      const inner = holesIn(contour, holes).map((h) => [...h])
-      fillJoints([...contour.points], inner, joints, drawn.rule)
-    } else strokeJoints(contour, drawn.style, joints)
+    if (drawn.kind === 'fill')
+      for (const piece of run.pieces)
+        fillJoints([...piece.outline], piece.holes, joints, piece.rule)
+    else strokeJoints(run.contours[0]!, drawn.style, joints)
     const { vertices, travel, indices } = packed(joints)
     if (indices.length === 0) continue
     const style = drawn.kind === 'stroke' ? drawn.style : null
     const width = style ? Math.abs(style.width) : 0
     const pixelLine = style?.pixelLine === true
     // this run's own box: a local paint is laid over it alone, a stroke's grown by its width (a pixel line's is on screen, not in it)
-    const [left, top, w, h] = boxOf([contour])
+    const [left, top, w, h] = boxOf(run.contours)
     const grow = style && !pixelLine ? style.width : 0
     const box = [left - grow, top - grow, w + 2 * grow, h + 2 * grow] as const
     parts.push({
@@ -337,32 +353,6 @@ function reversed(points: number[]): number[] {
 }
 
 /**
- * Whether an outline is convex: every corner turns the same way (one
- * nearly straight counts either way), and it goes round once (its steps
- * across change direction twice), so a star drawn in one stroke, whose
- * corners all turn the same way, isn't.
- */
-function isConvex(points: readonly number[]): boolean {
-  const n = points.length / 2
-  let [sign, changes, first, last] = [0, 0, 0, 0]
-  for (let i = 0; i < n; i++) {
-    const [i1, i2] = [((i + 1) % n) * 2, ((i + 2) % n) * 2]
-    const cross =
-      (points[i1]! - points[i * 2]!) * (points[i2 + 1]! - points[i1 + 1]!) -
-      (points[i1 + 1]! - points[i * 2 + 1]!) * (points[i2]! - points[i1]!)
-    const across = Math.sign(points[i1]! - points[i * 2]!)
-    if (across && last && across !== last) changes++
-    if (across && !first) first = across
-    if (across) last = across
-    if (Math.abs(cross) < EPS) continue
-    if (sign === 0) sign = Math.sign(cross)
-    else if (sign !== Math.sign(cross)) return false
-  }
-  if (first && last !== first) changes++
-  return changes <= 2
-}
-
-/**
  * Pixi's buildSmoothFill with its edges smoothed: a convex outline
  * without holes as a fan from its middle (buildSmoothCircleFill), any
  * other as triangles pulled in a pixel at each corner along its
@@ -374,14 +364,18 @@ function isConvex(points: readonly number[]): boolean {
  */
 function fillJoints(
   outline: number[],
-  holes: number[][],
+  holes: readonly (readonly number[])[],
   out: Joints,
   rule: FillRule,
 ): void {
   withoutRepeats(outline)
-  const rings = holes.map(withoutRepeats).filter((h) => h.length >= 6)
   if (outline.length < 6) return
-  if (rings.length === 0 && isConvex(outline)) {
+  // the holes in its box (copies: they are turned round below); for one that doesn't cross itself, those inside it
+  const near = holes
+    .map((h) => withoutRepeats([...h]))
+    .filter((h) => h.length >= 6)
+  const rings = holesInside(outline, near) as number[][]
+  if (rings.length === 0 && isConvex(outline, EPS)) {
     let [cx, cy] = [0, 0]
     for (let i = 0; i < outline.length; i += 2) {
       cx += outline[i]!
@@ -389,6 +383,15 @@ function fillJoints(
     }
     const half = outline.length / 2
     return fanJoints(cx / half, cy / half, outline, out)
+  }
+  // one that crosses or touches itself has corners there with no bisector: each outline of what it fills is smoothed on its own
+  const ring: [number, number][] = []
+  for (let i = 0; i + 1 < outline.length; i += 2)
+    ring.push([outline[i]!, outline[i + 1]!])
+  if (edgesMeet([ring])) {
+    for (const shape of crossedShapes(outline, near, rule))
+      fillJoints(shape.outline, shape.holes, out, 'nonzero')
+    return
   }
   // outlines turning one way, holes the other: every edge's outward normal is then (dy, -dx)
   if (orientationOf(outline) === 1) reversed(outline)
@@ -442,17 +445,7 @@ function fillJoints(
     const indexOf = new Map<string, number>()
     for (let i = n - 1; i >= 0; i--)
       indexOf.set(`${points[i * 2]},${points[i * 2 + 1]}`, i)
-    const triangles = fillTriangles(outline, rings, rule)
-    // an outline that crosses itself has corners where it crosses, with no bisector: each outline of what is filled is smoothed on its own
-    const crossed = triangles.some(
-      (v, k) => k % 2 === 0 && !indexOf.has(`${v},${triangles[k + 1]}`),
-    )
-    const shapes = crossed ? crossedShapes(outline, rings, rule) : null
-    if (shapes) {
-      for (const shape of shapes)
-        fillJoints(shape.outline, shape.holes, out, 'nonzero')
-      return
-    }
+    const triangles = simpleTriangles(outline, rings)
     for (let t = 0; t < triangles.length; t += 6) {
       const corners = [0, 1, 2].map(
         (k) =>

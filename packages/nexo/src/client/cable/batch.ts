@@ -92,8 +92,6 @@ export interface Recorded {
   sealed: boolean
   /** How many bytes its vertex and index buffers hold on the GPU: what `seal` writes over in place when what it copies fits. */
   readonly bytes: { vertices: number; indices: number }
-  /** Recorded again at least once (`rerecord`): a shape that changes, whose buffers `seal` makes larger with room to spare, as dynamic ones. */
-  rerecorded: boolean
 }
 
 /**
@@ -135,7 +133,6 @@ export function recording(
     draws: [],
     sealed: false,
     bytes: { vertices: 0, indices: 0 },
-    rerecorded: false,
   }
   const sizes = { capacity: RECORDED_QUADS, vertices: 1024, indices: 2048 } // to start with: they double as they fill
   const made = room(gpu, shader, white, parts, sizes, recorded) as Recording
@@ -168,9 +165,7 @@ export function seal(recording: Recording): void {
   {
     // into the buffers its vertex array reads: over what they hold when it fits, into larger ones when not
     const { gl } = gpu
-    const { rerecorded, bytes } = recorded
-    const usage = rerecorded ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW
-    const margin = rerecorded ? 1.5 : 1
+    const { bytes } = recorded
     const uploads = [
       {
         target: gl.ARRAY_BUFFER,
@@ -189,9 +184,8 @@ export function seal(recording: Recording): void {
     for (const { target, buffer, data, which } of uploads) {
       gl.bindBuffer(target, buffer)
       if (data.byteLength > bytes[which]) {
-        const size = Math.ceil((data.byteLength * margin) / 4) * 4 // whole floats and indices
-        gl.bufferData(target, size, usage)
-        bytes[which] = size
+        gl.bufferData(target, data.byteLength, gl.STATIC_DRAW)
+        bytes[which] = data.byteLength
       }
       gl.bufferSubData(target, 0, data)
     }
@@ -235,7 +229,6 @@ export function rerecord(recording: Recording): void {
     throw new Error(
       'cable: rerecord: this recording was made before the context was lost, and its buffers went with it; make another with recording()',
     )
-  recorded.rerecorded = true
   recorded.sealed = false
   recorded.draws.length = 0
   recorded.start = { indices: 0, vertices: 0 }
@@ -247,7 +240,7 @@ export function rerecord(recording: Recording): void {
 
 const staleRecording = () =>
   new Error(
-    'cable: this recording was made before the context was lost, and it keeps no copy to make again; record it again',
+    'cable: this recording was made before the context was lost, and it keeps no copy to make again; make another with recording()',
   )
 
 export interface ReplayOptions extends Omit<FlushOptions, 'uniforms'> {

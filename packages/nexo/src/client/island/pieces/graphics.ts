@@ -53,3 +53,4 @@ export type {
   TextureSpace,
 } from '../fills'
 export type { Cap, Join, StrokeStyle } from '../vector/stroke'
+export type { FillRule } from '../vector/crossing'

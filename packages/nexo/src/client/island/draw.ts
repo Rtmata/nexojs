@@ -22,7 +22,13 @@ import { boxOfRect } from './filter-area'
 import { boundsThrough } from './bounds'
 import { drawCached } from './cache'
 import { framingOf } from './pixel-perfect'
-import type { PixelGrid, StencilStep, TriangleSet } from './backend'
+import type {
+  Handle,
+  PixelGrid,
+  StencilStep,
+  TriangleSet,
+  Wrap,
+} from './backend'
 import { drawBitmapText, drawText } from './text-draw'
 import { drawParticles } from './particles-draw'
 import { IDENTITY, local, moved, scaleOf, times, type Matrix } from './matrix'
@@ -355,7 +361,7 @@ interface RenderGroupKept {
  * group between says `cullableChildren: false`.
  */
 type RenderGroupPart =
-  | { readonly live: null; readonly recording: unknown }
+  | { readonly live: null; readonly recording: Handle<'recording'> }
   | {
       readonly live: Node
       readonly parent: Matrix
@@ -576,7 +582,10 @@ function renderTiling(
 ): void {
   if (!node.frame) {
     // a texture that says how it wraps (cable's all do) must say repeat
-    const { wrapS, wrapT } = node.texture as { wrapS?: string; wrapT?: string }
+    const { wrapS, wrapT } = node.texture as {
+      readonly wrapS?: Wrap
+      readonly wrapT?: Wrap
+    }
     const says = wrapS !== undefined || wrapT !== undefined
     if (says && (wrapS !== 'repeat' || wrapT !== 'repeat'))
       throw new Error(
@@ -698,7 +707,7 @@ interface Kept {
 }
 
 interface KeptRecording {
-  readonly recording: unknown
+  readonly recording: Handle<'recording'>
   readonly life: AbortController
 }
 
@@ -708,14 +717,14 @@ interface KeptRecording {
  * draw, kept while the node is unchanged and the context isn't lost.
  * Every size drawn is kept. A change records the new triangles into
  * the recordings it had (cable's `rerecord`: no new GL objects, and no
- * new memory on the GPU while the shape doesn't grow); one no size took
- * by the change after is freed then.
+ * new memory on the GPU while the shape doesn't grow); a recording of
+ * the version before that no size took again is freed at the next change.
  */
 function recordingOf(
   view: Drawing,
   node: Graphics,
   meshes: readonly Mesh[],
-): unknown {
+): Handle<'recording'> {
   const { backend, gpu } = view
   const restores = backend.contextRestoresOf(gpu)
   let kept = view.made.get(node) as Kept | undefined
@@ -904,7 +913,7 @@ interface SmoothKept {
   readonly restores: number
   readonly byParts: Map<
     readonly SmoothPart[],
-    Map<number, { solid?: unknown; dashed?: unknown }>
+    Map<number, { solid?: Handle<'recording'>; dashed?: Handle<'recording'> }>
   >
   readonly life: AbortController
 }
@@ -925,7 +934,7 @@ function smoothRecordingOf(
   parts: readonly SmoothPart[],
   resolution: number,
   dashes: boolean,
-): unknown {
+): Handle<'recording'> {
   const { backend, gpu } = view
   const restores = backend.contextRestoresOf(gpu)
   let kept = view.made.get(node) as SmoothKept | undefined
