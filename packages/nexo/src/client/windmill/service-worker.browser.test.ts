@@ -55,8 +55,7 @@ const html = (body: string) =>
 function site() {
   const router = boat()
     .get('/', {
-      load: () => null,
-      page: (_, ctx) =>
+      page: (ctx) =>
         html(
           `<script type="module" src="${ctx.asset('/app.js')}"></script><h1>home</h1>`,
         ),

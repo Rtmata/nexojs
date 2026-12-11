@@ -243,6 +243,7 @@ class Card extends Component {
 - `styles` is a list. Strings are the component's own CSS, page-wide sheets (glyph's tokens, themes and recipes, or any `{ name, css }`) go next to them.
 - The component's own CSS goes once into `<head>` inside `@scope`, from its root (`data-scope="Card"`) to the next styled component's root. It reaches only this component's markup, with no added specificity. `:scope` is the root itself. A root that is another component gets no mark, so the CSS would match nothing: that is an error, which says to put the styles on that component or wrap it in an element.
 - A page-wide sheet goes once per page, as it is.
+- In the browser (`mount`), a component's CSS and its page-wide sheets go in once per document too: a `<style>` the server already wrote stays the one (the same name with other CSS is an error, as on the server); anything else is adopted as a constructed sheet (`document.adoptedStyleSheets`), never inserted as a `<style>`, which a Content Security Policy limiting styles to the nonce would block. Adopted sheets come after the page's own in the cascade: glyph's sheets sit in layers, so an app's unlayered stylesheet still wins over them, and a component's own CSS, unlayered, still wins over a layered rule.
 - `static encapsulation = 'shadow'` puts the template in a shadow root instead (its template returns one element, the host), and `'none'` writes the CSS globally. A shadow component can't list page-wide sheets yet.
 - Two different classes with the same name and different CSS are an error: the class name is the scope.
 

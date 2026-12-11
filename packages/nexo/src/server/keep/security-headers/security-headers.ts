@@ -1,4 +1,5 @@
 import type { Context } from '../../../shared/http/types'
+import type { PageHashes } from '../../http/csp'
 import type { Middleware } from '../middleware'
 import { mint } from '../random'
 import { withHeaders } from '../response'
@@ -42,7 +43,9 @@ export interface SecurityHeadersOptions {
  * set itself is left as it is. A page a build rendered ahead of time
  * (`builtPage`) carries its policy in a `<meta>`, its inline scripts and
  * styles named by their hashes: it gets only what a `<meta>` can't hold
- * (`frame-ancestors`, `report-to`, `report-uri`, `sandbox`).
+ * (`frame-ancestors`, `report-to`, `report-uri`, `sandbox`). A
+ * report-only policy, which a `<meta>` can't carry, goes whole in its
+ * header, with the hashes the build kept for that page (`builtHashes`).
  *
  *   keep({ router })                                   // the full set
  *   keep({ router, securityHeaders: false })                    // none
@@ -52,16 +55,27 @@ export interface SecurityHeadersOptions {
  */
 export function securityHeaders(
   options: SecurityHeadersOptions = {},
-  { builtPage }: { builtPage: (ctx: Context) => boolean },
+  {
+    builtPage,
+    builtHashes,
+  }: {
+    builtPage: (ctx: Context) => boolean
+    builtHashes: (ctx: Context) => PageHashes | null
+  },
 ): Middleware {
   const walls = new Walls(options)
-  const policy =
-    options.csp && new Policy(options.csp, options.reportOnly ?? false)
+  const reportOnly = options.reportOnly ?? false
+  const policy = options.csp && new Policy(options.csp, reportOnly)
+  const nothing = { scripts: [], styles: [] }
   return (handler) => async (ctx) => {
     const nonce = mint()
     const response = await handler({ ...ctx, nonce })
     const headers = walls.for(ctx.url)
-    const value = builtPage(ctx) ? policy?.outsideMeta() : policy?.value(nonce)
+    const value = !builtPage(ctx)
+      ? policy?.value(nonce)
+      : reportOnly
+        ? policy?.withHashes(builtHashes(ctx) ?? nothing)
+        : policy?.outsideMeta()
     if (policy && value) headers.push([policy.header, value])
     return withHeaders(response, headers)
   }

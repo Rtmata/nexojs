@@ -6,6 +6,7 @@ import { acceptedEncoding, ENCODINGS, type Encoding } from '../compression'
 import { FileResponse, type EncodedCopy } from '../static/file-response'
 import { HASHED_FOLDER, HOST_FILES } from '../../http/built-files'
 import { cacheControlOf, type CacheOption } from '../../http/cache-control'
+import type { PageHashes } from '../../http/csp'
 import { ensureCacheOption } from '../static/freshness'
 import { SafeFile } from '../static/safe-file'
 import { filePathOf } from '../static/static-folders'
@@ -22,6 +23,8 @@ interface Manifest {
   cache: Record<string, CacheOption>
   /** The prerendered pages' URLs. */
   pages: string[]
+  /** The pages built under a report-only policy (by the same keys as `pages`), and what each names by hash: its header is written with them. */
+  reportOnly: Record<string, PageHashes>
   /** With pages that differ by host, one folder per host: `public/<host>/`. */
   hosts: string[] | null
   /** The app's service worker (`/sw.js`), always sent with `no-cache`; `null` without one. */
@@ -122,6 +125,14 @@ export class Build {
   isPage(method: string, url: URL): boolean {
     if (method !== 'GET' && method !== 'HEAD') return false
     return this.pages.has(this.manifest.hosts ? hostAndPath(url) : url.pathname)
+  }
+
+  /** What the page a URL names was built naming by hash, for its report-only header; `null` for a page built without one. */
+  reportOnlyHashes(url: URL): PageHashes | null {
+    const key = this.manifest.hosts ? url.href : url.pathname
+    return Object.hasOwn(this.manifest.reportOnly, key)
+      ? this.manifest.reportOnly[key]!
+      : null
   }
 
   /** The file on disk a URL path names in the build (at a host's folder, with hosts), or `null`: what windmill's `image()` reads (`ctx.images`). */
@@ -227,6 +238,10 @@ function isManifest(value: any): value is Manifest {
     record(value.preloads, strings) &&
     record(value.cache, isCacheOption) &&
     strings(value.pages) &&
+    record(
+      value.reportOnly,
+      (hashes: any) => strings(hashes?.scripts) && strings(hashes?.styles),
+    ) &&
     (value.hosts === null || strings(value.hosts)) &&
     (value.serviceWorker === null || typeof value.serviceWorker === 'string')
   )

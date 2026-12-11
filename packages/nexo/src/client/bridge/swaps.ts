@@ -1,9 +1,5 @@
 import { ending, FIXED_WAIT, settled, UndoableLeave } from '../settle/settle'
-import {
-  COMPONENT_STYLE,
-  PAGE_SHEET,
-  SEGMENT_ATTRIBUTE,
-} from '../../shared/markup/vocabulary'
+import { SEGMENT_ATTRIBUTE } from '../../shared/markup/vocabulary'
 import { segmentIn } from './attributes'
 import { announce } from './events'
 import { lives, PERSIST } from './lives'
@@ -215,14 +211,4 @@ export function carryPersisted(current: Element, incoming: Element): void {
     kept.replaceWith(twin)
     spot.replaceWith(kept)
   }
-}
-
-/** A segment response brings its styles in front — components' and page-wide sheets — into the head, once. */
-export function adoptStyles(page: Document): void {
-  for (const marker of [COMPONENT_STYLE, PAGE_SHEET])
-    for (const style of page.querySelectorAll(`style[${marker}]`)) {
-      const name = CSS.escape(style.getAttribute(marker)!)
-      if (document.head.querySelector(`style[${marker}="${name}"]`)) continue
-      document.head.append(document.adoptNode(style))
-    }
 }

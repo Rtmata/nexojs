@@ -172,6 +172,7 @@ describe('build', () => {
         '/es/juegos/pong',
         '/es/juegos/tetris',
       ],
+      reportOnly: {},
       hosts: null,
       serviceWorker: null,
     })
@@ -194,7 +195,7 @@ describe('build', () => {
     )
     await put(join(src, 'later.ts'), `export const later = 2\n`)
     const router = boat().get('/', {
-      page: (_, ctx) => html(ctx.preloads('/a.js').join(' ')),
+      page: (ctx) => html(ctx.preloads('/a.js').join(' ')),
       prerender: true,
     })
     const out = join(folder, 'chunks-dist')
@@ -377,7 +378,7 @@ describe('build', () => {
 
   test('a page that writes the csrf token fails the build: every visitor would get the same one', async () => {
     const router = boat().get('/', {
-      page: (_, ctx) =>
+      page: (ctx) =>
         html(
           `<form method="post"><input name="_csrf" value="${ctx.csrf?.token}"></form>`,
         ),
@@ -461,8 +462,7 @@ describe('build', () => {
     const arcade = route('arcade', { en: '/arcade', es: '/arcade' })
     const router = boat({ languages: ['en', 'es'], langFrom: 'subdomain' })
       .get(arcade, {
-        load: () => null,
-        page: (_, ctx) => html(`arcade ${ctx.lang}`),
+        page: (ctx) => html(`arcade ${ctx.lang}`),
         prerender: true,
       })
       .notFound((ctx) => html(`not found ${ctx.lang ?? 'none'}`, 404))
@@ -545,8 +545,7 @@ describe('targets', () => {
   function site(link = '') {
     const router = boat({ languages: ['en', 'es'], langFrom: 'prefix' })
       .get(about, {
-        load: () => null,
-        page: (_, ctx) =>
+        page: (ctx) =>
           html(
             `<script type="module" src="${ctx.asset('/app.js')}"></script>` +
               `<script nonce="${ctx.nonce}">window.lang = '${ctx.lang}'</script>` +
@@ -630,17 +629,30 @@ describe('targets', () => {
     expect(files).toContain('public/es/404.html')
   })
 
-  test('each page carries its policy in a <meta>, naming its inline scripts and styles by hash, with no nonce left', async () => {
+  test('each page carries its policy in a <meta>, naming its inline scripts and styles by hash, and each built script by the hash its integrity checks, with no nonce left', async () => {
     await builtStatic('meta-dist')
     const page = await readFile(
       join(folder, 'meta-dist', 'public', 'es', 'acerca.html'),
       'utf8',
     )
-    const hash = (text: string) =>
-      `'sha256-${createHash('sha256').update(text).digest('base64')}'`
+    const hash = (text: string | Uint8Array) =>
+      `sha256-${createHash('sha256').update(text).digest('base64')}`
+    const manifest = JSON.parse(
+      await readFile(
+        join(folder, 'meta-dist', 'server', 'manifest.json'),
+        'utf8',
+      ),
+    )
+    const script = manifest.assets['/app.js']
+    const file = hash(
+      await readFile(join(folder, 'meta-dist', 'public', script.slice(1))),
+    )
 
     expect(page).toContain(
-      `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' ${hash("window.lang = 'es'")}; style-src 'self' ${hash('p { color: navy }')}">`,
+      `<script type="module" src="${script}" integrity="${file}"></script>`,
+    )
+    expect(page).toContain(
+      `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' '${file}' '${hash("window.lang = 'es'")}'; style-src 'self' '${hash('p { color: navy }')}'">`,
     )
     expect(page.indexOf('<meta http-equiv')).toBeLessThan(
       page.indexOf('<script'),
@@ -648,7 +660,50 @@ describe('targets', () => {
     expect(page).not.toContain('nonce')
   })
 
-  test("a report-only policy fails the build: a page's <meta> can only enforce one", async () => {
+  test("a report-only policy stays out of the page (a <meta> can't report only): the manifest keeps each page's hashes, for keep's header", async () => {
+    const router = boat().get('/', {
+      page: (ctx) =>
+        html(
+          `<script type="module" src="${ctx.asset('/app.js')}"></script><style nonce="${ctx.nonce}">p { color: navy }</style>`,
+        ),
+      prerender: true,
+    })
+    const out = join(folder, 'report-only-dist')
+    const log = spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      await build({
+        server: keep({
+          router,
+          scripts: { entry: join(folder, 'src', 'client.ts'), at: '/app.js' },
+          securityHeaders: {
+            csp: { 'script-src': ["'self'", 'nonce'], 'style-src': ['nonce'] },
+            reportOnly: true,
+          },
+        }),
+        out,
+        entry: join(folder, 'src', 'main.ts'),
+      })
+    } finally {
+      log.mockRestore()
+    }
+    const manifest = JSON.parse(
+      await readFile(join(out, 'server', 'manifest.json'), 'utf8'),
+    )
+    const page = await readFile(join(out, 'public', 'index.html'), 'utf8')
+    const hash = (text: string | Uint8Array) =>
+      `sha256-${createHash('sha256').update(text).digest('base64')}`
+    const script = manifest.assets['/app.js']
+    const file = hash(await readFile(join(out, 'public', script.slice(1))))
+
+    expect(page).not.toContain('<meta http-equiv')
+    expect(page).not.toContain('nonce')
+    expect(page).toContain(`integrity="${file}"`)
+    expect(manifest.reportOnly).toEqual({
+      '/': { scripts: [file], styles: [hash('p { color: navy }')] },
+    })
+  })
+
+  test("a report-only policy with a static host's files fails the build: one header rule per page would pass the host's limits", async () => {
     const router = boat().get('/', {
       page: () => html('home'),
       prerender: true,
@@ -663,11 +718,13 @@ describe('targets', () => {
             reportOnly: true,
           },
         }),
-        out: join(folder, 'report-only-dist'),
+        out: join(folder, 'report-only-host-dist'),
         entry: join(folder, 'src', 'main.ts'),
+        target: 'static',
+        host: 'netlify',
       }),
     ).rejects.toThrow(
-      "  - page http://localhost/ (route /) has a report-only policy, which a <meta> can't carry: a page built ahead of time can only enforce it; drop reportOnly, or render that route live",
+      "  - the pages have a report-only policy, which travels as a header with each page's own hashes: a static host's files would need a rule per page, past what hosts read; build with target 'server', or drop reportOnly",
     )
   })
 
@@ -909,7 +966,7 @@ describe('targets', () => {
         `import { keep } from ${source('server/keep/keep')}\n` +
         `const page = (body: string) => new Response('<!doctype html>' + body, { headers: { 'content-type': 'text/html; charset=utf-8' } })\n` +
         `const router = boat()\n` +
-        `  .get('/', { load: () => null, page: (_, ctx) => page('<script type="module" src="' + ctx.asset('/app.js') + '"></script><p>home</p>'), prerender: true })\n` +
+        `  .get('/', { page: (ctx) => page('<script type="module" src="' + ctx.asset('/app.js') + '"></script><p>home</p>'), prerender: true })\n` +
         `  .get('/env', () => new Response(process.env.SECRET ?? 'unset'))\n` +
         `export const server = keep({ router, scripts: { entry: ${JSON.stringify(join(app, 'src', 'client.ts'))}, at: '/app.js' } })\n`,
     )

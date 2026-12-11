@@ -36,6 +36,7 @@ import {
 import { ShadowReport } from './static/shadow-report'
 import { StaticFolders, type StaticOption } from './static/static-folders'
 import type { CacheOption } from '../http/cache-control'
+import type { PageHashes } from '../http/csp'
 
 type Startup = NonNullable<Hooks['onStart']>
 
@@ -317,7 +318,9 @@ class KeepServer implements Server {
     // a page the build rendered is the same for every visitor: its policy is in its own <meta>, and it hands out no csrf cookie
     const builtPage = (ctx: Context) =>
       this.build?.isPage(ctx.request.method, ctx.url) ?? false
-    this.middlewares.push(...safeguards(options, builtPage))
+    const builtHashes = (ctx: Context) =>
+      this.build?.reportOnlyHashes(ctx.url) ?? null
+    this.middlewares.push(...safeguards(options, builtPage, builtHashes))
     // with a build, its public folder serves the scripts it bundled: nothing to bundle here
     const scripts = new AppScripts(options.scripts, options.env?.public)
     this.setup = Object.freeze({
@@ -585,15 +588,21 @@ function bunSeconds(ms: number): number {
   )
 }
 
-/** keep's own middlewares, outermost first, each unless turned off with `false`; `builtPage` says which requests a build's page answers. */
+/** keep's own middlewares, outermost first, each unless turned off with `false`; `builtPage` says which requests a build's page answers, `builtHashes` what such a page names by hash under a report-only policy. */
 function safeguards(
   options: KeepOptions,
   builtPage: (ctx: Context) => boolean,
+  builtHashes: (ctx: Context) => PageHashes | null,
 ): Middleware[] {
   return [
     ...(options.securityHeaders === false
       ? []
-      : [securityHeaders(options.securityHeaders, { builtPage })]),
+      : [
+          securityHeaders(options.securityHeaders, {
+            builtPage,
+            builtHashes,
+          }),
+        ]),
     ...(options.csrf === false ? [] : [csrf(options.csrf, { builtPage })]),
     ...(options.idempotency === false
       ? []

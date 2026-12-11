@@ -30,6 +30,9 @@ beforeAll(async () => {
       preloads: { '/app.js': ['/_built/chunk-abc.js'] },
       cache: { '/media/': 'immutable', '/covers/': 60_000 },
       pages: ['/', '/en', '/about'],
+      reportOnly: {
+        '/en': { scripts: ['sha256-app'], styles: ['sha256-style'] },
+      },
       hosts: null,
       serviceWorker: null,
     }),
@@ -59,6 +62,7 @@ beforeAll(async () => {
       preloads: {},
       cache: {},
       pages: ['https://museo.mx/', 'https://es.museo.mx/'],
+      reportOnly: {},
       hosts: ['museo.mx', 'es.museo.mx'],
       serviceWorker: null,
     }),
@@ -249,6 +253,26 @@ describe('built pages', () => {
     )
     expect(live.headers.get('content-security-policy')).toBe(
       `default-src 'self'; script-src 'self' 'nonce-${nonce}'; frame-ancestors 'none'; report-uri /csp-reports`,
+    )
+    await server.stop()
+  })
+
+  test("with a report-only policy, get it whole as Content-Security-Policy-Report-Only, the nonce replaced by the page's hashes from the manifest", async () => {
+    const server = await listening(
+      {
+        router: router(),
+        securityHeaders: {
+          csp: { ...policy, 'style-src': ['nonce'] },
+          reportOnly: true,
+        },
+      },
+      { built: dist },
+    )
+    const page = await get(server, '/en')
+
+    expect(page.headers.get('content-security-policy')).toBeNull()
+    expect(page.headers.get('content-security-policy-report-only')).toBe(
+      "default-src 'self'; script-src 'self' 'sha256-app'; frame-ancestors 'none'; report-uri /csp-reports; style-src 'sha256-style'",
     )
     await server.stop()
   })

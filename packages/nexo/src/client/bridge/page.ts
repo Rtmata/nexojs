@@ -2,6 +2,7 @@ import { STARTED, TOP } from '../../shared/bridge/vocabulary'
 import { HeadMerge } from './head'
 import type { Loaded } from './loader'
 import { lives } from './lives'
+import { writeAdopted } from './sheets'
 import type { PageKeeper, Prepared, Swapper } from './swapper'
 import { carryPersisted, Leave } from './swaps'
 
@@ -66,11 +67,13 @@ function replace(loaded: Loaded, head: HeadMerge): Element {
   return body
 }
 
-/** The page as it is now: `<html>`'s attributes and the head copied into a document of their own (an empty body), and the body itself. */
+/** The page as it is now: `<html>`'s attributes and the head copied into a document of their own (an empty body) with the sheets adopted so far, and the body itself. */
 function leftPage(): LeftPage {
   const page = document.implementation.createHTMLDocument()
   const root = page.importNode(document.documentElement, false)
-  root.append(page.importNode(document.head, true), page.createElement('body'))
+  const head = page.importNode(document.head, true)
+  writeAdopted(head)
+  root.append(head, page.createElement('body'))
   page.replaceChild(root, page.documentElement)
   return { page, body: document.body }
 }

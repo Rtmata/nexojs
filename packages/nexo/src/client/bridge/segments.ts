@@ -1,9 +1,10 @@
+import { namedStylesIn } from '../sheets/named-sheets'
 import { segmentIn } from './attributes'
 import type { Loaded } from './loader'
 import type { Options } from './options'
 import { WholePage } from './page'
+import { bringSheets } from './sheets'
 import {
-  adoptStyles,
   apply,
   errorSwap,
   Leave,
@@ -52,7 +53,7 @@ export class BySegments implements Swapper {
       ready: async () => {},
       leave: (live) => leave.run(leaving(), live),
       stay: () => leave.stay(),
-      apply: () => (adoptStyles(loaded.page), apply(swaps)),
+      apply: () => (bringSheets(namedStylesIn(loaded.page)), apply(swaps)),
     }
   }
 

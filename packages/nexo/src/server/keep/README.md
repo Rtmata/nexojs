@@ -196,7 +196,7 @@ keep({
 
 omino writes the nonce on the `<style>`s of its components when the page passes it, `render(page, { nonce: ctx.nonce })`.
 
-A page windmill's build rendered ahead of time is the same for every visitor, so it carries no nonce: its policy is in a `<meta http-equiv="Content-Security-Policy">` in the page, naming its inline scripts and styles by their hashes. With `built`, keep sends such a page (one the manifest lists) only what a `<meta>` can't carry: `frame-ancestors`, `report-to`, `report-uri` and `sandbox`, or no policy header when the policy has none of them. A page the server renders keeps its nonce.
+A page windmill's build rendered ahead of time is the same for every visitor, so it carries no nonce: its policy is in a `<meta http-equiv="Content-Security-Policy">` in the page, naming its inline scripts and styles by their hashes. With `built`, keep sends such a page (one the manifest lists) only what a `<meta>` can't carry: `frame-ancestors`, `report-to`, `report-uri` and `sandbox`, or no policy header when the policy has none of them. A report-only policy can't live in a `<meta>` (browsers ignore it there), so it stays a header: keep sends a built page the whole policy as `Content-Security-Policy-Report-Only`, the nonce replaced by the hashes the build kept for that page in its manifest. A page the server renders keeps its nonce.
 
 `'inline-speculation-rules'` lets bridge's prefetch rules through. `'worker-src'` with `blob:` lets jungle's `scheduleAhead` make its timer worker (without it, `worker-src` falls back to `script-src`, which doesn't allow `blob:`; never put `blob:` in `script-src` for it). An unknown directive name throws at setup.
 
@@ -242,7 +242,7 @@ await server.listen(3000, {
 - every file under `/_built/`, where the build puts what it names by a hash, gets `Cache-Control: public, max-age=31536000, immutable`; files under a static folder that had its own `cache` keep that rule; every other file, and the app's service worker (the manifest's `serviceWorker`, `/sw.js`) even inside such a folder, gets `no-cache`, with the same `ETag`, `Last-Modified`, 304s and byte ranges as the static folders;
 - when the pages differ by host (boat's `langFrom: 'subdomain'`), the build writes one folder per host, and the request's host picks it (the public host, with `behind`);
 - a static host's own files the build wrote (`_headers`, `_redirects`, `vercel.json`) are never served: they are the host's, not the site's;
-- a page the build rendered gets no csrf cookie (a CDN keeps no answer that sets one) and, of a Content Security Policy, only what its `<meta>` can't carry (see `securityHeaders`);
+- a page the build rendered gets no csrf cookie (a CDN keeps no answer that sets one) and, of a Content Security Policy, only what its `<meta>` can't carry, or a report-only policy whole with the page's hashes from the manifest (see `securityHeaders`);
 - a text file with copies the build compressed next to it (`client-5f3a9c.js.br`, `.gz`) is sent as the copy the browser takes, brotli first, with `Content-Encoding`, `Vary: Accept-Encoding` and an `ETag` of its own; a request for a range gets the file itself.
 
 Nothing is bundled at start and the `static` folders aren't served: the build put the scripts and every static folder in `dist/public`. The folder is never indexed: every request asks the disk, so a build of 70,000 files starts as fast as one of 70.

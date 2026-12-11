@@ -20,6 +20,7 @@ import {
   type Child,
 } from '../../shared/omino/index'
 import type { ComponentRun } from '../../shared/omino/component'
+import { adoptedSheets } from '../sheets/named-sheets'
 import { mount } from './index'
 
 const reactivity = connector
@@ -1118,7 +1119,8 @@ export function scopedStyles() {
     outside: color('.outside'),
     inner: color('.inner'),
     root: getComputedStyle(el.querySelector('article')!).paddingTop,
-    sheets: document.querySelectorAll('style[data-scope-for="Tile"]').length,
+    sheets: adopted('Tile'),
+    inserted: document.querySelectorAll('style[data-scope-for="Tile"]').length,
     marked: el.querySelector('article')!.getAttribute('data-scope'),
   }
 }
@@ -1150,7 +1152,8 @@ export function pageSheets() {
   )
   const [first, second] = el.querySelectorAll('p')
   return {
-    sheets: document.querySelectorAll('style[data-sheet="test.mark"]').length,
+    sheets: adopted('test.mark'),
+    inserted: document.querySelectorAll('style[data-sheet="test.mark"]').length,
     outside: getComputedStyle(el.querySelector('.outside')!).color,
     onlySheet: first!.getAttribute('data-scope'),
     withOwn: second!.getAttribute('data-scope'),
@@ -1396,10 +1399,113 @@ export function guardedProps() {
   }
 }
 
-/** A page-wide sheet whose <style> left the page (a whole-page swap) comes back on the next render. */
+/** How many sheets of this name the document holds as constructed sheets. */
+function adopted(name: string): number {
+  return adoptedSheets().filter((sheet) => sheet.name === name).length
+}
+
+/** A page-wide sheet whose <style> left the page (a whole-page swap) comes back on the next render, adopted. */
 export function pageSheetBack() {
-  run(<Marked />)
-  document.querySelector('style[data-sheet="test.mark"]')!.remove()
-  run(<Marked />)
-  return document.querySelectorAll('style[data-sheet="test.mark"]').length
+  const style = document.createElement('style') // as the server wrote it
+  style.setAttribute('data-sheet', 'test.back')
+  style.textContent = BACK.css
+  document.head.append(style)
+  run(<MarkedBack />)
+  const kept = adopted('test.back') === 0 // the server's, not a second one
+  style.remove()
+  run(<MarkedBack />)
+  return { kept, back: adopted('test.back') }
+}
+
+const BACK = { name: 'test.back', css: '.back { color: rgb(0, 0, 1) }' }
+
+class MarkedBack extends Component {
+  static styles = [BACK]
+  template(): Child {
+    return <p class="back">back</p>
+  }
+}
+
+/** The server wrote the component's CSS: it stays the one; the same name with other CSS is an error, as on the server. */
+export function serverStyleKept() {
+  const style = document.createElement('style')
+  style.setAttribute('data-scope-for', 'Written')
+  style.textContent =
+    '@scope ([data-scope="Written"]) to ([data-scope]) {\n:scope { color: rgb(0, 0, 2) }\n}'
+  document.head.append(style)
+  run(<Written />)
+  let error = ''
+  try {
+    run(<WrittenOther />)
+  } catch (thrown) {
+    error = (thrown as Error).message
+  }
+  return {
+    styles: document.querySelectorAll('style[data-scope-for="Written"]').length,
+    adopted: adopted('Written'),
+    error,
+  }
+}
+
+class Written extends Component {
+  static styles = [':scope { color: rgb(0, 0, 2) }'] // a plain string: the text the server's <style> holds, as written
+  template(): Child {
+    return <p>written</p>
+  }
+}
+
+const WrittenOther = class Written extends Component {
+  static styles = [':scope { color: rgb(0, 0, 3) }'] // a plain string: the text the server's <style> holds, as written
+  template(): Child {
+    return <p>other</p>
+  }
+}
+
+/**
+ * Adopted sheets come after the page's own in the cascade; glyph's sit in
+ * layers, so the app's unlayered stylesheet still wins over them, whatever
+ * their order, and a component's own CSS (unlayered) over a layered rule.
+ */
+export function adoptedCascade() {
+  const app = document.createElement('style') // the app's stylesheet, as a <link> would be
+  app.textContent =
+    '.cascade-glyph { color: rgb(0, 0, 4) } @layer app { .cascade-own { color: rgb(0, 0, 5) } }'
+  document.head.append(app)
+  const { el } = run(
+    <div>
+      <GlyphLike />
+      <OwnCss />
+    </div>,
+  )
+  const colors = {
+    glyph: getComputedStyle(el.querySelector('.cascade-glyph')!).color,
+    own: getComputedStyle(el.querySelector('.cascade-own')!).color,
+  }
+  app.remove()
+  return colors
+}
+
+const LAYERED = {
+  name: 'test.layered',
+  css: '@layer glyph.recipes { .cascade-glyph { color: rgb(9, 9, 9) } }',
+}
+
+class GlyphLike extends Component {
+  static styles = [LAYERED]
+  template(): Child {
+    return <p class="cascade-glyph">layered</p>
+  }
+}
+
+class OwnCss extends Component {
+  static styles = [
+    css`
+      :scope {
+        color: rgb(0, 0, 6);
+      }
+    `,
+  ]
+  template(): Child {
+    return <p class="cascade-own">own</p>
+  }
 }

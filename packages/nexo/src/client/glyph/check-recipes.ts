@@ -1,5 +1,6 @@
 import { onNeededSheet } from '../../shared/glyph/recipe-calls'
 import { PAGE_SHEET } from '../../shared/markup/vocabulary'
+import { cssOf } from '../sheets/named-sheets'
 
 /**
  * Development only: add it from your dev entry, never from the production
@@ -25,11 +26,9 @@ export function checkRecipes({
   onNeededSheet((sheet) => queueMicrotask(() => check(sheet)), signal)
 }
 
+/** Its `<style>` from the server, or adopted since (by omino or bridge). */
 function onPage(sheet: string): boolean {
-  return (
-    document.querySelector(`style[${PAGE_SHEET}="${CSS.escape(sheet)}"]`) !==
-    null
-  )
+  return cssOf(PAGE_SHEET, sheet) !== null
 }
 
 /** `glyph.recipes(button)` → the message about `button`. */

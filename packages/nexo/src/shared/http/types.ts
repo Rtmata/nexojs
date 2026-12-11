@@ -114,17 +114,30 @@ export type ErrorHandler = (ctx: ErrorContext) => Response | Promise<Response>
  * A route split in two: `load` gets the data, `page` turns it into a
  * `Response`. A `Response` returned (or thrown) by `load` ends the request
  * there and `page` never runs — that's how a loader says 404 or redirects.
- * A page with nothing to load leaves `load` out, and `page` gets
- * `undefined` as its data: `{ page: (_, ctx) => …, prerender: true }`.
+ * A page with nothing to load leaves `load` out, and `page` takes the
+ * context alone: `{ page: (ctx) => …, prerender: true }`.
  */
-export interface PageRoute<D, C> {
-  load?(ctx: C): D | Response | NotFound | Promise<D | Response | NotFound>
+export type PageRoute<D, C> = LoadedPage<D, C> | PlainPage<C>
+
+/** A page route with `load`: `page(data, ctx)`. */
+export interface LoadedPage<D, C> {
+  load(ctx: C): D | Response | NotFound | Promise<D | Response | NotFound>
   page(data: D, ctx: C): Response | Promise<Response>
   /**
    * The build renders this page ahead of time, in every language the route
    * has: `true` for a path without params, or the params of each page,
    * computed by code (a database, files, an API). See `Prerender`.
    */
+  prerender?: Prerender<
+    C extends { params: infer P extends Params } ? P : Params
+  >
+}
+
+/** A page route with nothing to load: `page(ctx)`. */
+export interface PlainPage<C> {
+  load?: never
+  page(ctx: C): Response | Promise<Response>
+  /** As a loaded page's: see `LoadedPage.prerender`. */
   prerender?: Prerender<
     C extends { params: infer P extends Params } ? P : Params
   >

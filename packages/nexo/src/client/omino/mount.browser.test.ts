@@ -164,7 +164,6 @@ for (const [name, engine] of engines) {
       expect(result.url).toContain('holds a script URL')
       expect(result.urlObject).toContain('holds a script URL')
       expect(result.innerHtml).toContain('innerHTML> is read as HTML')
-      expect(await play('pageSheetBack')).toBe(1)
     })
 
     test('svg namespaces, foreignObject and raw()', async () => {
@@ -389,23 +388,45 @@ for (const [name, engine] of engines) {
       expect(caught[2]).toContain('bind-on')
     })
 
-    test('styles with @scope: only the component, not outside, not inside a child', async () => {
+    test('styles with @scope: only the component, not outside, not inside a child; adopted as a constructed sheet, no <style> inserted', async () => {
       expect(await play('scopedStyles')).toEqual({
         tile: 'rgb(255, 0, 0)',
         outside: 'rgb(0, 0, 0)',
         inner: 'rgb(0, 0, 0)',
         root: '3px',
         sheets: 1,
+        inserted: 0,
         marked: 'Tile',
       })
     })
 
-    test('a page-wide sheet: once in the head, no scope, a component with only sheets unmarked', async () => {
+    test('a page-wide sheet: once, adopted, no scope, a component with only sheets unmarked', async () => {
       expect(await play('pageSheets')).toEqual({
         sheets: 1,
+        inserted: 0,
         outside: 'rgb(0, 128, 0)',
         onlySheet: null,
         withOwn: 'MarkedToo',
+      })
+    })
+
+    test('a page-wide sheet the server wrote is kept; once its <style> leaves the page, the next render adopts it', async () => {
+      expect(await play('pageSheetBack')).toEqual({ kept: true, back: 1 })
+    })
+
+    test("a component's CSS the server wrote stays the one; the same name with other CSS throws", async () => {
+      const result = await play('serverStyleKept')
+      expect(result.styles).toBe(1)
+      expect(result.adopted).toBe(0)
+      expect(result.error).toContain(
+        'two components named "Written" have different styles',
+      )
+    })
+
+    test("adopted sheets come last, but glyph's layers still lose to the app's unlayered CSS, and a component's own CSS wins over a layer", async () => {
+      expect(await play('adoptedCascade')).toEqual({
+        glyph: 'rgb(0, 0, 4)',
+        own: 'rgb(0, 0, 6)',
       })
     })
 

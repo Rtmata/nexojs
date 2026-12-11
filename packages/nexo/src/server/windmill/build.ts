@@ -27,6 +27,7 @@ import {
 import { bundleToFiles, compileExecutable, EMBEDDED_BUILD } from '../dock/bun'
 import { HASHED_FOLDER } from '../http/built-files'
 import { cacheControlOf, type CacheOption } from '../http/cache-control'
+import type { PageHashes } from '../http/csp'
 import { PLAIN_COOKIE, SECURE_COOKIE } from '../http/csrf-cookie'
 import { compressible, contentType } from '../http/mime'
 import {
@@ -184,8 +185,11 @@ const VERCEL_REDIRECTS = 2048
  * host's files when `host` names one).
  *
  * A page rendered ahead of time is the same for every visitor: its
- * nonces go, and its policy goes into a `<meta>` that names its inline
- * scripts and styles by their hashes.
+ * nonces go, each built script it loads gets an `integrity`, and its
+ * policy goes into a `<meta>` that names its inline scripts and styles and
+ * those scripts by their hashes (so `'strict-dynamic'` works there too). A
+ * report-only policy, which a `<meta>` can't carry, stays a header: the
+ * manifest keeps each page's hashes for keep to send it with.
  *
  * Nothing is written when something is wrong: a page that doesn't answer
  * 200, a link nothing answers, or a page that writes the csrf token fails
@@ -411,6 +415,22 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
   // every page asked with a csrf token of the build's own in its cookie: a page that writes it would hand every visitor the same token
   const token = `windmill${randomBytes(12).toString('hex')}`
   const cookie = `${SECURE_COOKIE}=${token}; ${PLAIN_COOKIE}=${token}`
+  /** The pages answered with a report-only policy (by URL), and what each names by hash. */
+  const reportOnly = new Map<string, PageHashes>()
+  /** The integrity of a built script a page names (`/_built/client-5f3a9c.js`), the hash a policy names it by too; `null` for anything else. */
+  const integrities = new Map<string, string>()
+  const integrityOf = (src: string): string | null => {
+    const source = src.startsWith(HASHED_FOLDER)
+      ? files.get(src.slice(1))
+      : null
+    if (!source || !('bytes' in source) || !src.endsWith('.js')) return null
+    let integrity = integrities.get(src)
+    if (integrity === undefined) {
+      integrity = `sha256-${createHash('sha256').update(source.bytes).digest('base64')}`
+      integrities.set(src, integrity)
+    }
+    return integrity
+  }
   const render = async (url: string, expected: 200 | 404, failure: string) => {
     const request = new Request(url, { headers: { cookie } })
     const response = await server.fetch(request, {
@@ -430,20 +450,25 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
       problems.add(
         `${failure} writes the csrf token, which every visitor of a page built ahead of time would share; render that route live, or rely on the Origin check`,
       )
-    if (response.headers.has('content-security-policy-report-only'))
-      problems.add(
-        `${failure} has a report-only policy, which a <meta> can't carry: a page built ahead of time can only enforce it; drop reportOnly, or render that route live`,
-      )
     const headers = new Headers(response.headers)
     const isHtml = headers.get('content-type')?.startsWith('text/html')
     if (!isHtml) {
       rendered.push({ url: new URL(url), bytes, html: null, headers })
       return
     }
-    // the same page for every visitor: no nonce, its policy in a <meta>, the header keeping only what a <meta> can't
-    const page = policyInPage(text, headers.get('content-security-policy'))
+    // the same page for every visitor: no nonce, its built scripts with their integrity, its policy in a <meta>, the header keeping only what a <meta> can't
+    const page = policyInPage(
+      text,
+      headers.get('content-security-policy'),
+      integrityOf,
+    )
     if (page.header === null) headers.delete('content-security-policy')
     else headers.set('content-security-policy', page.header)
+    // a report-only policy can't go in a <meta>: keep sends it as a header with the page's hashes, kept in the manifest
+    if (headers.has('content-security-policy-report-only')) {
+      headers.delete('content-security-policy-report-only')
+      if (expected === 200) reportOnly.set(url, page.hashes)
+    }
     rendered.push({
       url: new URL(url),
       bytes: new TextEncoder().encode(page.html),
@@ -552,6 +577,10 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
   // the static host's own files: the headers every page answered with alike (keep's security headers, what a <meta> can't carry of the policy), the cache rules, the redirects, each language's 404
   let hostOutput = new Map<string, string>()
   if (host !== undefined) {
+    if (reportOnly.size > 0)
+      problems.add(
+        "the pages have a report-only policy, which travels as a header with each page's own hashes: a static host's files would need a rule per page, past what hosts read; build with target 'server', or drop reportOnly",
+      )
     const shared = [...(rendered[0]?.headers ?? [])].filter(
       ([name, value]) =>
         !OF_ONE_ANSWER.has(name) &&
@@ -655,10 +684,12 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
     }
   }
   const version = versionHash.digest('hex').slice(0, 16)
-  const pages = listed.pages.map(({ url }) => {
+  /** A page as keep finds it: its path, or with hosts its whole URL. */
+  const pageKey = (url: string) => {
     const parsed = new URL(url)
     return hosts ? parsed.href : parsed.pathname
-  })
+  }
+  const pages = listed.pages.map(({ url }) => pageKey(url))
 
   // the app's service worker at /sw.js, one classic script carrying the list of what the build made (the version covers everything but the worker itself)
   if (serviceWorker !== undefined) {
@@ -735,6 +766,9 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
     preloads,
     cache,
     pages,
+    reportOnly: Object.fromEntries(
+      [...reportOnly].map(([url, hashes]) => [pageKey(url), hashes]),
+    ),
     hosts,
     serviceWorker: serviceWorker === undefined ? null : '/sw.js',
   }

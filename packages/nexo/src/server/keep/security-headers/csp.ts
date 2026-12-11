@@ -1,4 +1,8 @@
-import { HEADER_ONLY_DIRECTIVES } from '../../http/csp'
+import {
+  HEADER_ONLY_DIRECTIVES,
+  nonceToHashes,
+  type PageHashes,
+} from '../../http/csp'
 
 /** A Content Security Policy as it is written: directive names as in the header, sources as in the header, `'nonce'` for this request's nonce. */
 export type Directives = Readonly<Record<string, readonly string[]>>
@@ -27,6 +31,11 @@ export class Policy {
   /** `default-src 'self'; script-src 'self' 'nonce-…'`; a directive without sources stands alone. */
   value(nonce: string): string {
     return written(Object.entries(this.directives), nonce)
+  }
+
+  /** The whole policy for a page a build rendered, each nonce replaced by the page's hashes (from the build's manifest): how a report-only policy, which a `<meta>` can't carry, reaches such a page. */
+  withHashes(hashes: PageHashes): string {
+    return nonceToHashes(this.value(''), hashes).join('; ') // an empty nonce, written 'nonce-', is still a nonce source to replace
   }
 
   /** Only what a page's `<meta>` can't carry (`frame-ancestors 'none'`), for a page a build rendered; `null` when there is none. */

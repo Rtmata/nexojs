@@ -20,8 +20,10 @@ export type {
   LinkParams,
   LocalizedContext,
   Method,
+  LoadedPage,
   PageRoute,
   Params,
   PathParams,
+  PlainPage,
   RouteHandler,
 } from '../types'

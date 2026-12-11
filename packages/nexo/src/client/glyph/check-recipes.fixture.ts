@@ -1,10 +1,11 @@
 /**
  * checkRecipes on a test page: built by Bun as a classic script. Two
- * recipes are called; only one has its sheet on the page, as omino would
- * put it. The warnings are kept for the test to read.
+ * recipes are called; only one has its sheet on the page, as omino puts
+ * it in the browser: adopted. The warnings are kept for the test to read.
  */
 import { PAGE_SHEET } from '../../shared/markup/vocabulary'
 import { recipe } from '../../shared/glyph/recipe'
+import { adopt } from '../sheets/named-sheets'
 import { checkRecipes } from './check-recipes'
 
 const warnings: string[] = []
@@ -26,10 +27,7 @@ const forgotten = recipe('forgotten', {
     listed()
     forgotten()
     forgotten() // once per recipe
-    const style = document.createElement('style') // omino, right after the template
-    style.setAttribute(PAGE_SHEET, listed.name)
-    style.textContent = listed.css
-    document.head.append(style)
+    adopt({ kind: PAGE_SHEET, name: listed.name, css: listed.css }) // omino, right after the template
     await Promise.resolve()
     controller.abort()
     recipe('after', { vars: {}, base: () => ({}) })() // stopped: no warning

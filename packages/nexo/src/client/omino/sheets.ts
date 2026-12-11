@@ -5,43 +5,27 @@ import {
   type ComponentStyles,
   type PageSheet,
 } from '../../shared/omino/styles'
+import { adopt, cssOf } from '../sheets/named-sheets'
 
 /**
- * A component's CSS in the browser: once per document, as the
- * server writes it (`<style data-scope-for>` in `<head>`); a page the
- * server already styled is left as it is.
+ * A component's CSS in the browser: once per document. A page the server
+ * already styled (`<style data-scope-for>` in `<head>`) is left as it is;
+ * otherwise the CSS is adopted as a constructed sheet, which a Content
+ * Security Policy doesn't block the way it does an inserted `<style>`.
  */
 export function ensureSheet(styles: ComponentStyles): void {
-  const selector = `style[${COMPONENT_STYLE}="${CSS.escape(styles.name)}"]`
   const css = pageCss(styles)
-  const existing = document.head.querySelector(selector)
-  if (existing) return sameOrThrow(styles.name, existing.textContent ?? '', css)
-  const style = document.createElement('style')
-  style.setAttribute(COMPONENT_STYLE, styles.name)
-  style.textContent = css
-  document.head.append(style)
+  const known = cssOf(COMPONENT_STYLE, styles.name)
+  if (known !== null) return sameOrThrow(styles.name, known, css)
+  adopt({ kind: COMPONENT_STYLE, name: styles.name, css })
 }
 
-/** The `<style>` each page-wide sheet went into: while it's still in the page, a render after the first costs nothing. */
-const placed = new WeakMap<PageSheet, Element>()
-
-/** A page-wide sheet (glyph's), once per document by name, as the server writes it. */
+/** A page-wide sheet (glyph's), once per document by name, the same way: the server's `<style>`, or adopted. */
 export function ensurePageSheet(sheet: PageSheet): void {
-  if (placed.get(sheet)?.isConnected) return
-  const selector = `style[${PAGE_SHEET}="${CSS.escape(sheet.name)}"]`
-  const existing = document.head.querySelector(selector)
-  if (existing) return keep(sheet, existing)
-  const style = document.createElement('style')
-  style.setAttribute(PAGE_SHEET, sheet.name)
-  style.textContent = sheet.css
-  placed.set(sheet, document.head.appendChild(style))
-}
-
-/** The page has a sheet of this name: the same CSS is kept, another is a mistake. */
-function keep(sheet: PageSheet, existing: Element): void {
-  if ((existing.textContent ?? '').trim() !== sheet.css.trim())
-    throw samePageSheet(sheet.name)
-  placed.set(sheet, existing)
+  const known = cssOf(PAGE_SHEET, sheet.name)
+  if (known === null)
+    return adopt({ kind: PAGE_SHEET, name: sheet.name, css: sheet.css })
+  if (known.trim() !== sheet.css.trim()) throw samePageSheet(sheet.name)
 }
 
 const shared = new Map<string, { sheet: CSSStyleSheet; css: string }>()

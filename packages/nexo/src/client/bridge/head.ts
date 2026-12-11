@@ -1,23 +1,33 @@
+import { COMPONENT_STYLE, PAGE_SHEET } from '../../shared/markup/vocabulary'
+import { namedStylesIn, type NamedSheet } from '../sheets/named-sheets'
+import { bringSheets, dropUnlisted } from './sheets'
+
 /**
  * The head of a new page merged into the current one, in two steps so the
  * new page never shows unstyled: its new stylesheets go in first and are
  * waited for, then the rest. Elements written the same stay (the stylesheet
- * already loaded, the bridge script); scripts are never added, so nothing
- * runs — client code lives in modules that listen for `bridge:swapped`.
- * What goes in and out is decided once, up front, so placing a stylesheet
- * early never changes what the merge sees afterwards.
+ * already loaded, the bridge script), whatever nonce each answer gave
+ * them; scripts are never added, so nothing runs — client code lives in
+ * modules that listen for `bridge:swapped`. The CSS omino names comes in
+ * as sheets, not elements (see `bringSheets`), and a policy `<meta>` is
+ * never merged: the browser keeps enforcing the first page's, and one
+ * added would only narrow it. What goes in and out is decided once, up
+ * front, so placing a stylesheet early never changes what the merge sees
+ * afterwards.
  */
 export class HeadMerge {
   private readonly wanted: Set<string>
   private readonly present: Set<string>
   private readonly stale: Element[]
   private readonly fresh: Element[]
+  private readonly sheets: NamedSheet[]
 
   constructor(private readonly incoming: Document) {
-    this.wanted = new Set(markupOf(incoming.head))
-    this.present = new Set(markupOf(document.head))
+    this.wanted = new Set([...incoming.head.children].map(markupOf))
+    this.present = new Set([...document.head.children].map(markupOf))
     this.stale = replaceable(document.head).filter((e) => this.missing(e))
     this.fresh = replaceable(incoming.head).filter((e) => this.missing(e))
+    this.sheets = namedStylesIn(incoming.head)
   }
 
   /**
@@ -46,11 +56,13 @@ export class HeadMerge {
     await Promise.all(sheets.map((sheet) => this.load(sheet)))
   }
 
-  /** The title, the stale elements out, the new ones in (minus what `loadStyles` placed). */
+  /** The title, the stale elements out, the new ones in (minus what `loadStyles` placed), and the new page's sheets. */
   apply(): void {
     document.title = this.incoming.title
     for (const element of this.stale) element.remove()
     for (const element of this.fresh.filter(notPlaced)) this.place(element)
+    dropUnlisted(this.sheets)
+    bringSheets(this.sheets)
   }
 
   private load(sheet: Element): Promise<void> {
@@ -70,7 +82,7 @@ export class HeadMerge {
   private missing(element: Element): boolean {
     const other =
       element.ownerDocument === document ? this.wanted : this.present
-    return !other.has(element.outerHTML)
+    return !other.has(markupOf(element))
   }
 }
 
@@ -78,14 +90,39 @@ const STYLE_WAIT = 3000
 
 export const TRACK = 'data-bridge-track'
 
-function markupOf(head: HTMLHeadElement): string[] {
-  return [...head.children].map((element) => element.outerHTML)
+/**
+ * How an element is written, but for what changes between answers that
+ * name the same thing: `nonce`, minted per answer, and `integrity`, which
+ * a build writes and a page rendered live doesn't (a built file's name
+ * already changes with its bytes).
+ */
+function markupOf(element: Element): string {
+  if (!ANSWER_ATTRIBUTES.some((name) => element.hasAttribute(name)))
+    return element.outerHTML
+  const copy = element.cloneNode(true) as Element
+  for (const name of ANSWER_ATTRIBUTES) copy.removeAttribute(name)
+  return copy.outerHTML
 }
 
-/** Everything in a head but its title and scripts. */
+const ANSWER_ATTRIBUTES = ['nonce', 'integrity']
+
+/** Everything in a head but its title, scripts, the CSS omino names (it comes as sheets) and a policy `<meta>`. */
 function replaceable(head: HTMLHeadElement): Element[] {
   return [...head.children].filter(
-    (element) => !['SCRIPT', 'TITLE'].includes(element.tagName),
+    (element) =>
+      !['SCRIPT', 'TITLE'].includes(element.tagName) &&
+      !element.matches(NAMED_STYLE) &&
+      !isPolicy(element),
+  )
+}
+
+const NAMED_STYLE = `style[${COMPONENT_STYLE}], style[${PAGE_SHEET}]`
+
+function isPolicy(element: Element): boolean {
+  return (
+    element.tagName === 'META' &&
+    element.getAttribute('http-equiv')?.toLowerCase() ===
+      'content-security-policy'
   )
 }
 

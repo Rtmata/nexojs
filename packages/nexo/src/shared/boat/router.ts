@@ -15,10 +15,12 @@ import type {
   ErrorHandler,
   Handler,
   Link,
+  LoadedPage,
   LocalizedContext,
   Method,
   Params,
   PathParams,
+  PlainPage,
   Prerendered,
   RouteHandler,
 } from './types'
@@ -74,17 +76,36 @@ type ContextFor<
 export type RedirectOptions<L extends string> =
   RedirectStatus | { status?: RedirectStatus; only?: readonly L[] }
 
-/** The ways to register a route; every method (`get`, `post`…) accepts them all. */
+/**
+ * The ways to register a route; every method (`get`, `post`…) accepts them
+ * all. A page route without `load` has signatures of its own, after the
+ * others: TypeScript then types `page(ctx)` from the route, where one
+ * signature for both page shapes would leave `ctx` untyped.
+ */
 export interface Register<L extends string> {
   /** A plain path: `router.get('/consola/:id', handler)` */
   <P extends `/${string}`, D>(
     path: P,
-    handler: RouteHandler<PathParams<P>, Context<PathParams<P>, L>, D>,
+    handler:
+      | Handler<PathParams<P>, Context<PathParams<P>, L>>
+      | LoadedPage<D, Context<PathParams<P>, L>>,
   ): Router<L>
   /** A `route()` definition: `router.get(consoleRoute, handler)` */
   <R extends RouteDef<string, any>, D>(
     route: R,
-    handler: RouteHandler<R['params'], ContextFor<R, L>, D>,
+    handler:
+      Handler<R['params'], ContextFor<R, L>> | LoadedPage<D, ContextFor<R, L>>,
+    options?: RouteOptions<L>,
+  ): Router<L>
+  /** A plain path with a page that loads nothing: `router.get('/about', { page: (ctx) => … })` */
+  <P extends `/${string}`>(
+    path: P,
+    handler: PlainPage<Context<PathParams<P>, L>>,
+  ): Router<L>
+  /** A `route()` definition with a page that loads nothing. */
+  <R extends RouteDef<string, any>>(
+    route: R,
+    handler: PlainPage<ContextFor<R, L>>,
     options?: RouteOptions<L>,
   ): Router<L>
 }
@@ -391,8 +412,9 @@ class BoatRouter<L extends string> implements Router<L> {
   }
 
   /**
-   * Run a plain handler, or `load` then `page`. A route without languages
-   * keeps the request's (from `langFrom`).
+   * Run a plain handler, `load` then `page(data, ctx)`, or `page(ctx)` for
+   * a page with nothing to load. A route without languages keeps the
+   * request's (from `langFrom`).
    */
   private async answer(
     handler: RouteHandler<Params, any>,
@@ -406,7 +428,8 @@ class BoatRouter<L extends string> implements Router<L> {
       link: this.linkFor(current) as Link,
     }
     if (typeof handler === 'function') return handler(routeCtx)
-    const data = await handler.load?.(routeCtx)
+    if (handler.load === undefined) return handler.page(routeCtx)
+    const data = await handler.load(routeCtx)
     if (isNotFound(data)) return this.notFoundRoute(routeCtx)
     return data instanceof Response ? data : handler.page(data, routeCtx)
   }

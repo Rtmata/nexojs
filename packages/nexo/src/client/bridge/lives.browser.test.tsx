@@ -189,18 +189,21 @@ describe.if(chrome)('segment lifetimes', () => {
     expect(await page.textContent('#radio')).toContain('radio 1')
   })
 
-  test('component styles a segment brings go into the head, once', async () => {
+  test('component styles a segment brings are adopted, once, never inserted as <style>', async () => {
     await open()
     await page.click('#next')
     await page.waitForSelector('text=outer 2')
     await page.click('#next')
     await page.waitForSelector('text=outer 3')
     const result = await evaluate(() => ({
-      sheets: document.head.querySelectorAll('style[data-scope-for="Badge"]')
+      inserted: document.querySelectorAll('style[data-scope-for="Badge"]')
         .length,
+      adopted: document.adoptedStyleSheets.filter(
+        (sheet: any) => sheet[Symbol.for('nexo.named-sheet')]?.name === 'Badge',
+      ).length,
       color: getComputedStyle(document.querySelector('b')!).color,
     }))
-    expect(result).toEqual({ sheets: 1, color: 'rgb(255, 0, 0)' })
+    expect(result).toEqual({ inserted: 0, adopted: 1, color: 'rgb(255, 0, 0)' })
   })
 
   test("bridge:swapped carries the arrived segment's life, and arrivals' signal ends with it", async () => {

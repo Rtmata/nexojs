@@ -306,9 +306,9 @@ describe('notFound() from a loader', () => {
 })
 
 describe('a page route without load', () => {
-  test('{ page, prerender } answers with page, which gets no data', async () => {
+  test('{ page, prerender } answers with page(ctx): with nothing loaded, the context is its one argument', async () => {
     const router = boat().get('/about', {
-      page: (data, ctx) => new Response(`${data} ${ctx.url.pathname}`),
+      page: (ctx) => new Response(`about ${ctx.url.pathname}`),
       prerender: true,
     })
     const match = router.match('GET', '/about')!
@@ -317,7 +317,18 @@ describe('a page route without load', () => {
       url: new URL('http://x/about'),
       params: match.params,
     } as any)
-    expect(await response.text()).toBe('undefined /about')
+    expect(await response.text()).toBe('about /about')
+  })
+
+  test('the shape follows load: page(data, ctx) with it, page(ctx) without', () => {
+    // @ts-expect-error without load, page takes the context alone: there is no data to give it
+    boat().get('/about', {
+      page: (data: string, ctx: unknown) => new Response(data),
+    })
+    boat().get('/about', {
+      load: () => 'about',
+      page: (data, ctx) => new Response(`${data.toUpperCase()} ${ctx.url}`),
+    })
   })
 })
 
