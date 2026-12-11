@@ -28,15 +28,20 @@ export interface CsrfOptions {
  * token this site issued. One verdict: a request from outside gets a 403
  * before any handler runs. Every request, safe or not, gets a token in
  * `ctx.csrf.token` for its forms; a browser without one is given it in a
- * cookie with the response. keep turns this on by itself:
+ * cookie with the response, unless a build rendered the page ahead of
+ * time (`builtPage`): that page is the same for every visitor, and a CDN
+ * keeps no answer that sets a cookie. keep turns this on by itself:
  *
  *   keep({ router })                                      // on
  *   keep({ router, csrf: false })                        // off
  *   keep({ router, csrf: { except: ['/api/'], strict: true } })
  */
-export function csrf(options: CsrfOptions = {}): Middleware {
+export function csrf(
+  options: CsrfOptions = {},
+  { builtPage }: { builtPage: (ctx: Context) => boolean },
+): Middleware {
   const judge = new Judge(options)
-  return (handler) => (ctx) => judge.guard(ctx, handler)
+  return (handler) => (ctx) => judge.guard(ctx, handler, builtPage(ctx))
 }
 
 /** The three proofs and the exemptions, applied to one request at a time. */
@@ -56,11 +61,15 @@ class Judge {
     this.whenSilent = options.strict ? 'outside' : 'here'
   }
 
-  async guard(ctx: Context, handler: Handler): Promise<Response> {
+  async guard(
+    ctx: Context,
+    handler: Handler,
+    builtPage: boolean,
+  ): Promise<Response> {
     const issued = Issued.for(ctx.request)
     if (await this.refuses(ctx, issued.token)) return refused()
     const response = await handler({ ...ctx, csrf: { token: issued.token } })
-    return issued.stamp(response)
+    return builtPage ? response : issued.stamp(response)
   }
 
   private async refuses(ctx: Context, token: string): Promise<boolean> {

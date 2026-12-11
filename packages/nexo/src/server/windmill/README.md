@@ -2,6 +2,205 @@
 
 What turns an app's source into what ships, and what it needs to run there. The windmill of The Witness's town turns raw material into what is carried away.
 
+## Building
+
+```ts
+// src/build.ts — "build": "bun src/build.ts"
+import { build } from '@nexoamigos/nexo/windmill'
+import { server } from './server' // the same keep() main.ts and dev.ts use
+
+await build({
+  server,
+  entry: './src/main.ts',
+  assets: ['/style.css', '/fonts/body.woff2'],
+  origin: 'https://museo.mx',
+})
+```
+
+```ts
+// src/main.ts — what production runs: bun dist/server/index.js (or the binary)
+await server.listen(3000, { built: './dist', signal: whenAskedToStop() })
+```
+
+The build reads how the server is set up (`server.setup`: the router, the static folders, the scripts, the public env) and writes `dist/`:
+
+```text
+dist/
+├── public/                    served as it is: by keep, or by a static host
+│   ├── index.html             the page at /
+│   ├── en.html, en/arcade.html   /en and /en/arcade: <path>.html, the URLs without a slash
+│   ├── 404.html, en/404.html  the not-found page, in no language and in each
+│   ├── _built/                every file named by a hash of its bytes, kept a year by one rule
+│   │   ├── client-5f3a9c.js   each script, minified, named by its entry and a hash; .map beside it
+│   │   ├── chunk-7d8e9f.js    code scripts share, or that import() loads
+│   │   ├── style-1b2c3d4e.css each stylesheet in assets, minified, its url()s hashed
+│   │   ├── fonts/body-9aee6ac8.woff2   a hashed copy of each other file in assets
+│   │   └── images/…           each picture image() made, at each width, as WebP
+│   ├── media/…                every static folder, at its own paths
+│   ├── sw.js                  the app's service worker, with serviceWorker (see "Offline")
+│   └── *.br, *.gz             compressed copies of the text files
+└── server/
+    ├── index.js               the production entry, bundled for Bun (target 'binary': the executable; 'static': none)
+    └── manifest.json          what keep reads: the hashed URLs, each script's chunks, the cache rules, the pages
+```
+
+| Option          | What it does                                                                                                                                                                                                                                                                         |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `server`        | Required. The app's keep server; anything with keep's `setup` and `fetch` works (see `BuildServer`).                                                                                                                                                                                 |
+| `entry`         | Required. The production entry, bundled for Bun (every import inside it) as `server/index.js`, or compiled into the executable.                                                                                                                                                      |
+| `out`           | The folder to write, `'dist'` by default. A folder that holds files but no build is refused: the build removes what it didn't make.                                                                                                                                                  |
+| `assets`        | The files pages name through `ctx.asset` besides the scripts, as URL paths of files in a static folder. A stylesheet is bundled and minified, and the files its `url()`s name get hashed names; any other file gets a hashed copy.                                                   |
+| `origin`        | The site's origin, `'http://localhost'` by default. Pages are rendered at it (`ctx.url`), and with the language in the host each language's pages go to its host.                                                                                                                    |
+| `target`        | What the build makes to run on: `'server'` (the default), `'binary'` or `'static'`; see "Targets".                                                                                                                                                                                   |
+| `host`          | With `target: 'static'`: `'cloudflare'`, `'netlify'` or `'vercel'`, whose own headers and redirects files are written into `public/`; see "Static hosts".                                                                                                                            |
+| `serviceWorker` | The app's service worker (`'./src/service-worker.ts'`), bundled at `/sw.js` with the list of what the build made; see "Offline".                                                                                                                                                     |
+| `client`        | How the scripts are bundled: `{ minify, splitting, sourcemap }`. By default minified, split (code several scripts share, or that `import()` loads, in files of their own), and `sourcemap: 'external'` (a `.map` the script doesn't name; `'linked'` names it, `'none'` makes none). |
+
+What it does, in order:
+
+- **Every file the build names by a hash** of its bytes goes under `/_built/`: the scripts and their chunks, the stylesheets and the files their `url()`s name, the copies of `assets`, the image variants. A hashed file changes name when its bytes change, so one rule keeps everything under `/_built/` a year, in keep and in a static host's files alike. That path is the build's: a static folder mounted there, or with files there, stops the build.
+- **The scripts** keep would bundle are bundled together, for the browser, under hashed names, with the public env's values as keep writes them in development. The chunks a script imports at once, at any depth, go into the manifest, and the page asks for them with `ctx.preloads`, so the browser fetches them with the script instead of after it:
+
+  ```tsx
+  ;<script type="module" src={ctx.asset('/app.js')}></script>
+  {
+    ctx
+      .preloads('/app.js')
+      .map((url) => <link rel="modulepreload" href={url} />)
+  }
+  ```
+
+  In development `ctx.preloads` gives none: the script is one file there. `import()` adds `<link rel="modulepreload">` for what it loads next, with the nonce of a `<meta property="csp-nonce" nonce={ctx.nonce}>` in the page when there is one.
+
+- **The stylesheets** in `assets` are bundled by Bun's CSS bundler: their `@import`s inlined, minified, and the files their `url()`s name copied under hashed names (Bun writes a small one into the stylesheet itself). A `url(/logo.svg)` stays as written: it is the site's path. Other files in `assets` get a copy named with a hash of their bytes (`/_built/fonts/body-9aee6ac8.woff2`), and the original stays too.
+- **Every static folder** goes into `public` at its own paths, its files linked, not copied (a copy with the same date across disks), and its `cache` rule goes into the manifest, so keep serves it as it did. Hidden files aren't served, as in keep. A folder at `/` shares that path with the pages, so a `cache` rule on it would cover them too: the build stops, saying to mount it under a path or leave its cache unset.
+- **Every page boat lists** (`prerender` on a route) is rendered by calling the server, with `ctx.asset` and `ctx.preloads` giving the build's URLs and `image()` making its variants (see "Images"), and written as `<path>.html`; an answer that isn't HTML (`/sitemap.xml`) is written at its path. A page must answer 200. The not-found page is the router's not-found handler, asked directly (`fetch(request, { notFound: true })`) at `/404` and in each language (`/en/404`), whatever route those paths match: `404.html` and `en/404.html`, which a static host serves for its missing pages.
+- **Each page is made the same for every visitor.** keep mints a nonce per answer, so the build takes every `nonce` attribute off, and writes the page's Content Security Policy into a `<meta http-equiv="Content-Security-Policy">` at the top of its `<head>`, each nonce replaced by the `'sha256-…'` hashes of the page's own inline scripts and styles. This reaches every target, a static host included. What a `<meta>` can't carry (`frame-ancestors`, `report-to`, `report-uri`, `sandbox`) stays out of it: keep sends only that in the header of a built page, and a static host's files carry it. A report-only policy (`reportOnly`) stops the build: a `<meta>` can only enforce. Scripts and stylesheets from the site's own files need a source like `'self'` in the policy: their nonce goes too. A browser reports violations of the `<meta>` policy to no `report-uri`.
+- **No page carries the csrf token.** The build asks for each page with a token of its own in the csrf cookie; a page that writes it (a form with `ctx.csrf.token`) would hand every visitor the same one, and stops the build: render that route live, or rely on the Origin check, which keep's csrf makes first. keep sends no csrf cookie with a built page either, so a CDN can keep it.
+- **Every internal link** of every page must answer: `href` of `a`, `area` and `link`, `src` of `script`, `img`, `source`, `iframe`, `embed`, `audio`, `video` and `track`, each URL of a `srcset`, `poster`, and a form's `action`. A link answers when it is a page or a file of the build; otherwise the server is asked (`HEAD`), and a 404, a 410 or an error is a broken link; with `target: 'static'` there is no server to ask, so it is broken. A link to a script's development path (`/app.js`) is one too: in production only `ctx.asset('/app.js')` exists. Links to other sites are left alone. It is a small scan of the tags, not a browser: a `<base>`, a link a script builds and a `url()` in a `style` aren't seen.
+- **Anything wrong stops the build, and nothing is written**: every page that didn't answer as it should, every broken link and every page with the csrf token, listed at once.
+- **Only what changed is written.** A file whose bytes are the same, or a link to the same file, is left alone with its date, so browsers and CDNs keep their copies (a 304); files no page or folder produces any more are removed. The build prints what it did: `windmill: built 12 pages into dist: 3 files written, 840 unchanged, 1 removed; 1676 compressed copies reused (verified)`, and returns those numbers.
+- **Text files over 1 KB** get a brotli copy (quality 11, the smallest) and a gzip one next to them: keep sends the one the browser takes, and so can Caddy (`file_server precompressed`). The copies the last build left are kept when both decompress to the file's very bytes, and made again when not: a build cut short may have written a page and not its copies. They are compressed as many at a time as the machine has processors, so a site of 12,000 pages builds in under 1 GB of memory.
+- **The manifest** is written last: `server/manifest.json` with the build's `version` (a hash of all of it), `assets` (each path `ctx.asset` takes → its URL), `preloads` (each script's path → its chunks), `cache` (each static folder's rule, by its path), `pages`, `hosts` and `serviceWorker` (`'/sw.js'`, or `null` without one).
+
+**The language in the host.** With `langFrom: 'subdomain'` the pages are at each language's host (boat places them), so `public/` holds one folder per host (`public/en.museo.mx/arcade.html`, `public/es.museo.mx/arcade.html`), each with every file the pages need; keep picks the folder by the request's host, and a static host publishes one site per folder. Give the build the site's `origin` then.
+
+## Targets
+
+One build, three ways to run it, chosen with `target`:
+
+- **`'server'`** (the default): `server/index.js` is the entry bundled for Bun, every import inside it. Production runs `bun dist/server/index.js`; its `listen(port, { built: './dist' })` reads the build next to it.
+- **`'binary'`**: one executable, `server/<name>`, named as the nearest `package.json` above the entry says, without its scope (`@museo/site` → `site`; `server` when there is none). Inside it are Bun, the entry with everything it imports, and the build: `public/` and the manifest. Copy that one file to a machine and run it: its `listen(port, { built: './dist' })` serves the build inside it, wherever it runs. It loads no `.env` and no `bunfig.toml` from the folder it runs in (give it its variables from systemd's `EnvironmentFile` or Docker's `--env-file`), and nothing that changes, a database, goes inside: its path comes from a variable. `public/` is written too, for a CDN in front. Bun compiles for the machine that builds.
+- **`'static'`**: no server. `public/` is the whole site, for a static host or any file server. A link only the server would answer (a search, an API) is a broken link, and the build stops, as for any other; a link to a redirect the router declares is one too, unless `host` writes it into the host's own rules. Each page carries its policy in its `<meta>`, as on every target. The manifest is still written, so keep can serve the build to look at it before publishing (`listen(port, { built: './dist' })`).
+
+## Static hosts
+
+`target: 'static'` with `host` writes that host's own files into `public/`, from what the build knows: the headers keep would send (its security headers, and of the policy what a page's `<meta>` can't carry, as the pages answered with them; a year, `immutable`, for everything under `/_built/`, in one rule; each static folder's cache rule; `no-cache` for the service worker, `/sw.js`), the redirects the router declares (`router.redirect`), and each language's not-found page. keep never serves these files from a build: they are the host's, not the site's.
+
+- **`'cloudflare'`**: `_headers` and `_redirects`. Cloudflare joins a header two rules set with a comma, so each rule drops `Cache-Control` (`! cache-control`) before setting its own. Each redirect is written with its code (Cloudflare's own is 302). Cloudflare serves the nearest `404.html` up the path by itself, so each language gets its own with no rule. It reads 100 header rules, and 2,000 redirects plus 100 with a param or `*`: past either the build stops, saying so.
+- **`'netlify'`**: `_headers` and `_redirects`, each redirect with its code, then a rule per language for its not-found page (`/es/* /es/404.html 404`): Netlify serves only the root's `404.html` by itself, and a rule never hides a file that exists.
+- **`'vercel'`**: `vercel.json` with `headers`, `redirects` and `cleanUrls: true`, so `/en/arcade` is served from `en/arcade.html`. Publish `public/` as the project (`vercel deploy dist/public`): Vercel reads `vercel.json` at the project's root. Vercel serves the root's `404.html` for every language. It reads 2,048 redirects: past that the build stops, saying so.
+
+A redirect a function works out (`router.redirect('/old/:id', (ctx) => …)`) can't be written for a static host: with `host` the build stops, saying so. Pages at several hosts (the language in the host) are a site each: write each one's files by hand.
+
+`/en` is served from `en.html` next to the folder `en/` by GitHub Pages, Cloudflare, nginx (`try_files $uri $uri.html`), Caddy (`try_files {path}.html`) and, with `cleanUrls: true`, Vercel. Other hosts, from `dist/public`:
+
+- **GitHub Pages** takes no headers and no redirects: every file is sent with `Cache-Control: max-age=600`, hashed ones included, and only the root's `404.html` is used. `/en` is served from `en.html`.
+- **GitLab Pages** can't serve Nexo's URLs: it answers `/en` with a redirect to `/en/`, where no page is.
+- **Render** (a static site): headers and redirects go in its dashboard or `render.yaml`; copy them from what `host: 'netlify'` writes.
+- **Caddy**: `try_files {path} {path}.html` for the pages, `file_server { precompressed br gzip }` for the compressed copies, and a `header` per cache rule.
+- **nginx**: `try_files $uri $uri.html =404;`, `gzip_static on;` (brotli copies need the brotli module), and an `add_header Cache-Control` per location.
+
+## Offline
+
+The app writes its own service worker and gives it to the build; windmill gives the list of what the build made and pieces for the common ways to answer from a cache.
+
+```ts
+// src/service-worker.ts
+import {
+  built,
+  cleanOld,
+  networkFirst,
+  precache,
+} from '@nexoamigos/nexo/windmill/service-worker'
+
+precache([...built.immutable, ...built.pages])
+networkFirst(built.pages, { offline: '/offline' })
+cleanOld(built.version)
+```
+
+```ts
+// src/build.ts
+await build({
+  server,
+  entry: './src/main.ts',
+  serviceWorker: './src/service-worker.ts',
+})
+```
+
+```ts
+// in the page's script
+navigator.serviceWorker.register('/sw.js')
+```
+
+- **The build** bundles `serviceWorker` for the browser at `/sw.js`, after the pages are rendered: one classic script with every import inside it, minified and with its source map as the scripts are, and never hashed, because the page registers the worker by that one URL. keep sends it with `no-cache`, whatever a static folder's rule says, and so do the static hosts' files: a new worker reaches the browser at once. A static folder holding its own `/sw.js` stops the build, and so do pages at several hosts (the language in the host), whose pages one worker can't list.
+- **`built`** is that list, written into the worker by the build: `version` (the build's, which covers every file but the worker itself), `immutable` (the hashed URLs: scripts, stylesheets, hashed files, image variants; their source maps left out) and `pages` (the prerendered pages' paths). In a worker bundled any other way it is empty, of version `'dev'`.
+- **`precache(urls)`** stores the URLs when the worker installs, in a cache named `windmill-<built.version>` (the worker installs only once all are stored), and answers requests for them from that cache first. It leaves navigations to `networkFirst`, so a stored page is never shown while a newer one can be fetched.
+- **`networkFirst(urls, { offline })`** answers navigations to those pages from the network; without a network, with the page's stored copy, else with the `offline` page, which must be stored too (it is when it is a prerendered page in `precache`). A query string is ignored when matching the page (`/search?q=pac` offline shows the offline page).
+- **`cleanOld(version)`** deletes the caches older builds' pieces filled (`windmill-…`, but this `version`'s) when the worker activates, leaving the app's own caches as they are, then takes control of the pages already open, so they use the new worker without a reload.
+
+Each piece adds its own listeners and keeps nothing but the cache's name, so a worker uses the ones it wants, next to its own listeners: a worker that wants to replace an older one at once adds `self.addEventListener('install', () => self.skipWaiting())`.
+
+**Classic, not module.** The worker is registered without `type: 'module'`: the build bundles it into one script with no `import` left, which every browser with service workers loads, while module service workers came to Firefox only in version 147 (January 2026; Chrome 91, Safari 15).
+
+**In development** keep serves no `/sw.js`: try the worker on the build, with `listen(port, { built: './dist' })` (browsers allow service workers on `http://localhost`). A worker registered while trying a build stays registered for that origin, the development server's too when it runs on the same port: unregister it in the browser's tools when it gets in the way.
+
+## Images
+
+```tsx
+import { image } from '@nexoamigos/nexo/windmill'
+import { Img, render } from '@nexoamigos/nexo/omino'
+
+router.get('/', {
+  load: (ctx) => image('/photos/hero.jpg', { widths: [480, 960, 1600], ctx }),
+  page: (hero) =>
+    render(<Img {...hero} sizes="100vw" alt="The museum's hall" />),
+  prerender: true,
+})
+```
+
+`image(path, { widths, ctx })` gives what omino's `<Img>` takes for a picture in a static folder (`'/photos/hero.jpg'` for `public/photos/hero.jpg`): `src`, `srcset`, `width`, `height` and `placeholder`. `ctx` is the page's context: through `ctx.images` keep says where the file is, and the build takes what is made.
+
+- **While the build renders the page**, it makes a WebP at each width, of Bun's usual quality (80). A width wider than the picture gives the picture's own width, once: a picture is never made larger. Each is named by its picture, its width and a hash of its bytes (`/_built/images/hero-480-5f3a9c1d.webp`) and written into `public/_built/images/`, which browsers keep a year, and the page's `srcset` passes the link check. `src` is the widest, `width` and `height` its size, and `placeholder` a ThumbHash of the picture: a blur of about 32 pixels as a `data:` URL of 400–700 bytes, which `<Img>` shows behind the picture until it loads.
+- **Without the build**, in development and on a page the production server renders, it gives the file as it is: its own URL, its size read from its header (a JPEG's EXIF rotation counted), no variants and no placeholder. The page works and keeps its place; only a prerendered page gets the variants, so mark the routes that show big pictures `prerender`.
+- It reads JPEG, PNG, WebP, GIF (the first frame) and BMP. A path that no static folder holds throws, saying so, and so do widths that aren't whole numbers above 0.
+- A picture several pages show is made again on each and written once (the same bytes, the same name).
+
+Bun's image pipeline can also write a lossless WebP (`webp({ lossless: true })`, the same pixels back), which `image()` doesn't offer yet.
+
+## Vite
+
+An app built with Vite (a Tauri + SvelteKit app, say) uses Nexo's client modules already built, never their TypeScript: Bun bundles them into the package's `dist/`, and Vite reads them from there. `nexoClient()` keeps that folder current:
+
+```js
+// vite.config.js
+import { defineConfig } from 'vite'
+import { sveltekit } from '@sveltejs/kit/vite'
+import { nexoClient } from '@nexoamigos/nexo/windmill/vite'
+
+export default defineConfig({
+  plugins: [nexoClient(), sveltekit()],
+})
+```
+
+- **It adds the `nexo-built` condition** to the conditions Vite resolves the page's imports with, so `@nexoamigos/nexo/omino` is `dist/shared/omino/index.js` for Vite while Bun, the server and Nexo's own tests keep reading the `.ts`. Types still come from the `.ts`. With no conditions of the app's own it gives Vite's usual ones too (`module`, `browser`, `development|production`), because a list a plugin gives replaces them; when the app lists its own, it adds only `nexo-built` to them.
+- **When Vite starts**, in `vite dev` and `vite build`, it builds every client module once and waits for it: one `bun build` of every `exports` path marked `nexo-built`, with shared code in chunks of its own, so a class two modules use (omino's `Element`) exists once. A build that fails stops Vite with `windmill: nexoClient: bun build failed`, Bun's errors above it.
+- **In `vite dev`** it then watches Nexo's `src/` and `package.json` from Vite's own process (`fs.watch`, recursive): after a change, once a burst of them goes quiet, it builds every client module once more, listing them again, so a new piece file or a change to `exports` is built too, and Vite picks up the new files. A change during a build makes one more after it. Watching stops when Vite closes, and no process is left behind if Vite is killed.
+- **It needs Bun**, also when Vite runs on Node (the `vite` command starts Node): it runs the `bun` on `PATH`, or under Bun that same Bun. The package is meant to be linked (`"@nexoamigos/nexo": "link:…"`), so `dist/` is the package's own folder.
+- The plugin is a plain object with Vite's hook names (`config`, `buildStart`, `closeBundle`): Nexo imports nothing from Vite and adds no dependency.
+
+Nexo's repository builds the same folder by hand with `bun run build:client` (`--watch` to keep it current, the same way, until Ctrl+C).
+
 ## Environment variables
 
 ```ts

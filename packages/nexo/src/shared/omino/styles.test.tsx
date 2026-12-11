@@ -124,6 +124,26 @@ describe('component styles on the server', () => {
     expect(html).toContain('<b></b>') // only sheets: nothing to scope, no mark
   })
 
+  test("render(page, { nonce }) puts the request's nonce on every <style> omino writes, a shadow root's too", async () => {
+    class Tokens extends Component {
+      static styles = [{ name: 'tokens', css: ':root { --ink: navy }' }]
+      template(): Child {
+        return <i />
+      }
+    }
+    const html = await (
+      await render(page([<Card>a</Card>, <Tokens />, <Boxed />]), {
+        nonce: 'r4nd0m',
+      })
+    ).text()
+
+    expect(html).toContain('<style nonce="r4nd0m" data-sheet="tokens">')
+    expect(html).toContain('<style nonce="r4nd0m" data-scope-for="Card">')
+    expect(html).toContain(
+      '<template shadowrootmode="open"><style nonce="r4nd0m">',
+    )
+  })
+
   test('sheets: one name with two CSS, a non-list, a wrong item, a shadow component', async () => {
     const one = (css: string) =>
       class extends Component {

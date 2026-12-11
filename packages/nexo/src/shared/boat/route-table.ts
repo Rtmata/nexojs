@@ -4,7 +4,7 @@ import { decodedSegments } from '../url/decode'
 import type { Pattern } from './pattern'
 import type { RedirectStatus } from './redirect'
 import type { RedirectTarget } from './router'
-import type { Handler, Method, Params } from './types'
+import type { Handler, Method, Params, Prerender } from './types'
 
 export interface Route {
   method: Method
@@ -19,6 +19,8 @@ export interface Route {
    * tools can list redirects or write them out for a static host.
    */
   redirect?: { status: RedirectStatus; to: RedirectTarget }
+  /** Set when the build renders the route ahead of time (see `router.prerendered`). */
+  prerender?: Prerender
 }
 
 /** The result of a successful lookup: which route answered and what it captured. */

@@ -1,6 +1,6 @@
 import { fileBlob, type DiskFile } from '../../dock/bun'
 import type { Encoding } from '../compression'
-import { contentType } from '../mime'
+import { contentType } from '../../http/mime'
 import { Validators } from './validators'
 
 /** A precompressed copy sent in the file's place: `app.js.br` for `app.js`. */

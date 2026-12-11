@@ -1,0 +1,1118 @@
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
+import { createHash, randomBytes } from 'node:crypto'
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { brotliCompressSync, brotliDecompressSync } from 'node:zlib'
+import { boat, notFound, route } from '../../shared/boat'
+import { keep } from '../keep/keep'
+import { build, type BuildOptions, type BuildSummary } from './build'
+import { image } from './image'
+
+let folder: string
+let dist: string
+
+/** Writes a file, making its folders. */
+async function put(path: string, content: string | Uint8Array) {
+  await mkdir(join(path, '..'), { recursive: true })
+  await writeFile(path, content)
+}
+
+/** Every file under a folder, as sorted `a/b.html` paths. */
+async function tree(dir: string): Promise<string[]> {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true })
+  return entries
+    .filter((e) => e.isFile())
+    .map((e) => join(e.parentPath, e.name).slice(dir.length + 1))
+    .sort()
+}
+
+const html = (body: string, status = 200) =>
+  new Response(`<!doctype html>${body}`, {
+    status,
+    headers: { 'content-type': 'text/html; charset=utf-8' },
+  })
+
+// what the pages show: changed by the tests to see what a build writes again
+let homeTitle = 'Home'
+const games = ['pong', 'tetris']
+
+const gameRoute = route('game', { en: '/en/games/:id', es: '/es/juegos/:id' })
+
+/** The museum in small: a prerendered home and game pages in two languages, a server-only search. */
+function museum() {
+  const router = boat({ languages: ['en', 'es'], langFrom: 'prefix' })
+    .get('/', {
+      load: () => homeTitle,
+      page: (title, ctx) =>
+        html(
+          `<link rel="stylesheet" href="${ctx.asset('/style.css')}">` +
+            `<link rel="preload" href="${ctx.asset('/fonts/body.woff2')}" as="font">` +
+            `<script type="module" src="${ctx.asset('/app.js')}"></script>` +
+            `<h1>${title}</h1><img src="/logo.svg" srcset="/logo.svg 1x, /media/a.png 2x">` +
+            `<a href="${ctx.link(gameRoute, { id: 'pong' }, 'en')}">Pong</a>` +
+            `<form action="/search"><input name="q"></form>` +
+            `<a href="/search?q=pac#top">search</a><a href="https://example.com/x">out</a>`,
+        ),
+      prerender: true,
+    })
+    .get(gameRoute, {
+      load: ({ params }) =>
+        games.includes(params.id) ? params.id : notFound(),
+      page: (id, ctx) =>
+        html(
+          `<h1>${id}</h1><a href="${ctx.link(gameRoute, { id }, ctx.lang === 'en' ? 'es' : 'en')}">other</a>`,
+        ),
+      prerender: { params: async () => games.map((id) => ({ id })) },
+    })
+    .get('/search', () => html('results'))
+    .notFound((ctx) => html(`<p>not found ${ctx.lang ?? 'none'}</p>`, 404))
+  return keep({
+    router,
+    static: [
+      join(folder, 'public'),
+      { dir: join(folder, 'media'), at: '/media', cache: 'immutable' },
+    ],
+    scripts: { entry: join(folder, 'src', 'client.ts'), at: '/app.js' },
+    env: { public: { SITE_NAME: 'Museo' } },
+  })
+}
+
+/** A build of the museum into `dist`, its summary line kept quiet. */
+async function built(
+  options: Partial<BuildOptions> = {},
+): Promise<BuildSummary> {
+  const log = spyOn(console, 'log').mockImplementation(() => {})
+  try {
+    return await build({
+      server: museum(),
+      out: dist,
+      entry: join(folder, 'src', 'main.ts'),
+      assets: ['/style.css', '/fonts/body.woff2'],
+      ...options,
+    })
+  } finally {
+    log.mockRestore()
+  }
+}
+
+beforeAll(async () => {
+  folder = await mkdtemp(join(tmpdir(), 'windmill-build-'))
+  dist = join(folder, 'dist')
+  await put(
+    join(folder, 'src', 'client.ts'),
+    `declare const __nexoPublicEnv: Record<string, string>\nconsole.log('the museum of', __nexoPublicEnv.SITE_NAME)\n`,
+  )
+  await put(join(folder, 'src', 'main.ts'), `console.log('museum server')\n`)
+  await put(
+    join(folder, 'public', 'style.css'),
+    `body { background: url(./bg.png); }\n.logo { background: url(/logo.svg); }\n`,
+  )
+  await put(join(folder, 'public', 'bg.png'), randomBytes(200_000)) // big enough for Bun to give it a file of its own
+  await put(join(folder, 'public', 'logo.svg'), '<svg/>')
+  await put(join(folder, 'public', 'fonts', 'body.woff2'), 'woff2')
+  await put(join(folder, 'public', 'robots.txt'), 'User-agent: *\n')
+  await put(
+    join(folder, 'public', 'notes.txt'),
+    'a note on the museum\n'.repeat(100),
+  )
+  await put(join(folder, 'media', 'a.png'), 'png')
+  await built()
+})
+
+afterAll(() => rm(folder, { recursive: true }))
+
+describe('build', () => {
+  test('writes each prerendered page as <path>.html, and the not-found page in no language and in each one', async () => {
+    const pub = join(dist, 'public')
+    const read = (name: string) => readFile(join(pub, name), 'utf8')
+
+    expect(await read('index.html')).toContain('<h1>Home</h1>')
+    expect(await read('en/games/pong.html')).toContain('<h1>pong</h1>')
+    expect(await read('es/juegos/tetris.html')).toContain('<h1>tetris</h1>')
+    expect(await read('404.html')).toContain('not found none')
+    expect(await read('en/404.html')).toContain('not found en')
+    expect(await read('es/404.html')).toContain('not found es')
+  })
+
+  test('writes the manifest keep reads, every hashed file under /_built/', async () => {
+    const manifest = JSON.parse(
+      await readFile(join(dist, 'server', 'manifest.json'), 'utf8'),
+    )
+    const files = await tree(join(dist, 'public'))
+
+    expect(files).toContainEqual(
+      expect.stringMatching(/^_built\/bg-[0-9a-z]{8}\.png$/),
+    )
+    expect(manifest).toEqual({
+      version: expect.stringMatching(/^[0-9a-f]{16}$/),
+      assets: {
+        '/app.js': expect.stringMatching(/^\/_built\/client-[0-9a-z]{8}\.js$/),
+        '/style.css': expect.stringMatching(
+          /^\/_built\/style-[0-9a-z]{8}\.css$/,
+        ),
+        '/fonts/body.woff2': expect.stringMatching(
+          /^\/_built\/fonts\/body-[0-9a-f]{8}\.woff2$/,
+        ),
+      },
+      preloads: { '/app.js': [] },
+      cache: { '/media/': 'immutable' },
+      pages: [
+        '/',
+        '/en/games/pong',
+        '/en/games/tetris',
+        '/es/juegos/pong',
+        '/es/juegos/tetris',
+      ],
+      hosts: null,
+      serviceWorker: null,
+    })
+  })
+
+  test("keeps each script's chunks, at any depth, and gives them to the pages as ctx.preloads", async () => {
+    const src = join(folder, 'chunks')
+    await put(join(src, 'deep.ts'), `export const deep = 'deep'.repeat(3)\n`)
+    await put(
+      join(src, 'shared.ts'),
+      `import { deep } from './deep'\nexport const shared = deep + 'shared'\n`,
+    )
+    await put(
+      join(src, 'a.ts'),
+      `import { shared } from './shared'\nconsole.log(shared, import('./later'))\n`,
+    )
+    await put(
+      join(src, 'b.ts'),
+      `import { shared } from './shared'\nconsole.log(shared + 1)\n`,
+    )
+    await put(join(src, 'later.ts'), `export const later = 2\n`)
+    const router = boat().get('/', {
+      page: (_, ctx) => html(ctx.preloads('/a.js').join(' ')),
+      prerender: true,
+    })
+    const out = join(folder, 'chunks-dist')
+    const log = spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      await build({
+        server: keep({
+          router,
+          scripts: [
+            { entry: join(src, 'a.ts'), at: '/a.js' },
+            { entry: join(src, 'b.ts'), at: '/b.js' },
+          ],
+        }),
+        out,
+        entry: join(folder, 'src', 'main.ts'),
+      })
+    } finally {
+      log.mockRestore()
+    }
+    const { preloads } = JSON.parse(
+      await readFile(join(out, 'server', 'manifest.json'), 'utf8'),
+    )
+    const page = await readFile(join(out, 'public', 'index.html'), 'utf8')
+
+    expect(preloads['/a.js']).toEqual([
+      expect.stringMatching(/^\/_built\/chunk-[0-9a-z]{8}\.js$/),
+    ])
+    expect(preloads['/b.js']).toEqual(preloads['/a.js'])
+    expect(page).toContain(preloads['/a.js'][0])
+  })
+
+  test('bundles the scripts minified with the public env, maps apart, and the stylesheets with their url()s hashed', async () => {
+    const { assets } = JSON.parse(
+      await readFile(join(dist, 'server', 'manifest.json'), 'utf8'),
+    )
+    const pub = join(dist, 'public')
+    const script = await readFile(join(pub, assets['/app.js']), 'utf8')
+    const style = await readFile(join(pub, assets['/style.css']), 'utf8')
+    const background = (await tree(pub)).find((f) =>
+      f.startsWith('_built/bg-'),
+    )!
+
+    expect(script).toContain('"Museo"')
+    expect(script).not.toContain('sourceMappingURL')
+    expect(await stat(join(pub, `${assets['/app.js']}.map`))).toBeTruthy()
+    expect(style).toContain(`${background.slice('_built/'.length)})`) // Bun writes url(././bg-….png)
+    expect(style).toContain('url(/logo.svg)')
+    expect(style).not.toContain('\n.logo')
+  })
+
+  test('puts every static folder into public at the same paths, as hard links', async () => {
+    const files = await tree(join(dist, 'public'))
+    const same = async (a: string, b: string) =>
+      (await stat(a)).ino === (await stat(b)).ino
+
+    expect(files).toContain('robots.txt')
+    expect(files).toContain('fonts/body.woff2')
+    expect(files).toContain('media/a.png')
+    expect(
+      await same(
+        join(dist, 'public', 'robots.txt'),
+        join(folder, 'public', 'robots.txt'),
+      ),
+    ).toBe(true)
+    expect(
+      await same(
+        join(dist, 'public', 'media', 'a.png'),
+        join(folder, 'media', 'a.png'),
+      ),
+    ).toBe(true)
+  })
+
+  test('compresses text files over 1 KB as .br and .gz next to them', async () => {
+    const files = await tree(join(dist, 'public'))
+
+    expect(files).toContain('notes.txt.br')
+    expect(files).toContain('notes.txt.gz')
+    expect(files).not.toContain('robots.txt.br')
+    expect(files).not.toContain('index.html.gz')
+  })
+
+  test('bundles the server entry for Bun into server/index.js', async () => {
+    const server = await readFile(join(dist, 'server', 'index.js'), 'utf8')
+
+    expect(server).toContain('museum server')
+  })
+
+  test('keep serves it with listen(port, { built })', async () => {
+    const log = spyOn(console, 'log').mockImplementation(() => {})
+    const server = await museum().listen(0, { built: dist })
+    log.mockRestore()
+    try {
+      const { assets } = JSON.parse(
+        await readFile(join(dist, 'server', 'manifest.json'), 'utf8'),
+      )
+      const page = await fetch(new URL('/es/juegos/pong', server.url!))
+      const script = await fetch(new URL(assets['/app.js'], server.url!))
+      const search = await fetch(new URL('/search', server.url!))
+
+      expect(await page.text()).toContain('<h1>pong</h1>')
+      expect(script.headers.get('cache-control')).toContain('immutable')
+      expect(await search.text()).toContain('results')
+    } finally {
+      await server.stop()
+    }
+  })
+
+  test('a build with nothing new writes nothing; a changed page is written again, with the version', async () => {
+    const unchanged = await built()
+    homeTitle = 'Welcome'
+    const changed = await built()
+
+    expect(unchanged.written).toBe(0)
+    expect(unchanged.removed).toBe(0)
+    expect(changed.written).toBe(2) // index.html and the manifest's version
+    expect(
+      await readFile(join(dist, 'public', 'index.html'), 'utf8'),
+    ).toContain('Welcome')
+  })
+
+  test('removes the files no page produces any more', async () => {
+    games.pop()
+    const summary = await built()
+    const files = await tree(join(dist, 'public'))
+
+    expect(summary.removed).toBe(2)
+    expect(files).not.toContain('en/games/tetris.html')
+    expect(files).not.toContain('es/juegos/tetris.html')
+  })
+
+  test("reuses the compressed copies already in out once it has checked they hold the file's bytes; a copy that doesn't is made again", async () => {
+    const copy = join(dist, 'public', 'notes.txt.br')
+    const log = spyOn(console, 'log').mockImplementation(() => {})
+    const again = () =>
+      build({
+        server: museum(),
+        out: dist,
+        entry: join(folder, 'src', 'main.ts'),
+        assets: ['/style.css', '/fonts/body.woff2'],
+      })
+    try {
+      const unchanged = await again()
+      const said = String(log.mock.calls.at(-1)?.[0])
+      await writeFile(copy, brotliCompressSync('another note\n'))
+      const mended = await again()
+
+      expect(unchanged.reused).toBe(2) // notes.txt.br and .gz, the one text file over 1 KB
+      expect(said).toContain('2 compressed copies reused (verified)')
+      expect(mended.written).toBe(1)
+      expect(mended.reused).toBe(0)
+      expect(brotliDecompressSync(await readFile(copy)).toString()).toBe(
+        'a note on the museum\n'.repeat(100),
+      )
+    } finally {
+      log.mockRestore()
+    }
+  })
+
+  test("writes each language's not-found page from the router's not-found handler, even with a route for every path", async () => {
+    const router = boat({ languages: ['en', 'es'], langFrom: 'prefix' })
+      .get('/', { page: () => html('home'), prerender: true })
+      .get('/*', () => html('every path'))
+      .notFound((ctx) => html(`lost ${ctx.lang ?? 'none'}`, 404))
+    const out = join(folder, 'wildcard-dist')
+    const log = spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      await build({
+        server: keep({ router }),
+        out,
+        entry: join(folder, 'src', 'main.ts'),
+      })
+    } finally {
+      log.mockRestore()
+    }
+    const read = (name: string) => readFile(join(out, 'public', name), 'utf8')
+
+    expect(await read('404.html')).toContain('lost none')
+    expect(await read('es/404.html')).toContain('lost es')
+  })
+
+  test('a page that writes the csrf token fails the build: every visitor would get the same one', async () => {
+    const router = boat().get('/', {
+      page: (_, ctx) =>
+        html(
+          `<form method="post"><input name="_csrf" value="${ctx.csrf?.token}"></form>`,
+        ),
+      prerender: true,
+    })
+
+    await expect(
+      build({
+        server: keep({ router }),
+        out: join(folder, 'csrf-dist'),
+        entry: join(folder, 'src', 'main.ts'),
+      }),
+    ).rejects.toThrow(
+      '  - page http://localhost/ (route /) writes the csrf token, which every visitor of a page built ahead of time would share; render that route live, or rely on the Origin check',
+    )
+  })
+
+  test('refuses a static folder at /_built, where the hashed files go, and a cache rule on a folder at /, where the pages go', async () => {
+    const router = boat().get('/', {
+      page: () => html('home'),
+      prerender: true,
+    })
+    const entry = join(folder, 'src', 'main.ts')
+
+    await expect(
+      build({
+        server: keep({
+          router,
+          static: { dir: join(folder, 'media'), at: '/_built' },
+        }),
+        out: join(folder, 'built-mount-dist'),
+        entry,
+      }),
+    ).rejects.toThrow(
+      `windmill: build: the static folder ${join(folder, 'media')} is at /_built, where the build writes the files it names by hash; mount it at another path`,
+    )
+    await expect(
+      build({
+        server: keep({
+          router,
+          static: { dir: join(folder, 'public'), at: '/', cache: 60_000 },
+        }),
+        out: join(folder, 'root-cache-dist'),
+        entry,
+      }),
+    ).rejects.toThrow(
+      `windmill: build: the static folder ${join(folder, 'public')} is at /, with the pages, and its cache rule would cover them too; mount it under a path, or leave its cache unset`,
+    )
+  })
+
+  test('a broken link or a page that answers other than 200 fails the build, listing all, writing nothing', async () => {
+    const router = boat()
+      .get('/', {
+        load: () => null,
+        page: () => html('<a href="/nowhere">x</a><img src="/missing.png">'),
+        prerender: true,
+      })
+      .get(route('item', '/items/:id'), {
+        load: () => notFound(),
+        page: () => html('item'),
+        prerender: { params: () => [{ id: 'gone' }] },
+      })
+    const out = join(folder, 'broken-dist')
+
+    const failed = build({
+      server: keep({ router }),
+      out,
+      entry: join(folder, 'src', 'main.ts'),
+    })
+
+    await expect(failed).rejects.toThrow(
+      'windmill: build: 3 problems; nothing was written:\n' +
+        '  - page http://localhost/items/gone (route item) answered 404\n' +
+        '  - http://localhost/ links /nowhere, which nothing answers (404)\n' +
+        '  - http://localhost/ links /missing.png, which nothing answers (404)',
+    )
+    expect(await stat(out).catch(() => null)).toBeNull()
+  })
+
+  test('pages whose language lives in the host get one folder per host', async () => {
+    const arcade = route('arcade', { en: '/arcade', es: '/arcade' })
+    const router = boat({ languages: ['en', 'es'], langFrom: 'subdomain' })
+      .get(arcade, {
+        load: () => null,
+        page: (_, ctx) => html(`arcade ${ctx.lang}`),
+        prerender: true,
+      })
+      .notFound((ctx) => html(`not found ${ctx.lang ?? 'none'}`, 404))
+    const out = join(folder, 'hosts-dist')
+    const log = spyOn(console, 'log').mockImplementation(() => {})
+
+    await build({
+      server: keep({ router, static: join(folder, 'media') }),
+      out,
+      entry: join(folder, 'src', 'main.ts'),
+      origin: 'https://museo.mx',
+    })
+    log.mockRestore()
+    const manifest = JSON.parse(
+      await readFile(join(out, 'server', 'manifest.json'), 'utf8'),
+    )
+    const read = (name: string) => readFile(join(out, 'public', name), 'utf8')
+
+    expect(manifest.hosts).toEqual(['en.museo.mx', 'es.museo.mx', 'museo.mx'])
+    expect(await read('en.museo.mx/arcade.html')).toContain('arcade en')
+    expect(await read('es.museo.mx/arcade.html')).toContain('arcade es')
+    expect(await read('es.museo.mx/404.html')).toContain('not found es')
+    expect(await read('museo.mx/404.html')).toContain('not found none')
+    expect(await read('es.museo.mx/a.png')).toBe('png')
+  })
+
+  test("image() on a page writes its variants into public/_built/images, and the page's srcset passes the link check", async () => {
+    const pixel = Uint8Array.fromBase64(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
+    )
+    await put(
+      join(folder, 'photos', 'hero.png'),
+      await new Bun.Image(pixel).resize(100, 50).png().bytes(),
+    )
+    const router = boat().get('/', {
+      load: (ctx) => image('/photos/hero.png', { widths: [40, 80], ctx }),
+      page: (hero) =>
+        html(
+          `<img src="${hero.src}" srcset="${hero.srcset.map((v) => `${v.url} ${v.width}w`).join(', ')}">`,
+        ),
+      prerender: true,
+    })
+    const out = join(folder, 'images-dist')
+    const log = spyOn(console, 'log').mockImplementation(() => {})
+
+    await build({
+      server: keep({
+        router,
+        static: { dir: join(folder, 'photos'), at: '/photos' },
+      }),
+      out,
+      entry: join(folder, 'src', 'main.ts'),
+      target: 'static',
+    })
+    log.mockRestore()
+    const page = await readFile(join(out, 'public', 'index.html'), 'utf8')
+    const variants = (await tree(join(out, 'public'))).filter((f) =>
+      f.startsWith('_built/images/'),
+    )
+
+    expect(variants).toHaveLength(2)
+    for (const variant of variants) expect(page).toContain(`/${variant} `)
+  })
+
+  test('refuses an out folder that holds files but no build', async () => {
+    const out = join(folder, 'src')
+
+    await expect(
+      build({ server: museum(), out, entry: join(folder, 'src', 'main.ts') }),
+    ).rejects.toThrow(
+      `windmill: build: ${out} holds files but no build; give build an empty or new folder as out`,
+    )
+  })
+})
+
+describe('targets', () => {
+  const about = route('about', { en: '/en/about', es: '/es/acerca' })
+
+  /** A small site in two languages: one prerendered page per language, a script, a font, a media file, two redirects, a policy with a nonce for an inline script and style. */
+  function site(link = '') {
+    const router = boat({ languages: ['en', 'es'], langFrom: 'prefix' })
+      .get(about, {
+        load: () => null,
+        page: (_, ctx) =>
+          html(
+            `<script type="module" src="${ctx.asset('/app.js')}"></script>` +
+              `<script nonce="${ctx.nonce}">window.lang = '${ctx.lang}'</script>` +
+              `<style nonce="${ctx.nonce}">p { color: navy }</style>` +
+              `<link rel="preload" href="${ctx.asset('/fonts/body.woff2')}" as="font">` +
+              `<img src="${ctx.asset('/media/a.png')}">` +
+              `<a href="${ctx.link(about, {}, ctx.lang === 'en' ? 'es' : 'en')}">other</a>${link}`,
+          ),
+        prerender: true,
+      })
+      .get('/search', () => html('results'))
+      .redirect(
+        route('old-about', { en: '/en/about-us', es: '/es/nosotros' }),
+        about,
+      )
+      .redirect('/old/*', '/en/*', 302)
+      .notFound((ctx) => html(`not found ${ctx.lang ?? 'none'}`, 404))
+    return keep({
+      router,
+      static: [
+        join(folder, 'public'),
+        { dir: join(folder, 'media'), at: '/media', cache: 'immutable' },
+      ],
+      scripts: { entry: join(folder, 'src', 'client.ts'), at: '/app.js' },
+      securityHeaders: {
+        csp: {
+          'default-src': ["'self'"],
+          'script-src': ["'self'", 'nonce'],
+          'style-src': ["'self'", 'nonce'],
+          'frame-ancestors': ["'none'"],
+        },
+      },
+    })
+  }
+
+  /** A static build of the site into a folder of its own. */
+  async function builtStatic(
+    out: string,
+    options: Partial<BuildOptions> = {},
+  ): Promise<void> {
+    const log = spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      await build({
+        server: site(),
+        out: join(folder, out),
+        entry: join(folder, 'src', 'main.ts'),
+        assets: ['/fonts/body.woff2', '/media/a.png'],
+        origin: 'https://museo.mx',
+        target: 'static',
+        ...options,
+      })
+    } finally {
+      log.mockRestore()
+    }
+  }
+
+  /** The security headers a static host sends with every file: keep's, and of the policy only what a page's <meta> can't carry. */
+  const security: [string, string][] = [
+    ['content-security-policy', "frame-ancestors 'none'"],
+    ['cross-origin-opener-policy', 'same-origin'],
+    ['cross-origin-resource-policy', 'same-origin'],
+    ['referrer-policy', 'strict-origin-when-cross-origin'],
+    ['strict-transport-security', 'max-age=15552000; includeSubDomains'],
+    ['x-content-type-options', 'nosniff'],
+    ['x-dns-prefetch-control', 'off'],
+    ['x-frame-options', 'SAMEORIGIN'],
+    ['x-permitted-cross-domain-policies', 'none'],
+    ['x-xss-protection', '0'],
+  ]
+
+  const A_YEAR = 'public, max-age=31536000, immutable'
+
+  test("'static' writes public/ and the manifest, and no server", async () => {
+    await builtStatic('static-dist')
+    const files = await tree(join(folder, 'static-dist'))
+
+    expect(files.filter((f) => f.startsWith('server/'))).toEqual([
+      'server/manifest.json',
+    ])
+    expect(files).toContain('public/en/about.html')
+    expect(files).toContain('public/es/404.html')
+  })
+
+  test('each page carries its policy in a <meta>, naming its inline scripts and styles by hash, with no nonce left', async () => {
+    await builtStatic('meta-dist')
+    const page = await readFile(
+      join(folder, 'meta-dist', 'public', 'es', 'acerca.html'),
+      'utf8',
+    )
+    const hash = (text: string) =>
+      `'sha256-${createHash('sha256').update(text).digest('base64')}'`
+
+    expect(page).toContain(
+      `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' ${hash("window.lang = 'es'")}; style-src 'self' ${hash('p { color: navy }')}">`,
+    )
+    expect(page.indexOf('<meta http-equiv')).toBeLessThan(
+      page.indexOf('<script'),
+    )
+    expect(page).not.toContain('nonce')
+  })
+
+  test("a report-only policy fails the build: a page's <meta> can only enforce one", async () => {
+    const router = boat().get('/', {
+      page: () => html('home'),
+      prerender: true,
+    })
+
+    await expect(
+      build({
+        server: keep({
+          router,
+          securityHeaders: {
+            csp: { 'script-src': ["'self'"] },
+            reportOnly: true,
+          },
+        }),
+        out: join(folder, 'report-only-dist'),
+        entry: join(folder, 'src', 'main.ts'),
+      }),
+    ).rejects.toThrow(
+      "  - page http://localhost/ (route /) has a report-only policy, which a <meta> can't carry: a page built ahead of time can only enforce it; drop reportOnly, or render that route live",
+    )
+  })
+
+  test("with 'static', a link only the server answers is broken", async () => {
+    const failed = build({
+      server: site('<a href="/search">search</a>'),
+      out: join(folder, 'static-broken'),
+      entry: join(folder, 'src', 'main.ts'),
+      assets: ['/fonts/body.woff2', '/media/a.png'],
+      target: 'static',
+    })
+
+    await expect(failed).rejects.toThrow(
+      'windmill: build: 2 problems; nothing was written:\n' +
+        '  - http://localhost/en/about links /search, which no page or file of the build holds: a static site has no server to answer it\n' +
+        '  - http://localhost/es/acerca links /search, which no page or file of the build holds: a static site has no server to answer it',
+    )
+  })
+
+  test("host 'cloudflare' writes _headers, detaching Cache-Control before each rule sets it, one rule for every hashed file, and _redirects with their codes", async () => {
+    await builtStatic('cloudflare-dist', { host: 'cloudflare' })
+    const pub = join(folder, 'cloudflare-dist', 'public')
+    const cached = (path: string) =>
+      `${path}\n  ! cache-control\n  cache-control: ${A_YEAR}\n`
+
+    expect(await readFile(join(pub, '_headers'), 'utf8')).toBe(
+      [
+        `/*\n${security.map(([n, v]) => `  ${n}: ${v}\n`).join('')}`,
+        cached('/_built/*'),
+        cached('/media/*'),
+      ].join('\n'),
+    )
+    expect(await readFile(join(pub, '_redirects'), 'utf8')).toBe(
+      '/en/about-us /en/about 301\n' +
+        '/es/nosotros /es/acerca 301\n' +
+        '/old/* /en/:splat 302\n',
+    )
+  })
+
+  test("host 'netlify' writes _headers and _redirects, with each language's not-found page", async () => {
+    await builtStatic('netlify-dist', { host: 'netlify' })
+    const pub = join(folder, 'netlify-dist', 'public')
+    const cached = (path: string) => `${path}\n  cache-control: ${A_YEAR}\n`
+
+    expect(await readFile(join(pub, '_headers'), 'utf8')).toBe(
+      [
+        `/*\n${security.map(([n, v]) => `  ${n}: ${v}\n`).join('')}`,
+        cached('/_built/*'),
+        cached('/media/*'),
+      ].join('\n'),
+    )
+    expect(await readFile(join(pub, '_redirects'), 'utf8')).toBe(
+      '/en/about-us /en/about 301\n' +
+        '/es/nosotros /es/acerca 301\n' +
+        '/old/* /en/:splat 302\n' +
+        '/en/* /en/404.html 404\n' +
+        '/es/* /es/404.html 404\n',
+    )
+  })
+
+  test("host 'vercel' writes vercel.json: headers, redirects and clean URLs", async () => {
+    await builtStatic('vercel-dist', { host: 'vercel' })
+    const pub = join(folder, 'vercel-dist', 'public')
+    const cached = (source: string) => ({
+      source,
+      headers: [{ key: 'cache-control', value: A_YEAR }],
+    })
+
+    expect(
+      JSON.parse(await readFile(join(pub, 'vercel.json'), 'utf8')),
+    ).toEqual({
+      cleanUrls: true,
+      headers: [
+        {
+          source: '/(.*)',
+          headers: security.map(([key, value]) => ({ key, value })),
+        },
+        cached('/_built/(.*)'),
+        cached('/media/(.*)'),
+      ],
+      redirects: [
+        { source: '/en/about-us', destination: '/en/about', statusCode: 301 },
+        { source: '/es/nosotros', destination: '/es/acerca', statusCode: 301 },
+        { source: '/old/:splat*', destination: '/en/:splat*', statusCode: 302 },
+      ],
+    })
+  })
+
+  test("a host's files the build can't write faithfully fail it: a host without 'static', a redirect a function works out, over Cloudflare's 100 header rules, pages at several hosts, a host file of the app's own", async () => {
+    const entry = join(folder, 'src', 'main.ts')
+    const router = boat()
+      .get('/', { load: () => null, page: () => html('home'), prerender: true })
+      .redirect('/lookup/:id', (ctx) => `/${ctx.params.id}`)
+    const many = Array.from({ length: 100 }, (_, i) => ({
+      dir: join(folder, 'media'),
+      at: `/many/${i}`,
+      cache: 60_000,
+    }))
+
+    await expect(
+      build({ server: site(), entry, host: 'netlify' }),
+    ).rejects.toThrow(
+      "windmill: build: host writes a static host's files; build with target: 'static'",
+    )
+    await expect(
+      build({
+        server: keep({ router }),
+        entry,
+        target: 'static',
+        host: 'netlify',
+        out: join(folder, 'function-dist'),
+      }),
+    ).rejects.toThrow(
+      "  - the redirect from /lookup/:id is worked out by a function, which a static host can't run; redirect to a path or a route()",
+    )
+    await expect(
+      build({
+        server: keep({
+          router: boat().get('/', {
+            page: () => html('home'),
+            prerender: true,
+          }),
+          static: many,
+        }),
+        entry,
+        target: 'static',
+        host: 'cloudflare',
+        out: join(folder, 'many-dist'),
+      }),
+    ).rejects.toThrow(
+      '  - Cloudflare reads 100 header rules and these need 102; keep fewer static folders with a cache rule',
+    )
+
+    const arcade = route('arcade', { en: '/arcade', es: '/arcade' })
+    const perHost = boat({
+      languages: ['en', 'es'],
+      langFrom: 'subdomain',
+    }).get(arcade, {
+      load: () => null,
+      page: () => html('arcade'),
+      prerender: true,
+    })
+    await expect(
+      build({
+        server: keep({ router: perHost }),
+        entry,
+        target: 'static',
+        host: 'vercel',
+        origin: 'https://museo.mx',
+        out: join(folder, 'per-host-dist'),
+      }),
+    ).rejects.toThrow(
+      "  - the pages live at several hosts (en.museo.mx, es.museo.mx, museo.mx), a site each: publish each host's folder with its host's files written by hand",
+    )
+    await put(join(folder, 'public', '_redirects'), '/a /b\n')
+    await expect(
+      build({
+        server: site(),
+        entry,
+        target: 'static',
+        host: 'netlify',
+        out: join(folder, 'own-dist'),
+        assets: ['/fonts/body.woff2', '/media/a.png'],
+      }),
+    ).rejects.toThrow(
+      '  - a static folder has /_redirects, which the build writes for netlify; remove yours, or build without host',
+    )
+    await rm(join(folder, 'public', '_redirects'))
+  })
+
+  test("over a host's number of redirects fails the build: Cloudflare 2,000 static and 100 with a param or *, Vercel 2,048", async () => {
+    const entry = join(folder, 'src', 'main.ts')
+    const withRedirects = (fixed: number, dynamic: number) => {
+      const router = boat().get('/', {
+        page: () => html('home'),
+        prerender: true,
+      })
+      for (let i = 0; i < fixed; i++) router.redirect(`/old/${i}`, '/')
+      for (let i = 0; i < dynamic; i++) router.redirect(`/old-${i}/:id`, '/')
+      return keep({ router })
+    }
+    const built = (
+      host: 'cloudflare' | 'vercel',
+      server: ReturnType<typeof keep>,
+    ) =>
+      build({
+        server,
+        entry,
+        target: 'static',
+        host,
+        out: join(folder, `redirects-${host}-dist`),
+      })
+
+    await expect(built('cloudflare', withRedirects(2001, 101))).rejects.toThrow(
+      '  - Cloudflare reads 2000 redirects without a param or * and 100 with one, and these are 2001 and 101; redirect fewer paths, or with a pattern',
+    )
+    await expect(built('vercel', withRedirects(2049, 0))).rejects.toThrow(
+      '  - Vercel reads 2048 redirects and these are 2049; redirect fewer paths, or with a pattern',
+    )
+  })
+
+  test("with a host, a link to a declared redirect passes: the host's own rules answer it", async () => {
+    const log = spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      await build({
+        server: site('<a href="/en/about-us">us</a><a href="/old/x">old</a>'),
+        out: join(folder, 'redirect-link-dist'),
+        entry: join(folder, 'src', 'main.ts'),
+        assets: ['/fonts/body.woff2', '/media/a.png'],
+        target: 'static',
+        host: 'netlify',
+      })
+    } finally {
+      log.mockRestore()
+    }
+
+    await expect(
+      build({
+        server: site('<a href="/en/about-us">us</a>'),
+        out: join(folder, 'redirect-link-bare-dist'),
+        entry: join(folder, 'src', 'main.ts'),
+        assets: ['/fonts/body.woff2', '/media/a.png'],
+        target: 'static',
+      }),
+    ).rejects.toThrow(
+      'http://localhost/en/about links /en/about-us, which no page or file of the build holds: a static site has no server to answer it',
+    )
+  })
+
+  test("'binary' compiles one executable that serves the build inside it, loading no .env and no bunfig.toml, with public/ still written", async () => {
+    const app = join(folder, 'binary')
+    const source = (path: string) =>
+      JSON.stringify(join(import.meta.dir, '..', '..', path))
+    await put(join(app, 'package.json'), '{ "name": "@museo/tiny-museum" }')
+    await put(join(app, 'src', 'client.ts'), `console.log('client')\n`)
+    await put(
+      join(app, 'src', 'server.ts'),
+      `import { boat } from ${source('shared/boat')}\n` +
+        `import { keep } from ${source('server/keep/keep')}\n` +
+        `const page = (body: string) => new Response('<!doctype html>' + body, { headers: { 'content-type': 'text/html; charset=utf-8' } })\n` +
+        `const router = boat()\n` +
+        `  .get('/', { load: () => null, page: (_, ctx) => page('<script type="module" src="' + ctx.asset('/app.js') + '"></script><p>home</p>'), prerender: true })\n` +
+        `  .get('/env', () => new Response(process.env.SECRET ?? 'unset'))\n` +
+        `export const server = keep({ router, scripts: { entry: ${JSON.stringify(join(app, 'src', 'client.ts'))}, at: '/app.js' } })\n`,
+    )
+    await put(
+      join(app, 'src', 'main.ts'),
+      `import { server } from './server'\nawait server.listen(0, { built: './dist' })\n`,
+    )
+    const { server } = await import(join(app, 'src', 'server.ts'))
+    const log = spyOn(console, 'log').mockImplementation(() => {})
+    const started = performance.now()
+    try {
+      await build({
+        server,
+        entry: join(app, 'src', 'main.ts'),
+        out: join(app, 'dist'),
+        target: 'binary',
+      })
+    } finally {
+      log.mockRestore()
+    }
+    console.info(
+      `windmill: binary built in ${Math.round(performance.now() - started)} ms`,
+    )
+    const files = await tree(join(app, 'dist'))
+    const { assets } = JSON.parse(
+      await readFile(join(app, 'dist', 'server', 'manifest.json'), 'utf8'),
+    )
+
+    // run from a folder with no build, an .env and a bunfig.toml: what it serves comes from inside it
+    const elsewhere = join(folder, 'elsewhere')
+    await put(join(elsewhere, '.env'), 'SECRET=leaked\n')
+    await put(join(elsewhere, 'bunfig.toml'), 'preload = ["./leak.ts"]\n')
+    await put(join(elsewhere, 'leak.ts'), `process.env.SECRET = 'preloaded'\n`)
+    const running = Bun.spawn([join(app, 'dist', 'server', 'tiny-museum')], {
+      cwd: elsewhere,
+      stdout: 'pipe',
+    })
+    try {
+      let said = ''
+      const reader = running.stdout.getReader()
+      while (!/listening on (\S+)/.test(said)) {
+        const { value, done } = await reader.read()
+        if (done) break
+        said += new TextDecoder().decode(value)
+      }
+      const url = /listening on (\S+)/.exec(said)![1]!
+      const home = await fetch(url)
+      const script = await fetch(new URL(assets['/app.js'], url))
+      const env = await fetch(new URL('/env', url))
+
+      expect(files).toContain('server/tiny-museum')
+      expect(files).toContain('public/index.html')
+      expect(files).not.toContain('server/index.js')
+      expect(await home.text()).toContain('<p>home</p>')
+      expect(script.headers.get('cache-control')).toContain('immutable')
+      expect(await script.text()).toContain('client')
+      expect(await env.text()).toBe('unset')
+    } finally {
+      running.kill()
+      await running.exited
+    }
+  }, 60_000)
+})
+
+describe('serviceWorker', () => {
+  const router = () =>
+    boat().get('/', {
+      load: () => null,
+      page: () => html('home'),
+      prerender: true,
+    })
+  const pieces = join(
+    import.meta.dir,
+    '..',
+    '..',
+    'client',
+    'windmill',
+    'service-worker.ts',
+  )
+
+  /** The app's worker: it hands the list it was built with to whoever runs it. */
+  async function worker(): Promise<string> {
+    const entry = join(folder, 'src', 'service-worker.ts')
+    await put(
+      entry,
+      `import { built } from ${JSON.stringify(pieces)}\n;(globalThis as any).builtList = built\n`,
+    )
+    return entry
+  }
+
+  test('is bundled at /sw.js, unhashed, as one classic script carrying the list: the version, the hashed files but their maps, the prerendered pages', async () => {
+    const out = join(folder, 'worker-dist')
+    await built({ out, serviceWorker: await worker() })
+    const manifest = JSON.parse(
+      await readFile(join(out, 'server', 'manifest.json'), 'utf8'),
+    )
+    const code = await readFile(join(out, 'public', 'sw.js'), 'utf8')
+    new Function(code)() // a classic script: an import or export would not even parse
+
+    const hashed = (await tree(join(out, 'public')))
+      .filter((f) => f.startsWith('_built/') && /\.(js|css|png|woff2)$/.test(f))
+      .map((f) => `/${f}`)
+
+    expect(manifest.serviceWorker).toBe('/sw.js')
+    expect((globalThis as any).builtList).toEqual({
+      version: manifest.version,
+      immutable: hashed,
+      pages: manifest.pages,
+    })
+  })
+
+  test('keep sends /sw.js with no-cache', async () => {
+    const out = join(folder, 'worker-keep-dist')
+    const server = keep({ router: router(), static: join(folder, 'public') })
+    const log = spyOn(console, 'log').mockImplementation(() => {})
+    await build({
+      server,
+      out,
+      entry: join(folder, 'src', 'main.ts'),
+      serviceWorker: await worker(),
+    })
+    const listening = await server.listen(0, { built: out })
+    log.mockRestore()
+    try {
+      const sw = await fetch(new URL('/sw.js', listening.url!))
+
+      expect(sw.status).toBe(200)
+      expect(sw.headers.get('cache-control')).toBe('no-cache')
+    } finally {
+      await listening.stop()
+    }
+  })
+
+  test("each static host's files send /sw.js with no-cache", async () => {
+    const entry = await worker()
+    const written = async (host: 'cloudflare' | 'netlify' | 'vercel') => {
+      const out = join(folder, `worker-${host}-dist`)
+      const log = spyOn(console, 'log').mockImplementation(() => {})
+      try {
+        await build({
+          server: keep({ router: router() }),
+          out,
+          entry: join(folder, 'src', 'main.ts'),
+          target: 'static',
+          host,
+          serviceWorker: entry,
+        })
+      } finally {
+        log.mockRestore()
+      }
+      const name = host === 'vercel' ? 'vercel.json' : '_headers'
+      return readFile(join(out, 'public', name), 'utf8')
+    }
+
+    expect(await written('cloudflare')).toContain(
+      '/sw.js\n  ! cache-control\n  cache-control: no-cache\n',
+    )
+    expect(await written('netlify')).toContain(
+      '/sw.js\n  cache-control: no-cache\n',
+    )
+    expect(JSON.parse(await written('vercel')).headers).toContainEqual({
+      source: '/sw.js',
+      headers: [{ key: 'cache-control', value: 'no-cache' }],
+    })
+  })
+
+  test('fails the build for pages at several hosts, and for a static file at /sw.js', async () => {
+    const entry = await worker()
+    const arcade = route('arcade', { en: '/arcade', es: '/arcade' })
+    const perHost = boat({
+      languages: ['en', 'es'],
+      langFrom: 'subdomain',
+    }).get(arcade, {
+      load: () => null,
+      page: () => html('arcade'),
+      prerender: true,
+    })
+    await expect(
+      build({
+        server: keep({ router: perHost }),
+        entry: join(folder, 'src', 'main.ts'),
+        origin: 'https://museo.mx',
+        out: join(folder, 'worker-hosts-dist'),
+        serviceWorker: entry,
+      }),
+    ).rejects.toThrow(
+      "  - the pages live at several hosts (en.museo.mx, es.museo.mx, museo.mx), and one service worker can't list each host's own; build without serviceWorker",
+    )
+
+    await put(join(folder, 'public', 'sw.js'), 'self.skipWaiting()\n')
+    try {
+      await expect(
+        build({
+          server: keep({ router: router(), static: join(folder, 'public') }),
+          entry: join(folder, 'src', 'main.ts'),
+          out: join(folder, 'worker-own-dist'),
+          serviceWorker: entry,
+        }),
+      ).rejects.toThrow(
+        '  - a static folder has /sw.js, where the build writes serviceWorker; remove yours, or give it to build as serviceWorker',
+      )
+    } finally {
+      await rm(join(folder, 'public', 'sw.js'))
+    }
+  })
+})

@@ -5,23 +5,31 @@ import type { KeepRouter } from './keep'
 export interface Deployed {
   /** The build's hashed URL for a path; unset, the path itself. */
   asset?: (path: string) => string
+  /** The chunks the build's script imports; unset, none. */
+  preloads?: (path: string) => readonly string[]
   /** The client's address as a proxy wrote it; unset, the connection's. */
   clientAddress?: (request: Request) => string | undefined
 }
 
+/** The file on disk a URL path names for a request: a static folder's, or with a build, the build's. */
+export type FileOf = (path: string, request: Request) => Promise<string | null>
+
 /**
  * Builds the context each request starts with: the request, its URL, its
- * language (from the router's `langOf`), `ctx.link`, `ctx.asset` and
- * `ctx.clientAddress`.
+ * language (from the router's `langOf`), `ctx.link`, `ctx.asset`, `ctx.preloads`,
+ * `ctx.clientAddress` and `ctx.images`.
  */
 export class Contexts {
   private readonly asset: (path: string) => string
+  private readonly preloads: (path: string) => readonly string[]
 
   constructor(
     private readonly router: KeepRouter,
+    private readonly fileOf: FileOf,
     private readonly deployed: Deployed = {},
   ) {
     this.asset = deployed.asset ?? ((path) => path)
+    this.preloads = deployed.preloads ?? (() => [])
   }
 
   /** `socketAddress`: the address of the connection, when the server knows it. */
@@ -35,7 +43,9 @@ export class Contexts {
       lang,
       link: this.link(lang),
       asset: this.asset,
+      preloads: this.preloads,
       clientAddress: clientAddress ? clientAddress(request) : socketAddress,
+      images: { fileOf: (path) => this.fileOf(path, request) },
     }
   }
 

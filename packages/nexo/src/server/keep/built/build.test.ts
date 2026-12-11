@@ -26,11 +26,12 @@ beforeAll(async () => {
     join(dist, 'server', 'manifest.json'),
     JSON.stringify({
       version: 'abc',
-      assets: { '/app.js': '/app-abc.js' },
-      immutable: ['/app-abc.js'],
+      assets: { '/app.js': '/_built/app-abc.js' },
+      preloads: { '/app.js': ['/_built/chunk-abc.js'] },
       cache: { '/media/': 'immutable', '/covers/': 60_000 },
       pages: ['/', '/en', '/about'],
       hosts: null,
+      serviceWorker: null,
     }),
   )
   const pub = join(dist, 'public')
@@ -41,9 +42,12 @@ beforeAll(async () => {
   await put(join(pub, 'robots.txt'), 'robots')
   await put(join(pub, 'media', 'a.png'), 'png')
   await put(join(pub, 'covers', 'b.png'), 'png')
-  await put(join(pub, 'app-abc.js'), script)
-  await put(join(pub, 'app-abc.js.br'), brotliCompressSync(script))
-  await put(join(pub, 'app-abc.js.gz'), gzipSync(script))
+  await put(join(pub, '_built', 'app-abc.js'), script)
+  await put(join(pub, '_built', 'app-abc.js.br'), brotliCompressSync(script))
+  await put(join(pub, '_built', 'app-abc.js.gz'), gzipSync(script))
+  await put(join(pub, '_headers'), '/*\n  x-frame-options: DENY\n')
+  await put(join(pub, '_redirects'), '/old /new 301\n')
+  await put(join(pub, 'vercel.json'), '{ "cleanUrls": true }\n')
 
   // a build with one folder per host
   hostsDist = join(folder, 'hosts-dist')
@@ -52,10 +56,11 @@ beforeAll(async () => {
     JSON.stringify({
       version: 'def',
       assets: {},
-      immutable: [],
+      preloads: {},
       cache: {},
-      pages: ['/'],
+      pages: ['https://museo.mx/', 'https://es.museo.mx/'],
       hosts: ['museo.mx', 'es.museo.mx'],
+      serviceWorker: null,
     }),
   )
   await put(join(hostsDist, 'public', 'museo.mx', 'index.html'), 'home')
@@ -118,7 +123,7 @@ describe('listen({ built })', () => {
     const cacheOf = async (path: string) =>
       (await get(server, path)).headers.get('cache-control')
     const year = 'public, max-age=31536000, immutable'
-    expect(await cacheOf('/app-abc.js')).toBe(year)
+    expect(await cacheOf('/_built/app-abc.js')).toBe(year)
     expect(await cacheOf('/media/a.png')).toBe(year)
     expect(await cacheOf('/covers/b.png')).toBe('public, max-age=60')
     const page = await get(server, '/en')
@@ -173,7 +178,9 @@ describe('listen({ built })', () => {
   test('a precompressed copy answers by Accept-Encoding, br first, each with its own ETag', async () => {
     const server = await listening({ router: boat() }, { built: dist })
     const fetchWith = (encodings: string) =>
-      get(server, '/app-abc.js', { headers: { 'accept-encoding': encodings } })
+      get(server, '/_built/app-abc.js', {
+        headers: { 'accept-encoding': encodings },
+      })
 
     const br = await fetchWith('gzip, br')
     expect(br.headers.get('content-encoding')).toBe('br')
@@ -195,7 +202,7 @@ describe('listen({ built })', () => {
 
     const etags = [br, gzip, plain].map((r) => r.headers.get('etag'))
     expect(new Set(etags).size).toBe(3)
-    const cached = await get(server, '/app-abc.js', {
+    const cached = await get(server, '/_built/app-abc.js', {
       headers: { 'accept-encoding': 'br', 'if-none-match': etags[0]! },
     })
     expect(cached.status).toBe(304)
@@ -204,16 +211,84 @@ describe('listen({ built })', () => {
 
   test('ranges are served only from the file itself', async () => {
     const server = await listening({ router: boat() }, { built: dist })
-    const part = await get(server, '/app-abc.js', {
+    const part = await get(server, '/_built/app-abc.js', {
       headers: { 'accept-encoding': 'br, gzip', range: 'bytes=0-6' },
     })
     expect(part.status).toBe(206)
     expect(part.headers.get('content-encoding')).toBeNull()
     expect(await part.text()).toBe('console')
-    const whole = await get(server, '/app-abc.js', {
+    const whole = await get(server, '/_built/app-abc.js', {
       headers: { 'accept-encoding': 'br' },
     })
     expect(whole.headers.get('accept-ranges')).toBeNull()
+    await server.stop()
+  })
+})
+
+describe('built pages', () => {
+  const policy = {
+    'default-src': ["'self'"],
+    'script-src': ["'self'", 'nonce'],
+    'frame-ancestors': ["'none'"],
+    'report-uri': ['/csp-reports'],
+  }
+  const router = () =>
+    boat().get('/search', (ctx) => new Response(`results ${ctx.nonce}`))
+
+  test("carry their policy in a <meta>: keep sends no nonce with them, only what a meta can't carry", async () => {
+    const server = await listening(
+      { router: router(), securityHeaders: { csp: policy } },
+      { built: dist },
+    )
+    const page = await get(server, '/about')
+    const live = await get(server, '/search')
+    const nonce = (await live.text()).slice('results '.length)
+
+    expect(page.headers.get('content-security-policy')).toBe(
+      "frame-ancestors 'none'; report-uri /csp-reports",
+    )
+    expect(live.headers.get('content-security-policy')).toBe(
+      `default-src 'self'; script-src 'self' 'nonce-${nonce}'; frame-ancestors 'none'; report-uri /csp-reports`,
+    )
+    await server.stop()
+  })
+
+  test('come without a csrf cookie, so a CDN can keep them; a live page still sets one', async () => {
+    const server = await listening({ router: router() }, { built: dist })
+
+    expect((await get(server, '/about')).headers.get('set-cookie')).toBeNull()
+    expect(
+      (await get(server, '/search')).headers.get('set-cookie'),
+    ).toStartWith('csrf=')
+    await server.stop()
+  })
+
+  test("the files a build wrote for a static host aren't served", async () => {
+    const server = await listening({ router: boat() }, { built: dist })
+
+    expect((await get(server, '/_headers')).status).toBe(404)
+    expect((await get(server, '/_redirects')).status).toBe(404)
+    expect((await get(server, '/vercel.json')).status).toBe(404)
+    await server.stop()
+  })
+})
+
+describe('ctx.preloads', () => {
+  const router = boat().get(
+    '/page',
+    (ctx) => new Response(JSON.stringify(ctx.preloads('/app.js'))),
+  )
+
+  test('is empty without a build', async () => {
+    const server = keep({ router })
+    expect(await (await get(server, '/page')).json()).toEqual([])
+  })
+
+  test("with a build, is the chunks the build's script imports", async () => {
+    const server = await listening({ router }, { built: dist })
+    expect(await (await get(server, '/page')).json()).toEqual([
+      '/_built/chunk-abc.js',
+    ])
     await server.stop()
   })
 })
@@ -233,12 +308,32 @@ describe('ctx.asset', () => {
   test('with a build, is the hashed URL; a path the build does not know throws', async () => {
     const errors = spyOn(console, 'error').mockImplementation(() => {})
     const server = await listening({ router }, { built: dist })
-    expect(await (await get(server, '/page')).text()).toBe('/app-abc.js')
+    expect(await (await get(server, '/page')).text()).toBe('/_built/app-abc.js')
     expect((await get(server, '/missing')).status).toBe(500)
     expect(String(errors.mock.calls[0]?.[1])).toContain(
       'keep: ctx.asset: /style.css is not in the build;',
     )
     errors.mockRestore()
+    await server.stop()
+  })
+})
+
+describe('ctx.images', () => {
+  test("with a build, finds a file in the build's public folder, the static folders unread", async () => {
+    const router = boat().get(
+      '/file',
+      async (ctx) =>
+        new Response(
+          `${await ctx.images?.fileOf('/media/a.png')} ${await ctx.images?.fileOf('/logo.svg')}`,
+        ),
+    )
+    const server = await listening(
+      { router, static: join(folder, 'static') },
+      { built: dist },
+    )
+    expect(await (await get(server, '/file')).text()).toBe(
+      `${join(dist, 'public', 'media', 'a.png')} null`,
+    )
     await server.stop()
   })
 })

@@ -1,3 +1,9 @@
+/**
+ * Content types by file name, and which of them are text: keep serves
+ * files with them, and windmill's build compresses the text ones ahead of
+ * time for keep to find.
+ */
+
 /** Content types for the file extensions a website usually serves. */
 const TYPES: Record<string, string> = {
   html: 'text/html; charset=utf-8',
@@ -44,4 +50,28 @@ export function contentType(fileName: string): string {
   return Object.hasOwn(TYPES, extension)
     ? TYPES[extension]!
     : 'application/octet-stream'
+}
+
+const TEXT_TYPES = new Set([
+  'application/json',
+  'application/javascript',
+  'application/xml',
+])
+
+/**
+ * Whether a content type is text, which shrinks well (images, audio, video
+ * and fonts come compressed already). A stream of events never is: each
+ * event must leave the moment it is written.
+ *
+ *   compressible('image/svg+xml') // true
+ */
+export function compressible(type: string | null): boolean {
+  const essence = type?.split(';')[0]?.trim().toLowerCase() ?? ''
+  if (essence === 'text/event-stream') return false
+  return (
+    essence.startsWith('text/') ||
+    TEXT_TYPES.has(essence) ||
+    essence.endsWith('+json') ||
+    essence.endsWith('+xml')
+  )
 }

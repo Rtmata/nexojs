@@ -8,6 +8,7 @@ const ctx: Context = {
   params: {},
   link: boat().href,
   asset: (path) => path,
+  preloads: () => [],
 }
 
 const text: Handler = () => new Response('page')

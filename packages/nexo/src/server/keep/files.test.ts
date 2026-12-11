@@ -6,7 +6,7 @@ import { SafeFile } from './static/safe-file'
 
 const serveFile = (folder: string, path: string) =>
   new SafeFile(folder).serve(path)
-import { contentType } from './mime'
+import { contentType } from '../http/mime'
 
 let folder: string
 

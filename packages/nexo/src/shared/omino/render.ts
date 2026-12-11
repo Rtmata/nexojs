@@ -1,6 +1,7 @@
 import type { Child } from './element'
 import { Renderer } from './renderer'
 import { SegmentPicker } from './segment'
+import { PageSheets } from './styles'
 
 /**
  * What a page may hand every component's `template(context)`.
@@ -24,6 +25,12 @@ export type RenderOptions = ResponseInit & {
    * as bridge takes it.
    */
   only?: readonly string[]
+  /**
+   * The request's nonce (`ctx.nonce`), written on every `<style>` omino
+   * puts in the page for its components' CSS, so a Content Security Policy
+   * that names it lets them in.
+   */
+  nonce?: string
 } & ({} extends RenderContext
     ? { context?: RenderContext }
     : { context: RenderContext })
@@ -56,10 +63,14 @@ export async function render(
   const {
     context,
     only,
+    nonce,
     ...init
-  }: ResponseInit & { context?: RenderContext; only?: readonly string[] } =
-    options ?? {}
-  const html = await documentOrSegments(tree, context, only)
+  }: ResponseInit & {
+    context?: RenderContext
+    only?: readonly string[]
+    nonce?: string
+  } = options ?? {}
+  const html = await documentOrSegments(tree, context, only, nonce)
   return new Response(html, { ...init, headers: htmlHeaders(init.headers) })
 }
 
@@ -74,9 +85,11 @@ async function documentOrSegments(
   tree: Child,
   context: RenderContext = EMPTY_CONTEXT,
   only: readonly string[] | undefined,
+  nonce: string | undefined,
 ): Promise<string> {
   const picker = only?.length ? new SegmentPicker(only) : undefined
-  const renderer = new Renderer(context, undefined, false, picker)
+  const sheets = new PageSheets(nonce)
+  const renderer = new Renderer(context, undefined, false, picker, sheets)
   const html = await renderer.page(tree)
   const document = /^<html[\s>]/i.test(html)
   if (picker && (picker.foundAny() || !document))

@@ -249,6 +249,14 @@
     },
     "./witness": "./src/server/witness/index.ts",
     "./windmill": "./src/server/windmill/index.ts",
+    "./windmill/service-worker": {
+      "nexo-built": {
+        "types": "./src/client/windmill/service-worker.ts",
+        "default": "./dist/client/windmill/service-worker.js"
+      },
+      "default": "./src/client/windmill/service-worker.ts"
+    },
+    "./windmill/vite": "./src/server/windmill/vite.ts",
     "./windmill/*": {
       "nexo-built": {
         "types": "./src/shared/windmill/pieces/*.ts",

@@ -588,3 +588,56 @@ describe('starting, stopping and options', () => {
     expect(response.status).toBe(200)
   })
 })
+
+describe('what a build reads', () => {
+  test('fetch() with `asset` answers with ctx.asset giving those URLs', async () => {
+    const router = boat().get('/', (ctx) => new Response(ctx.asset('/app.js')))
+    const server = keep({ router })
+    const hashed = (path: string) => path.replace('.js', '-5f3a9c.js')
+
+    const page = await server.fetch(new Request('http://museo.test/'), {
+      asset: hashed,
+    })
+
+    expect(await page.text()).toBe('/app-5f3a9c.js')
+    expect(await (await get(server, '/')).text()).toBe('/app.js')
+  })
+
+  test("fetch() with `notFound` answers with the router's not-found page in the request's language, whatever route matches", async () => {
+    const router = boat({ languages: ['en', 'es'], langFrom: 'prefix' })
+      .get('/*', () => new Response('every path'))
+      .notFound((ctx) => new Response(`lost ${ctx.lang}`, { status: 404 }))
+    const server = keep({ router })
+
+    const page = await server.fetch(new Request('http://museo.test/es/404'), {
+      notFound: true,
+    })
+
+    expect(page.status).toBe(404)
+    expect(await page.text()).toBe('lost es')
+    expect(await (await get(server, '/es/404')).text()).toBe('every path')
+  })
+
+  test('setup describes the router, the static folders and their cache, the scripts and the public env', () => {
+    const router = boat()
+    const server = keep({
+      router,
+      static: [
+        folder,
+        { dir: join(folder, 'img'), at: '/media/', cache: 'immutable' },
+      ],
+      scripts: { entry: './src/client.ts', at: '/app.js' },
+      env: { public: { SITE_NAME: 'Museo' } },
+    })
+
+    expect(server.setup).toEqual({
+      router,
+      static: [
+        { dir: join(folder, 'img'), at: '/media', cache: 'immutable' },
+        { dir: folder, at: '/', cache: undefined },
+      ],
+      scripts: [{ entry: './src/client.ts', at: '/app.js' }],
+      publicEnv: { SITE_NAME: 'Museo' },
+    })
+  })
+})

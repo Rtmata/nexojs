@@ -5,9 +5,13 @@ import type { Encapsulation, PageSheet } from './styles'
 /**
  * Props every component receives besides its own. `children` is opaque:
  * render it (`{this.props.children}` or `<Slot />`), don't inspect it.
+ * Written as a mapped type rather than `Omit`, so props that take any
+ * other attribute too (`[attribute: string]: unknown`) keep their own.
  */
 export type ComponentProps<P> = P extends unknown
-  ? Omit<P, 'children'> & { children?: Child }
+  ? { [K in keyof P as K extends 'children' ? never : K]: P[K] } & {
+      children?: Child
+    }
   : never
 
 /**

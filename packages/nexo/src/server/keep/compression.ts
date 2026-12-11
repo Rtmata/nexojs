@@ -1,5 +1,6 @@
 import { Duplex } from 'node:stream'
 import { constants, createBrotliCompress, createGzip } from 'node:zlib'
+import { compressible } from '../http/mime'
 
 /** The content codings keep sends. Every browser takes one of them. */
 export type Encoding = 'br' | 'gzip'
@@ -27,30 +28,6 @@ export function acceptedEncoding(
   const takes = (encoding: Encoding) =>
     (weights.get(encoding) ?? weights.get('*') ?? 0) > 0
   return available.find(takes) ?? null
-}
-
-const TEXT_TYPES = new Set([
-  'application/json',
-  'application/javascript',
-  'application/xml',
-])
-
-/**
- * Whether a content type is text, which shrinks well (images, audio, video
- * and fonts come compressed already). A stream of events never is: each
- * event must leave the moment it is written.
- *
- *   compressible('image/svg+xml') // true
- */
-export function compressible(type: string | null): boolean {
-  const essence = type?.split(';')[0]?.trim().toLowerCase() ?? ''
-  if (essence === 'text/event-stream') return false
-  return (
-    essence.startsWith('text/') ||
-    TEXT_TYPES.has(essence) ||
-    essence.endsWith('+json') ||
-    essence.endsWith('+xml')
-  )
 }
 
 /** Below this, a body isn't worth the encoder's time: about what one packet carries anyway. */

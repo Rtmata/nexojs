@@ -9,7 +9,7 @@ import {
   type RoutePaths,
 } from './route'
 import type { RouteOptions } from './router'
-import type { Params, RouteHandler } from './types'
+import type { Params, Prerender, RouteHandler } from './types'
 
 /**
  * One call to `router.get(...)` (or `post`, `put`…), read into its parts.
@@ -33,6 +33,13 @@ export class Registration {
 
   static read(args: readonly unknown[]): Registration {
     return new Registration(...partsOf(args))
+  }
+
+  /** Whether the build renders it ahead of time: only `{ load, page }` routes say so (`load` optional). */
+  get prerender(): Prerender | undefined {
+    return typeof this.handler === 'function'
+      ? undefined
+      : this.handler.prerender
   }
 
   /** Its name, or its path. */
@@ -136,13 +143,30 @@ function ensurePaths(label: string, paths: unknown): void {
   )
 }
 
-/** A function, or `{ load, page }`: fail at registration, not per request. */
+/** A function, or `{ load, page }` (`load` optional): fail at registration, not per request. */
 function ensureHandler(label: string, handler: unknown): void {
   if (typeof handler === 'function') return
-  const steps = handler as { load?: unknown; page?: unknown } | null
-  if (typeof steps?.load === 'function' && typeof steps.page === 'function')
+  const steps = handler as {
+    load?: unknown
+    page?: unknown
+    prerender?: unknown
+  } | null
+  const load = steps?.load
+  if (
+    typeof steps?.page !== 'function' ||
+    (load !== undefined && typeof load !== 'function')
+  )
+    throw new Error(
+      `boat: route "${label}" needs a handler: a function, or { load, page } (load may be left out)`,
+    )
+  const { prerender } = steps
+  if (
+    prerender === undefined ||
+    prerender === true ||
+    typeof (prerender as { params?: unknown } | null)?.params === 'function'
+  )
     return
   throw new Error(
-    `boat: route "${label}" needs a handler: a function, or { load, page }`,
+    `boat: route "${label}": prerender takes true or { params } ({ params: () => [{ id: 'pong' }] }), not ${JSON.stringify(prerender)}`,
   )
 }

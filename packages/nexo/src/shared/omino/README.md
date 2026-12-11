@@ -131,9 +131,61 @@ That is the whole transformation: TypeScript and Bun turn `<h1 class="x">` into 
 
 ## Rendering on the server
 
-- `render(tree, init?)` returns a `Response`: `<!doctype html>`, the HTML, and an HTML content type unless `init.headers` sets one. `init` is a normal `ResponseInit` (`{ status: 404 }`) plus `context` and `only`.
+- `render(tree, init?)` returns a `Response`: `<!doctype html>`, the HTML, and an HTML content type unless `init.headers` sets one. `init` is a normal `ResponseInit` (`{ status: 404 }`) plus `context`, `only` and `nonce`.
+- `render(page, { nonce: ctx.nonce })` writes the request's nonce on every `<style>` omino puts in the page (the components' CSS, page-wide sheets, a shadow root's), so a Content Security Policy that limits styles to the nonce lets them in. A page windmill's build renders ahead of time loses the nonce and gets the styles' hashes instead.
 - `<Segment name="shelf">` marks a region bridge can replace alone (`<div data-bridge-segment="shelf">`; `tag` picks the element). `render(page, { only: ['shelf'] })` answers with just those segments; a document (an `<html>`) with none of them answers whole (a link inside a segment that leads to another kind of page), which bridge takes as it is, in one request; a fragment with none of them answers empty.
 - On the server every changeable value is read once.
+
+## Pictures
+
+```tsx
+import { Img } from '@nexoamigos/nexo/omino'
+
+const cabinet = (
+  <Img
+    src="/media/pong-1280.webp"
+    srcset={[
+      { url: '/media/pong-480.webp', width: 480 },
+      { url: '/media/pong-1280.webp', width: 1280 },
+    ]}
+    sizes="(max-width: 600px) 100vw, 50vw"
+    width={1280}
+    height={720}
+    placeholder={blur}
+    alt="Pong's cabinet"
+  />
+)
+```
+
+What comes out (indented here, one line in the page):
+
+```html
+<!-- in <head>, with the page's other component CSS -->
+<style data-sheet="omino-img-1x2y3z">
+  .omino-img-1x2y3z {
+    background-image: url('data:image/png;base64,…');
+    background-size: cover;
+  }
+</style>
+<!-- where the picture is -->
+<img
+  src="/media/pong-1280.webp"
+  srcset="/media/pong-480.webp 480w, /media/pong-1280.webp 1280w"
+  sizes="(max-width: 600px) 100vw, 50vw"
+  width="1280"
+  height="720"
+  alt="Pong's cabinet"
+  loading="lazy"
+  decoding="async"
+  class="omino-img-1x2y3z"
+/>
+```
+
+- `<Img>` writes one `<img>` from plain data, wherever it comes from: windmill's `image()` gives exactly these props (`<Img {...hero} sizes="100vw" alt="…" />`), and so can a pipeline of the app's own (the museum's variants and the sizes kept in its database). omino imports nothing to make them.
+- `width` and `height` are required: the page keeps the picture's place before it arrives, instead of jumping. So is `alt`: what the picture shows, or `''` for one that only decorates.
+- `srcset` lists each variant's URL and width, the narrowest first; the browser picks one by `sizes`, the width the picture takes on the page (without it, browsers assume the whole window). An empty list writes none.
+- `loading="lazy"` and `decoding="async"` by default: give `loading="eager"` (and `fetchpriority="high"`) to the picture at the top of the page. Any other attribute goes on the `<img>` as written.
+- `placeholder`, a small image's URL (windmill's is a blurred `data:` URL), is the `<img>`'s background until the picture covers it, with no script: a class rule (`background-image` and `background-size: cover`), named by a hash of the placeholder, which omino writes once per page with the components' CSS, not a `style` attribute. A `class` of your own goes after it. It stays behind the picture, so leave it out for a picture with transparent parts. A Content Security Policy needs `img-src data:` for it; its style passes with the page's nonce (or, built ahead of time, its hash), with no `'unsafe-inline'`.
 
 ## In the browser
 

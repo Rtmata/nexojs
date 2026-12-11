@@ -113,6 +113,15 @@ describe('securityHeaders: the policy', () => {
     expect(a).not.toBe(b)
   })
 
+  test("fetch() takes no nonce: a build's pages carry hashes instead", async () => {
+    const s = server({ securityHeaders: { csp: { 'script-src': ['nonce'] } } })
+    const r = await s.fetch(new Request('https://museo.test/'), {
+      // @ts-expect-error the build strips nonces from its pages, so fetch gives none
+      nonce: 'build',
+    })
+    expect(await r.text()).not.toBe('nonce build')
+  })
+
   test('report only: reported, not enforced', async () => {
     const s = server({
       securityHeaders: { csp: { 'default-src': ["'self'"] }, reportOnly: true },

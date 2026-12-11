@@ -138,10 +138,14 @@ export function pageCss(styles: ComponentStyles): string {
   return `@scope (${root}) to ([${SCOPE_ATTRIBUTE}]) {\n${styles.css}\n}`
 }
 
-/** The template's tree, its root marked as this component's (`scope`) or hosting a shadow root (`shadow`). */
-export function styledTree(tree: Child, styles: ComponentStyles): Child {
+/** The template's tree, its root marked as this component's (`scope`) or hosting a shadow root (`shadow`, its `<style>` with the page's `nonce` on the server). */
+export function styledTree(
+  tree: Child,
+  styles: ComponentStyles,
+  nonce?: string,
+): Child {
   if (styles.encapsulation === 'none') return tree
-  if (styles.encapsulation === 'shadow') return shadowHost(tree, styles)
+  if (styles.encapsulation === 'shadow') return shadowHost(tree, styles, nonce)
   return stamp(tree, styles.name)
 }
 
@@ -171,7 +175,11 @@ function stamp(tree: Child, name: string): Child {
  * `shadow`: the template's one root element hosts a shadow root holding its
  * children and the styles (declarative shadow DOM on the server).
  */
-function shadowHost(tree: Child, styles: ComponentStyles): Child {
+function shadowHost(
+  tree: Child,
+  styles: ComponentStyles,
+  nonce: string | undefined,
+): Child {
   if (!(tree instanceof OminoElement) || typeof tree.type !== 'string')
     throw new Error(
       `omino: ${styles.name} has encapsulation 'shadow': its template must return one element, the shadow root's host`,
@@ -179,19 +187,23 @@ function shadowHost(tree: Child, styles: ComponentStyles): Child {
   const { children, ...props } = tree.props
   return new OminoElement(tree.type, {
     ...props,
-    children: new ShadowContent(children as Child, styles),
+    children: new ShadowContent(children as Child, styles, nonce),
   })
 }
 
-/** A shadow root as the server writes it, and as the client builds it. */
+/** A shadow root as the server writes it (its `<style>` with the page's nonce, when given), and as the client builds it. */
 export class ShadowContent extends OminoElement {
   constructor(
     readonly content: Child,
     readonly styles: ComponentStyles,
+    nonce?: string,
   ) {
     super('template', {
       shadowrootmode: 'open',
-      children: [new OminoElement('style', { children: styles.css }), content],
+      children: [
+        new OminoElement('style', { nonce, children: styles.css }),
+        content,
+      ],
     })
   }
 }
@@ -206,12 +218,17 @@ function ensureNoClosingTag(name: string, css: string): void {
 
 /**
  * The page's sheets on the server: each component's CSS once, into `<head>`,
- * or in front when there's none (a segment). Two different classes with one
- * name and different styles would share a scope: that's an error.
+ * or in front when there's none (a segment), each `<style>` with the
+ * page's `nonce` when it has one (`render(page, { nonce: ctx.nonce })`),
+ * so a Content Security Policy that names it lets them in. Two different
+ * classes with one name and different styles would share a scope: that's
+ * an error.
  */
 export class PageSheets {
   private readonly sheets = new Map<string, ComponentStyles>()
   private readonly pageWide = new Map<string, PageSheet>()
+
+  constructor(readonly nonce?: string) {}
 
   add(styles: ComponentStyles): void {
     const known = this.sheets.get(styles.name)
@@ -235,20 +252,18 @@ export class PageSheets {
 
   /** The page-wide sheets first: a component's own CSS is unlayered and wins anyway. */
   private html(): string {
-    const pageWide = [...this.pageWide.values()].map(pageSheetElement)
-    return [...pageWide, ...[...this.sheets.values()].map(styleElement)].join(
-      '',
+    const nonce =
+      this.nonce === undefined ? '' : ` nonce="${escapeHtml(this.nonce)}"`
+    const pageWide = [...this.pageWide.values()].map(
+      (sheet) =>
+        `<style${nonce} ${PAGE_SHEET}="${escapeHtml(sheet.name)}">${sheet.css}</style>`,
     )
+    const own = [...this.sheets.values()].map(
+      (styles) =>
+        `<style${nonce} ${COMPONENT_STYLE}="${escapeHtml(styles.name)}">${pageCss(styles)}</style>`,
+    )
+    return [...pageWide, ...own].join('')
   }
-}
-
-export function styleElement(styles: ComponentStyles): string {
-  const name = escapeHtml(styles.name)
-  return `<style ${COMPONENT_STYLE}="${name}">${pageCss(styles)}</style>`
-}
-
-export function pageSheetElement(sheet: PageSheet): string {
-  return `<style ${PAGE_SHEET}="${escapeHtml(sheet.name)}">${sheet.css}</style>`
 }
 
 export function samePageSheet(name: string): Error {

@@ -59,6 +59,16 @@ export class RequestFlow {
     }
   }
 
+  /** The router's not-found page for this request, in its language, whatever route the path matches: what a build writes as `404.html`. */
+  async notFound(ctx: Context): Promise<Response> {
+    const visit = { ctx, method: ctx.request.method }
+    try {
+      return await this.router.notFoundHandler(ctx)
+    } catch (error) {
+      return this.failed(error, visit)
+    }
+  }
+
   private async walk(visit: Visit): Promise<Response> {
     for (const step of this.steps) {
       const response = await step.answer(visit)

@@ -1,6 +1,7 @@
 import { decodedSegments } from '../../../shared/url/decode'
 import { FolderIndex, isFolder } from './folder-index'
-import { ensureCacheOption, type CacheOption } from './freshness'
+import type { CacheOption } from '../../http/cache-control'
+import { ensureCacheOption } from './freshness'
 import { SafeFile } from './safe-file'
 
 /** A folder, the URL path it's served under, and how long browsers may keep its files. */
@@ -27,7 +28,8 @@ export class Mount {
   constructor(
     readonly dir: string,
     at: string,
-    cache?: CacheOption,
+    /** How long browsers may keep its files; a build carries it over. */
+    readonly cache?: CacheOption,
     watch = true,
   ) {
     this.at = '/' + at.replace(/^\/+|\/+$/g, '')
@@ -62,6 +64,11 @@ export class Mount {
     return response
   }
 
+  /** The file on disk for a (decoded) pathname, or `null`: checked on disk, never outside the folder. */
+  locate(pathname: string): Promise<string | null> {
+    return this.files.locate(this.relativeOf(pathname))
+  }
+
   /** A miss on an unindexed folder: the folder itself may be gone or unreadable; said once. */
   private async stillThere(): Promise<void> {
     if (this.warned || (await isFolder(this.dir))) return
@@ -91,6 +98,17 @@ export class StaticFolders {
     if (pathname === null) return null
     for (const mount of this.mounts.filter((m) => m.covers(pathname))) {
       const file = await mount.serve(pathname, headers)
+      if (file) return file
+    }
+    return null
+  }
+
+  /** The file on disk the first folder holding this URL path has, or `null`: what windmill's `image()` reads (`ctx.images`). */
+  async locate(urlPath: string): Promise<string | null> {
+    const pathname = filePathOf(urlPath)
+    if (pathname === null) return null
+    for (const mount of this.mounts.filter((m) => m.covers(pathname))) {
+      const file = await mount.locate(pathname)
       if (file) return file
     }
     return null

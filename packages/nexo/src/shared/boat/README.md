@@ -50,7 +50,7 @@ The server router is `@nexoamigos/nexo/boat`; the browser one is `@nexoamigos/ne
 - Paths take `:name` params and a trailing `*` wildcard. Params arrive decoded: `/games/:id` gives `params.id`.
 - **Registration order never matters.** The most specific route wins (a static segment beats a param, a param beats a wildcard). Two routes that would answer exactly the same URLs throw at once, instead of one silently hiding the other.
 - `HEAD` is answered by the `GET` route, and a path that exists for other methods gets 405: both are keep's work, using the router's `match` and `allowed`.
-- **A route in two parts:** `{ load, page }`. `load` gets the data; `page` turns it into a `Response`. A `Response` returned or thrown by `load` ends the request there, which is how a loader redirects. `notFound()` from `load` says "the route matched, but what it names isn't there", and the router answers with its `notFound` page.
+- **A route in two parts:** `{ load, page }`. `load` gets the data; `page` turns it into a `Response`. A page with nothing to load leaves `load` out (`{ page, prerender: true }`), and `page` gets `undefined` as its data. A `Response` returned or thrown by `load` ends the request there, which is how a loader redirects. `notFound()` from `load` says "the route matched, but what it names isn't there", and the router answers with its `notFound` page.
 - `router.notFound(handler)` and `router.onError(handler)` replace the default 404 and 500 answers.
 - Paths under `/_nexo/` are Nexo's own (bridge's script, witness, terminal): a route or a redirect written there throws where it is registered. The check reads the path as written, so `/:slug` or `/en/_nexo/…` are fine.
 
@@ -89,6 +89,21 @@ router.redirect('/old/:id', (ctx) => `/new/${lookup(ctx.params.id)}`)
 ```
 
 A declared redirect is known to the router, so tools can list it or write it out for a static host. Params carry over to the target. For a page that only sometimes redirects, return `redirect(url)` from its `load`.
+
+## Prerendering
+
+```ts
+router.get('/', { page: home, prerender: true })
+router.get(gameRoute, {
+  load: ({ params }) => games.get(params.id) ?? notFound(),
+  page: (game) => new Response(game.title),
+  prerender: { params: () => [...games.keys()].map((id) => ({ id })) },
+})
+```
+
+- A route says the build renders it ahead of time where it is registered, next to `load` and `page`: `prerender: true` for a path without params, or `prerender: { params }`, a function (it may be async) giving the params of each page, computed by code from a database, files or an API. Each language the route has gets its pages without saying it twice; `params()` runs once for all of them.
+- A mistake throws where the route is registered: a value other than `true` or `{ params }`, `true` on a path with params (which pages?), or `prerender` on a method other than GET. A route written as one function has no place for it: write it as `{ page, prerender }`.
+- `router.prerendered(origin)` is what windmill's build reads, and changes nothing: `{ pages, notFound, redirects }`. Each page is `{ route, lang, url }`, with the route's name (or path) and a full URL at `origin`. When the language lives in the host (`langFrom: 'subdomain'`), each language's pages are at its own host (`https://es.museo.mx/arcade`), where a request reads the language back. `notFound` says where each language's not-found page is asked for: `/404` in no language, then `/en/404` with `'prefix'`, or `/404` at each language's host; the build asks keep for the `notFound` handler's page there directly (`fetch(request, { notFound: true })`), so a route that matches those paths (`/*`, or an app's own `/404`) doesn't get in the way. Two languages at one URL that only a cookie, a header or a query tells apart can't be two files: `prerendered()` throws, saying so. `redirects` lists each declared redirect as a static host writes it, `{ from, to, status }`, paths in the router's syntax with their fixed parts encoded (`/old/*` → `/en/*`, `/caf%C3%A9/:id`): each language of the source goes to the target in that language (a source in no language, to the default one's), and `to` is `null` when a function works it out, which no static host can run.
 
 ## In the browser
 
@@ -135,4 +150,5 @@ mount(
 - **Routes in code, as values.** `route()` makes links checkable from any file, and it is the one way to name a route: a text that meant a path when it started with `/` and a name otherwise was set aside, since a typo silently changed its meaning. File-based routing can come later as a layer that calls the same router.
 - **"Not found" has two kinds.** No route at all, and a route whose thing doesn't exist. Both reach the same page, but a loader can say the second without faking a missing route.
 - **Languages are routes, not a rewrite.** Each language's path is a real route, so links, redirects and `alternates` know about every language with no URL rewriting in between.
+- **A page says it is prerendered where it is declared.** The route already knows its paths in every language, so one `prerender` gives them all; a central list in the build would repeat them, and crawling from `/` would miss pages nothing links to.
 - **The browser router imports nothing.** It takes `match`, the URL source and the signals library as values, so it works without omino or connector, and a desktop app picks the hash while a site picks the Navigation API.

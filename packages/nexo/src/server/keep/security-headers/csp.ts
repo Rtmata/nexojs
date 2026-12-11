@@ -1,3 +1,5 @@
+import { HEADER_ONLY_DIRECTIVES } from '../../http/csp'
+
 /** A Content Security Policy as it is written: directive names as in the header, sources as in the header, `'nonce'` for this request's nonce. */
 export type Directives = Readonly<Record<string, readonly string[]>>
 
@@ -24,12 +26,27 @@ export class Policy {
 
   /** `default-src 'self'; script-src 'self' 'nonce-…'`; a directive without sources stands alone. */
   value(nonce: string): string {
-    return Object.entries(this.directives)
-      .map(([name, sources]) =>
-        [name, ...sources.map((s) => sourceOf(s, nonce))].join(' '),
-      )
-      .join('; ')
+    return written(Object.entries(this.directives), nonce)
   }
+
+  /** Only what a page's `<meta>` can't carry (`frame-ancestors 'none'`), for a page a build rendered; `null` when there is none. */
+  outsideMeta(): string | null {
+    const kept = Object.entries(this.directives).filter(([name]) =>
+      HEADER_ONLY_DIRECTIVES.has(name),
+    )
+    return kept.length > 0 ? written(kept, '') : null
+  }
+}
+
+function written(
+  directives: readonly (readonly [string, readonly string[]])[],
+  nonce: string,
+): string {
+  return directives
+    .map(([name, sources]) =>
+      [name, ...sources.map((s) => sourceOf(s, nonce))].join(' '),
+    )
+    .join('; ')
 }
 
 function sourceOf(source: string, nonce: string): string {

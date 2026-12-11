@@ -1,8 +1,11 @@
 import type {
+  Context,
   ErrorHandler,
   Handler,
+  ImageFiles,
   Link,
   Params,
+  Prerendered,
 } from '../../shared/http/types'
 import { listenWithBun, type Listening } from '../dock/bun'
 import {
@@ -13,7 +16,7 @@ import {
 } from './behind'
 import { Build } from './built/build'
 import { compressed } from './compression'
-import { Contexts } from './contexts'
+import { Contexts, type FileOf } from './contexts'
 import { Health, type HealthOption } from './health'
 import { notModified } from './not-modified'
 import {
@@ -25,9 +28,14 @@ import { FunctionRouter } from './function-router'
 import { csrf, type CsrfOptions } from './csrf'
 import { compose, hooks, type Hooks, type Middleware } from './middleware'
 import { RequestFlow } from './request-flow'
-import { AppScripts, type ScriptOption } from './scripts/app-scripts'
+import {
+  AppScripts,
+  type ScriptEntry,
+  type ScriptOption,
+} from './scripts/app-scripts'
 import { ShadowReport } from './static/shadow-report'
 import { StaticFolders, type StaticOption } from './static/static-folders'
+import type { CacheOption } from '../http/cache-control'
 
 type Startup = NonNullable<Hooks['onStart']>
 
@@ -64,6 +72,50 @@ export interface KeepRouter {
   langOf?(request: Request): string | undefined
   /** Optional: throws when the router's setup can't work; run before listening. */
   check?(): void
+  /**
+   * Optional: the pages a build renders ahead of time (boat lists the
+   * routes marked `prerender`). keep never calls it: it reaches windmill's
+   * build through `server.setup.router`.
+   */
+  prerendered?(origin: string): Promise<Prerendered>
+}
+
+/** How a server is set up, as windmill's build reads it (`server.setup`). Reading it changes nothing. */
+export interface ServerSetup {
+  /** The router keep answers with (a function given as router is wrapped in one). */
+  readonly router: KeepRouter
+  /** The static folders, longest path first, as keep serves them, each with its cache rule. */
+  readonly static: readonly {
+    readonly dir: string
+    readonly at: string
+    readonly cache: CacheOption | undefined
+  }[]
+  /** The browser scripts: each entry file and the path it answers at. */
+  readonly scripts: readonly ScriptEntry[]
+  /** What the scripts carry as `__nexoPublicEnv`: `env.public`, or nothing. */
+  readonly publicEnv: Readonly<Record<string, string>>
+}
+
+/** What `fetch()` may change in the answer: how windmill's build renders a page ahead of time. */
+export interface FetchOptions {
+  /**
+   * What `ctx.asset` answers: windmill's build passes its hashed URLs, so a
+   * page rendered ahead of time names the files it ships with.
+   */
+  asset?: (path: string) => string
+  /** What `ctx.preloads` answers: the build passes the chunks each of its scripts imports. */
+  preloads?: (path: string) => readonly string[]
+  /**
+   * What `ctx.images` is: windmill's build passes its own, which takes the
+   * variants `image()` makes, so the build writes them.
+   */
+  images?: ImageFiles
+  /**
+   * Answer with the router's not-found page, in the request's language,
+   * whatever route the path matches: how the build writes each language's
+   * `404.html`, even with a route for every path (`/*`).
+   */
+  notFound?: boolean
 }
 
 export interface KeepOptions {
@@ -185,8 +237,10 @@ export interface Server {
    * `onStart`, run by `listen()` before the port opens.
    */
   use(middleware: Middleware | Hooks): Server
-  /** Answer a single request. Needs no network: handy for tests. */
-  fetch(request: Request): Promise<Response>
+  /** Answer a single request. Needs no network: handy for tests, and how a build renders a page (see `FetchOptions`). */
+  fetch(request: Request, options?: FetchOptions): Promise<Response>
+  /** How it is set up, for windmill's build: the router, the static folders, the scripts, the public env. */
+  readonly setup: ServerSetup
   /** Check the setup, then start listening on a port (`0` picks a free one: see `url`); see `ListenOptions`. */
   listen(port?: number, options?: ListenOptions): Promise<Server>
   /** Where the server listens, once it does; null before `listen()` and after `stop()`. */
@@ -240,24 +294,42 @@ class KeepServer implements Server {
   private readonly startups: Startup[] = []
   /** The middlewares composed around the flow, rebuilt only after `use()`. */
   private chain: Handler | null = null
+  /** The same middlewares around the router's not-found page alone (`fetch(request, { notFound: true })`). */
+  private notFoundChain: Handler | null = null
   private running: Listening | null = null
   /** While `listen()` prepares: a second call fails, and `stop()` waits for it. */
   private starting: Promise<Listening> | null = null
   private readonly idleTimeout: number
   /** Ends the listener on `listen()`'s signal, if one was given. */
   private unwatch: AbortController | null = null
+  readonly setup: ServerSetup
 
   constructor(options: KeepOptions) {
     const { router } = options
     this.router =
       typeof router === 'function' ? new FunctionRouter(router) : router
     this.folders = new StaticFolders(options.static)
-    this.contexts = new Contexts(this.router)
+    this.contexts = new Contexts(this.router, (path) =>
+      this.folders.locate(path),
+    )
     this.flow = new RequestFlow(this.router, this.folders, this.contexts, null)
     this.idleTimeout = bunSeconds(options.idleTimeout ?? 2 * 60 * 1000)
-    this.middlewares.push(...safeguards(options))
+    // a page the build rendered is the same for every visitor: its policy is in its own <meta>, and it hands out no csrf cookie
+    const builtPage = (ctx: Context) =>
+      this.build?.isPage(ctx.request.method, ctx.url) ?? false
+    this.middlewares.push(...safeguards(options, builtPage))
     // with a build, its public folder serves the scripts it bundled: nothing to bundle here
     const scripts = new AppScripts(options.scripts, options.env?.public)
+    this.setup = Object.freeze({
+      router: this.router,
+      static: this.folders.mounts.map(({ dir, at, cache }) => ({
+        dir,
+        at,
+        cache,
+      })),
+      scripts: scripts.entries,
+      publicEnv: options.env?.public ?? {},
+    })
     this.useHooks({
       onStart: () =>
         this.build ? undefined : scripts.start(this.router, this.folders),
@@ -273,6 +345,7 @@ class KeepServer implements Server {
     if (typeof middleware === 'function') this.middlewares.push(middleware)
     else this.useHooks(middleware)
     this.chain = null
+    this.notFoundChain = null
     return this
   }
 
@@ -281,25 +354,26 @@ class KeepServer implements Server {
     if (added.onStart) this.startups.push(added.onStart)
   }
 
-  fetch(request: Request): Promise<Response> {
-    return this.answer(request)
+  fetch(request: Request, options: FetchOptions = {}): Promise<Response> {
+    return this.answer(request, undefined, options)
   }
 
   /**
    * One request, from the network (with the address of its connection) or
-   * from `fetch()`: health first, then the flow on the public URL; its
-   * answer becomes a 304 when the browser already has it, else is
-   * compressed when that pays.
+   * from `fetch()` (maybe with the build's options): health first, then the
+   * flow on the public URL; its answer becomes a 304 when the browser
+   * already has it, else is compressed when that pays.
    */
   private async answer(
     request: Request,
     socketAddress?: string,
+    given: FetchOptions = {},
   ): Promise<Response> {
     const response =
       (await this.health?.answer(request, this.stopping)) ??
       (await this.fresh(
         request,
-        await this.respond(this.toPublic(request), socketAddress),
+        await this.respond(this.toPublic(request), socketAddress, given),
       ))
     if (request.method !== 'HEAD') return response
     await response.body?.cancel() // so a stream's cleanup runs (timers, files)
@@ -362,8 +436,12 @@ class KeepServer implements Server {
       this.toPublic = toPublic
       this.health = health
       this.build = build
-      this.contexts = new Contexts(this.router, {
+      const fileOf: FileOf = build
+        ? (path, request) => build.locate(path, new URL(request.url).hostname)
+        : (path) => this.folders.locate(path)
+      this.contexts = new Contexts(this.router, fileOf, {
         asset: build ? (path) => build.asset(path) : undefined,
+        preloads: build ? (path) => build.preloads(path) : undefined,
         clientAddress: readAddress,
       })
       this.flow = new RequestFlow(
@@ -429,10 +507,17 @@ class KeepServer implements Server {
   private async respond(
     request: Request,
     socketAddress?: string,
+    given: FetchOptions = {},
   ): Promise<Response> {
     try {
       const ctx = this.contexts.forRequest(request, socketAddress)
-      return await this.handler()(ctx)
+      const handler = given.notFound ? this.notFoundHandler() : this.handler()
+      return await handler({
+        ...ctx,
+        asset: given.asset ?? ctx.asset,
+        preloads: given.preloads ?? ctx.preloads,
+        images: given.images ?? ctx.images,
+      })
     } catch (error) {
       if (error instanceof Response) return error
       console.error(
@@ -446,6 +531,12 @@ class KeepServer implements Server {
   private handler(): Handler {
     return (this.chain ??= compose(this.middlewares, (ctx) =>
       this.flow.run(ctx),
+    ))
+  }
+
+  private notFoundHandler(): Handler {
+    return (this.notFoundChain ??= compose(this.middlewares, (ctx) =>
+      this.flow.notFound(ctx),
     ))
   }
 }
@@ -494,13 +585,16 @@ function bunSeconds(ms: number): number {
   )
 }
 
-/** keep's own middlewares, outermost first, each unless turned off with `false`. */
-function safeguards(options: KeepOptions): Middleware[] {
+/** keep's own middlewares, outermost first, each unless turned off with `false`; `builtPage` says which requests a build's page answers. */
+function safeguards(
+  options: KeepOptions,
+  builtPage: (ctx: Context) => boolean,
+): Middleware[] {
   return [
     ...(options.securityHeaders === false
       ? []
-      : [securityHeaders(options.securityHeaders)]),
-    ...(options.csrf === false ? [] : [csrf(options.csrf)]),
+      : [securityHeaders(options.securityHeaders, { builtPage })]),
+    ...(options.csrf === false ? [] : [csrf(options.csrf, { builtPage })]),
     ...(options.idempotency === false
       ? []
       : [idempotency(options.idempotency)]),

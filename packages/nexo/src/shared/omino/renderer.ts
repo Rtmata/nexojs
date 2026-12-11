@@ -180,7 +180,7 @@ export class Renderer {
     const { own } = listed
     if (!own) return tree
     if (own.encapsulation !== 'shadow') this.sheets.add(own)
-    return styledTree(tree, own)
+    return styledTree(tree, own, this.sheets.nonce)
   }
 
   /** A <Slot> (or a subclass of it, defaults included) shows what its scope gives it. */

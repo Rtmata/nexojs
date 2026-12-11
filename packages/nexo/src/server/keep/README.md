@@ -56,13 +56,14 @@ The router may also be a plain `(request) => Response` function. Every option be
 
 ## The server
 
-| Member                         | What it does                                                                                                                                      |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `use(middleware)`              | Wraps every request. A `Middleware` is `(handler) => handler`; `{ onStart, onRequest, onResponse }` hooks work too.                               |
-| `fetch(request)`               | Answers one request without a network: tests.                                                                                                     |
-| `listen(port = 3000, options)` | Runs the `onStart` hooks, checks the folders, then listens. `0` picks a free port: read it from `url`. The options are below, in "In production". |
-| `url`                          | Where it listens, once it does; `null` before and after.                                                                                          |
-| `stop({ grace })`              | No new requests; the ones running get `grace` ms (5000) to finish, then their connections are closed.                                             |
+| Member                                                  | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `use(middleware)`                                       | Wraps every request. A `Middleware` is `(handler) => handler`; `{ onStart, onRequest, onResponse }` hooks work too.                                                                                                                                                                                                                                                                                                                                           |
+| `fetch(request, { asset, preloads, images, notFound })` | Answers one request without a network: tests, and how windmill's build renders a page. `asset`, optional, is what `ctx.asset` answers, and `preloads` what `ctx.preloads` does: the build renders pages with its URLs. `images`, optional, is `ctx.images`: the build's takes the variants `image()` makes. `notFound: true` answers with the router's not-found page in the request's language, whatever route the path matches: each language's `404.html`. |
+| `setup`                                                 | How it is set up, read-only, for windmill's build: `router`, the `static` folders with their `cache`, the `scripts`, and `publicEnv`.                                                                                                                                                                                                                                                                                                                         |
+| `listen(port = 3000, options)`                          | Runs the `onStart` hooks, checks the folders, then listens. `0` picks a free port: read it from `url`. The options are below, in "In production".                                                                                                                                                                                                                                                                                                             |
+| `url`                                                   | Where it listens, once it does; `null` before and after.                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `stop({ grace })`                                       | No new requests; the ones running get `grace` ms (5000) to finish, then their connections are closed.                                                                                                                                                                                                                                                                                                                                                         |
 
 A middleware wraps the whole flow; the first one added is the outermost. The order keep itself uses: `securityHeaders` (every answer gets its headers, even a refusal), `csrf`, `idempotency`, the `scripts`, then yours, then the request flow.
 
@@ -161,7 +162,7 @@ One question for every request that is not GET, HEAD or OPTIONS, answered by the
 | `except`  | Paths never judged: as written, or a prefix ending in `/` (`'/api/'`).                  |
 | `strict`  | A request nobody can vouch for is refused. By default it passes (curl, tests, servers). |
 
-The token: every request gets one in `ctx.csrf.token`; a browser without it is given it in a cookie (`__Host-csrf` over HTTPS and on localhost, `csrf` elsewhere; behind a proxy, HTTPS is what `behind` says the public URL is). A form puts it in a hidden field, a `fetch` in a header:
+The token: every request gets one in `ctx.csrf.token`; a browser without it is given it in a cookie (`__Host-csrf` over HTTPS and on localhost, `csrf` elsewhere; behind a proxy, HTTPS is what `behind` says the public URL is), except with a page windmill's build rendered ahead of time, which is the same for every visitor and so writes no token (the build stops when one does). A form puts it in a hidden field, a `fetch` in a header:
 
 ```tsx
 ;<input type="hidden" name="_csrf" value={ctx.csrf.token} />
@@ -192,6 +193,10 @@ keep({
 // in a page:
 <script nonce={ctx.nonce}>…</script>
 ```
+
+omino writes the nonce on the `<style>`s of its components when the page passes it, `render(page, { nonce: ctx.nonce })`.
+
+A page windmill's build rendered ahead of time is the same for every visitor, so it carries no nonce: its policy is in a `<meta http-equiv="Content-Security-Policy">` in the page, naming its inline scripts and styles by their hashes. With `built`, keep sends such a page (one the manifest lists) only what a `<meta>` can't carry: `frame-ancestors`, `report-to`, `report-uri` and `sandbox`, or no policy header when the policy has none of them. A page the server renders keeps its nonce.
 
 `'inline-speculation-rules'` lets bridge's prefetch rules through. `'worker-src'` with `blob:` lets jungle's `scheduleAhead` make its timer worker (without it, `worker-src` falls back to `script-src`, which doesn't allow `blob:`; never put `blob:` in `script-src` for it). An unknown directive name throws at setup.
 
@@ -234,20 +239,34 @@ await server.listen(3000, {
 `built: './dist'` reads `dist/server/manifest.json`, which the build writes; without it, or with a file that isn't one, `listen()` fails and says to run the build. Then `dist/public` answers before the router, for GET and HEAD:
 
 - a path answers its file, and `/x` answers `x.html` (`/` answers `index.html`), so prerendered pages keep Nexo's slashless URLs;
-- files with a hashed name (the manifest's `immutable`) get `Cache-Control: public, max-age=31536000, immutable`; files under a static folder that had its own `cache` keep that rule; every other file gets `no-cache`, with the same `ETag`, `Last-Modified`, 304s and byte ranges as the static folders;
+- every file under `/_built/`, where the build puts what it names by a hash, gets `Cache-Control: public, max-age=31536000, immutable`; files under a static folder that had its own `cache` keep that rule; every other file, and the app's service worker (the manifest's `serviceWorker`, `/sw.js`) even inside such a folder, gets `no-cache`, with the same `ETag`, `Last-Modified`, 304s and byte ranges as the static folders;
 - when the pages differ by host (boat's `langFrom: 'subdomain'`), the build writes one folder per host, and the request's host picks it (the public host, with `behind`);
-- a text file with copies the build compressed next to it (`app-5f3a9c.js.br`, `.gz`) is sent as the copy the browser takes, brotli first, with `Content-Encoding`, `Vary: Accept-Encoding` and an `ETag` of its own; a request for a range gets the file itself.
+- a static host's own files the build wrote (`_headers`, `_redirects`, `vercel.json`) are never served: they are the host's, not the site's;
+- a page the build rendered gets no csrf cookie (a CDN keeps no answer that sets one) and, of a Content Security Policy, only what its `<meta>` can't carry (see `securityHeaders`);
+- a text file with copies the build compressed next to it (`client-5f3a9c.js.br`, `.gz`) is sent as the copy the browser takes, brotli first, with `Content-Encoding`, `Vary: Accept-Encoding` and an `ETag` of its own; a request for a range gets the file itself.
 
 Nothing is bundled at start and the `static` folders aren't served: the build put the scripts and every static folder in `dist/public`. The folder is never indexed: every request asks the disk, so a build of 70,000 files starts as fast as one of 70.
+
+Inside an executable windmill built (`target: 'binary'`), `built` reads the build the executable holds, wherever it runs; `'./dist'` on disk is read only when it holds none. Its files' `Last-Modified` is the executable's own date.
 
 `ctx.asset(path)` is the URL to write for a script, stylesheet or file the page names:
 
 ```tsx
 <script type="module" src={ctx.asset('/app.js')}></script>
-// '/app.js' in development, '/app-5f3a9c.js' with built
+// '/app.js' in development, '/_built/client-5f3a9c.js' with built: the entry file's name and a hash of its bytes
 ```
 
 With `built`, a path the build doesn't know throws, saying so: a missing file shows up as an error on the first page that names it, not as a 404 in a visitor's browser.
+
+`ctx.preloads(path)` is the chunks a script imports at once, at any depth, for the page to ask for them with the script: `[]` in development, where the script is one file, and the build's URLs with `built`:
+
+```tsx
+{
+  ctx.preloads('/app.js').map((url) => <link rel="modulepreload" href={url} />)
+}
+```
+
+`ctx.images` is what windmill's `image()` reads a picture's file through: `ctx.images.fileOf('/photos/hero.jpg')` is the file a static folder holds for that path, or with `built` the build's copy, else `null`, checked on disk and never outside the folder. Pass the context to `image()` and leave the rest to it.
 
 ### Behind a proxy
 
@@ -277,7 +296,7 @@ TLS still belongs to the proxy in front.
 - **Web standards, nothing else.** A handler takes a context and returns a standard `Response`; there are no `c.html()` helpers to learn. Bun sits behind a thin layer (the only one today), and a test is one `server.fetch(request)` with no network.
 - **Safe by default, each part a knob.** `csrf`, `securityHeaders` and `idempotency` are on unless you turn them off, as Rails and Django protect forms by default: left to each app, each app has to remember it. Each one does one job: csrf judges requests, securityHeaders dresses responses, idempotency answers retries. They were not merged into one, because judging a request and dressing a response are different jobs.
 - **One question for "is this request from here?".** The browser's own `Sec-Fetch-Site` and `Origin` answer it first, and a token only when they can't. One verdict and one 403, instead of a token on every form plus a separate origin check. A request nobody can vouch for (curl, tests) passes unless you ask for `strict`, the way Go 1.25 decides it.
-- **No Content Security Policy by default.** A strict default policy breaks inline styles and bridge's prefetch rules on the first page. It is one explicit option, with a nonce minted per request.
+- **No Content Security Policy by default.** A strict default policy breaks inline styles and bridge's prefetch rules on the first page. It is one explicit option, with a nonce minted per request; pages built ahead of time carry hashes instead, in a `<meta>`, as SvelteKit's and Astro's do.
 - **Routes win over files, and you're told.** A file hidden by a route is reported when the server starts, instead of being served sometimes. Static files are the same `files()` handler you can mount yourself.
 - **Compression in keep, TLS in the proxy.** A static host or a proxy that doesn't compress (or only gzips) still gets brotli from the build's copies, and live pages are compressed as they stream; Caddy or nginx terminate TLS, which they already do well.
 - **The proxy is believed only when you say so.** `X-Forwarded-*` headers are ignored without `behind`, as SvelteKit does: a browser can write them too.

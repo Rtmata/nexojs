@@ -1,7 +1,8 @@
-import { realpath, stat } from 'node:fs/promises'
+import { stat } from 'node:fs/promises'
 import { dirname, relative, resolve, sep } from 'node:path'
+import { realPath } from '../../dock/bun'
 import { FileResponse } from './file-response'
-import { cacheControlOf, type CacheOption } from './freshness'
+import { cacheControlOf, type CacheOption } from '../../http/cache-control'
 
 /**
  * One folder's files, served only when it's safe. Never served:
@@ -72,7 +73,7 @@ export class SafeFile {
   private async staysInside(target: string): Promise<boolean> {
     const [root, real, folder] = await Promise.all(
       [this.root, target, dirname(target)].map((path) =>
-        realpath(path).catch(() => null),
+        realPath(path).catch(() => null),
       ),
     )
     if (!root || !real || !folder) return false

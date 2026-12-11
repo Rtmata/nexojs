@@ -9,6 +9,7 @@ import { isAbsolute, RedirectSource, Redirects } from './redirects'
 import { Registration } from './registration'
 import { isRouteDef, Variants, type RouteDef, type RoutePaths } from './route'
 import { RouteTable, type Match, type Route } from './route-table'
+import { prerenderedOf } from './prerendered'
 import type {
   Context,
   ErrorHandler,
@@ -18,6 +19,7 @@ import type {
   Method,
   Params,
   PathParams,
+  Prerendered,
   RouteHandler,
 } from './types'
 
@@ -154,6 +156,21 @@ export interface Router<L extends string = string> {
    */
   langOf(request: Request): L | undefined
 
+  /**
+   * What a build renders ahead of time: every page of the routes marked
+   * `prerender`, in each language they have, and where each language's
+   * not-found page is asked for. `origin` is the site's
+   * (`'https://museo.mx'`): every URL is full, and when the language lives
+   * in the host (`langFrom: 'subdomain'`) each language's pages are at
+   * their own host. Reading it changes nothing; `params()` runs once per
+   * route. Throws when two languages share a URL nothing in it tells apart.
+   *
+   *   await router.prerendered('https://museo.mx')
+   *   // { pages: [{ route: 'game', lang: 'en', url: 'https://museo.mx/en/games/pong' }, …],
+   *   //   notFound: [{ lang: undefined, url: 'https://museo.mx/404' }, { lang: 'en', url: 'https://museo.mx/en/404' }, …] }
+   */
+  prerendered(origin: string): Promise<Prerendered>
+
   /** The languages given to `boat()`; the first one is the default. */
   readonly languages: readonly L[]
   /** Every registered route, in registration order. */
@@ -275,6 +292,10 @@ class BoatRouter<L extends string> implements Router<L> {
     return this.links.bound(lang)
   }
 
+  prerendered(origin: string): Promise<Prerendered> {
+    return prerenderedOf(this.table.routes, this.langs, origin)
+  }
+
   get languages(): readonly L[] {
     return this.langs.list
   }
@@ -315,6 +336,16 @@ class BoatRouter<L extends string> implements Router<L> {
         throw new Error(
           `boat: route "${path}" is under "${NEXO_PREFIX}", which is Nexo's own; give the route another path`,
         )
+    // a build can list it: a GET route, given the params of each page when its path takes some
+    if (registration.prerender && method !== 'GET')
+      throw new Error(
+        `boat: route "${registration.label}": only GET routes are prerendered; remove prerender`,
+      )
+    const takesParams = variants.entries().some(([, p]) => p.params.length > 0)
+    if (registration.prerender === true && takesParams)
+      throw new Error(
+        `boat: route "${registration.label}" has params; give prerender the params of each page: { params: () => [...] }`,
+      )
     registration.ensureLanguages(variants, this.langs)
     const routes = variants
       .entries()
@@ -354,6 +385,8 @@ class BoatRouter<L extends string> implements Router<L> {
       lang,
       handler,
     }
+    const { prerender } = registration
+    if (prerender) route.prerender = prerender
     return redirectInfo ? { ...route, redirect: redirectInfo } : route
   }
 
@@ -373,7 +406,7 @@ class BoatRouter<L extends string> implements Router<L> {
       link: this.linkFor(current) as Link,
     }
     if (typeof handler === 'function') return handler(routeCtx)
-    const data = await handler.load(routeCtx)
+    const data = await handler.load?.(routeCtx)
     if (isNotFound(data)) return this.notFoundRoute(routeCtx)
     return data instanceof Response ? data : handler.page(data, routeCtx)
   }

@@ -68,6 +68,7 @@ describe('boat', () => {
       params: {},
       link: router.href,
       asset: (path: string) => path,
+      preloads: () => [],
     }
 
     expect((await router.notFoundHandler(ctx)).status).toBe(404)
@@ -301,6 +302,22 @@ describe('notFound() from a loader', () => {
     } as any)
     expect(response.status).toBe(404)
     expect(await response.text()).toBe('no such book')
+  })
+})
+
+describe('a page route without load', () => {
+  test('{ page, prerender } answers with page, which gets no data', async () => {
+    const router = boat().get('/about', {
+      page: (data, ctx) => new Response(`${data} ${ctx.url.pathname}`),
+      prerender: true,
+    })
+    const match = router.match('GET', '/about')!
+    const response = await match.route.handler({
+      request: new Request('http://x/about'),
+      url: new URL('http://x/about'),
+      params: match.params,
+    } as any)
+    expect(await response.text()).toBe('undefined /about')
   })
 })
 

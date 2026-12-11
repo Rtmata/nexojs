@@ -1,66 +1,37 @@
 /**
- * The client modules built for apps whose bundler isn't Bun:
- * one `bun build` of every subpath marked `nexo-built` in the package's
- * `exports`, each piece a pattern matches included, with `splitting` so
- * code they share (omino's `Element`) exists once. The same transform as bridge's script: target browser, ESM, nothing
- * minified. `--watch` keeps it up to date; an app's Vite picks the files up
- * through `resolve.conditions: ['nexo-built', ...defaultClientConditions]`.
+ * Nexo's client modules built for apps whose bundler isn't Bun, by hand:
+ * the same build `nexoClient()` (windmill/vite) runs when an app's Vite
+ * starts, from packages/nexo/src/server/windmill/client-build.ts.
  *
- *   bun run build:client            once
- *   bun run build:client --watch    while developing Archive
+ *   bun run build:client                     once, into packages/nexo/dist
+ *   bun run build:client --watch             again on every change, until Ctrl+C
+ *   bun run build:client --outdir=<folder>   somewhere else
  */
 import { resolve } from 'node:path'
+import {
+  buildClient,
+  clientModules,
+  watchClient,
+} from '../packages/nexo/src/server/windmill/client-build'
+import { whenAskedToStop } from '../packages/nexo/src/server/windmill/stop'
 
 const PACKAGE = resolve(import.meta.dir, '../packages/nexo')
-const CONDITION = 'nexo-built'
 
-type Exports = Record<string, string | Record<string, unknown>>
-
-/** Each built subpath's source, from the one list there is: `exports`. */
+/** Each built subpath's source, from the package's `exports`. */
 export async function entries(): Promise<string[]> {
-  const pkg = await Bun.file(`${PACKAGE}/package.json`).json()
-  const sources = Object.values(pkg.exports as Exports)
-    .filter((target) => typeof target === 'object' && CONDITION in target)
-    .map((target) => (target as { default: string }).default)
-  return (await Promise.all(sources.map(expanded))).flat()
-}
-
-/**
- * A source as files: a pattern (`./src/client/panel/pieces/*.ts`) stands
- * for every file it matches. Its `*` may hold a `/`, as in Node's own
- * patterns (`theater/easing/back`), so the glob is `**` deep.
- */
-async function expanded(source: string): Promise<string[]> {
-  if (!source.includes('*')) return [source]
-  const glob = new Bun.Glob(source.slice(2).replace('*', '**/*'))
-  const files = await Array.fromAsync(glob.scan({ cwd: PACKAGE }))
-  return files.sort().map((file) => `./${file}`)
-}
-
-export async function command(
-  outdir: string,
-  watch: boolean,
-): Promise<string[]> {
-  const flags = ['--target=browser', '--format=esm', '--splitting']
-  const place = ['--root=src', `--outdir=${outdir}`]
-  return [
-    'bun',
-    'build',
-    ...(await entries()),
-    ...flags,
-    ...place,
-    ...(watch ? ['--watch'] : []),
-  ]
+  return clientModules(PACKAGE)
 }
 
 if (import.meta.main) {
   const outdir =
     Bun.argv.find((a) => a.startsWith('--outdir='))?.slice(9) ?? 'dist'
-  const cmd = await command(outdir, Bun.argv.includes('--watch'))
-  const child = Bun.spawn(cmd, {
-    cwd: PACKAGE,
-    stdout: 'inherit',
-    stderr: 'inherit',
+  const code = await buildClient(PACKAGE, { outdir, output: 'all' })
+  if (!Bun.argv.includes('--watch')) process.exit(code)
+  await watchClient(PACKAGE, {
+    outdir,
+    signal: whenAskedToStop(),
+    output: 'all',
+    built: (code) =>
+      console.log(code === 0 ? 'built' : `bun build failed (exit ${code})`),
   })
-  process.exit(await child.exited)
 }

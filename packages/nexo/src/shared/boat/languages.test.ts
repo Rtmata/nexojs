@@ -16,6 +16,7 @@ async function visit(router: ReturnType<typeof boat<any>>, url: string) {
     params: found.params,
     link: router.href,
     asset: (path) => path,
+    preloads: () => [],
   }
   return found.route.handler(ctx)
 }
@@ -349,6 +350,7 @@ describe('languages, more cases', () => {
       params: {},
       link: router.href as Context['link'],
       asset: (path) => path,
+      preloads: () => [],
     })
     expect(await response.text()).toBe('/en/console/nes')
   })

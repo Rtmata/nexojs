@@ -31,9 +31,19 @@ export interface Context<P extends Params = Params, L extends string = string> {
    * build's hashed URL, which browsers keep for a year.
    *
    *   <script type="module" src={ctx.asset('/app.js')}></script>
-   *   // '/app.js' in development, '/app-5f3a9c.js' in production
+   *   // '/app.js' in development, '/client-5f3a9c.js' in production (from ./src/client.ts)
    */
   asset: (path: string) => string
+  /**
+   * The chunks a script imports, for the page to ask for them at once
+   * with `<link rel="modulepreload">` instead of one after another as the
+   * script finds them: with keep's `listen(port, { built })`, the build's
+   * hashed URLs, at any depth; in development none (`[]`), as the script
+   * is one file there.
+   *
+   *   {ctx.preloads('/app.js').map((url) => <link rel="modulepreload" href={url} />)}
+   */
+  preloads: (path: string) => readonly string[]
   /**
    * The address of the client that sent the request: the connection's, or
    * with keep's `listen(port, { clientAddress })` the one a proxy wrote in
@@ -48,10 +58,30 @@ export interface Context<P extends Params = Params, L extends string = string> {
   csrf?: { token: string }
   /**
    * What keep's `securityHeaders` gives every request: a nonce for the page's own
-   * inline scripts under its Content Security Policy
-   * (`<script nonce={ctx.nonce}>`). Absent only when they are off.
+   * inline scripts and styles under its Content Security Policy
+   * (`<script nonce={ctx.nonce}>`). Absent only when they are off. A page
+   * windmill's build renders ahead of time loses its nonces: its policy,
+   * in a `<meta>`, names each inline script and style by its hash.
    */
   nonce?: string
+  /**
+   * Where windmill's `image()` finds a picture's file, and, while the build
+   * renders the pages, where it puts the variants it makes. keep gives it
+   * (its static folders; with `listen(port, { built })`, the build's);
+   * absent in a context made by hand.
+   */
+  images?: ImageFiles
+}
+
+/** What windmill's `image()` needs from the request: see `Context.images`. */
+export interface ImageFiles {
+  /** The file on disk a URL path names (`'/photos/hero.jpg'`), or `null` when there is none. */
+  fileOf(path: string): Promise<string | null>
+  /**
+   * Only while windmill's build renders the pages: takes each file `image()`
+   * makes, to write it into the build at its URL, kept a year.
+   */
+  ship?(url: string, bytes: Uint8Array): void
 }
 
 /** The context of a route declared per language: `lang` is always there. */
@@ -84,10 +114,69 @@ export type ErrorHandler = (ctx: ErrorContext) => Response | Promise<Response>
  * A route split in two: `load` gets the data, `page` turns it into a
  * `Response`. A `Response` returned (or thrown) by `load` ends the request
  * there and `page` never runs — that's how a loader says 404 or redirects.
+ * A page with nothing to load leaves `load` out, and `page` gets
+ * `undefined` as its data: `{ page: (_, ctx) => …, prerender: true }`.
  */
 export interface PageRoute<D, C> {
-  load(ctx: C): D | Response | NotFound | Promise<D | Response | NotFound>
+  load?(ctx: C): D | Response | NotFound | Promise<D | Response | NotFound>
   page(data: D, ctx: C): Response | Promise<Response>
+  /**
+   * The build renders this page ahead of time, in every language the route
+   * has: `true` for a path without params, or the params of each page,
+   * computed by code (a database, files, an API). See `Prerender`.
+   */
+  prerender?: Prerender<
+    C extends { params: infer P extends Params } ? P : Params
+  >
+}
+
+/**
+ * How a route says the build renders it ahead of time: `true`, or a
+ * function giving the params of each page.
+ *
+ *   prerender: true
+ *   prerender: { params: () => games.map((game) => ({ id: game.id })) }
+ */
+export type Prerender<P extends Params = Params> =
+  true | { params: () => readonly P[] | Promise<readonly P[]> }
+
+/**
+ * What a router lists for a build (boat's `router.prerendered(origin)`):
+ * the pages to render ahead of time, and the URLs where each language's
+ * not-found page is asked for. Full URLs: when the language lives in the
+ * host, the host tells the pages apart.
+ */
+export interface Prerendered {
+  readonly pages: readonly PrerenderedPage[]
+  readonly notFound: readonly NotFoundPage[]
+  /** The redirects the router declares, for a static host's own rules. */
+  readonly redirects: readonly PrerenderedRedirect[]
+}
+
+/** One page to render ahead of time: the route's name (or path), its language, its full URL. */
+export interface PrerenderedPage {
+  readonly route: string
+  readonly lang: string | undefined
+  readonly url: string
+}
+
+/**
+ * A declared redirect as a static host writes it: paths in the router's
+ * own syntax (`/consolas/:id`, `/old/*`; a `*` in the target is what the
+ * source's took), each language of the source to its own target. `to` is
+ * null when a function works the target out per request: no static host
+ * can run it.
+ */
+export interface PrerenderedRedirect {
+  readonly from: string
+  readonly to: string | null
+  readonly status: 301 | 302 | 303 | 307 | 308
+}
+
+/** Where the not-found page of a language (or of none) is asked for. */
+export interface NotFoundPage {
+  readonly lang: string | undefined
+  readonly url: string
 }
 
 /** Either form a route accepts. */

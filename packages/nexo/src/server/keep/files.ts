@@ -1,5 +1,6 @@
 import type { Handler } from '../../shared/http/types'
-import { ensureCacheOption, type CacheOption } from './static/freshness'
+import type { CacheOption } from '../http/cache-control'
+import { ensureCacheOption } from './static/freshness'
 import { SafeFile } from './static/safe-file'
 
 /**

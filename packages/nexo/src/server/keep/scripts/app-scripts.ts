@@ -40,6 +40,11 @@ export class AppScripts {
     this.served = list.map(servedOf)
   }
 
+  /** Each script's entry file and path, as given: what a build bundles. */
+  get entries(): readonly ScriptEntry[] {
+    return this.served.map(({ entry, at }) => ({ entry, at }))
+  }
+
   /** The script at this exact path (GET and HEAD), or nothing: the request goes on. */
   handle(ctx: Context): Promise<Response> | undefined {
     const { method } = ctx.request

@@ -1,3 +1,4 @@
+import type { Context } from '../../../shared/http/types'
 import type { Middleware } from '../middleware'
 import { mint } from '../random'
 import { withHeaders } from '../response'
@@ -36,9 +37,12 @@ export interface SecurityHeadersOptions {
 /**
  * Headers that tell the browser what it may do with each response — pages
  * and files alike — and a nonce per request for the site's own inline
- * scripts under a Content Security Policy. On by default with a set that
- * breaks nothing; the policy is explicit. A header a handler set itself
- * is left as it is.
+ * scripts and styles under a Content Security Policy. On by default with
+ * a set that breaks nothing; the policy is explicit. A header a handler
+ * set itself is left as it is. A page a build rendered ahead of time
+ * (`builtPage`) carries its policy in a `<meta>`, its inline scripts and
+ * styles named by their hashes: it gets only what a `<meta>` can't hold
+ * (`frame-ancestors`, `report-to`, `report-uri`, `sandbox`).
  *
  *   keep({ router })                                   // the full set
  *   keep({ router, securityHeaders: false })                    // none
@@ -48,6 +52,7 @@ export interface SecurityHeadersOptions {
  */
 export function securityHeaders(
   options: SecurityHeadersOptions = {},
+  { builtPage }: { builtPage: (ctx: Context) => boolean },
 ): Middleware {
   const walls = new Walls(options)
   const policy =
@@ -56,7 +61,8 @@ export function securityHeaders(
     const nonce = mint()
     const response = await handler({ ...ctx, nonce })
     const headers = walls.for(ctx.url)
-    if (policy) headers.push([policy.header, policy.value(nonce)])
+    const value = builtPage(ctx) ? policy?.outsideMeta() : policy?.value(nonce)
+    if (policy && value) headers.push([policy.header, value])
     return withHeaders(response, headers)
   }
 }
