@@ -121,7 +121,7 @@ export class StaticFolders {
  * (see `decodedSegments`). No file is named '' (`/covers//nes.png`), so
  * such a path is no file, with or without the index.
  */
-function filePathOf(urlPath: string): string | null {
+export function filePathOf(urlPath: string): string | null {
   const parts = decodedSegments(urlPath)
   if (!parts || parts.includes('')) return null
   return '/' + parts.join('/')

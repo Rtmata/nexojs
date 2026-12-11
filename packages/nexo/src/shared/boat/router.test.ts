@@ -67,6 +67,7 @@ describe('boat', () => {
       url: new URL('http://x/'),
       params: {},
       link: router.href,
+      asset: (path: string) => path,
     }
 
     expect((await router.notFoundHandler(ctx)).status).toBe(404)

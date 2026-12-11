@@ -7,6 +7,7 @@ const ctx: Context = {
   url: new URL('http://x/'),
   params: {},
   link: boat().href,
+  asset: (path) => path,
 }
 
 const text: Handler = () => new Response('page')

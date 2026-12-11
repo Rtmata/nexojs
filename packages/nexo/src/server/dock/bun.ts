@@ -11,13 +11,21 @@ export interface Listening {
   stop(force: boolean): Promise<void>
 }
 
-/** `idleTimeout`: seconds a connection may send nothing before it's closed (0: never). */
+/**
+ * `idleTimeout`: seconds a connection may send nothing before it's closed
+ * (0: never). `fetch` also gets the address of the connection the request
+ * came on, when Bun knows it.
+ */
 export function listenWithBun(
-  fetch: (request: Request) => Promise<Response>,
+  fetch: (request: Request, socketAddress?: string) => Promise<Response>,
   port: number,
   idleTimeout: number,
 ): Listening {
-  const server = Bun.serve({ port, fetch, idleTimeout })
+  const server = Bun.serve({
+    port,
+    idleTimeout,
+    fetch: (request, bun) => fetch(request, bun.requestIP(request)?.address),
+  })
   return { url: server.url, stop: (force) => stopBun(server, force) }
 }
 
@@ -44,13 +52,22 @@ export interface DiskFile extends Blob {
 /**
  * One browser-ready script from a TypeScript entry file and everything it
  * imports, types stripped, nothing minified: the one transformation client
- * code goes through. Bun's bundler does it in memory.
+ * code goes through. Bun's bundler does it in memory. `publicEnv` (the
+ * `public` of windmill's `declareEnv`) is written into the script as
+ * `__nexoPublicEnv`, where `declareEnv` reads it on the page.
+ *
+ *   await bundleForBrowser('./src/client.ts', { publicEnv: env.public })
  */
-export async function bundleForBrowser(entry: string): Promise<string> {
+export async function bundleForBrowser(
+  entry: string,
+  options: { publicEnv?: Readonly<Record<string, string>> } = {},
+): Promise<string> {
+  const { publicEnv } = options
   const built = await Bun.build({
     entrypoints: [entry],
     target: 'browser',
     format: 'esm',
+    define: publicEnv && { __nexoPublicEnv: JSON.stringify(publicEnv) },
   })
   if (!built.success)
     throw new Error(`dock: can't bundle ${entry}:\n${built.logs.join('\n')}`)

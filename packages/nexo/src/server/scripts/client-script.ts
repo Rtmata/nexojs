@@ -6,12 +6,20 @@ interface Built {
   etag: string
 }
 
-/** The bundled script, built once at creation and answered with its ETag. */
+/**
+ * The bundled script, built once at creation and answered with its ETag.
+ * `publicEnv` goes into it as `__nexoPublicEnv` (see `bundleForBrowser`).
+ *
+ *   new ClientScript('./src/client.ts', { publicEnv: env.public })
+ */
 export class ClientScript {
   private readonly built: Promise<Built>
 
-  constructor(entry: string) {
-    this.built = this.build(entry)
+  constructor(
+    entry: string,
+    options: { publicEnv?: Readonly<Record<string, string>> } = {},
+  ) {
+    this.built = this.build(entry, options.publicEnv)
     // A failure surfaces in `ready()` or the first request; this only keeps it from being "unhandled" meanwhile.
     this.built.catch(() => {})
   }
@@ -29,8 +37,11 @@ export class ClientScript {
     return new Response(text, { headers: { ...SCRIPT_HEADERS, etag } })
   }
 
-  private async build(entry: string): Promise<Built> {
-    const text = await bundleForBrowser(entry)
+  private async build(
+    entry: string,
+    publicEnv: Readonly<Record<string, string>> | undefined,
+  ): Promise<Built> {
+    const text = await bundleForBrowser(entry, { publicEnv })
     return { text, etag: `"${await contentHash(text)}"` }
   }
 }

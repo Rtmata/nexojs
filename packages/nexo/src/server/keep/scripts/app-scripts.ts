@@ -14,21 +14,27 @@ export interface ScriptEntry {
 
 export type ScriptOption = ScriptEntry | readonly ScriptEntry[]
 
-/** One script, ready to answer at its path. */
+/** One script and the path it answers at; bundled the first time it is needed. */
 interface Served {
   entry: string
   at: string
-  script: ClientScript
+  script: ClientScript | null
 }
 
 /**
- * The app's browser scripts, each bundled once when keep is created and
- * answered before the router, at exactly its path.
+ * The app's browser scripts, each bundled once — when the server starts,
+ * or at the first request for it — and answered before the router, at
+ * exactly its path. Not before: a server listening on a build serves the
+ * built scripts instead, and bundles nothing.
  */
 export class AppScripts {
   private readonly served: readonly Served[]
 
-  constructor(option: ScriptOption | undefined) {
+  /** `publicEnv`: written into every bundle as `__nexoPublicEnv` (see `bundleForBrowser`). */
+  constructor(
+    option: ScriptOption | undefined,
+    private readonly publicEnv?: Readonly<Record<string, string>>,
+  ) {
     const list =
       option === undefined ? [] : Array.isArray(option) ? option : [option]
     this.served = list.map(servedOf)
@@ -39,7 +45,13 @@ export class AppScripts {
     const { method } = ctx.request
     if (method !== 'GET' && method !== 'HEAD') return undefined
     const found = this.served.find((s) => s.at === ctx.url.pathname)
-    return found?.script.handle(ctx.request)
+    return found && this.bundled(found).handle(ctx.request)
+  }
+
+  /** The script's bundle, started the first time it is asked for. */
+  private bundled(served: Served): ClientScript {
+    const { publicEnv } = this
+    return (served.script ??= new ClientScript(served.entry, { publicEnv }))
   }
 
   /**
@@ -81,15 +93,15 @@ export class AppScripts {
           )
       }
     }
-    await Promise.all(this.served.map((s) => s.script.ready()))
+    await Promise.all(this.served.map((s) => this.bundled(s).ready()))
   }
 }
 
-/** One `scripts` entry, its bundle started, or a clear error for anything else. */
+/** One `scripts` entry, not bundled yet, or a clear error for anything else. */
 function servedOf(option: ScriptEntry): Served {
   const { entry, at } = (option ?? {}) as Partial<ScriptEntry>
   if (typeof entry === 'string' && typeof at === 'string' && at.startsWith('/'))
-    return { entry, at, script: new ClientScript(entry) }
+    return { entry, at, script: null }
   throw new Error(
     `keep: scripts takes { entry, at } ({ entry: './src/client.ts', at: '/app.js' }), not ${JSON.stringify(option)}`,
   )

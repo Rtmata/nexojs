@@ -26,6 +26,21 @@ export interface Context<P extends Params = Params, L extends string = string> {
   /** Build a link to a named route, in this request's language by default. */
   link: Link<L>
   /**
+   * The URL to write for a script, stylesheet or file the page names: the
+   * path itself in development; with keep's `listen(port, { built })`, the
+   * build's hashed URL, which browsers keep for a year.
+   *
+   *   <script type="module" src={ctx.asset('/app.js')}></script>
+   *   // '/app.js' in development, '/app-5f3a9c.js' in production
+   */
+  asset: (path: string) => string
+  /**
+   * The address of the client that sent the request: the connection's, or
+   * with keep's `listen(port, { clientAddress })` the one a proxy wrote in
+   * a header. Absent when neither is known (`server.fetch()` in a test).
+   */
+  clientAddress?: string
+  /**
    * What keep's `csrf` gives every request: the token a form puts in its
    * `_csrf` field so the server knows the submission came from here.
    * Absent only when it is off (`keep({ csrf: false })`).

@@ -1,6 +1,13 @@
 import { fileBlob, type DiskFile } from '../../dock/bun'
+import type { Encoding } from '../compression'
 import { contentType } from '../mime'
 import { Validators } from './validators'
+
+/** A precompressed copy sent in the file's place: `app.js.br` for `app.js`. */
+export interface EncodedCopy {
+  encoding: Encoding
+  path: string
+}
 
 /** The bytes a `Range` header asks for, both ends included. */
 interface ByteRange {
@@ -18,24 +25,40 @@ interface ByteRange {
  *
  * One range per request; a header asking for several, or written wrong,
  * gets the whole file (200), as HTTP allows. A range past the end is 416.
+ *
+ * Given a precompressed `copy`, its bytes are sent with the file's type,
+ * the copy's `Content-Encoding` and an ETag of its own, whole: ranges are
+ * only of the file itself. `vary` says the answer depends on
+ * `Accept-Encoding` (the file has copies, whichever is sent):
+ *
+ *   new FileResponse('./app.js', 'no-cache', {
+ *     copy: { encoding: 'br', path: './app.js.br' },
+ *     vary: true,
+ *   }).answer(request.headers)
  */
 export class FileResponse {
   private readonly file: DiskFile
   private readonly validators: Validators
+  private readonly copy: EncodedCopy | null
+  private readonly vary: boolean
 
   constructor(
     private readonly path: string,
     private readonly cacheControl: string | null,
+    options: { copy?: EncodedCopy | null; vary?: boolean } = {},
   ) {
-    this.file = fileBlob(path)
-    this.validators = new Validators(this.file)
+    this.copy = options.copy ?? null
+    this.vary = options.vary ?? false
+    this.file = fileBlob(this.copy?.path ?? path)
+    this.validators = new Validators(this.file, this.copy?.encoding)
   }
 
   answer(headers: Headers): Response {
     if (this.validators.unchanged(headers)) return this.notModified()
-    const range = this.validators.rangeApplies(headers)
-      ? headers.get('range')
-      : null
+    const range =
+      !this.copy && this.validators.rangeApplies(headers)
+        ? headers.get('range')
+        : null
     return this.for(range)
   }
 
@@ -50,6 +73,7 @@ export class FileResponse {
   private notModified(): Response {
     const headers = this.headers(null)
     headers.delete('content-type')
+    headers.delete('content-encoding')
     return new Response(null, { status: 304, headers })
   }
 
@@ -73,10 +97,12 @@ export class FileResponse {
   private headers(body: Blob | null): Headers {
     const headers = new Headers({
       'content-type': contentType(this.path),
-      'accept-ranges': 'bytes',
       etag: this.validators.etag,
       'last-modified': this.validators.lastModified,
     })
+    if (this.copy) headers.set('content-encoding', this.copy.encoding)
+    else headers.set('accept-ranges', 'bytes')
+    if (this.vary) headers.set('vary', 'Accept-Encoding')
     if (body) headers.set('content-length', String(body.size))
     if (this.cacheControl) headers.set('cache-control', this.cacheControl)
     return headers

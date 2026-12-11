@@ -19,9 +19,11 @@ export class Validators {
   readonly lastModified: string
   private readonly seconds: number
 
-  constructor(file: FileFacts) {
+  /** `encoding`: the coding of a precompressed copy (`'br'`), named in its tag, so no two codings share one. */
+  constructor(file: FileFacts, encoding?: string) {
     this.seconds = Math.floor(file.lastModified / 1000)
-    this.etag = `W/"${file.size.toString(16)}-${this.seconds.toString(16)}"`
+    const coded = encoding ? `-${encoding}` : ''
+    this.etag = `W/"${file.size.toString(16)}-${this.seconds.toString(16)}${coded}"`
     this.lastModified = new Date(this.seconds * 1000).toUTCString()
   }
 

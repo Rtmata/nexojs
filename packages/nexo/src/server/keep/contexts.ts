@@ -1,21 +1,41 @@
 import type { Context, Link } from '../../shared/http/types'
 import type { KeepRouter } from './keep'
 
+/** What `listen()`'s options change in every context; unset, development's way. */
+export interface Deployed {
+  /** The build's hashed URL for a path; unset, the path itself. */
+  asset?: (path: string) => string
+  /** The client's address as a proxy wrote it; unset, the connection's. */
+  clientAddress?: (request: Request) => string | undefined
+}
+
 /**
  * Builds the context each request starts with: the request, its URL, its
- * language (from the router's `langOf`) and `ctx.link`.
+ * language (from the router's `langOf`), `ctx.link`, `ctx.asset` and
+ * `ctx.clientAddress`.
  */
 export class Contexts {
-  constructor(private readonly router: KeepRouter) {}
+  private readonly asset: (path: string) => string
 
-  forRequest(request: Request): Context {
+  constructor(
+    private readonly router: KeepRouter,
+    private readonly deployed: Deployed = {},
+  ) {
+    this.asset = deployed.asset ?? ((path) => path)
+  }
+
+  /** `socketAddress`: the address of the connection, when the server knows it. */
+  forRequest(request: Request, socketAddress?: string): Context {
     const lang = this.languageOf(request)
+    const { clientAddress } = this.deployed
     return {
       request,
       url: new URL(request.url),
       params: {},
       lang,
       link: this.link(lang),
+      asset: this.asset,
+      clientAddress: clientAddress ? clientAddress(request) : socketAddress,
     }
   }
 

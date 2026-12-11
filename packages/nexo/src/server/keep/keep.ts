@@ -5,7 +5,17 @@ import type {
   Params,
 } from '../../shared/http/types'
 import { listenWithBun, type Listening } from '../dock/bun'
+import {
+  clientAddressOf,
+  publicRequest,
+  type Behind,
+  type ClientAddressOption,
+} from './behind'
+import { Build } from './built/build'
+import { compressed } from './compression'
 import { Contexts } from './contexts'
+import { Health, type HealthOption } from './health'
+import { notModified } from './not-modified'
 import {
   securityHeaders,
   type SecurityHeadersOptions,
@@ -112,6 +122,55 @@ export interface KeepOptions {
    * already does it), an object tunes how long and where answers are kept.
    */
   idempotency?: false | IdempotencyOptions
+  /**
+   * The app's environment, as windmill's `declareEnv` returns it: its
+   * public values go into every script keep bundles, as `__nexoPublicEnv`,
+   * where `declareEnv` reads them on the page. Only `public` is read.
+   *
+   *   keep({ router, env, scripts: { entry: './src/client.ts', at: '/app.js' } })
+   */
+  env?: { readonly public: Readonly<Record<string, string>> }
+}
+
+/** How `listen()` serves. All optional: `built`, `behind`, `clientAddress` and `health` are for production. */
+export interface ListenOptions {
+  /** Aborting it stops the server, as `stop()` does; windmill's `whenAskedToStop()` aborts on SIGTERM and Ctrl+C. */
+  signal?: AbortSignal
+  /**
+   * The folder windmill's build wrote (`'./dist'`). Its `public` files answer
+   * before the router: hashed ones kept a year, pages asked again each
+   * time, `/x` from `x.html`, a precompressed copy when the browser takes
+   * it. `ctx.asset` gives the hashed URLs. Nothing is bundled and the
+   * `static` folders aren't served: the build holds them. A missing
+   * manifest stops `listen()`.
+   *
+   *   server.listen(3000, { built: './dist', signal: whenAskedToStop() })
+   */
+  built?: string
+  /**
+   * The proxy in front, and where the public URL comes from (see `Behind`):
+   * `ctx.url` is that URL, and over https the csrf cookie gets `__Host-` and
+   * HSTS is sent. Without it, X-Forwarded-* headers are ignored.
+   *
+   *   behind: { origin: 'https://museo.mx' }
+   */
+  behind?: Behind
+  /**
+   * The header a proxy writes the client's address in, and which entry to
+   * believe, counted from the right (see `ClientAddressOption`). Without
+   * it, `ctx.clientAddress` is the address of the connection.
+   *
+   *   clientAddress: { header: 'x-forwarded-for', depth: 1 }
+   */
+  clientAddress?: ClientAddressOption
+  /**
+   * A path answered before everything else, for a balancer (see
+   * `HealthOption`): 200 `ok` while listening, 503 once `stop()` began or
+   * while `check` fails.
+   *
+   *   health: { at: '/health', check: () => database.isOpen() }
+   */
+  health?: HealthOption
 }
 
 export interface StopOptions {
@@ -128,8 +187,8 @@ export interface Server {
   use(middleware: Middleware | Hooks): Server
   /** Answer a single request. Needs no network: handy for tests. */
   fetch(request: Request): Promise<Response>
-  /** Check the setup, then start listening on a port (`0` picks a free one: see `url`); `signal` stops it (as `stop()`). */
-  listen(port?: number, options?: { signal?: AbortSignal }): Promise<Server>
+  /** Check the setup, then start listening on a port (`0` picks a free one: see `url`); see `ListenOptions`. */
+  listen(port?: number, options?: ListenOptions): Promise<Server>
   /** Where the server listens, once it does; null before `listen()` and after `stop()`. */
   readonly url: URL | null
   /**
@@ -150,10 +209,9 @@ export interface Server {
  * `KeepRouter`, so it works with any router — or none, with a function.
  * What happens to each request is described in `RequestFlow`.
  *
- * keep sends bytes as they are: no gzip, no brotli. In production, put a
- * reverse proxy in front (Caddy compresses by default; nginx with `gzip
- * on`) — it also terminates TLS. keep's ETags are weak, so one a proxy
- * rewrites after compressing still matches (see `shared/http/etag`).
+ * Text answers are compressed for browsers that take it (see
+ * `compressed`). In production, `listen(port, { built: './dist' })` serves
+ * the build, and `behind` tells keep about the proxy in front of it.
  */
 export function keep(options: KeepOptions): Server {
   return new KeepServer(options)
@@ -168,8 +226,15 @@ export function keep(options: KeepOptions): Server {
 class KeepServer implements Server {
   private readonly router: KeepRouter
   private readonly folders: StaticFolders
-  private readonly contexts: Contexts
-  private readonly flow: RequestFlow
+  /** Made again by each `listen()`, for its options. */
+  private contexts: Contexts
+  private flow: RequestFlow
+  /** What `listen()`'s options set; development's way until then. */
+  private build: Build | null = null
+  private health: Health | null = null
+  private toPublic: (request: Request) => Request = (request) => request
+  /** From the moment `stop()` begins: health answers 503. */
+  private stopping = false
   private readonly middlewares: Middleware[] = []
   /** What `listen()` runs first, in the order added. */
   private readonly startups: Startup[] = []
@@ -188,13 +253,15 @@ class KeepServer implements Server {
       typeof router === 'function' ? new FunctionRouter(router) : router
     this.folders = new StaticFolders(options.static)
     this.contexts = new Contexts(this.router)
-    this.flow = new RequestFlow(this.router, this.folders, this.contexts)
+    this.flow = new RequestFlow(this.router, this.folders, this.contexts, null)
     this.idleTimeout = bunSeconds(options.idleTimeout ?? 2 * 60 * 1000)
     this.middlewares.push(...safeguards(options))
-    const scripts = new AppScripts(options.scripts)
+    // with a build, its public folder serves the scripts it bundled: nothing to bundle here
+    const scripts = new AppScripts(options.scripts, options.env?.public)
     this.useHooks({
-      onStart: () => scripts.start(this.router, this.folders),
-      onRequest: (ctx) => scripts.handle(ctx),
+      onStart: () =>
+        this.build ? undefined : scripts.start(this.router, this.folders),
+      onRequest: (ctx) => (this.build ? undefined : scripts.handle(ctx)),
     })
   }
 
@@ -214,8 +281,26 @@ class KeepServer implements Server {
     if (added.onStart) this.startups.push(added.onStart)
   }
 
-  async fetch(request: Request): Promise<Response> {
-    const response = await this.respond(request)
+  fetch(request: Request): Promise<Response> {
+    return this.answer(request)
+  }
+
+  /**
+   * One request, from the network (with the address of its connection) or
+   * from `fetch()`: health first, then the flow on the public URL; its
+   * answer becomes a 304 when the browser already has it, else is
+   * compressed when that pays.
+   */
+  private async answer(
+    request: Request,
+    socketAddress?: string,
+  ): Promise<Response> {
+    const response =
+      (await this.health?.answer(request, this.stopping)) ??
+      (await this.fresh(
+        request,
+        await this.respond(this.toPublic(request), socketAddress),
+      ))
     if (request.method !== 'HEAD') return response
     await response.body?.cancel() // so a stream's cleanup runs (timers, files)
     return new Response(null, {
@@ -224,12 +309,18 @@ class KeepServer implements Server {
     })
   }
 
-  async listen(
-    port = 3000,
-    options: { signal?: AbortSignal } = {},
-  ): Promise<this> {
+  /** A 304 when the request's If-None-Match names the answer's ETag (see `notModified`), else the answer compressed. */
+  private async fresh(request: Request, response: Response) {
+    const unchanged = notModified(request, response)
+    if (!unchanged) return compressed(request, response)
+    await response.body?.cancel() // so a stream's cleanup runs (timers, files)
+    return unchanged
+  }
+
+  async listen(port = 3000, options: ListenOptions = {}): Promise<this> {
     this.ensureCanListen()
-    this.starting = this.start(port)
+    this.stopping = false // before anything awaits: a stop() called meanwhile must stay said
+    this.starting = this.start(port, options)
     try {
       this.running = await this.starting
       this.stopsWith(options.signal)
@@ -254,11 +345,36 @@ class KeepServer implements Server {
     )
   }
 
-  /** Run the start hooks, index the folders, then listen. A failure (port taken…) leaves nothing watched. */
-  private async start(port: number): Promise<Listening> {
+  /** Take the options, run the start hooks, index the folders (not with a build), then listen. A failure (port taken…) leaves nothing watched. */
+  private async start(
+    port: number,
+    options: ListenOptions,
+  ): Promise<Listening> {
     try {
+      // what the options change in every request; all checked before any is taken
+      const toPublic = publicRequest(options.behind)
+      const health =
+        options.health === undefined ? null : new Health(options.health)
+      const readAddress =
+        options.clientAddress && clientAddressOf(options.clientAddress)
+      const build =
+        options.built === undefined ? null : await Build.read(options.built)
+      this.toPublic = toPublic
+      this.health = health
+      this.build = build
+      this.contexts = new Contexts(this.router, {
+        asset: build ? (path) => build.asset(path) : undefined,
+        clientAddress: readAddress,
+      })
+      this.flow = new RequestFlow(
+        this.router,
+        this.folders,
+        this.contexts,
+        build,
+      )
+
       await this.runStartups()
-      await this.prepareFolders()
+      if (!build) await this.prepareFolders()
       return this.open(port)
     } catch (error) {
       this.folders.stop()
@@ -267,7 +383,8 @@ class KeepServer implements Server {
   }
 
   private open(port: number): Listening {
-    const fetch = (request: Request) => this.fetch(request)
+    const fetch = (request: Request, socketAddress?: string) =>
+      this.answer(request, socketAddress)
     const running = listenWithBun(fetch, port, this.idleTimeout)
     console.log(`keep: listening on ${running.url}`)
     return running
@@ -295,6 +412,7 @@ class KeepServer implements Server {
   }
 
   async stop({ grace = 5000 }: StopOptions = {}): Promise<void> {
+    this.stopping = true // health says so at once, while the running requests finish
     await this.starting?.catch(() => null) // a listen() under way finishes first
     this.unwatch?.abort()
     this.folders.stop()
@@ -308,9 +426,13 @@ class KeepServer implements Server {
    * The last line of defense: a Response thrown by a middleware or hook is
    * still an answer; anything else becomes a plain 500.
    */
-  private async respond(request: Request): Promise<Response> {
+  private async respond(
+    request: Request,
+    socketAddress?: string,
+  ): Promise<Response> {
     try {
-      return await this.handler()(this.contexts.forRequest(request))
+      const ctx = this.contexts.forRequest(request, socketAddress)
+      return await this.handler()(ctx)
     } catch (error) {
       if (error instanceof Response) return error
       console.error(

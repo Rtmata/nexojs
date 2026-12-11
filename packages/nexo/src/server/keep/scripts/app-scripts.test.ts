@@ -148,6 +148,27 @@ describe('keep({ scripts })', () => {
     )
   })
 
+  test('with env, every bundle carries its public values as __nexoPublicEnv', async () => {
+    const reader = join(folder, 'env-reader.ts')
+    await writeFile(
+      reader,
+      'declare const __nexoPublicEnv: Record<string, string>\nconsole.log(__nexoPublicEnv.SITE_NAME)\n',
+    )
+    const env = { public: { SITE_NAME: 'Gaming "Reservoir"' } }
+    const server = keep({
+      router: boat(),
+      env,
+      scripts: [
+        { entry: reader, at: '/app.js' },
+        { entry: reader, at: '/other.js' },
+      ],
+    })
+    for (const at of ['/app.js', '/other.js'])
+      expect(await (await get(server, at)).text()).toContain(
+        'Gaming "Reservoir"',
+      )
+  })
+
   test('an entry without a path says what it takes', () => {
     const scripts = { entry } as never
     expect(() => keep({ router: boat(), scripts })).toThrow(

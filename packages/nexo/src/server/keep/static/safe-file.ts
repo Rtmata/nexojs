@@ -27,9 +27,20 @@ export class SafeFile {
    *   await new SafeFile('./public').serve('logo.svg', request.headers)
    */
   async serve(path: string, headers: Headers = new Headers()) {
-    const target = await this.existing(path)
-    if (!target || !(await this.staysInside(target))) return null
+    const target = await this.locate(path)
+    if (!target) return null
     return new FileResponse(target, this.cacheControl).answer(headers)
+  }
+
+  /**
+   * The absolute path of the file `path` names inside the folder, when it
+   * exists and may be served; `null` otherwise. Checked on disk each call.
+   *
+   *   await new SafeFile('./dist/public').locate('en.html')
+   */
+  async locate(path: string): Promise<string | null> {
+    const target = await this.existing(path)
+    return target && (await this.staysInside(target)) ? target : null
   }
 
   /**

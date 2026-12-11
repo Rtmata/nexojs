@@ -1,4 +1,5 @@
 import type { Context } from '../../shared/http/types'
+import type { Build } from './built/build'
 import type { Contexts } from './contexts'
 import type { KeepRouter } from './keep'
 import type { StaticFolders } from './static/static-folders'
@@ -18,10 +19,12 @@ interface Step {
 /**
  * What happens to every request, in order (pattern: chain of responsibility):
  *   1. a trailing slash is redirected away (301; 308 for other methods)
- *   2. the router's most specific route answers
- *   3. otherwise, a file from the static folders (GET and HEAD only)
- *   4. otherwise, 405 if the path exists for other methods
- *   5. otherwise, the router's 404
+ *   2. with a build, a file from its public folder (GET and HEAD only)
+ *   3. the router's most specific route answers
+ *   4. otherwise, without a build, a file from the static folders (GET and
+ *      HEAD only; the build holds them)
+ *   5. otherwise, 405 if the path exists for other methods
+ *   6. otherwise, the router's 404
  * A `Response` thrown along the way is the answer; anything else thrown goes
  * to the router's error handler, with the context of the route that failed.
  */
@@ -32,11 +35,13 @@ export class RequestFlow {
     private readonly router: KeepRouter,
     folders: StaticFolders,
     contexts: Contexts,
+    build: Build | null,
   ) {
     this.steps = [
       new TrailingSlash(),
+      ...(build ? [new BuiltStep(build)] : []),
       new RouteStep(router, contexts),
-      new StaticStep(folders),
+      ...(build ? [] : [new StaticStep(folders)]),
       new MethodNotAllowed(router),
       new NotFound(router),
     ]
@@ -104,6 +109,16 @@ class RouteStep implements Step {
     const link = lang === ctx.lang ? ctx.link : this.contexts.link(lang)
     visit.ctx = { ...ctx, params: found.params, lang, link }
     return found.route.handler(visit.ctx)
+  }
+}
+
+/** The build's files answer before the router: they are what the routes rendered, or files no route has. */
+class BuiltStep implements Step {
+  constructor(private readonly build: Build) {}
+
+  answer({ ctx, method }: Visit): Promise<Response | null> | null {
+    if (method !== 'GET') return null
+    return this.build.serve(ctx.url, ctx.request.headers)
   }
 }
 
