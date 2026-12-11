@@ -5,9 +5,13 @@
  * the hash its `integrity` checks, the script that one adds runs because a
  * trusted script added it, and the chunks it imports (one shared with a
  * second entry, one loaded by `import()`) run because the page's import
- * map gives their integrity and the policy names them by it.
+ * map gives their integrity and the policy names them by it. The app
+ * writes an import map of its own, mapping a bare specifier to a file of
+ * the site with the integrity it gives it (and the policy names): the
+ * build merges it into its own, so both the chunks and that file run.
  */
 import { afterAll, expect, test } from 'bun:test'
+import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -21,7 +25,7 @@ await mkdir(join(folder, 'src'))
 await writeFile(join(folder, 'src', 'main.ts'), 'export {}\n')
 await writeFile(
   join(folder, 'src', 'client.ts'),
-  `import { shared } from './shared'\ndocument.body.dataset.ran = 'script'\ndocument.body.dataset.shared = shared()\nimport('./lazy').then((lazy) => lazy.mark())\nconst late = document.createElement('script')\nlate.src = '/late.js'\ndocument.head.append(late)\n`,
+  `import { shared } from './shared'\ndocument.body.dataset.ran = 'script'\ndocument.body.dataset.shared = shared()\nimport('./lazy').then((lazy) => lazy.mark())\nimport(document.body.dataset.greet!).then((greet) => greet.mark())\nconst late = document.createElement('script')\nlate.src = '/late.js'\ndocument.head.append(late)\n`,
 )
 await writeFile(
   join(folder, 'src', 'other.ts'),
@@ -40,12 +44,19 @@ await writeFile(
   join(folder, 'public', 'late.js'),
   `document.body.dataset.later = 'added'\n`,
 )
+const greet = `export const mark = () => { document.body.dataset.greeted = 'mapped' }\n`
+await writeFile(join(folder, 'public', 'greet.js'), greet)
+const greetHash = `sha256-${createHash('sha256').update(greet).digest('base64')}`
+const ownMap = JSON.stringify({
+  imports: { greet: '/greet.js' },
+  integrity: { '/greet.js': greetHash },
+})
 
 function site() {
   const router = boat().get('/', {
     page: (ctx) =>
       new Response(
-        `<!doctype html><html><head><meta charset="utf-8"><script type="module" src="${ctx.asset('/app.js')}" nonce="${ctx.nonce}"></script></head><body></body></html>`,
+        `<!doctype html><html><head><meta charset="utf-8"><script type="importmap" nonce="${ctx.nonce}">${ownMap}</script><script type="module" src="${ctx.asset('/app.js')}" nonce="${ctx.nonce}"></script></head><body data-greet="greet"></body></html>`,
         { headers: { 'content-type': 'text/html; charset=utf-8' } },
       ),
     prerender: true,
@@ -60,7 +71,7 @@ function site() {
     securityHeaders: {
       csp: {
         'default-src': ["'self'"],
-        'script-src': ["'self'", 'nonce', "'strict-dynamic'"],
+        'script-src': ["'self'", 'nonce', "'strict-dynamic'", `'${greetHash}'`],
       },
     },
   })
@@ -88,7 +99,7 @@ const engines: [string, BrowserType][] = [
 ]
 
 for (const [name, engine] of engines) {
-  test(`a built page with 'strict-dynamic' runs its script, the script it adds and the chunks it imports, in ${name}`, async () => {
+  test(`a built page with 'strict-dynamic' runs its script, the script it adds, the chunks it imports and the file the app's own import map names, in ${name}`, async () => {
     const browser = await engine.launch()
     try {
       const page = await browser.newPage()
@@ -98,7 +109,7 @@ for (const [name, engine] of engines) {
           window.violations.push(event.effectiveDirective + ' ' + event.blockedURI), true)
       `)
       await page.goto(server.url!.href)
-      await page.waitForSelector('body[data-later][data-lazy]', {
+      await page.waitForSelector('body[data-later][data-lazy][data-greeted]', {
         state: 'attached',
         timeout: 5000,
       })
@@ -108,6 +119,7 @@ for (const [name, engine] of engines) {
           later: document.body.dataset.later,
           shared: document.body.dataset.shared,
           lazy: document.body.dataset.lazy,
+          greeted: document.body.dataset.greeted,
           violations: (window as any).violations,
         })),
       ).toEqual({
@@ -115,6 +127,7 @@ for (const [name, engine] of engines) {
         later: 'added',
         shared: 'chunk',
         lazy: 'imported',
+        greeted: 'mapped',
         violations: [],
       })
     } finally {

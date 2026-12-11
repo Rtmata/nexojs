@@ -1,6 +1,5 @@
-import { COMPONENT_STYLE, PAGE_SHEET } from '../../shared/markup/vocabulary'
-import { namedStylesIn, type NamedSheet } from '../sheets/named-sheets'
-import { bringSheets, dropUnlisted, nameAppStyles } from './sheets'
+import type { NamedSheet } from '../sheets/named-sheets'
+import { bringSheets, dropUnlisted, sheetsIn } from './sheets'
 
 /**
  * The head of a new page merged into the current one, in two steps so the
@@ -10,7 +9,7 @@ import { bringSheets, dropUnlisted, nameAppStyles } from './sheets'
  * them; scripts are never added, so nothing runs — client code lives in
  * modules that listen for `bridge:swapped`. The CSS omino names comes in
  * as sheets, not elements (see `bringSheets`), and so does an app's own
- * `<style>`, named by its CSS first (see `nameAppStyles`); a policy
+ * `<style>`, known by its CSS (see `sheetsIn`); a policy
  * `<meta>` is never merged: the browser keeps enforcing the first page's,
  * and one added would only narrow it. What goes in and out is decided once, up
  * front, so placing a stylesheet early never changes what the merge sees
@@ -24,13 +23,11 @@ export class HeadMerge {
   private readonly sheets: NamedSheet[]
 
   constructor(private readonly incoming: Document) {
-    nameAppStyles(document.head)
-    nameAppStyles(incoming.head)
     this.wanted = new Set([...incoming.head.children].map(markupOf))
     this.present = new Set([...document.head.children].map(markupOf))
     this.stale = replaceable(document.head).filter((e) => this.missing(e))
     this.fresh = replaceable(incoming.head).filter((e) => this.missing(e))
-    this.sheets = namedStylesIn(incoming.head)
+    this.sheets = sheetsIn(incoming.head)
   }
 
   /**
@@ -109,17 +106,14 @@ function markupOf(element: Element): string {
 
 const ANSWER_ATTRIBUTES = ['nonce', 'integrity']
 
-/** Everything in a head but its title, scripts, the CSS omino names (it comes as sheets) and a policy `<meta>`. */
+/** Everything in a head but its title, scripts, its `<style>` (they come as sheets, see `sheetsIn`) and a policy `<meta>`. */
 function replaceable(head: HTMLHeadElement): Element[] {
   return [...head.children].filter(
     (element) =>
-      !['SCRIPT', 'TITLE'].includes(element.tagName) &&
-      !element.matches(NAMED_STYLE) &&
+      !['SCRIPT', 'TITLE', 'STYLE'].includes(element.tagName) &&
       !isPolicy(element),
   )
 }
-
-const NAMED_STYLE = `style[${COMPONENT_STYLE}], style[${PAGE_SHEET}]`
 
 function isPolicy(element: Element): boolean {
   return (

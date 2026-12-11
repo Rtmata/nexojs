@@ -2093,6 +2093,15 @@ describe.if(chrome)('the whole page (_top)', () => {
     expect(await page.getAttribute('html', 'data-bridge-started')).toBe('') // the new <html> keeps bridge's mark: it still runs
   })
 
+  test("the app's own <style> is known by its CSS when heads are compared: bridge writes nothing on it", async () => {
+    await open('/top/1')
+    await page.click('#next')
+    await page.waitForSelector('text=Top 2')
+    expect(
+      await page.$eval('#style-1', (style) => style.getAttributeNames()),
+    ).toEqual(['id'])
+  })
+
   test('a new stylesheet is in and loaded before the swap; the old one goes', async () => {
     await open('/top/1')
     await page.click('#next')

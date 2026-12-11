@@ -15,6 +15,14 @@ export interface BuiltPage {
   hashes: PageHashes
 }
 
+/** The policies a page was answered with, each `null` when it had none. */
+export interface AnsweredPolicies {
+  /** Its `Content-Security-Policy` header. */
+  enforced: string | null
+  /** Its `Content-Security-Policy-Report-Only` header, which stays a header (a `<meta>` can't report only). */
+  reportOnly: string | null
+}
+
 /** What the build knows of the scripts it made, by the URL a page names them at (`/_built/client-5f3a9c.js`). */
 export interface BuiltScripts {
   /** The `integrity` its bytes give (`sha256-…`), the hash a policy names it by too; `null` for anything the build didn't make. */
@@ -27,42 +35,59 @@ export interface BuiltScripts {
  * A rendered page made the same for every visitor: a nonce is minted per
  * answer, so each `nonce` attribute is taken off, each `<script src>` that
  * names a built file gets the `integrity` its bytes give, and the policy
- * the page was answered with (`policy`, its `Content-Security-Policy`
- * header) goes into a `<meta http-equiv>` at the top of `<head>`, each
- * nonce in it replaced by the page's hashes (see `nonceToHashes`): so
+ * the page was answered with (its `Content-Security-Policy` header) goes
+ * into a `<meta http-equiv>` at the top of `<head>`, each nonce in it
+ * replaced by the page's hashes (see `nonceToHashes`): so
  * `'strict-dynamic'`, which ignores `'self'`, still lets the page's own
- * scripts run. When the policy names scripts by hash, an import map right
- * after the `<meta>` gives the `integrity` of every chunk those scripts
- * import, and the policy names each chunk and the map by hash: under
- * `'strict-dynamic'` a module loaded by `import … from` or `import()` runs
- * only with an integrity the policy names, and an import map is the one
- * place that gives it (a browser that doesn't read the map's `integrity`
- * loads the chunks without it). What a `<meta>` can't carry stays out of
- * it, in `header`. Without a policy only the nonces go.
+ * scripts run. When a policy names scripts by hash — the enforced one or
+ * the report-only one, whose report then shows what enforcing it would
+ * do — an import map right after the `<meta>` gives the `integrity` of
+ * every chunk those scripts import, and the hashes name each chunk and the
+ * map: under `'strict-dynamic'` a module loaded by `import … from` or
+ * `import()` runs only with an integrity the policy names, and an import
+ * map is the one place that gives it (a browser that doesn't read the
+ * map's `integrity` loads the chunks without it). An import map the app
+ * wrote itself is merged into that one and taken out of its place: its
+ * `imports` and `scopes` as written, the chunks' integrity added where it
+ * gives none (one it gave stays); a second one stays where it was (more
+ * than one map is new and uneven in browsers). What a `<meta>` can't
+ * carry stays out of it, in `header`. Without a policy only the nonces
+ * go. Throws when the app's import map isn't a JSON object, its
+ * `integrity` (if any) an object.
  *
- *   policyInPage('<script nonce="ab12">go()</script>', "script-src 'nonce-ab12'", scripts)
+ *   policyInPage('<script nonce="ab12">go()</script>', { enforced: "script-src 'nonce-ab12'", reportOnly: null }, scripts)
  *   // { html: '<meta http-equiv="Content-Security-Policy" content="script-src \'sha256-…\'"><script>go()</script>', header: null, hashes: … }
  */
 export function policyInPage(
   html: string,
-  policy: string | null,
+  { enforced, reportOnly }: AnsweredPolicies,
   built: BuiltScripts,
 ): BuiltPage {
-  // every start tag without its nonce, each built script with its integrity, and the text of each inline script and style hashed (comments left as they are)
+  const scriptsByHash = [enforced, reportOnly].some(
+    (policy) => policy !== null && namesScriptsByNonce(policy),
+  )
+
+  // every start tag without its nonce, each built script with its integrity, and the text of each inline script and style hashed (comments left as they are); under script hashes, the app's import map taken out, to be merged
   const scripts: string[] = []
   const styles: string[] = []
   const chunks = new Set<string>()
+  const ownMaps: string[] = []
   const bare = html.replace(
     PIECES,
     (piece, raw?: string, attributes?: string, text?: string) => {
       if (piece.startsWith('<!--')) return piece
       if (raw === undefined) return withoutNonce(piece)
+      const isImportMap =
+        attributeOf(attributes!, 'type')?.trim().toLowerCase() === 'importmap'
+      if (scriptsByHash && isImportMap && ownMaps.length === 0) {
+        ownMaps.push(text!)
+        return ''
+      }
       let written = withoutNonce(attributes!)
-      const src = SRC.exec(attributes!)
-      const url = src && (src[1] ?? src[2] ?? src[3]!)
+      const url = attributeOf(attributes!, 'src')
       const integrity = url && built.integrityOf(url)
       if (raw.toLowerCase() === 'style') styles.push(hashOf(text!))
-      else if (!src)
+      else if (url === null)
         scripts.push(hashOf(text!)) // an inline script
       else if (integrity) {
         for (const chunk of built.chunksOf(url)) chunks.add(chunk)
@@ -75,39 +100,34 @@ export function policyInPage(
       return `<${raw}${written}>${text}</${raw}>`
     },
   )
-  if (policy === null)
-    return { html: bare, header: null, hashes: { scripts, styles } }
-
-  // under script hashes, the chunks' integrity in an import map, each chunk and the map named by hash
-  const scriptsByHash = policy.split(';').some((directive) => {
-    const [name, ...sources] = directive.trim().split(/\s+/)
-    return (
-      (name!.startsWith('script') || name === 'default-src') &&
-      sources.some((source) => source.startsWith("'nonce-"))
-    )
-  })
+  // under script hashes, one import map: the app's own (if any) with the chunks' integrity added where it gives none, each chunk and the map named by hash
   let importMap = ''
-  if (scriptsByHash && chunks.size > 0) {
-    const integrity: Record<string, string> = {}
+  if (scriptsByHash && (chunks.size > 0 || ownMaps.length > 0)) {
+    const map = ownMaps.length > 0 ? importMapOf(ownMaps[0]!) : {}
+    const integrity = { ...map.integrity }
     for (const chunk of [...chunks].sort()) {
-      integrity[chunk] = built.integrityOf(chunk)!
+      integrity[chunk] ??= built.integrityOf(chunk)!
       scripts.push(integrity[chunk])
     }
-    const text = JSON.stringify({ integrity })
+    const text = JSON.stringify({ ...map, integrity })
     scripts.push(hashOf(text))
     importMap = `<script type="importmap">${text}</script>`
   }
   const hashes = { scripts, styles }
 
-  // the policy split: what a <meta> carries, with the hashes for the nonce, and what only a header can
+  // the enforced policy split: what a <meta> carries, with the hashes for the nonce, and what only a header can
   const inMeta: string[] = []
   const inHeader: string[] = []
-  for (const written of nonceToHashes(policy, hashes)) {
+  const directives = enforced === null ? [] : nonceToHashes(enforced, hashes)
+  for (const written of directives) {
     if (HEADER_ONLY_DIRECTIVES.has(written.split(' ')[0]!))
       inHeader.push(written)
     else inMeta.push(written)
   }
-  const meta = `<meta http-equiv="Content-Security-Policy" content="${escapeAttribute(inMeta.join('; '))}">`
+  const meta =
+    enforced === null
+      ? ''
+      : `<meta http-equiv="Content-Security-Policy" content="${escapeAttribute(inMeta.join('; '))}">`
 
   // the <meta> before anything it covers, the import map before any module: after <meta charset> (which must stay in the first 1024 bytes), else at the top of <head>, else first (the parser opens <head> for it)
   const charset = /<meta\s[^>]*charset\s*=[^>]*>/i.exec(bare)
@@ -128,8 +148,48 @@ export function policyInPage(
 /** One attribute, as `linksIn` reads them: its name, then a value double-quoted, single-quoted or bare. */
 const ATTRIBUTE = String.raw`\s+[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>\x60]+))?`
 
-/** A `src` attribute among a tag's attributes, its value double-quoted, single-quoted or bare. */
-const SRC = /\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>\x60]+))/i
+/** The value of an attribute among a tag's attributes (double-quoted, single-quoted or bare), or `null` without it. */
+function attributeOf(attributes: string, name: string): string | null {
+  const found = new RegExp(
+    String.raw`\s${name}\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>\x60]+))`,
+    'i',
+  ).exec(attributes)
+  return found && (found[1] ?? found[2] ?? found[3]!)
+}
+
+/** Whether a policy lets scripts run by a nonce, in a script directive or `default-src`: built, they run by hash instead. */
+function namesScriptsByNonce(policy: string): boolean {
+  return policy.split(';').some((directive) => {
+    const [name, ...sources] = directive.trim().split(/\s+/)
+    return (
+      (name!.startsWith('script') || name === 'default-src') &&
+      sources.some((source) => source.startsWith("'nonce-"))
+    )
+  })
+}
+
+/** An import map as the build reads one: its `integrity` by URL, the rest (`imports`, `scopes`) passed on as written. */
+interface ImportMap {
+  integrity?: Record<string, string>
+  [key: string]: unknown
+}
+
+/** The app's own import map read: a JSON object, its `integrity` (if any) an object. */
+function importMapOf(text: string): ImportMap {
+  const isObject = (value: unknown) =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+  let map: unknown
+  try {
+    map = JSON.parse(text)
+  } catch {
+    map = null
+  }
+  if (!isObject(map) || !isObject((map as ImportMap).integrity ?? {}))
+    throw new Error(
+      `has an import map that isn't a JSON object (its integrity, if it gives one, an object too); write it as one, and the build adds each chunk's integrity to it: ${text.trim().slice(0, 80)}`,
+    )
+  return map as ImportMap
+}
 
 /** A comment, a `<script>` or `<style>` with its text, or any other start tag. */
 const PIECES = new RegExp(

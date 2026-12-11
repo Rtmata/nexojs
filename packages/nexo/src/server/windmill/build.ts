@@ -39,7 +39,7 @@ import {
 import { mapAtMost } from './at-most'
 import { linksIn } from './links'
 import { writeChanged, type Source } from './output'
-import { policyInPage } from './policy'
+import { policyInPage, type BuiltPage } from './policy'
 
 /**
  * What the build needs from the app's server. keep's server fits as it is:
@@ -187,9 +187,11 @@ const VERCEL_REDIRECTS = 2048
  * A page rendered ahead of time is the same for every visitor: its
  * nonces go, each built script it loads gets an `integrity`, and its
  * policy goes into a `<meta>` that names its inline scripts and styles and
- * those scripts by their hashes (so `'strict-dynamic'` works there too). A
- * report-only policy, which a `<meta>` can't carry, stays a header: the
- * manifest keeps each page's hashes for keep to send it with.
+ * those scripts by their hashes (so `'strict-dynamic'` works there too),
+ * with an import map giving the integrity of their chunks (the app's own
+ * map merged into it). A report-only policy, which a `<meta>` can't carry,
+ * stays a header: the manifest keeps each page's hashes for keep to send
+ * it with.
  *
  * Nothing is written when something is wrong: a page that doesn't answer
  * 200, a link nothing answers, or a page that writes the csrf token fails
@@ -458,11 +460,21 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
       rendered.push({ url: new URL(url), bytes, html: null, headers })
       return
     }
-    // the same page for every visitor: no nonce, its built scripts with their integrity, its policy in a <meta>, the header keeping only what a <meta> can't
-    const page = policyInPage(text, headers.get('content-security-policy'), {
-      integrityOf,
-      chunksOf,
-    })
+    // the same page for every visitor: no nonce, its built scripts with their integrity, its policy in a <meta>, the header keeping only what a <meta> can't (an import map of the app's it can't read is a mistake in the page)
+    let page: BuiltPage
+    try {
+      page = policyInPage(
+        text,
+        {
+          enforced: headers.get('content-security-policy'),
+          reportOnly: headers.get('content-security-policy-report-only'),
+        },
+        { integrityOf, chunksOf },
+      )
+    } catch (error) {
+      problems.add(`${failure} ${(error as Error).message}`)
+      return
+    }
     if (page.header === null) headers.delete('content-security-policy')
     else headers.set('content-security-policy', page.header)
     // a report-only policy can't go in a <meta>: keep sends it as a header with the page's hashes, kept in the manifest

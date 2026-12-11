@@ -738,6 +738,110 @@ describe('targets', () => {
     )
   })
 
+  /** A site whose one page loads a built script that imports a chunk with import(), its head written by `head` (given the script's tag), built into `<name>-dist`. */
+  async function builtWithChunk(
+    name: string,
+    head: (script: string, nonce: string | undefined) => string,
+    securityHeaders: Parameters<typeof keep>[0]['securityHeaders'],
+  ) {
+    const src = join(folder, name)
+    await put(join(src, 'app.ts'), `console.log(import('./later'))\n`)
+    await put(join(src, 'later.ts'), `export const later = 2\n`)
+    const site = () =>
+      keep({
+        router: boat().get('/', {
+          page: (ctx) =>
+            html(
+              `<head><meta charset="utf-8">${head(`<script type="module" src="${ctx.asset('/app.js')}" nonce="${ctx.nonce}"></script>`, ctx.nonce)}</head>`,
+            ),
+          prerender: true,
+        }),
+        scripts: { entry: join(src, 'app.ts'), at: '/app.js' },
+        securityHeaders,
+      })
+    const out = join(folder, `${name}-dist`)
+    const log = spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      await build({
+        server: site(),
+        out,
+        entry: join(folder, 'src', 'main.ts'),
+      })
+    } finally {
+      log.mockRestore()
+    }
+    const page = await readFile(join(out, 'public', 'index.html'), 'utf8')
+    const chunk = (await readdir(join(out, 'public', '_built')))
+      .map((file) => `/_built/${file}`)
+      .find((url) => /chunk-.*\.js$/.test(url))!
+    const chunkHash = `sha256-${createHash('sha256')
+      .update(await readFile(join(out, 'public', chunk.slice(1))))
+      .digest('base64')}`
+    return { site, out, page, chunk, chunkHash }
+  }
+
+  const hashOf = (text: string) =>
+    `sha256-${createHash('sha256').update(text).digest('base64')}`
+
+  test("a report-only policy gets the import map too: the chunks' and the map's hashes go in the report-only header keep sends", async () => {
+    const { site, out, page, chunk, chunkHash } = await builtWithChunk(
+      'report-only-map',
+      (script) => script,
+      {
+        csp: { 'script-src': ["'self'", 'nonce', "'strict-dynamic'"] },
+        reportOnly: true,
+      },
+    )
+    const map = JSON.stringify({ integrity: { [chunk]: chunkHash } })
+    const server = await site().listen(0, { built: out })
+    const response = await fetch(server.url!)
+    await response.body?.cancel()
+    await server.stop()
+    const header = response.headers.get('content-security-policy-report-only')
+
+    expect(page).toContain(`<script type="importmap">${map}</script>`)
+    expect(header).toContain(`'${chunkHash}'`)
+    expect(header).toContain(`'${hashOf(map)}'`)
+  })
+
+  test("under hashes, the app's own import map is merged into the build's: its imports and scopes kept, the chunks' integrity added, an integrity it wrote kept, its own map gone and the merged one named by hash", async () => {
+    const own = {
+      imports: { greet: '/greet.js' },
+      scopes: { '/old/': { greet: '/old-greet.js' } },
+      integrity: { '/greet.js': 'sha256-written-by-the-app' },
+    }
+    const { page, chunk, chunkHash } = await builtWithChunk(
+      'app-import-map',
+      (script, nonce) =>
+        `<script type="importmap" nonce="${nonce}">${JSON.stringify(own)}</script>${script}`,
+      { csp: { 'script-src': ["'self'", 'nonce', "'strict-dynamic'"] } },
+    )
+    const merged = JSON.stringify({
+      ...own,
+      integrity: { ...own.integrity, [chunk]: chunkHash },
+    })
+    const scriptSrc = /script-src ([^;"]*)/.exec(page)![1]!.split(' ')
+
+    expect(page.match(/<script type="importmap">/g)).toHaveLength(1)
+    expect(page).toContain(`<script type="importmap">${merged}</script>`)
+    expect(scriptSrc).toEqual(
+      expect.arrayContaining([`'${chunkHash}'`, `'${hashOf(merged)}'`]),
+    )
+    expect(scriptSrc).not.toContain(`'${hashOf(JSON.stringify(own))}'`)
+  })
+
+  test("under hashes, an app's import map that isn't a JSON object fails the build, naming the page", async () => {
+    await expect(
+      builtWithChunk(
+        'broken-import-map',
+        (script) => `<script type="importmap">{ imports: }</script>${script}`,
+        { csp: { 'script-src': ["'self'", 'nonce'] } },
+      ),
+    ).rejects.toThrow(
+      '  - page http://localhost/ (route /) has an import map that',
+    )
+  })
+
   test("a report-only policy stays out of the page (a <meta> can't report only): the manifest keeps each page's hashes, for keep's header", async () => {
     const router = boat().get('/', {
       page: (ctx) =>
