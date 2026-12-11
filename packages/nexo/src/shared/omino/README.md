@@ -161,7 +161,7 @@ What comes out (indented here, one line in the page):
 
 ```html
 <!-- in <head>, with the page's other component CSS -->
-<style data-sheet="omino-img-1x2y3z">
+<style data-sheet="omino-rules-4k8m2q">
   .omino-img-1x2y3z {
     background-image: url('data:image/png;base64,…');
     background-size: cover;
@@ -185,7 +185,28 @@ What comes out (indented here, one line in the page):
 - `width` and `height` are required: the page keeps the picture's place before it arrives, instead of jumping. So is `alt`: what the picture shows, or `''` for one that only decorates.
 - `srcset` lists each variant's URL and width, the narrowest first; the browser picks one by `sizes`, the width the picture takes on the page (without it, browsers assume the whole window). An empty list writes none.
 - `loading="lazy"` and `decoding="async"` by default: give `loading="eager"` (and `fetchpriority="high"`) to the picture at the top of the page. Any other attribute goes on the `<img>` as written.
-- `placeholder`, a small image's URL (windmill's is a blurred `data:` URL), is the `<img>`'s background until the picture covers it, with no script: a class rule (`background-image` and `background-size: cover`), named by a hash of the placeholder, which omino writes once per page with the components' CSS, not a `style` attribute. A `class` of your own goes after it. It stays behind the picture, so leave it out for a picture with transparent parts. A Content Security Policy needs `img-src data:` for it; its style passes with the page's nonce (or, built ahead of time, its hash), with no `'unsafe-inline'`.
+- `placeholder`, a small image's URL (windmill's is a blurred `data:` URL), is the `<img>`'s background until the picture covers it, with no script: a class rule (`background-image` and `background-size: cover`), its class named by a hash of the placeholder, written with `withRules` (below), not a `style` attribute. A `class` of your own goes after it. It stays behind the picture, so leave it out for a picture with transparent parts. A Content Security Policy needs `img-src data:` for it; its style passes with the page's nonce (or, built ahead of time, its hash), with no `'unsafe-inline'`.
+
+## Rules for this markup
+
+```tsx
+import { withRules } from '@nexoamigos/nexo/omino'
+
+const shelf = withRules(
+  games.map(
+    (game) => `.game-${game.id} { view-transition-name: game-${game.id} }`,
+  ),
+  <ol>
+    {games.map((game) => (
+      <li class={`game-${game.id}`}>{game.title}</li>
+    ))}
+  </ol>,
+)
+```
+
+- `withRules(rules, child)` writes CSS rules only this markup needs (a view-transition name per item, a bar's share of a total) as one page-wide sheet, named by a hash of its rules: `<style data-sheet="omino-rules-…">` in `<head>`, once per page however many times the same rules are given, and `child` as it is. A rule given twice is written once.
+- It is how to write such a value without a `style` attribute: the sheet goes with the page's other CSS, so it carries the page's nonce (`render(page, { nonce })`), or, built ahead of time, its hash, and in the browser it is adopted as a constructed sheet. A Content Security Policy then needs no `'unsafe-inline'` for it. `<Img>` writes its placeholder so.
+- The classes are yours to name and to write on the markup; `withRules` only carries the rules.
 
 ## In the browser
 

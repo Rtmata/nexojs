@@ -1,7 +1,8 @@
 /**
  * bridge under a strict Content Security Policy, in Chromium, Firefox and
  * WebKit through Playwright: two pages with different component and
- * page-wide styles, served live (each answer with its own nonce) and
+ * page-wide styles, and inline `<style>` of the app's own (one of each
+ * page's, one on both), served live (each answer with its own nonce) and
  * built (each page's policy in a `<meta>`, with hashes). Whatever bridge
  * brings — a whole page, a segment, a page kept for the back button — its
  * styles apply, no policy is broken, and the document is never reloaded.
@@ -41,6 +42,9 @@ class Frame extends Component {
       <header id="frame">
         <i id="probe-a" class="a-sheet" />
         <i id="probe-b" class="b-sheet" />
+        <i id="probe-a-own" class="a-own" />
+        <i id="probe-b-own" class="b-own" />
+        <i id="probe-both-own" class="both-own" />
         {this.props.children}
       </header>
     )
@@ -82,6 +86,12 @@ function pageOf(which: 'a' | 'b', ctx: Context) {
       <head>
         <meta charset="utf-8" />
         <title>{which}</title>
+        <style nonce={ctx.nonce}>
+          {which === 'a'
+            ? '.a-own { padding-left: 3px }'
+            : '.b-own { padding-left: 5px }'}
+        </style>
+        <style nonce={ctx.nonce}>{'.both-own { padding-top: 4px }'}</style>
         <script
           type="module"
           src="/_nexo/bridge.js"
@@ -184,6 +194,9 @@ function seen(page: Page) {
       beta: style('beta', 'color'),
       aSheet: style('probe-a', 'margin-left'),
       bSheet: style('probe-b', 'margin-left'),
+      aOwn: style('probe-a-own', 'padding-left'),
+      bOwn: style('probe-b-own', 'padding-left'),
+      bothOwn: style('probe-both-own', 'padding-top'),
       violations: w.violations,
       parsedOnly: w.parsedOnly,
       policy:
@@ -200,6 +213,9 @@ const onA = {
   beta: null,
   aSheet: '11px',
   bSheet: '0px',
+  aOwn: '3px',
+  bOwn: '0px',
+  bothOwn: '4px',
   violations: [],
   sameDocument: true,
 }
@@ -209,6 +225,9 @@ const onB = {
   beta: 'rgb(4, 5, 6)',
   aSheet: '0px',
   bSheet: '22px',
+  aOwn: '0px',
+  bOwn: '5px',
+  bothOwn: '4px',
   violations: [],
   sameDocument: true,
 }
@@ -239,7 +258,7 @@ for (const [name, engine] of engines) {
       const arrive = (page: Page, id: string) =>
         page.waitForSelector(`#${id}`, { timeout: 5000 })
 
-      test('whole pages A → B → A, then back to B: each page styled, the other page-wide sheet gone, nothing blocked, no reload', async () => {
+      test("whole pages A → B → A, then back to B: each page styled, its own inline styles too, the other page's page-wide sheet and inline style gone, nothing blocked, no reload", async () => {
         const page = await open()
         const first = await seen(page)
         expect(first).toMatchObject({ path: '/a', ...onA, ...parsed })

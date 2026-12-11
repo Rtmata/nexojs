@@ -1,4 +1,5 @@
-import { PAGE_SHEET } from '../../shared/markup/vocabulary'
+import { nameFromText } from '../../shared/markup/name-from-text'
+import { COMPONENT_STYLE, PAGE_SHEET } from '../../shared/markup/vocabulary'
 import {
   adopt,
   adoptedSheets,
@@ -24,6 +25,22 @@ export function bringSheets(sheets: readonly NamedSheet[]): void {
     if (css !== null) drop(sheet.kind, sheet.name)
     adopt(sheet)
   }
+}
+
+/**
+ * An app's own `<style>` in a head — one omino didn't name — becomes a
+ * page-wide sheet named by its CSS (`data-sheet="style-…"`, the same CSS
+ * the same name): it then comes in as the page's other sheets do, adopted
+ * instead of inserted (a policy would block the element), stays while the
+ * next page has it too, and leaves with the page that brought it.
+ */
+export function nameAppStyles(head: HTMLHeadElement): void {
+  const unnamed = `:scope > style:not([${COMPONENT_STYLE}], [${PAGE_SHEET}])`
+  for (const style of head.querySelectorAll(unnamed))
+    style.setAttribute(
+      PAGE_SHEET,
+      nameFromText('style', style.textContent ?? ''),
+    )
 }
 
 /**

@@ -2,8 +2,10 @@
  * A built page under a policy with `'strict-dynamic'`, in Chromium,
  * Firefox and WebKit through Playwright. There `'self'` is ignored, and a
  * built page has no nonce: its script runs because the build names it by
- * the hash its `integrity` checks, and the script that one adds runs
- * because a trusted script added it.
+ * the hash its `integrity` checks, the script that one adds runs because a
+ * trusted script added it, and the chunks it imports (one shared with a
+ * second entry, one loaded by `import()`) run because the page's import
+ * map gives their integrity and the policy names them by it.
  */
 import { afterAll, expect, test } from 'bun:test'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -19,7 +21,19 @@ await mkdir(join(folder, 'src'))
 await writeFile(join(folder, 'src', 'main.ts'), 'export {}\n')
 await writeFile(
   join(folder, 'src', 'client.ts'),
-  `document.body.dataset.ran = 'script'\nconst late = document.createElement('script')\nlate.src = '/late.js'\ndocument.head.append(late)\n`,
+  `import { shared } from './shared'\ndocument.body.dataset.ran = 'script'\ndocument.body.dataset.shared = shared()\nimport('./lazy').then((lazy) => lazy.mark())\nconst late = document.createElement('script')\nlate.src = '/late.js'\ndocument.head.append(late)\n`,
+)
+await writeFile(
+  join(folder, 'src', 'other.ts'),
+  `import { shared } from './shared'\nconsole.log(shared())\n`,
+)
+await writeFile(
+  join(folder, 'src', 'shared.ts'),
+  `export const shared = () => 'chunk'\n`,
+)
+await writeFile(
+  join(folder, 'src', 'lazy.ts'),
+  `export const mark = () => { document.body.dataset.lazy = 'imported' }\n`,
 )
 await mkdir(join(folder, 'public'))
 await writeFile(
@@ -39,7 +53,10 @@ function site() {
   return keep({
     router,
     static: join(folder, 'public'),
-    scripts: { entry: join(folder, 'src', 'client.ts'), at: '/app.js' },
+    scripts: [
+      { entry: join(folder, 'src', 'client.ts'), at: '/app.js' },
+      { entry: join(folder, 'src', 'other.ts'), at: '/other.js' },
+    ],
     securityHeaders: {
       csp: {
         'default-src': ["'self'"],
@@ -71,7 +88,7 @@ const engines: [string, BrowserType][] = [
 ]
 
 for (const [name, engine] of engines) {
-  test(`a built page with 'strict-dynamic' runs its script and the script it adds, in ${name}`, async () => {
+  test(`a built page with 'strict-dynamic' runs its script, the script it adds and the chunks it imports, in ${name}`, async () => {
     const browser = await engine.launch()
     try {
       const page = await browser.newPage()
@@ -81,7 +98,7 @@ for (const [name, engine] of engines) {
           window.violations.push(event.effectiveDirective + ' ' + event.blockedURI), true)
       `)
       await page.goto(server.url!.href)
-      await page.waitForSelector('body[data-later]', {
+      await page.waitForSelector('body[data-later][data-lazy]', {
         state: 'attached',
         timeout: 5000,
       })
@@ -89,9 +106,17 @@ for (const [name, engine] of engines) {
         await page.evaluate(() => ({
           ran: document.body.dataset.ran,
           later: document.body.dataset.later,
+          shared: document.body.dataset.shared,
+          lazy: document.body.dataset.lazy,
           violations: (window as any).violations,
         })),
-      ).toEqual({ ran: 'script', later: 'added', violations: [] })
+      ).toEqual({
+        ran: 'script',
+        later: 'added',
+        shared: 'chunk',
+        lazy: 'imported',
+        violations: [],
+      })
     } finally {
       await browser.close()
     }

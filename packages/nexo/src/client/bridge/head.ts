@@ -1,6 +1,6 @@
 import { COMPONENT_STYLE, PAGE_SHEET } from '../../shared/markup/vocabulary'
 import { namedStylesIn, type NamedSheet } from '../sheets/named-sheets'
-import { bringSheets, dropUnlisted } from './sheets'
+import { bringSheets, dropUnlisted, nameAppStyles } from './sheets'
 
 /**
  * The head of a new page merged into the current one, in two steps so the
@@ -9,9 +9,10 @@ import { bringSheets, dropUnlisted } from './sheets'
  * already loaded, the bridge script), whatever nonce each answer gave
  * them; scripts are never added, so nothing runs — client code lives in
  * modules that listen for `bridge:swapped`. The CSS omino names comes in
- * as sheets, not elements (see `bringSheets`), and a policy `<meta>` is
- * never merged: the browser keeps enforcing the first page's, and one
- * added would only narrow it. What goes in and out is decided once, up
+ * as sheets, not elements (see `bringSheets`), and so does an app's own
+ * `<style>`, named by its CSS first (see `nameAppStyles`); a policy
+ * `<meta>` is never merged: the browser keeps enforcing the first page's,
+ * and one added would only narrow it. What goes in and out is decided once, up
  * front, so placing a stylesheet early never changes what the merge sees
  * afterwards.
  */
@@ -23,6 +24,8 @@ export class HeadMerge {
   private readonly sheets: NamedSheet[]
 
   constructor(private readonly incoming: Document) {
+    nameAppStyles(document.head)
+    nameAppStyles(incoming.head)
     this.wanted = new Set([...incoming.head.children].map(markupOf))
     this.present = new Set([...document.head.children].map(markupOf))
     this.stale = replaceable(document.head).filter((e) => this.missing(e))

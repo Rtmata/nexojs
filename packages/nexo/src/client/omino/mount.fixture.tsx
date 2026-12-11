@@ -20,6 +20,8 @@ import {
   type Child,
 } from '../../shared/omino/index'
 import type { ComponentRun } from '../../shared/omino/component'
+import { withRules } from '../../shared/omino/with-rules'
+import { nameFromText } from '../../shared/markup/name-from-text'
 import { adoptedSheets } from '../sheets/named-sheets'
 import { mount } from './index'
 
@@ -1402,6 +1404,23 @@ export function guardedProps() {
 /** How many sheets of this name the document holds as constructed sheets. */
 function adopted(name: string): number {
   return adoptedSheets().filter((sheet) => sheet.name === name).length
+}
+
+/** withRules in the browser: its sheet adopted once, never inserted, its rules applied. */
+export function rulesAdopted() {
+  const rule = '.ruled { color: rgb(0, 0, 255) }'
+  const { el } = run(
+    <div>
+      {withRules([rule], <p class="ruled">one</p>)}
+      {withRules([rule], <p class="ruled">two</p>)}
+    </div>,
+  )
+  const name = nameFromText('omino-rules', rule)
+  return {
+    sheets: adopted(name),
+    inserted: document.querySelectorAll(`style[data-sheet="${name}"]`).length,
+    color: getComputedStyle(el.querySelector('.ruled')!).color,
+  }
 }
 
 /** A page-wide sheet whose <style> left the page (a whole-page swap) comes back on the next render, adopted. */

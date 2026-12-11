@@ -1,16 +1,17 @@
+import { nameFromText } from '../markup/name-from-text'
 import { Component } from './component'
 import type { Child } from './element'
 import { jsx } from './jsx-runtime'
-import type { PageSheet } from './styles'
+import { withRules } from './with-rules'
 
 /**
  * A picture with what makes it load well, from plain data: its variants as
  * `srcset`, its size (so the page doesn't jump when it arrives), lazy and
  * async loading, and a blurred placeholder behind it until it does. The
- * placeholder is a class rule omino writes with the page's other CSS (in
- * `<head>`, with the page's nonce), not a `style` attribute, so a Content
- * Security Policy needs no `'unsafe-inline'` for it: only `img-src data:`,
- * as the placeholder is a `data:` URL.
+ * placeholder is a class rule written with `withRules` (in `<head>`, with
+ * the page's nonce), not a `style` attribute, so a Content Security Policy
+ * needs no `'unsafe-inline'` for it: only `img-src data:`, as the
+ * placeholder is a `data:` URL.
  *
  *   <Img
  *     src="/media/pong-1280.webp"
@@ -47,8 +48,8 @@ export class Img extends Component<ImgProps> {
     const list = srcset?.length
       ? srcset.map(({ url, width }) => `${url} ${width}w`).join(', ')
       : undefined
-    // the placeholder sits behind the picture, which covers it once loaded: a rule of its own, named by the placeholder
-    const sheet = placeholder ? placeholderSheet(placeholder) : null
+    // the placeholder sits behind the picture, which covers it once loaded: a class of its own, named by the placeholder
+    const name = placeholder ? nameFromText('omino-img', placeholder) : null
     const img = jsx('img', {
       src,
       srcset: list,
@@ -59,32 +60,15 @@ export class Img extends Component<ImgProps> {
       loading,
       decoding,
       ...attributes,
-      class: sheet ? [sheet.name, classes] : classes,
+      class: name ? [name, classes] : classes,
       children,
     })
-    if (!sheet) return img
-    // omino writes a component's sheets with the page's CSS: a component for this one sheet carries it there
-    const styles = [sheet]
-    class Placeholder extends Component {
-      static styles = styles
-      template(): Child {
-        return this.props.children
-      }
-    }
-    return jsx(Placeholder, { children: img })
-  }
-}
-
-/** The rule that shows a placeholder behind a picture, named by a hash of it, so pictures sharing one share the rule. */
-function placeholderSheet(placeholder: string): PageSheet {
-  let hash = 0x811c9dc5 // FNV-1a, 32 bits: a name, not a secret
-  for (let at = 0; at < placeholder.length; at++)
-    hash = Math.imul(hash ^ placeholder.charCodeAt(at), 0x01000193)
-  const name = `omino-img-${(hash >>> 0).toString(36)}`
-  const url = JSON.stringify(placeholder)
-  return {
-    name,
-    css: `.${name} { background-image: url(${url}); background-size: cover }`,
+    if (!name) return img
+    const url = JSON.stringify(placeholder)
+    return withRules(
+      [`.${name} { background-image: url(${url}); background-size: cover }`],
+      img,
+    )
   }
 }
 

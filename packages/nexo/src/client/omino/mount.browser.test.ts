@@ -410,6 +410,14 @@ for (const [name, engine] of engines) {
       })
     })
 
+    test('withRules: its sheet adopted once, never inserted, its rules applied', async () => {
+      expect(await play('rulesAdopted')).toEqual({
+        sheets: 1,
+        inserted: 0,
+        color: 'rgb(0, 0, 255)',
+      })
+    })
+
     test('a page-wide sheet the server wrote is kept; once its <style> leaves the page, the next render adopts it', async () => {
       expect(await play('pageSheetBack')).toEqual({ kept: true, back: 1 })
     })

@@ -250,6 +250,8 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
   const assets: Record<string, string> = {}
   /** Each script's path (`/app.js`) → the chunks it imports, at any depth. */
   const preloads: Record<string, string[]> = {}
+  /** Each built script's URL → the chunks it imports itself, statically or with `import()`. */
+  const imported = new Map<string, string[]>()
   /** The URLs under `/_built/`, whose name changes with their content. */
   const immutable = new Set<string>()
   const add = (path: string, source: Source) => {
@@ -280,21 +282,19 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
     for (const file of bundled) {
       add(file.path, { bytes: file.bytes })
       immutable.add(`/${file.path}`)
+      imported.set(
+        `/${file.path}`,
+        [...file.imports, ...file.dynamicImports].map((path) => `/${path}`),
+      )
     }
     const byPath = new Map(bundled.map((file) => [file.path, file]))
     for (const script of scripts) {
       const file = bundled.find((f) => f.entry === script.entry)!
       assets[script.at] = `/${file.path}`
-      const chunks = new Set<string>()
-      const reach = (path: string) => {
-        for (const imported of byPath.get(path)?.imports ?? [])
-          if (!chunks.has(imported)) {
-            chunks.add(imported)
-            reach(imported)
-          }
-      }
-      reach(file.path)
-      preloads[script.at] = [...chunks].map((path) => `/${path}`)
+      preloads[script.at] = reachedFrom(
+        file.path,
+        (path) => byPath.get(path)?.imports ?? [],
+      ).map((path) => `/${path}`)
     }
   }
 
@@ -417,7 +417,7 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
   const cookie = `${SECURE_COOKIE}=${token}; ${PLAIN_COOKIE}=${token}`
   /** The pages answered with a report-only policy (by URL), and what each names by hash. */
   const reportOnly = new Map<string, PageHashes>()
-  /** The integrity of a built script a page names (`/_built/client-5f3a9c.js`), the hash a policy names it by too; `null` for anything else. */
+  /** The built scripts as a page names them: their integrity, the hash a policy names them by too, and their chunks. */
   const integrities = new Map<string, string>()
   const integrityOf = (src: string): string | null => {
     const source = src.startsWith(HASHED_FOLDER)
@@ -431,6 +431,8 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
     }
     return integrity
   }
+  const chunksOf = (src: string) =>
+    reachedFrom(src, (url) => imported.get(url) ?? [])
   const render = async (url: string, expected: 200 | 404, failure: string) => {
     const request = new Request(url, { headers: { cookie } })
     const response = await server.fetch(request, {
@@ -457,11 +459,10 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
       return
     }
     // the same page for every visitor: no nonce, its built scripts with their integrity, its policy in a <meta>, the header keeping only what a <meta> can't
-    const page = policyInPage(
-      text,
-      headers.get('content-security-policy'),
+    const page = policyInPage(text, headers.get('content-security-policy'), {
       integrityOf,
-    )
+      chunksOf,
+    })
     if (page.header === null) headers.delete('content-security-policy')
     else headers.set('content-security-policy', page.header)
     // a report-only policy can't go in a <meta>: keep sends it as a header with the page's hashes, kept in the manifest
@@ -807,6 +808,23 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
   } finally {
     if (stage) await rm(stage, { recursive: true, force: true })
   }
+}
+
+/** Every file reached from `start` by following `next` (the files one imports), at any depth, `start` itself not among them. */
+function reachedFrom(
+  start: string,
+  next: (file: string) => readonly string[],
+): string[] {
+  const reached = new Set<string>()
+  const reach = (file: string) => {
+    for (const imported of next(file))
+      if (!reached.has(imported)) {
+        reached.add(imported)
+        reach(imported)
+      }
+  }
+  reach(start)
+  return [...reached]
 }
 
 /** The name in the nearest package.json above a file, without its scope (`@museo/site` → `site`); `server` when there is none. */

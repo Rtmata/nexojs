@@ -660,6 +660,84 @@ describe('targets', () => {
     expect(page).not.toContain('nonce')
   })
 
+  test('under hashes, a page gets an import map before its scripts giving the integrity of every chunk they import, statically or with import(), and the policy names the chunks and the map by hash', async () => {
+    const src = join(folder, 'import-map')
+    await put(
+      join(src, 'shared.ts'),
+      `export const shared = 'shared'.repeat(3)\n`,
+    )
+    await put(
+      join(src, 'a.ts'),
+      `import { shared } from './shared'\nconsole.log(shared, import('./later'))\n`,
+    )
+    await put(
+      join(src, 'b.ts'),
+      `import { shared } from './shared'\nconsole.log(shared + 1)\n`,
+    )
+    await put(join(src, 'later.ts'), `export const later = 2\n`)
+    const router = boat().get('/', {
+      page: (ctx) =>
+        html(
+          `<head><meta charset="utf-8"><script type="module" src="${ctx.asset('/a.js')}" nonce="${ctx.nonce}"></script></head>`,
+        ),
+      prerender: true,
+    })
+    const out = join(folder, 'import-map-dist')
+    const log = spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      await build({
+        server: keep({
+          router,
+          scripts: [
+            { entry: join(src, 'a.ts'), at: '/a.js' },
+            { entry: join(src, 'b.ts'), at: '/b.js' },
+          ],
+          securityHeaders: {
+            csp: { 'script-src': ["'self'", 'nonce', "'strict-dynamic'"] },
+          },
+        }),
+        out,
+        entry: join(folder, 'src', 'main.ts'),
+      })
+    } finally {
+      log.mockRestore()
+    }
+    const manifest = JSON.parse(
+      await readFile(join(out, 'server', 'manifest.json'), 'utf8'),
+    )
+    const page = await readFile(join(out, 'public', 'index.html'), 'utf8')
+    const hash = (text: string | Uint8Array) =>
+      `sha256-${createHash('sha256').update(text).digest('base64')}`
+    const fileHash = async (url: string) =>
+      hash(await readFile(join(out, 'public', url.slice(1))))
+    const shared = manifest.preloads['/a.js'][0]
+    const later = (await readdir(join(out, 'public', '_built')))
+      .map((name) => `/_built/${name}`)
+      .find((url) => /chunk-.*\.js$/.test(url) && url !== shared)!
+    const chunks = [shared, later].sort()
+    const map = JSON.stringify({
+      integrity: Object.fromEntries(
+        await Promise.all(
+          chunks.map(async (url) => [url, await fileHash(url)]),
+        ),
+      ),
+    })
+    const scriptSrc = /script-src ([^;"]*)/.exec(page)![1]!.split(' ')
+
+    expect(page).toContain(`<script type="importmap">${map}</script>`)
+    expect(page.indexOf('<script type="importmap">')).toBeLessThan(
+      page.indexOf('<script type="module"'),
+    )
+    expect(scriptSrc).toEqual(
+      expect.arrayContaining([
+        `'${await fileHash(manifest.assets['/a.js'])}'`,
+        `'${await fileHash(shared)}'`,
+        `'${await fileHash(later)}'`,
+        `'${hash(map)}'`,
+      ]),
+    )
+  })
+
   test("a report-only policy stays out of the page (a <meta> can't report only): the manifest keeps each page's hashes, for keep's header", async () => {
     const router = boat().get('/', {
       page: (ctx) =>

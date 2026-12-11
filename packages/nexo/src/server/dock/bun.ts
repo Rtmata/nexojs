@@ -241,12 +241,13 @@ export function runBun(
   })
 }
 
-/** One file a bundle made: where it goes inside the output folder, its bytes, the entry it was built from (`null` for chunks, maps and copied files), and the files it imports statically (`import … from`), by their `path`. */
+/** One file a bundle made: where it goes inside the output folder, its bytes, the entry it was built from (`null` for chunks, maps and copied files), and the files it imports statically (`import … from`) and with `import()`, by their `path`. */
 export interface BundledFile {
   path: string
   bytes: Uint8Array
   entry: string | null
   imports: readonly string[]
+  dynamicImports: readonly string[]
 }
 
 /** How `bundleToFiles` bundles. */
@@ -321,7 +322,7 @@ export async function bundleToFiles(
 
     // which output each entry became, and what each output imports: the metafile names outputs from the folder, entries from where Bun runs
     const entryOf = new Map<string, string>()
-    const importsOf = new Map<string, string[]>()
+    const importsOf = new Map<string, { kind: string; path: string }[]>()
     const given = new Map(entries.map((entry) => [resolve(entry), entry]))
     for (const [output, { entryPoint, imports }] of Object.entries(
       built.metafile?.outputs ?? {},
@@ -330,11 +331,16 @@ export async function bundleToFiles(
       if (entry) entryOf.set(join(outdir, output), entry)
       importsOf.set(
         join(outdir, output),
-        imports
-          .filter((imported) => imported.kind === 'import-statement')
-          .map((imported) => relative(outdir, join(outdir, imported.path))),
+        imports.map((imported) => ({
+          kind: imported.kind,
+          path: relative(outdir, join(outdir, imported.path)),
+        })),
       )
     }
+    const importedAs = (path: string, kind: string) =>
+      (importsOf.get(path) ?? [])
+        .filter((imported) => imported.kind === kind)
+        .map((imported) => imported.path)
 
     const written = await readdir(outdir, {
       recursive: true,
@@ -349,7 +355,8 @@ export async function bundleToFiles(
             path: relative(outdir, path),
             bytes: new Uint8Array(await readFile(path)),
             entry: entryOf.get(path) ?? null,
-            imports: importsOf.get(path) ?? [],
+            imports: importedAs(path, 'import-statement'),
+            dynamicImports: importedAs(path, 'dynamic-import'),
           }
         }),
     )

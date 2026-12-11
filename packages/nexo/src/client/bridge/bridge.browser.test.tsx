@@ -2081,8 +2081,9 @@ describe.if(chrome)('the whole page (_top)', () => {
     expect(page.url()).toBe(url('/top/2'))
     expect(await page.getAttribute('html', 'lang')).toBe('l2')
     expect(await page.getAttribute('meta[name="page"]', 'content')).toBe('2')
-    expect(await page.$('#style-1')).toBeNull()
-    expect(await page.$('#style-2')).not.toBeNull()
+    // the app's own <style>, the same CSS on both pages: one sheet, named by its CSS, so the first page's stays
+    expect(await page.$('#style-1')).not.toBeNull()
+    expect(await page.$('#style-2')).toBeNull()
     expect(
       await page.$$eval('script[src="/_nexo/bridge.js"]', (s) => s.length),
     ).toBe(1)

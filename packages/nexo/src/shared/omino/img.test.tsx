@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test'
+import { nameFromText } from '../markup/name-from-text'
 import { Img } from './img'
 import { renderToString } from './render'
 
 describe('Img', () => {
-  test('writes the variants as srcset, the size, lazy and async loading, and the placeholder as a class rule in head, with no style attribute', async () => {
+  test("writes the variants as srcset, the size, lazy and async loading, and the placeholder as a class rule in head (withRules' sheet), with no style attribute", async () => {
     const html = await renderToString(
       <html>
         <head></head>
@@ -24,9 +25,10 @@ describe('Img', () => {
       </html>,
     )
     const name = /class="(omino-img-[0-9a-z]+)"/.exec(html)?.[1]
+    const rule = `.${name} { background-image: url("data:image/png;base64,AAAA"); background-size: cover }`
 
     expect(html).toContain(
-      `<head><style data-sheet="${name}">.${name} { background-image: url("data:image/png;base64,AAAA"); background-size: cover }</style></head>`,
+      `<head><style data-sheet="${nameFromText('omino-rules', rule)}">${rule}</style></head>`,
     )
     expect(html).toContain(
       `<img src="/_built/images/pong-1280.webp" srcset="/_built/images/pong-480.webp 480w, /_built/images/pong-1280.webp 1280w" sizes="(max-width: 600px) 480px, 1280px" width="1280" height="720" alt="Pong cabinet" loading="lazy" decoding="async" class="${name}">`,
