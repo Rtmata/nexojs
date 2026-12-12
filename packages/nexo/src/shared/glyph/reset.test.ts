@@ -4,7 +4,7 @@ import { reset } from './reset'
 test('reset: a small modern reset in glyph.reset, after the layer order', () => {
   expect(reset).toEqual({
     name: 'glyph.reset',
-    css: `@layer glyph.reset, glyph.base, glyph.tokens, glyph.themes, glyph.recipes;
+    css: `@layer glyph.reset, glyph.base, glyph.elements, glyph.tokens, glyph.themes, glyph.recipes;
 @layer glyph.reset {
   *, *::before, *::after {
     box-sizing: border-box;

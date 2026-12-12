@@ -316,6 +316,47 @@ describe('build', () => {
     ).toContain('Welcome')
   })
 
+  test('a prerendered route that answers other than HTML is written at its own path, and a rebuild keeps it', async () => {
+    const router = boat()
+      .get('/', {
+        page: () => html('<link rel="stylesheet" href="/subroutine.css">'),
+        prerender: true,
+      })
+      .get('/subroutine.css', {
+        page: () =>
+          new Response('body { margin: 0; }', {
+            headers: { 'content-type': 'text/css; charset=utf-8' },
+          }),
+        prerender: true,
+      })
+      .get('/subroutine.js', {
+        page: () =>
+          new Response('console.log(1)', {
+            headers: { 'content-type': 'text/javascript; charset=utf-8' },
+          }),
+        prerender: true,
+      })
+    const out = join(folder, 'files-dist')
+    const once = () =>
+      build({
+        server: keep({ router }),
+        out,
+        entry: join(folder, 'src', 'main.ts'),
+      })
+    const log = spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      await once()
+      const again = await once()
+      expect(again.removed).toBe(0)
+    } finally {
+      log.mockRestore()
+    }
+    const read = (name: string) => readFile(join(out, 'public', name), 'utf8')
+
+    expect(await read('subroutine.css')).toBe('body { margin: 0; }')
+    expect(await read('subroutine.js')).toBe('console.log(1)')
+  })
+
   test('removes the files no page produces any more', async () => {
     games.pop()
     const summary = await built()

@@ -33,7 +33,7 @@ describe('recipe (D)', () => {
     expect(button.name).toBe('glyph.recipes(button)')
     expect(button.css).toBe(`${LAYER_ORDER}
 @layer glyph.recipes {
-  @layer base, variants;
+  @layer base, parts, variants, inside;
   @layer base {
     .button {
       --button-bg: var(--color-surface);
@@ -63,7 +63,7 @@ describe('recipe (D)', () => {
 `)
   })
 
-  test('parts: a class each, reading the root vars through inheritance', () => {
+  test('parts: a class each, reading the root vars through inheritance, in their own sublayer above the base', () => {
     const card = recipe('card', {
       vars: { gap: '1rem' },
       base: (v) => ({ display: 'grid', gap: v.gap }),
@@ -75,8 +75,114 @@ describe('recipe (D)', () => {
       header: 'card__header',
     })
     expect(card.css).toContain(
-      '    .card__header {\n      margin-bottom: var(--card-gap);\n    }',
+      '  @layer parts {\n    .card__header {\n      margin-bottom: var(--card-gap);\n    }\n  }',
     )
+  })
+
+  test("inside: another recipe's vars set where it sits inside this one, in the top sublayer", () => {
+    const box = recipe('box', {
+      vars: { fill: 'white', edge: '1px' },
+      base: (v) => ({ background: v.fill, 'border-width': v.edge }),
+      variants: { tone: { dark: { fill: 'black' } } },
+    })
+    const sheetOf = recipe('sheet', {
+      base: () => ({ display: 'grid' }),
+      inside: [{ recipe: box, vars: { fill: '#f4f4f4' } }],
+    })
+    expect(sheetOf.css).toContain(`  @layer base, parts, variants, inside;
+  @layer base {
+    .sheet {
+      display: grid;
+    }
+  }
+  @layer inside {
+    @scope (.sheet) {
+      .box {
+        --box-fill: #f4f4f4;
+      }
+    }
+  }`)
+  })
+
+  test("inside: a var the inner recipe doesn't have, or something that isn't a recipe, is an error", () => {
+    const box = recipe('box', { vars: { fill: 'white' }, base: () => ({}) })
+    expect(() =>
+      recipe('sheet', {
+        base: () => ({}),
+        // @ts-expect-error — box has no var colour
+        inside: [{ recipe: box, vars: { colour: 'red' } }],
+      }),
+    ).toThrow(
+      'glyph: recipe "sheet" inside[0]: "colour" is not a var of recipe "box"; its vars are fill',
+    )
+    expect(() =>
+      recipe('sheet', {
+        base: () => ({}),
+        // @ts-expect-error — a sheet of tokens is not a recipe
+        inside: [{ recipe: { name: 'x', css: '' }, vars: {} }],
+      }),
+    ).toThrow(
+      'glyph: recipe "sheet" inside[0].recipe is not a recipe; pass what recipe() returns',
+    )
+  })
+
+  test("apply: swaps only the named groups' classes on an element", () => {
+    const classes = new Set([
+      'button',
+      'button--intent-primary',
+      'button--size-medium',
+      'mine',
+    ])
+    const el = {
+      classList: {
+        add: (...names: string[]) => names.forEach((n) => classes.add(n)),
+        remove: (...names: string[]) => names.forEach((n) => classes.delete(n)),
+      },
+    }
+    button.apply(el, { size: 'small' })
+    expect([...classes].sort()).toEqual([
+      'button',
+      'button--intent-primary',
+      'button--size-small',
+      'mine',
+    ])
+    // @ts-expect-error — no value huge
+    expect(() => button.apply(el, { size: 'huge' })).toThrow(
+      'size has no value "huge"; it has small, medium',
+    )
+  })
+
+  test('apply: a group or value it does not have throws before any class changes', () => {
+    const classes = new Set(['button', 'button--size-medium'])
+    const el = {
+      classList: {
+        add: (...names: string[]) => names.forEach((n) => classes.add(n)),
+        remove: (...names: string[]) => names.forEach((n) => classes.delete(n)),
+      },
+    }
+    // @ts-expect-error — no value huge
+    expect(() => button.apply(el, { size: 'small', intent: 'huge' })).toThrow(
+      'intent has no value "huge"; it has primary, ghost',
+    )
+    expect([...classes].sort()).toEqual(['button', 'button--size-medium'])
+  })
+
+  test('apply: a group given undefined takes its default, as a call does, or loses its class without one', () => {
+    const tag = recipe('tag', {
+      base: () => ({}),
+      variants: { tone: { calm: {}, loud: {} }, size: { s: {}, l: {} } },
+      defaultVariants: { size: 's' },
+    })
+    const classes = new Set(['tag', 'tag--tone-loud', 'tag--size-l'])
+    const el = {
+      classList: {
+        add: (...names: string[]) => names.forEach((n) => classes.add(n)),
+        remove: (...names: string[]) => names.forEach((n) => classes.delete(n)),
+      },
+    }
+    tag.apply(el, { tone: undefined, size: undefined })
+    expect([...classes].sort()).toEqual(['tag', 'tag--size-s'])
+    expect(tag({ tone: undefined, size: undefined })).toBe('tag tag--size-s')
   })
 
   test('variants nest conditions on the root too, inside :where(): every variant weighs one class', () => {
@@ -222,6 +328,15 @@ describe('recipe (D)', () => {
     expect(span({ n: 12 })).toBe('span span--n-12')
     expect(span({ n: '12' })).toBe('span span--n-12')
     expect(span()).toBe('span span--n-2')
+    const classes = new Set(['span', 'span--n-2'])
+    const el = {
+      classList: {
+        add: (...names: string[]) => names.forEach((n) => classes.add(n)),
+        remove: (...names: string[]) => names.forEach((n) => classes.delete(n)),
+      },
+    }
+    span.apply(el, { n: 12 })
+    expect([...classes].sort()).toEqual(['span', 'span--n-12'])
     // @ts-expect-error — no value 5
     expect(() => span({ n: 5 })).toThrow('n has no value "5"; it has 2, 12')
   })

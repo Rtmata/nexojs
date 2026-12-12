@@ -16,7 +16,7 @@ const tokens = defineTokens({
 test('base: classless styles that read your tokens, in glyph.base', () => {
   expect(base(tokens).name).toBe('glyph.base')
   expect(base(tokens).css)
-    .toBe(`@layer glyph.reset, glyph.base, glyph.tokens, glyph.themes, glyph.recipes;
+    .toBe(`@layer glyph.reset, glyph.base, glyph.elements, glyph.tokens, glyph.themes, glyph.recipes;
 @layer glyph.base {
   html {
     color: var(--color-text);

@@ -1,3 +1,12 @@
+import {
+  interpolate,
+  isMixSpace,
+  MIX_SPACES,
+  mixedToRgb,
+  type Mixed,
+  type MixSpace,
+} from './interpolate'
+import { mixParts, type MixParts } from './mix-text'
 import { NAMED_COLORS } from './named'
 import { oklabToRgb, oklchToOklab, type Rgb } from './spaces'
 
@@ -21,16 +30,54 @@ const FULL = { rgb: 255, alpha: 1, hslPercent: 100, lightness: 1, chroma: 0.4 }
 
 /**
  * A CSS colour as sRGB, read by glyph itself (zero dependencies):
- * hex, `rgb()`/`rgba()`, `hsl()`/`hsla()`, `oklch()`, `oklab()` — comma or
- * space syntax, `/ alpha` — and the named colours. A token reference or any
- * other CSS (`currentColor`, `color-mix()`) throws: glyph computes with
- * values, not with what only the page can resolve.
+ * hex, `rgb()`/`rgba()`, `hsl()`/`hsla()`, `oklch()`, `oklab()`,
+ * `color(srgb …)` — comma or space syntax, `/ alpha` — the named colours,
+ * and `color-mix()` of them in srgb, oklab or oklch, computed as CSS
+ * does. A token reference or any other CSS (`currentColor`) throws: glyph
+ * computes with values, not with what only the page can resolve.
  *
  *   readColor('#3b82f6')          // { red: 0.23, green: 0.51, blue: 0.96, alpha: 1 }
- *   readColor('oklch(0.7 0.1 250)')
+ *   readColor('color-mix(in oklch, #3b82f6 20%, white)')
  */
 export function readColor(text: string): Rgb {
   return new ColorReader(text).read()
+}
+
+/**
+ * A `color-mix()` glyph can compute, in its own space, so it can be
+ * written as the colour it gives; `undefined` for any other text and for a
+ * mix only the browser can compute (another space, `currentColor`), which
+ * stays as written.
+ *
+ *   readMix('color-mix(in srgb, red, blue)') // { space: 'srgb', components: [0.5, 0, 0.5], alpha: 1 }
+ */
+export function readMix(text: string): Mixed | undefined {
+  const parts = mixParts(text)
+  if (!parts || !isMixSpace(parts.space)) return undefined
+  const [x, y] = parts.sides.map((side) => readableColor(side.color))
+  // a colour inside it glyph can't read: the browser can
+  if (!x || !y) return undefined
+  return mixed(x, y, parts, parts.space)
+}
+
+/** What glyph throws for text it can't read as a colour. */
+class UnreadableColor extends Error {}
+
+/** `text` as sRGB, or `undefined` when it is not a colour glyph can read. */
+function readableColor(text: string): Rgb | undefined {
+  try {
+    return readColor(text)
+  } catch (error) {
+    if (error instanceof UnreadableColor) return undefined
+    throw error
+  }
+}
+
+/** Two colours mixed as CSS Color 5 says, in the space the mix names. */
+function mixed(x: Rgb, y: Rgb, parts: MixParts, space: MixSpace): Mixed {
+  const { weight, alphaScale } = parts.weights
+  const result = interpolate(x, y, weight, space, parts.hue)
+  return { ...result, alpha: result.alpha * alphaScale }
 }
 
 /** Reads one colour; every mistake names the text it was given. */
@@ -43,9 +90,25 @@ class ColorReader {
 
   read(): Rgb {
     if (this.source.startsWith('#')) return this.hex(this.source.slice(1))
+    if (this.source.startsWith('color-mix(')) return mixedToRgb(this.mix())
     const call = /^([a-z]+)\((.*)\)$/.exec(this.source)
     if (!call) return this.named()
     return this.call(call[1]!, call[2]!.split(/[\s,/]+/).filter(Boolean))
+  }
+
+  /** Each side read, then mixed in the space it names. */
+  private mix(): Mixed {
+    const parts = mixParts(this.source)
+    if (!parts)
+      throw new UnreadableColor(
+        `glyph: "${this.text}" is not a color-mix() glyph can read; write color-mix(in oklch, <colour> <percent>%, <colour>)`,
+      )
+    if (!isMixSpace(parts.space))
+      throw new UnreadableColor(
+        `glyph: "${this.text}" mixes in ${parts.space}; glyph computes color-mix() in ${MIX_SPACES.slice(0, -1).join(', ')} and ${MIX_SPACES.at(-1)}`,
+      )
+    const [x, y] = parts.sides.map((side) => readColor(side.color))
+    return mixed(x!, y!, parts, parts.space)
   }
 
   private hex(digits: string): Rgb {
@@ -67,6 +130,7 @@ class ColorReader {
 
   /** `rgb(…)` and its kin: three components and an optional alpha. */
   private call(name: string, args: string[]): Rgb {
+    if (name === 'color') return this.srgb(args)
     if (args.length !== 3 && args.length !== 4) this.fail()
     const [x, y, z, a] = args as [string, string, string, string?]
     const alpha = clamp(a === undefined ? 1 : this.scaled(a, FULL.alpha))
@@ -81,6 +145,18 @@ class ColorReader {
     const [red, green, blue] = [r, g, b].map((c) =>
       clamp(this.scaled(c, FULL.rgb) / 255),
     )
+    return { red: red!, green: green!, blue: blue!, alpha }
+  }
+
+  /** `color(srgb r g b / a)`: channels 0–1, kept beyond them as CSS keeps a wider colour. */
+  private srgb([space, ...channels]: string[]): Rgb {
+    if (space !== 'srgb' || (channels.length !== 3 && channels.length !== 4))
+      this.fail()
+    const [red, green, blue] = channels
+      .slice(0, 3)
+      .map((c) => this.scaled(c, 1))
+    const a = channels[3]
+    const alpha = clamp(a === undefined ? 1 : this.scaled(a, FULL.alpha))
     return { red: red!, green: green!, blue: blue!, alpha }
   }
 
@@ -129,11 +205,11 @@ class ColorReader {
 
   private fail(): never {
     if (this.source.startsWith('var('))
-      throw new Error(
+      throw new UnreadableColor(
         `glyph: "${this.text}" is a token, not a colour; colour maths needs the colour itself`,
       )
-    throw new Error(
-      `glyph: "${this.text}" is not a colour glyph can read; write hex, rgb(), hsl(), oklch(), oklab() or a CSS colour name`,
+    throw new UnreadableColor(
+      `glyph: "${this.text}" is not a colour glyph can read; write hex, rgb(), hsl(), oklch(), oklab(), color(srgb), color-mix() or a CSS colour name`,
     )
   }
 }

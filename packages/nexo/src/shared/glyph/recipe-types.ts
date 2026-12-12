@@ -70,8 +70,60 @@ export type CheckedParts<P> = {
   readonly [K in keyof P]: CheckedStyle<P[K]>
 }
 
+/**
+ * Where a recipe keeps its own name and vars, for another recipe's
+ * `inside`. A symbol, so no var or part can clash with it; still a plain
+ * property, visible in a debugger.
+ */
+export const RECIPE = Symbol('glyph: recipe')
+
+/** A recipe's own name and its vars with their defaults. */
+export interface RecipeOwn<V> {
+  readonly name: string
+  readonly vars: V
+}
+
+/** What an `inside` entry's `recipe` must be: any recipe, read for its name and vars. */
+interface HasVars<V> {
+  readonly [RECIPE]: RecipeOwn<V>
+}
+
+/**
+ * Each `inside` entry with its vars checked against its own recipe's:
+ * a var it doesn't have is an error that names them.
+ */
+export type CheckedInside<I> = {
+  readonly [K in keyof I]: I[K] extends {
+    readonly recipe: HasVars<infer IV>
+    readonly vars: infer S
+  }
+    ? {
+        readonly recipe: HasVars<IV>
+        readonly vars: {
+          readonly [N in keyof S]: N extends keyof IV
+            ? CssValue
+            : `glyph: "${N & string}" is not a var of that recipe; its vars are ${keyof IV & string}`
+        }
+      }
+    : { readonly recipe: HasVars<Vars>; readonly vars: Vars }
+}
+
+/** What `apply` takes: anything with a `classList`, as an element has. */
+export interface HasClassList {
+  readonly classList: {
+    add(...tokens: string[]): void
+    remove(...tokens: string[]): void
+  }
+}
+
 /** `recipe`'s second argument. */
-export interface RecipeConfig<V extends Vars, G, P, B = StyleObject> {
+export interface RecipeConfig<
+  V extends Vars,
+  G,
+  P,
+  B = StyleObject,
+  I = readonly [],
+> {
   /** The recipe's own custom properties and their defaults: `--<recipe>-<var>`; none when left out. */
   readonly vars?: V
   /** The root's style; `v.bg` reads the var `bg`. */
@@ -85,6 +137,8 @@ export interface RecipeConfig<V extends Vars, G, P, B = StyleObject> {
   readonly parts?: {
     readonly [K in keyof P]: (vars: VarReads<V>) => P[K]
   }
+  /** Other recipes' vars, set where they sit inside this one: `[{ recipe: box, vars: { fill: '#f4f4f4' } }]`. */
+  readonly inside?: I
 }
 
 /** What a call gives: the class string, or with parts, one per part and `root`. */
@@ -94,6 +148,13 @@ export type RecipeClasses<P> = [keyof P] extends [never]
 
 /**
  * A recipe: called with a value per group, it gives the classes; it
- * is also the sheet a `styles` list names.
+ * is also the sheet a `styles` list names. `apply` changes the classes of
+ * an element already on the page, the named groups only.
  */
-export type Recipe<G, P> = ((choice?: Choice<G>) => RecipeClasses<P>) & Sheet
+export type Recipe<G, P, V = Vars> = ((
+  choice?: Choice<G>,
+) => RecipeClasses<P>) &
+  Sheet & {
+    readonly apply: (el: HasClassList, choice: Choice<G>) => void
+    readonly [RECIPE]: RecipeOwn<V>
+  }

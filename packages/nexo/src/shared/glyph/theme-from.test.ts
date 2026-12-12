@@ -57,7 +57,7 @@ describe('themeFrom', () => {
           code: 'notAColor',
           data: { value: '#12' },
           message:
-            'color.surface: "#12" is not a colour glyph can read; write hex, rgb(), hsl(), oklch(), oklab() or a CSS colour name',
+            'color.surface: "#12" is not a colour glyph can read; write hex, rgb(), hsl(), oklch(), oklab(), color(srgb), color-mix() or a CSS colour name',
         },
         {
           path: 'color.text',
@@ -110,7 +110,7 @@ describe('themeFrom', () => {
           code: 'notAColor',
           data: { value: 'currentColor' },
           message:
-            'color.surface: "currentColor" is not a colour glyph can read; write hex, rgb(), hsl(), oklch(), oklab() or a CSS colour name',
+            'color.surface: "currentColor" is not a colour glyph can read; write hex, rgb(), hsl(), oklch(), oklab(), color(srgb), color-mix() or a CSS colour name',
         },
         {
           path: 'color.primary',
@@ -295,7 +295,7 @@ describe("themeFrom never throws for a person's JSON", () => {
     const coded = defineTokens(
       {
         color: { text: '#000', surface: '#fff' },
-        brand: typed('color', { mix: 'color-mix(in oklch, red, blue)' }),
+        brand: typed('color', { mix: 'currentColor' }),
       },
       { contrastChecks: [['text', 'surface', 'text']] },
     )
@@ -310,6 +310,35 @@ describe("themeFrom never throws for a person's JSON", () => {
           data: { value: 'var(--brand-mix)' },
         },
       ],
+    })
+  })
+
+  test('a color-mix() of references and colours is a colour, its references checked and followed', () => {
+    const mixed = themeFrom(tokens, {
+      name: 'soft',
+      color: { surface: 'color-mix(in srgb, var(--color-primary) 10%, white)' },
+    })
+    expect(mixed.ok).toBe(true)
+    expect(
+      themeFrom(tokens, {
+        name: 'x',
+        color: { surface: 'color-mix(in srgb, var(--space-m) 10%, white)' },
+      }),
+    ).toMatchObject({
+      ok: false,
+      errors: [{ path: 'color.surface', code: 'wrongKind' }],
+    })
+    expect(
+      themeFrom(tokens, {
+        name: 'x',
+        color: {
+          surface: 'color-mix(in srgb, var(--color-primary) 10%, white)',
+          primary: 'color-mix(in oklab, var(--color-surface), black)',
+        },
+      }),
+    ).toMatchObject({
+      ok: false,
+      errors: [{ path: 'color.surface', code: 'referenceCycle' }],
     })
   })
 

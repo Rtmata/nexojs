@@ -35,6 +35,43 @@ describe('readColor reads every way CSS writes an sRGB colour', () => {
   })
 })
 
+describe('color-mix() and color(srgb), read as CSS Color 5 computes them', () => {
+  test.each([
+    ['color(srgb 1 0.5 0)', [255, 128, 0, 1]],
+    ['color(srgb 1 0 0 / 0.5)', [255, 0, 0, 0.5]],
+    ['color-mix(in srgb, red, blue)', [128, 0, 128, 1]],
+    // the percent is the first colour's; the second gets the rest
+    ['color-mix(in srgb, red 25%, blue)', [64, 0, 191, 1]],
+    ['color-mix(in srgb, red, blue 75%)', [64, 0, 191, 1]],
+    ['color-mix(in srgb, 25% red, blue)', [64, 0, 191, 1]],
+    // two that don't add up to 100% are scaled to it; under 100%, what is missing is transparency
+    ['color-mix(in srgb, red 20%, blue 20%)', [128, 0, 128, 0.4]],
+    ['color-mix(in srgb, red 60%, blue 60%)', [128, 0, 128, 1]],
+    ['color-mix(in oklch, red 100%, blue)', [255, 0, 0, 1]],
+    [
+      'color-mix(in srgb, color-mix(in srgb, red, blue), white)',
+      [191, 128, 191, 1],
+    ],
+  ])('%s', (text, expected) => {
+    expect(bytes(text)).toEqual(expected as number[])
+  })
+
+  test('a space glyph does not compute, or a mix it cannot read, says so', () => {
+    expect(() => readColor('color-mix(in hsl, red, blue)')).toThrow(
+      'glyph: "color-mix(in hsl, red, blue)" mixes in hsl; glyph computes color-mix() in srgb, oklab and oklch',
+    )
+    expect(() => readColor('color-mix(in srgb, red 0%, blue 0%)')).toThrow(
+      'glyph: "color-mix(in srgb, red 0%, blue 0%)" is not a color-mix() glyph can read',
+    )
+    expect(() => readColor('color-mix(in srgb longer hue, red, blue)')).toThrow(
+      'glyph: "color-mix(in srgb longer hue, red, blue)" is not a color-mix() glyph can read',
+    )
+    expect(() => readColor('color-mix(in srgb, var(--x), blue)')).toThrow(
+      'is a token, not a colour',
+    )
+  })
+})
+
 describe('OKLCH and OKLab', () => {
   // CSS Color 4 §9.3 writes sRGB red as oklch(62.8% 0.2577 29.23).
   test('red is oklch(0.628 0.2577 29.23), both ways', () => {
@@ -81,11 +118,11 @@ describe('readColor: what it cannot read throws', () => {
     'hsl(10% 5% 5%)',
     'notacolor',
     'currentColor',
-    'color-mix(in oklch, red, blue)',
+    'color(display-p3 1 0 0)',
     'rgb(1x 2 3)',
   ])('%s', (text) => {
     expect(() => readColor(text)).toThrow(
-      `glyph: "${text}" is not a colour glyph can read; write hex, rgb(), hsl(), oklch(), oklab() or a CSS colour name`,
+      `glyph: "${text}" is not a colour glyph can read; write hex, rgb(), hsl(), oklch(), oklab(), color(srgb), color-mix() or a CSS colour name`,
     )
   })
 

@@ -67,6 +67,7 @@ export class TypedGroup<T extends TokenType, N extends GroupOf<T>> {
  *   const palette = defineTokens({ blue: typed('color', { 500: '#3b82f6' }) })
  *   palette.blue[500] // 'var(--blue-500)'
  */
+/* @__NO_SIDE_EFFECTS__ */
 export function typed<T extends TokenType, const N extends GroupOf<T>>(
   type: T,
   tokens: N,

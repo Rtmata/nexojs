@@ -1,7 +1,5 @@
 import { ReferenceCycle } from '../resolver'
-import { referencesIn } from '../reference'
 import type { ThemeError } from '../theme-error'
-import { cssValue, isLightDark } from '../token-group'
 import type { ColorScheme, TokenSet } from '../token-set'
 
 /**
@@ -45,23 +43,12 @@ class LoopSearch {
     const at = path.indexOf(property)
     if (at >= 0) return [...path.slice(at), property]
     if (this.finished.has(property)) return undefined
-    for (const next of this.next(property)) {
+    for (const next of this.set.referencesOf(property, this.scheme)) {
       const loop = this.from(next, [...path, property])
       if (loop) return loop
     }
     this.finished.add(property)
     return undefined
-  }
-
-  /** The names a token's value points to, on this scheme's side. */
-  private next(property: string): string[] {
-    const found = this.set.find(property)
-    if (!found) return []
-    const side = isLightDark(found.value)
-      ? found.value[this.scheme]
-      : found.value
-    const css = cssValue(found.type, side)
-    return css === undefined ? [] : referencesIn(css)
   }
 }
 

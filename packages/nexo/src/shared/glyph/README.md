@@ -76,9 +76,11 @@ tokens.css // :root { color-scheme: light dark; --color-primary: #1d4ed8; … }
 - The known groups and their types: `color` (`color`), `space`, `size` and `radius` (`dimension`, a length), `font` (`fontFamily`), `weight` (`fontWeight`), `shadow` (`shadow`), `duration` (`duration`, milliseconds as numbers), `easing` (`easing`) and `z` (`number`). Any other group says its type: `brand: typed('color', { … })`, `fs: typed('dimension', { meta: '0.75rem' })`. The types are `color`, `dimension`, `fontFamily`, `fontWeight`, `shadow`, `duration`, `easing` and `number`.
 - A token may point to another: `primary: palette.blue[700]` writes `--color-primary: var(--blue-700)`. When the other token lives in another token object (a palette), name it: `defineTokens({ … }, { refersTo: [palette] })`.
 - A colour may be `{ light, dark }`: it becomes `light-dark()`, following the page's `color-scheme`.
+- A colour may be CSS's own `color-mix()`, of colours and other colour tokens: `` soft: `color-mix(in srgb, ${palette.blue[500]} 16%, white)` ``, or `'color-mix(in oklch, var(--color-primary) 80%, black)'` for a token of the same object. The percent is the first colour's; the second gets the rest. It is written to the CSS as it is, so the browser mixes it where it is used and a theme or an accent that changes `primary` changes the mix too. glyph computes it as well, in `srgb`, `oklab` or `oklch` (premultiplied alpha, the hue the shorter way round unless `longer hue`, `increasing hue` or `decreasing hue` says otherwise; a hue method fits only a space with a hue, so `in srgb longer hue` is not a colour, as for CSS, and neither is a mix of two sides at 0%), so contrast pairs measure it and `resolve` gives the colour it makes. A mix in another space, or of `currentColor`, still works in the browser; glyph can't measure it, and `resolve` leaves it as written.
+- A length may be fluid: `space: { page: 'clamp(1rem, 4vw, 3rem)' }`, `size: { measure: 'min(65ch, 100%)' }`. The browser works it out against the viewport wherever it is used, inside any theme too, so one token covers every width without a media query.
 - `colorScheme: 'dark'` (or `'light'`) fixes the page's scheme on `:root`: native controls and `light-dark()` colours show that side, and contrast is measured in it alone. Without it, `:root` gets `light dark` when a colour is `{ light, dark }`, else nothing.
 - `contrastChecks: [['on-primary', 'primary', 'text']]` checks WCAG 2.2 contrast now and in every theme: `text` needs 4.5:1, `ui` 3:1. A pair names a token of `color` (`text`) or of another colour group (`brand.ink`). A pair that falls short throws, naming it and by how much.
-- `colorMix(a, b, percent)` gives what the browser's `color-mix(in oklch, …)` shows, as a value. `readableOn(background, candidates)` picks the candidate with the best contrast.
+- `colorMix(a, b, percent)` gives what the browser's `color-mix(in oklch, …)` shows, as a value: `percent` of `a`, the rest of `b`. `colorMix(a, b, percent, { in: 'srgb' })` mixes in `srgb` or `oklab` instead; `oklch` stays the default (CSS's own `color-mix()` defaults to `oklab`, so write the space in CSS). It answers as the browser writes a computed mix: `oklch(…)`, `oklab(…)` or `color(srgb …)`. `readableOn(background, candidates)` picks the candidate with the best contrast.
 
 ## Themes
 
@@ -93,10 +95,11 @@ const dusk = defineTheme(tokens, 'dusk', {
 })
 ```
 
-- A theme applies to any element with `data-theme="<name>"`, and themes nest. You write only the values that change; glyph adds the base's to them, and the theme's CSS repeats the value of every token, changed or not, so the theme looks the same wherever it sits, inside another theme too. A theme that changes four colours of a hundred tokens still writes all hundred. It also sets `color` and `background-color` from `color.text` and `color.surface`, so a nested room shows its own text.
+- A theme applies to any element with `data-theme="<name>"`, and themes nest. You write only the values that change; glyph adds the base's to them, and the theme's CSS repeats the value of every token, changed or not, so the theme looks the same wherever it sits, inside another theme too. A theme that changes four colours of a hundred tokens still writes all hundred. It also sets `color` and `background-color` from `color.text` and `color.surface`, so a nested room shows its own text. To change a few tokens and keep the room around them, use an accent.
 - `colorScheme` is `'light'`, `'dark'`, or `'inherit'` (take the scheme of the room around it). Without it, the theme keeps its base's: `from`'s, else the tokens' own `colorScheme`; when neither says, it follows the system.
 - `from` builds on another theme of the same tokens: its values, scheme and contrast pairs.
 - Any text names a theme (`'modo noche'`).
+- **Accents:** `defineAccent(tokens, 'red', { color: { primary: '#b91c1c' } })` is a partial theme, on any element with `data-theme="red"`. It writes only the tokens it changes and every token that points to one of them, at any depth, again with its reference: a custom property is worked out where it is declared, so `ring: 'var(--color-primary)'` on `:root` would keep the old colour unless the accent declares it again. It sets no `color-scheme`, `color` or `background-color`, so inside a dark theme it keeps that theme's surface and text and changes only the accent. Which tokens point to a changed one is read from the tokens' own values, and a theme can break that: `night` may set `ring: '#ff0'`, its own colour. List the themes it may sit in, of the same tokens, as `within: [night, dusk]`: for each one the accent writes, in an `@scope` of that theme, the same tokens worked out from that theme's values, so inside `night` the ring stays yellow, and when listed themes nest the nearest one decides, whatever their order in the sheet. A theme not listed counts as the tokens' own values. Its contrast pairs are measured against the tokens' own values and against each theme in `within`.
 - **Themes a person writes:** `themeFrom(tokens, json)` checks a JSON value and gives `{ ok: true, theme }` or `{ ok: false, errors }`. Each error carries `path` (`'color.surface'`), `code` (`'notAColor'`), `data` and an English `message`, so an app can mark the field and say it in its own language. Values are read by each type's grammar, so only what is a colour, a length, a shadow… passes; `var(--token)` of the same type is allowed.
 - `adoptTheme(theme, { signal })` puts such a theme on the page while the signal lives.
 - `resolve(source, { colorScheme: 'dark' })` gives the final values of a theme or of the tokens themselves, with references followed and the side picked, for what the page's CSS doesn't reach: an iframe, a canvas, an email. Without `colorScheme`, it is the scheme the source fixes, else `'light'`. It returns `values`, each token by its property name without `--` (`values['color-surface']`), the `colorScheme` it used, and `.css({ selector })`, which writes them under `:root` or any selector, such as `:host`.
@@ -108,15 +111,30 @@ button() // 'button button--intent-primary button--size-medium'
 button({ intent: 'quiet' }) // 'button button--intent-quiet button--size-medium'
 ```
 
+```ts
+const box = recipe('box', {
+  vars: { fill: tokens.color.surface },
+  base: (v) => ({ background: v.fill }),
+})
+const sheet = recipe('sheet', {
+  base: () => ({ display: 'grid' }),
+  inside: [{ recipe: box, vars: { fill: '#f4f4f4' } }],
+})
+// .sheet .box { --box-fill: #f4f4f4; }
+```
+
 - `vars` are the recipe's own custom properties with their defaults (`--button-bg`). `base` and each part read them as `v.bg`. A recipe with none leaves `vars` out.
 - Properties are CSS's own names in kebab-case, quoted: `'align-items': 'center'`, `'border-radius': v.radius`. TS marks `alignItems` as an error that says so, before it runs.
 - **A variant only changes vars.** It never writes properties, so it wins over the base without fighting specificity.
 - Nest CSS's own selectors anywhere: `'&:hover': { … }`, `'@media (width > 60rem)': { … }`. In a variant, a nested selector is a condition on the root itself (`&:hover`, `&:nth-child(2n)`), written inside `:where()` (`&:where(:hover)`): every variant weighs one class, so of two groups that set the same var the one declared later wins. A selector past the root (`& .icon`) or a pseudo-element (`&::before`, which `:where()` can't hold) throws: what is inside reads the vars by inheritance.
 - `when: [{ intent: 'quiet', size: 'small', set: { pad: '0' } }]` changes vars when several values meet.
-- `parts: { icon: (v) => ({ … }) }` makes the call return `{ root, icon }`, each part reading the root's vars by inheritance. A part's class is `<recipe>__<part>` (`button__icon`), for markup written by hand. Written into text (`` `${card()}` ``), the result is the root's classes; so no part can be called `root` or `toString`.
+- `parts: { icon: (v) => ({ … }) }` makes the call return `{ root, icon }`, each part reading the root's vars by inheritance. A part's class is `<recipe>__<part>` (`button__icon`), for markup written by hand. Parts sit above the base, so a part's rule wins over a rule of the base that reaches it (`'& p.card__title'`), whatever that selector weighs. Written into text (`` `${card()}` ``), the result is the root's classes; so no part can be called `root` or `toString`.
 - A value may be a number: with `variants: { cols: { 2: {…}, 12: {…} } }`, `grid({ cols: 12 })` and `grid({ cols: '12' })` both give the class `grid--cols-12`.
+- `inside: [{ recipe: box, vars: { fill: '#f4f4f4' } }]` sets another recipe's vars where it sits inside this one: `@scope (.sheet) { .box { --box-fill: #f4f4f4; } }`. It wins over the inner recipe's own variants, and when two recipes set the same var on one inside both, the nearer one wins, whatever the order of their sheets. TS checks each var against the inner recipe's; a var it doesn't have, or something that isn't a recipe, throws.
+- **A state is a variant group** (`open: { yes: {…}, no: {…} }`), and what is inside reads its vars by inheritance. To change it on an element already on the page, `menu.apply(el, { open: 'yes' })` swaps that group's class for the value's and leaves every other class alone; TS checks the group and the value. A group given `undefined` takes its default, as a call does, and without one loses its class. Every group and value is checked before a class changes, so a mistake leaves the element as it was. It changes only classes, so it runs wherever there is a `classList`.
 - TS checks every var, group, value and property name. A typo is an error before it runs.
-- **Two recipes on one element** share the same layers (`glyph.recipes`, its base below its variants), so where both set the same property, the sheet the page has later wins. omino writes page-wide sheets in the order it first meets them while rendering, so that order is no contract: when one recipe adjusts another, write it as a condition on the other's class in its base (`'&.button': { 'box-shadow': … }`), which weighs more.
+- Inside `glyph.recipes` every recipe writes four sublayers, lowest first: `base, parts, variants, inside`.
+- **Two recipes on one element** share the same layers (`glyph.recipes` and its sublayers), so where both set the same property, the sheet the page has later wins. omino writes page-wide sheets in the order it first meets them while rendering, so that order is no contract: when one recipe adjusts another, write it as a condition on the other's class in its base (`'&.button': { 'box-shadow': … }`), which weighs more.
 - **Keyframes** don't go in a recipe: write them in a sheet of your own, `{ name: 'app.motion', css: '@keyframes rise { … }' }`, listed in the same `styles` list, and name them in the recipe (`animation: 'rise 300ms ease-out'`). For when a CSS animation is enough and when to reach for theater, see theater's README.
 - In development, `checkRecipes({ signal })` from `glyph/client` warns once for a recipe that is used but listed in no `styles` list.
 
@@ -143,8 +161,9 @@ const tokens = defineTokens({ font: { body: fonts.body.stack } }) // '"Inter", "
 ## Reset, base and the cascade
 
 - `reset` is a small reset. `base(tokens)` styles text, links, forms and tables from your tokens, with no classes. Both are optional.
+- `elements('app', 'h1 { font-size: 2.5rem; }')` is a sheet of your own element styles in `glyph.elements`: it always wins over glyph's `base`, and a recipe's class always wins over it, whichever sheet the page meets first. Its `css` is written as it is; the name keeps two such sheets apart.
 - `base` reads `color.text`, `color.surface`, `color.primary`, `color['on-primary']`, `color.border`, `font.body` and `font.mono`. TS asks for them; tokens without one of them throw at setup, naming each that is missing. Tokens of other names need a base of your own.
-- glyph's CSS lives in layers, written once at the top of every sheet: `glyph.reset, glyph.base, glyph.tokens, glyph.themes, glyph.recipes`. **Your own CSS, outside any layer, always wins**, whatever its specificity.
+- glyph's CSS lives in layers, written once at the top of every sheet: `glyph.reset, glyph.base, glyph.elements, glyph.tokens, glyph.themes, glyph.recipes`. **Your own CSS, outside any layer, always wins**, whatever its specificity.
 
 ## DTCG
 
@@ -155,6 +174,8 @@ const tokens = defineTokens({ font: { body: fonts.body.stack } }) // '"Inter", "
 - **Plain CSS you can read.** Classes are sentences (`button button--size-small`), variables follow one rule (`--color-primary`, `--button-bg`), and nothing is hashed. Anyone can override from a stylesheet without JS. Utility classes in markup, and recipes that make one generated class per variant, were set aside: the first needs a scanner and a large vocabulary, the second fights specificity.
 - **Variants change variables, not properties** (daisyUI's mechanism). A variant can't lose to the base, and each component's look stays in one recipe you build yourself. glyph ships no components of its own.
 - **Layers, with yours outside.** Overrides never depend on load order or `!important`.
+- **Your element styles get a layer of their own**, between glyph's base and the tokens (as Tailwind's `@layer base`): they beat the defaults and lose to components, by layer, not by load order.
+- **A theme repeats everything; an accent writes only what moves** (as Radix's nested accent colours). A theme must look the same wherever it sits, so it carries every value; an accent must keep the room around it, so it carries only its changes and the tokens that read them.
 - **Nothing happens on import.** A sheet reaches the page only where a `styles` list names it, so where every rule comes from is visible. Registering CSS on import, or scanning code at build time, would hide that.
 - **Light and dark are `light-dark()` + `color-scheme`, not two themes.** Each colour is written once, and native controls follow.
 - **Contrast is checked from explicit pairs.** No naming convention guesses which colours meet. Mistakes in code throw; mistakes in a person's JSON come back as errors to show.

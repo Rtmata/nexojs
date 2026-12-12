@@ -17,14 +17,15 @@ import type {
   TypedGroup,
 } from './typed'
 
-type Reserved = 'css' | 'name' | 'from' | 'colorScheme' | 'contrastChecks'
+type Reserved =
+  'css' | 'name' | 'from' | 'colorScheme' | 'contrastChecks' | 'within'
 
 /** The message TS shows for a group it can't type. */
 type UnknownGroup<G extends string> =
   `glyph: "${G}" is not a known token group (color, space, size, radius, font, weight, shadow, duration, easing, z); say its type: ${G}: typed('color', { … })`
 
 type ReservedGroup<G extends string> =
-  `glyph: a token group can't be called "${G}": the tokens keep .css and .name for their sheet, and defineTheme reads from, colorScheme and contrastChecks as options`
+  `glyph: a token group can't be called "${G}": the tokens keep .css and .name for their sheet, defineTheme reads from, colorScheme and contrastChecks as options, and defineAccent within`
 
 /** What each group of `D` must be: its known type, a `typed` group, or an error that says why. */
 export type Checked<D> = {
@@ -99,6 +100,7 @@ export interface TokenOptions<D> {
  *   tokens.css           // … :root { color-scheme: light dark; --color-primary: var(--blue-500); … }
  *   static styles = [palette, tokens]
  */
+/* @__NO_SIDE_EFFECTS__ */
 export function defineTokens<const D extends Checked<D>>(
   groups: D,
   options: TokenOptions<NoInfer<D>> = {},

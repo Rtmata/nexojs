@@ -59,6 +59,7 @@ export function insideOf(found: unknown): PanelInside | undefined {
  *     events: { 'click .next': (e, ctx) => show(++ctx.index) },
  *   })
  */
+/* @__NO_SIDE_EFFECTS__ */
 export function panel<S extends Schema = {}, C = void>(
   options: PanelOptions<S, C>,
 ): Panel<S, C> {

@@ -155,6 +155,37 @@ Each piece adds its own listeners and keeps nothing but the cache's name, so a w
 
 **In development** keep serves no `/sw.js`: try the worker on the build, with `listen(port, { built: './dist' })` (browsers allow service workers on `http://localhost`). A worker registered while trying a build stays registered for that origin, the development server's too when it runs on the same port: unregister it in the browser's tools when it gets in the way.
 
+## Files for pages without Nexo
+
+A page Nexo doesn't render (a subroutine served by another app, a CMS template) can still use the styles and the scripts of the site: give them a route each that answers them, with `prerender`, and the build writes each at its own path, as it writes `/sitemap.xml`. The out cleaning keeps them as it keeps the pages: they are files the build made.
+
+```ts
+import { bundleForBrowser } from '@nexoamigos/nexo/keep'
+
+router
+  .get('/subroutine.css', {
+    page: () =>
+      new Response(
+        [reset, tokens, base(tokens), card].map((s) => s.css).join('\n'),
+        {
+          headers: { 'content-type': 'text/css; charset=utf-8' },
+        },
+      ),
+    prerender: true,
+  })
+  .get('/subroutine.js', {
+    page: async () =>
+      new Response(await bundleForBrowser('./src/subroutine.ts'), {
+        headers: { 'content-type': 'text/javascript; charset=utf-8' },
+      }),
+    prerender: true,
+  })
+// dist/public/subroutine.css and dist/public/subroutine.js, linked from the other page as they are
+```
+
+- The sheets' `css` joined in the order of a `styles` list is all glyph needs: each starts with the layer order, so the order they come in changes nothing.
+- `bundleForBrowser` gives the script bundled and not minified. Its URL has no hash, so a browser keeps it only as long as the host's rule for that path says.
+
 ## Images
 
 ```tsx

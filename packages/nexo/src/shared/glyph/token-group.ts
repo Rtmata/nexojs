@@ -10,7 +10,8 @@ export const CSS_NAME = /^[A-Za-z0-9_-]+$/
 
 /**
  * Names a group can't take, and why: the token object keeps two for its
- * sheet, and `defineTheme` reads three as its options beside the groups.
+ * sheet, `defineTheme` reads three as its options beside the groups, and
+ * `defineAccent` one.
  */
 const RESERVED: Record<string, string> = {
   css: 'the tokens keep .css and .name for their sheet',
@@ -18,6 +19,7 @@ const RESERVED: Record<string, string> = {
   from: 'defineTheme reads it as an option, beside the groups',
   colorScheme: 'defineTheme reads it as an option, beside the groups',
   contrastChecks: 'defineTheme reads it as an option, beside the groups',
+  within: 'defineAccent reads it as an option, beside the groups',
 }
 
 /** How each type is written in CSS; `undefined` when the value isn't one. */
@@ -72,11 +74,11 @@ export class TokenGroup {
     return Object.fromEntries(names.map((n) => [n, `var(${this.property(n)})`]))
   }
 
-  /** One `--<group>-<name>: value;` per token. */
-  declarations(): string[] {
-    return Object.entries(this.tokens).map(
-      ([token, value]) =>
-        `${this.property(token)}: ${this.written(token, value)};`,
+  /** One `--<group>-<name>: value;` per token, or per token of `names`. */
+  declarations(names: readonly string[] = this.tokenNames()): string[] {
+    return names.map(
+      (token) =>
+        `${this.property(token)}: ${this.written(token, this.tokens[token])};`,
     )
   }
 

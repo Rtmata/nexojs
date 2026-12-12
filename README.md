@@ -47,11 +47,11 @@ Every module, what it is, and where its reference lives (paths under `packages/n
 
 **Words, numbers and styles**
 
-| Module   | Import                    | What it is                                                                             | Reference                                        |
-| -------- | ------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| `voices` | `@nexoamigos/nexo/voices` | The interface's words in every language, checked so every language says everything     | [shared/voices](packages/nexo/src/shared/voices) |
-| `quarry` | `@nexoamigos/nexo/quarry` | Formatting: numbers, plurals, lists, partial dates, sizes, durations, names            | [shared/quarry](packages/nexo/src/shared/quarry) |
-| `glyph`  | `@nexoamigos/nexo/glyph`  | Styles: tokens, themes, recipes and fonts, written in TypeScript, emitted as plain CSS | [shared/glyph](packages/nexo/src/shared/glyph)   |
+| Module   | Import                    | What it is                                                                                         | Reference                                        |
+| -------- | ------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `voices` | `@nexoamigos/nexo/voices` | The interface's words in every language, checked so every language says everything                 | [shared/voices](packages/nexo/src/shared/voices) |
+| `quarry` | `@nexoamigos/nexo/quarry` | Formatting: numbers, plurals, lists, partial dates, sizes, durations, names                        | [shared/quarry](packages/nexo/src/shared/quarry) |
+| `glyph`  | `@nexoamigos/nexo/glyph`  | Styles: tokens, themes and accents, recipes and fonts, written in TypeScript, emitted as plain CSS | [shared/glyph](packages/nexo/src/shared/glyph)   |
 
 **Motion, graphics and sound**
 
@@ -324,7 +324,7 @@ A broken internal link, or a prerendered page that answers an error, fails the b
 | Soft navigation between pages                                                | [bridge](packages/nexo/src/client/bridge)                                                                                     |
 | Interactive widgets on server HTML                                           | [panel](packages/nexo/src/client/panel)                                                                                       |
 | State in the browser                                                         | [connector](packages/nexo/src/shared/connector)                                                                               |
-| A design system: tokens, themes, dark mode, fonts                            | [glyph](packages/nexo/src/shared/glyph)                                                                                       |
+| A design system: tokens, themes, accents, dark mode, fonts                   | [glyph](packages/nexo/src/shared/glyph)                                                                                       |
 | Translations and formatting                                                  | [voices](packages/nexo/src/shared/voices), [quarry](packages/nexo/src/shared/quarry)                                          |
 | Animation                                                                    | [theater](packages/nexo/src/client/theater)                                                                                   |
 | A canvas game or 2D scene, filters, sound                                    | [island](packages/nexo/src/client/island), [glass](packages/nexo/src/client/glass), [jungle](packages/nexo/src/client/jungle) |

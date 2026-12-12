@@ -60,6 +60,7 @@ export type Fonts<F> = { readonly [K in keyof F]: Font } & Sheet
  *   const tokens = defineTokens({ font: { body: fonts.body.stack } })
  *   static styles = [fonts, tokens]
  */
+/* @__NO_SIDE_EFFECTS__ */
 export function defineFonts<const F extends Record<string, FontDefinition>>(
   definitions: F,
 ): Fonts<F> {

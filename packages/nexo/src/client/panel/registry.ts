@@ -52,6 +52,7 @@ function write(
   if (text !== null && text !== undefined) attributes[name] = text
 }
 
+/* @__NO_SIDE_EFFECTS__ */
 export function registry<R extends Record<string, AnyPanel>>(
   panels: R,
 ): PanelRegistry<R> {

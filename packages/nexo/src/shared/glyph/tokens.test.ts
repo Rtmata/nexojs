@@ -4,7 +4,7 @@ import { defineTokens } from './tokens'
 import { typed } from './typed'
 
 const ORDER =
-  '@layer glyph.reset, glyph.base, glyph.tokens, glyph.themes, glyph.recipes;'
+  '@layer glyph.reset, glyph.base, glyph.elements, glyph.tokens, glyph.themes, glyph.recipes;'
 
 describe('defineTokens', () => {
   test('each token is --<group>-<name>, read through its var()', () => {
@@ -154,6 +154,15 @@ describe('defineTokens: a mistake throws and says how to fix it', () => {
     )
   })
 
+  test('a group named within, which defineAccent reads as an option', () => {
+    expect(() =>
+      // @ts-expect-error — defineAccent(tokens, name, { within, … }) reads "within" as its themes
+      defineTokens({ within: typed('color', { a: 'red' }) }),
+    ).toThrow(
+      `glyph: a token group can't be called "within": defineAccent reads it as an option, beside the groups`,
+    )
+  })
+
   test('a colorScheme that is not light or dark', () => {
     expect(() =>
       // @ts-expect-error — :root has no room around it to inherit from
@@ -209,6 +218,20 @@ describe('defineTokens: contrast checks', () => {
         { contrastChecks: [['text', 'surface', 'text']] },
       ),
     ).toThrow('glyph: text on surface (dark): 2.53:1, needs 4.5:1')
+  })
+
+  test('a pair whose colour is a color-mix() of tokens is measured', () => {
+    expect(() =>
+      defineTokens(
+        {
+          color: {
+            text: '#777',
+            surface: 'color-mix(in srgb, var(--color-text) 10%, white)',
+          },
+        },
+        { contrastChecks: [['text', 'surface', 'text']] },
+      ),
+    ).toThrow('glyph: text on surface: 3.97:1, needs 4.5:1')
   })
 
   test('a pair through a palette is measured once the palette is named', () => {

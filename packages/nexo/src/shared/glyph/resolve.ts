@@ -1,3 +1,5 @@
+import { mixedText } from './color/interpolate'
+import { readMix } from './color/read'
 import { Resolver } from './resolver'
 import { rule } from './sheet'
 import { DEFINITION, type ColorScheme, type Defined } from './token-set'
@@ -10,8 +12,8 @@ export type PropertyName<D> = {
 
 /**
  * The final value of every token of a theme or a token object, for one
- * scheme: references followed, light or dark picked, from the
- * definitions alone — no page is read, so it works on the server, in a
+ * scheme: references followed, light or dark picked, a `color-mix()`
+ * computed, from the definitions alone — no page is read, so it works on the server, in a
  * worker, in a test. For what glyph's sheets don't reach: a reader iframe,
  * a canvas, an email. Without `colorScheme`, the scheme the source
  * fixes, else light.
@@ -29,11 +31,20 @@ export function resolve<D>(
   const colorScheme = options.colorScheme ?? set.fixedScheme() ?? 'light'
   ensureScheme(set.fixedScheme(), colorScheme)
   const resolver = new Resolver(set, colorScheme)
-  const values = set.properties().map((p) => [p, resolver.value(p)])
+  const values = set.properties().map((p) => [p, computed(resolver.value(p))])
   return new ResolvedTokens(
     Object.freeze(Object.fromEntries(values)),
     colorScheme,
   )
+}
+
+/**
+ * A `color-mix()` glyph computes, as the colour it gives; anything else,
+ * a mix only the browser can compute included, as it is.
+ */
+function computed(value: string): string {
+  const mix = readMix(value)
+  return mix ? mixedText(mix) : value
 }
 
 /** A theme that is always one scheme answers only for it. */

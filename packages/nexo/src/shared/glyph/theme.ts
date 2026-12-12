@@ -23,11 +23,15 @@ import type {
   TypedGroup,
 } from './typed'
 
+/** Where a theme keeps the name it was given: what an accent's `within` scopes to. */
+export const THEME_NAME = Symbol('glyph: theme name')
+
 /**
  * A theme: a sheet that sets every token under `[data-theme="<name>"]`,
- * and its values underneath, for `from`, `resolve` and `adoptTheme`.
+ * its values underneath, for `from`, `resolve` and `adoptTheme`, and its
+ * name, for an accent's `within`.
  */
-export type Theme<D> = Sheet & Defined<D>
+export type Theme<D> = Sheet & Defined<D> & { readonly [THEME_NAME]: string }
 
 /** The type of group `G` of the tokens `D`: known by its name, or stated with `typed`. */
 type TypeOf<D, G extends keyof D> = G extends KnownGroup
@@ -100,6 +104,7 @@ export type ThemeOptions<D> = {
  *   static styles = [tokens, night, dusk]
  *   <section data-theme="dusk">…</section>
  */
+/* @__NO_SIDE_EFFECTS__ */
 export function defineTheme<D>(
   tokens: Defined<D>,
   name: string,
@@ -198,7 +203,7 @@ export class ThemeDraft<D> {
     const name = this.parts.name as string
     const lines = [schemeDeclaration(set, this.tokens), ...set.declarations()]
     const own = themeSheet(name, [...lines, ...surfaceDeclarations(set)])
-    return Object.freeze({ ...own, [DEFINITION]: set })
+    return Object.freeze({ ...own, [DEFINITION]: set, [THEME_NAME]: name })
   }
 
   private written(): ThemeError[] {
@@ -210,7 +215,8 @@ export class ThemeDraft<D> {
     ]
   }
 
-  private merged(): TokenSet<D> {
+  /** Its base with its changes: the values it shows. */
+  merged(): TokenSet<D> {
     const { colorScheme, checks, changes } = this.parts
     const scheme = colorScheme as ThemeScheme | undefined
     const groups = changes as Record<string, Record<string, unknown>>
@@ -228,8 +234,13 @@ const OTHER_TOKENS =
 
 /** `[data-theme="<name>"]` in `glyph.themes`, named after the theme so a page emits it once. */
 function themeSheet(name: string, lines: readonly string[]): Sheet {
-  const selector = `[data-theme="${cssString(name)}"]`
-  return sheet(`glyph.themes(${name})`, 'glyph.themes', rule(selector, lines))
+  const rules = rule(themeSelector(name), lines)
+  return sheet(`glyph.themes(${name})`, 'glyph.themes', rules)
+}
+
+/** The elements a theme applies to: `[data-theme="<name>"]`. */
+export function themeSelector(name: string): string {
+  return `[data-theme="${cssString(name)}"]`
 }
 
 /**

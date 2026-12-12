@@ -3,5 +3,6 @@ export { stagger } from '../../../shared/theater/stagger'
 export type {
   StaggerDelay,
   StaggerFrom,
+  StaggerGrid,
   StaggerOptions,
 } from '../../../shared/theater/stagger'

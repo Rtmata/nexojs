@@ -117,10 +117,10 @@ describe('writeDtcg', () => {
     const odd = defineTokens({
       space: { m: '1em' },
       easing: { step: 'steps(4)' },
-      color: { mix: 'color-mix(in oklch, red, blue)', lost: 'var(--nowhere)' },
+      color: { mix: 'currentColor', lost: 'var(--nowhere)' },
     })
     expect(() => writeDtcg(odd)).toThrow(
-      'glyph: writeDtcg: space.m: "1em" has no DTCG form; DTCG dimensions are px or rem; easing.step: "steps(4)" has no DTCG form; DTCG easings are cubic-bezier curves; color.mix: "color-mix(in oklch, red, blue)" is a colour glyph can\'t read, so it has no DTCG form; color.lost: var(--nowhere) points to a token none of these define; pass its token object too',
+      'glyph: writeDtcg: space.m: "1em" has no DTCG form; DTCG dimensions are px or rem; easing.step: "steps(4)" has no DTCG form; DTCG easings are cubic-bezier curves; color.mix: "currentColor" is a colour glyph can\'t read, so it has no DTCG form; color.lost: var(--nowhere) points to a token none of these define; pass its token object too',
     )
   })
 })

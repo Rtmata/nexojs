@@ -1,3 +1,5 @@
+import { isMixSpace } from '../color/interpolate'
+import { mixParts } from '../color/mix-text'
 import { readColor } from '../color/read'
 import type { TokenSet } from '../token-set'
 import type { TokenType } from '../typed'
@@ -39,8 +41,21 @@ export class Grammar {
     number: () => WRONG,
   }
 
-  /** A colour glyph can read, so its contrast can be measured. */
+  /**
+   * A colour glyph can read, so its contrast can be measured; in a
+   * `color-mix()` glyph computes, each side is one, or a colour token.
+   */
   private color(text: string): Issue | undefined {
+    const mix = mixParts(text)
+    if (mix && isMixSpace(mix.space)) {
+      for (const { color } of mix.sides) {
+        const issue = this.references.is(color)
+          ? this.references.check(color, 'color')
+          : this.color(color)
+        if (issue) return issue
+      }
+      return undefined
+    }
     try {
       readColor(text)
       return undefined

@@ -4,7 +4,7 @@ import { defineTokens } from './tokens'
 import { typed } from './typed'
 
 const ORDER =
-  '@layer glyph.reset, glyph.base, glyph.tokens, glyph.themes, glyph.recipes;'
+  '@layer glyph.reset, glyph.base, glyph.elements, glyph.tokens, glyph.themes, glyph.recipes;'
 
 const palette = defineTokens({
   blue: typed('color', { 300: '#93c5fd', 700: '#1d4ed8' }),
@@ -224,10 +224,10 @@ describe('defineTheme: contrast checks', () => {
   test('a colour glyph cannot measure is named, not skipped', () => {
     expect(() =>
       defineTheme(tokens, 'mixed', {
-        color: { text: 'color-mix(in oklch, red, blue)' },
+        color: { text: 'currentColor' },
       }),
     ).toThrow(
-      'glyph: theme "mixed": text on surface: "color-mix(in oklch, red, blue)" is not a colour glyph can read',
+      'glyph: theme "mixed": text on surface: "currentColor" is not a colour glyph can read',
     )
   })
 })

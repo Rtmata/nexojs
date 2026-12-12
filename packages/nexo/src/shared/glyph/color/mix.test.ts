@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { colorMix } from './mix'
 
-describe('colorMix: CSS color-mix(in oklch, a p%, b), computed', () => {
+describe('colorMix: CSS color-mix(in <space>, a p%, b), computed', () => {
   test('the percent is how much of the first colour', () => {
     expect(colorMix('red', 'blue', 100)).toBe('oklch(0.628 0.2577 29.23)')
     expect(colorMix('#3b82f6', 'white', 20)).toBe('oklch(0.9246 0.0376 259.81)')
@@ -19,6 +19,25 @@ describe('colorMix: CSS color-mix(in oklch, a p%, b), computed', () => {
   test('alpha is premultiplied, and written only when not 1', () => {
     expect(colorMix('red', 'transparent', 50)).toBe(
       'oklch(0.628 0.2577 29.23 / 0.5)',
+    )
+  })
+
+  test('in: srgb and oklab too, each written as the browser writes it; oklch stays the default', () => {
+    expect(colorMix('red', 'blue', 50, { in: 'srgb' })).toBe(
+      'color(srgb 0.5 0 0.5)',
+    )
+    expect(colorMix('red', 'blue', 50, { in: 'oklab' })).toBe(
+      'oklab(0.54 0.0962 -0.0928)',
+    )
+    expect(colorMix('red', 'blue', 50, { in: 'oklch' })).toBe(
+      colorMix('red', 'blue', 50),
+    )
+  })
+
+  test('alpha is premultiplied in srgb too', () => {
+    // half of opaque red over transparent black: still red, half seen
+    expect(colorMix('red', 'transparent', 50, { in: 'srgb' })).toBe(
+      'color(srgb 1 0 0 / 0.5)',
     )
   })
 

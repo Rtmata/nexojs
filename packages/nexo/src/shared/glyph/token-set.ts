@@ -1,5 +1,6 @@
 import type { ContrastUse } from './color/contrast'
-import type { TokenGroup } from './token-group'
+import { referencesIn } from './reference'
+import { cssValue, isLightDark, type TokenGroup } from './token-group'
 import type { TokenType } from './typed'
 
 /** Light or dark: what CSS's `color-scheme` picks, and `light-dark()` with it. */
@@ -99,9 +100,31 @@ export class TokenSet<D = unknown> {
     return [...own, ...referred].find((found) => found !== undefined)
   }
 
-  /** One custom property per token. */
-  declarations(): string[] {
-    return this.groups.flatMap((group) => group.declarations())
+  /**
+   * One custom property per token; with `only`, per token named there
+   * (property names without `--`).
+   */
+  declarations(only?: ReadonlySet<string>): string[] {
+    return this.groups.flatMap((group) => {
+      const names = group.tokenNames()
+      const kept = only
+        ? names.filter((token) => only.has(`${group.name}-${token}`))
+        : names
+      return group.declarations(kept)
+    })
+  }
+
+  /**
+   * The properties `--<property>`'s value points to, on one scheme's side:
+   * the edges of the reference graph, which loops are searched in and
+   * accents follow.
+   */
+  referencesOf(property: string, scheme: ColorScheme): string[] {
+    const found = this.find(property)
+    if (!found) return []
+    const side = isLightDark(found.value) ? found.value[scheme] : found.value
+    const css = cssValue(found.type, side)
+    return css === undefined ? [] : referencesIn(css)
   }
 
   /** Whether a colour depends on the scheme: `light-dark()` needs `color-scheme`. */

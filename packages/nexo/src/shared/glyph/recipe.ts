@@ -1,12 +1,16 @@
 import { noteCall } from './recipe-calls'
-import type {
-  CheckedParts,
-  CheckedStyle,
-  CheckedVariants,
-  Recipe,
-  RecipeConfig,
-  Vars,
-  VarReads,
+import {
+  RECIPE,
+  type CheckedInside,
+  type CheckedParts,
+  type CheckedStyle,
+  type CheckedVariants,
+  type HasClassList,
+  type Recipe,
+  type RecipeConfig,
+  type RecipeOwn,
+  type Vars,
+  type VarReads,
 } from './recipe-types'
 import { sheet } from './sheet'
 import {
@@ -23,8 +27,11 @@ import { CSS_NAME } from './token-group'
  * A component's look: vars with defaults, a base that reads them,
  * variants that only change vars, compound variants and parts. Calling it
  * gives readable classes, every variant as group + value; it is also
- * the sheet a `styles` list names, in `glyph.recipes`, base below
- * variants so a variant wins without specificity.
+ * the sheet a `styles` list names, in `glyph.recipes`, in sublayers
+ * `base, parts, variants, inside`, each above the one before whatever
+ * the selectors weigh: a part wins over the base, a variant over both,
+ * and `inside` (another recipe's vars, set where it sits in this one)
+ * over that recipe's variants.
  *
  *   const button = recipe('button', {
  *     vars: { bg: tokens.color.surface, pad: tokens.space.s },
@@ -35,32 +42,47 @@ import { CSS_NAME } from './token-group'
  *   button()                     // 'button button--intent-primary'
  *   static styles = [tokens, button]
  */
+/* @__NO_SIDE_EFFECTS__ */
 export function recipe<
   const V extends Vars = {},
   const G extends CheckedVariants<G, V> = {},
   const P extends CheckedParts<P> = {},
   const B extends CheckedStyle<B> = {},
->(name: string, config: RecipeConfig<V, G, P, B>): Recipe<G, P> {
+  const I extends CheckedInside<I> = readonly [],
+>(name: string, config: RecipeConfig<V, G, P, B, I>): Recipe<G, P, V> {
   const definition = new RecipeDefinition(
     name,
     config as unknown as RecipeParts,
   )
-  return callable(definition) as unknown as Recipe<G, P>
+  return callable(definition) as unknown as Recipe<G, P, V>
 }
 
-/** The function a recipe is: called, it gives classes; it also carries its sheet's `name` and `css`. */
+/**
+ * The function a recipe is: called, it gives classes; it also carries its
+ * sheet's `name` and `css`, `apply`, and its own name and vars for
+ * another recipe's `inside`.
+ */
 function callable(definition: RecipeDefinition): object {
   const own = definition.sheet()
-  const call = (choice: Record<string, string> = {}) => {
+  const call = (choice: AskedValues = {}) => {
     noteCall(own.name)
     return definition.classes(choice)
+  }
+  const apply = (el: HasClassList, choice: AskedValues) => {
+    noteCall(own.name)
+    definition.apply(el, choice)
   }
   Object.defineProperties(call, {
     name: { value: own.name, enumerable: true },
     css: { value: own.css, enumerable: true },
+    apply: { value: apply, enumerable: true },
+    [RECIPE]: { value: definition.own(), enumerable: true },
   })
   return Object.freeze(call)
 }
+
+/** A call's or `apply`'s values by group, past the types that check them; a group left `undefined` takes its default. */
+type AskedValues = Readonly<Record<string, string | undefined>>
 
 /** The config as glyph reads it, past the types that check it. */
 interface RecipeParts {
@@ -76,6 +98,10 @@ interface RecipeParts {
   readonly parts?: Readonly<
     Record<string, (vars: VarReads<Vars>) => StyleObject>
   >
+  readonly inside?: readonly {
+    readonly recipe: unknown
+    readonly vars: Readonly<Record<string, unknown>>
+  }[]
 }
 
 /** One recipe, checked once: its CSS and the classes for each call. */
@@ -96,18 +122,49 @@ class RecipeDefinition {
     this.checkNames()
   }
 
+  /**
+   * Every recipe writes the same order line, so the first one the page
+   * meets fixes it for all: they share the sublayers, as they share
+   * `glyph.recipes`. A sublayer with nothing in it is left out.
+   */
   sheet() {
-    const base = ruleLines('@layer base', this.baseLines())
-    const variants = this.variantLines()
-    const above =
-      variants.length > 0 ? ruleLines('@layer variants', variants) : []
-    const layers = ['@layer base, variants;', ...base, ...above]
+    const layered = (sublayer: string, lines: string[]) =>
+      lines.length > 0 ? ruleLines(`@layer ${sublayer}`, lines) : []
+    const layers = [
+      '@layer base, parts, variants, inside;',
+      ...ruleLines('@layer base', this.rootLines()),
+      ...layered('parts', this.partLines()),
+      ...layered('variants', this.variantLines()),
+      ...layered('inside', this.insideLines()),
+    ]
     const name = `glyph.recipes(${this.name})`
     return sheet(name, 'glyph.recipes', layers.join('\n'))
   }
 
+  /** Its own name and vars: what another recipe's `inside` reads. */
+  own(): RecipeOwn<Vars> {
+    return Object.freeze({ name: this.name, vars: this.vars })
+  }
+
+  /**
+   * On `el`, each named group's class swapped for its value, chosen as a
+   * call chooses it; every other class stays. All is checked before a class
+   * changes, so a mistake leaves the element as it was.
+   */
+  apply(el: HasClassList, choice: AskedValues): void {
+    const chosen = Object.keys(choice).map(
+      (group) =>
+        [group, this.chosenValue(this.ensureGroup(group), choice)] as const,
+    )
+    for (const [group, value] of chosen) {
+      const values = Object.keys(this.variants[group]!)
+      el.classList.remove(...values.map((v) => this.variantClass(group, v)))
+      if (value !== undefined) el.classList.add(this.variantClass(group, value))
+    }
+  }
+
   /** The root's classes, every group with its value; with parts, one class each too. */
-  classes(choice: Record<string, string>): string | Record<string, string> {
+  classes(choice: AskedValues): string | Record<string, string> {
     for (const group of Object.keys(choice)) this.ensureGroup(group)
     const root = [this.name, ...this.chosenClasses(choice)].join(' ')
     const parts = Object.keys(this.config.parts ?? {})
@@ -119,33 +176,65 @@ class RecipeDefinition {
     return Object.freeze(Object.defineProperty(classes, 'toString', toString))
   }
 
-  /** Each group's class: the value asked for, else its default, else none. */
-  private chosenClasses(choice: Record<string, string>): string[] {
+  /** Each group's class, for the value `chosenValue` gives. */
+  private chosenClasses(choice: AskedValues): string[] {
     return Object.keys(this.variants).flatMap((group) => {
-      const value = choice[group] ?? this.defaults[group]
-      return value === undefined
-        ? []
-        : [this.variantClass(group, this.ensureValue(group, value))]
+      const value = this.chosenValue(group, choice)
+      return value === undefined ? [] : [this.variantClass(group, value)]
     })
   }
 
-  /** The vars with their defaults, the base, then each part. */
-  private baseLines(): string[] {
-    const reads = this.reads()
+  /** A group's value: the one asked for, else its default, else none. */
+  private chosenValue(group: string, choice: AskedValues): string | undefined {
+    const value = choice[group] ?? this.defaults[group]
+    return value === undefined ? undefined : this.ensureValue(group, value)
+  }
+
+  /** The root's rule: the vars with their defaults, then the base. */
+  private rootLines(): string[] {
     const defaults = this.defaultLines()
-    const base = this.styleLines(this.config.base(reads), 'base')
-    const root = ruleLines(`.${this.name}`, [...defaults, ...base])
-    return [...root, ...this.partLines(reads)]
+    const base = this.styleLines(this.config.base(this.reads()), 'base')
+    return ruleLines(`.${this.name}`, [...defaults, ...base])
   }
 
   /** Each part's rule, reading the root's vars by inheritance. */
-  private partLines(reads: VarReads<Vars>): string[] {
+  private partLines(): string[] {
+    const reads = this.reads()
     return Object.entries(this.config.parts ?? {}).flatMap(([part, style]) =>
       ruleLines(
         `.${this.name}__${part}`,
         this.styleLines(style(reads), `parts.${part}`),
       ),
     )
+  }
+
+  /**
+   * Each `inside` entry: the inner recipe's vars, set on it where it sits
+   * inside this one. In an `@scope` of this recipe, so where two outer
+   * recipes set the same var, the nearer one wins, whatever their order.
+   */
+  private insideLines(): string[] {
+    return (this.config.inside ?? []).flatMap(({ recipe, vars }, i) => {
+      const where = `recipe "${this.name}" inside[${i}]`
+      const inner = (recipe as { [RECIPE]?: RecipeOwn<Vars> } | null)?.[RECIPE]
+      if (!inner)
+        throw new Error(
+          `glyph: ${where}.recipe is not a recipe; pass what recipe() returns`,
+        )
+      const names = Object.keys(inner.vars)
+      const lines = Object.entries(vars).map(([v, value]) => {
+        if (!names.includes(v))
+          throw new Error(
+            `glyph: ${where}: "${v}" is not a var of recipe "${inner.name}"; its vars are ${names.join(', ') || 'none'}`,
+          )
+        const text = valueText(value, `${where}.vars.${v}`)
+        return `--${inner.name}-${v}: ${text};`
+      })
+      return ruleLines(
+        `@scope (.${this.name})`,
+        ruleLines(`.${inner.name}`, lines),
+      )
+    })
   }
 
   /** Each var as the `var()` that reads it: what `base` and parts get. */

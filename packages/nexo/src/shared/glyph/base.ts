@@ -24,6 +24,7 @@ export interface BaseTokens {
  *   const tokens = defineTokens({ color: { text: '#222', … }, font: { … } })
  *   static styles = [reset, tokens, base(tokens)]
  */
+/* @__NO_SIDE_EFFECTS__ */
 export function base(tokens: BaseTokens): Sheet {
   ensureTokens(tokens)
   const parts = [

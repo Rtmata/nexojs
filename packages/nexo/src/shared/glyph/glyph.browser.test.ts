@@ -1,7 +1,8 @@
 /**
  * glyph's CSS in real engines: Chromium, WebKit and Firefox through
  * Playwright, for what only a browser decides — the layer order,
- * `light-dark()` resolving by `color-scheme`, and themes nested in rooms. The CSS is made here, in Bun,
+ * `light-dark()` resolving by `color-scheme`, themes and accents nested in
+ * rooms, and what `color-mix()` computes. The CSS is made here, in Bun,
  * and put in a blank page as it is: nothing is bundled.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
@@ -13,11 +14,14 @@ import {
   type BrowserType,
   type Page,
 } from 'playwright'
+import { defineAccent } from './accent'
 import { base } from './base'
 import { colorMix } from './color/mix'
 import { readColor } from './color/read'
+import { elements } from './elements'
 import { reset } from './reset'
 import { recipe } from './recipe'
+import { resolve } from './resolve'
 import { defineTheme } from './theme'
 import { defineTokens } from './tokens'
 
@@ -34,9 +38,85 @@ const tokens = defineTokens({
     primary: '#2563eb',
     'on-primary': '#fff',
     border: '#ccc',
+    ring: 'var(--color-primary)',
+    'primary-soft': 'color-mix(in srgb, var(--color-ring) 30%, #f59e0b)',
   },
   font: { body: 'serif', mono: 'monospace' },
 })
+
+/** An accent: only primary and what points to it, nested in a dark room. */
+const red = defineAccent(tokens, 'red', { color: { primary: '#b91c1c' } })
+
+/**
+ * An accent `within` two themes: nightfall sets ring to its own yellow,
+ * dusk (from nightfall) points it back at primary. Listed dusk first, so
+ * nightfall's rule comes later in the sheet.
+ */
+const nightfall = defineTheme(tokens, 'nightfall', {
+  colorScheme: 'dark',
+  color: { ring: '#ff0' },
+})
+const dusk = defineTheme(tokens, 'dusk', {
+  from: nightfall,
+  color: { ring: 'var(--color-primary)' },
+})
+const ember = defineAccent(tokens, 'ember', {
+  within: [dusk, nightfall],
+  color: { primary: '#b91c1c' },
+})
+
+/** The app's element styles, over glyph's base; a recipe on the same element, over them. */
+const appElements = elements('app', 'code, kbd {\n  font-family: fantasy;\n}')
+const tag = recipe('tag', { base: () => ({ 'font-family': 'cursive' }) })
+
+/** A part wins over a nested rule of the base that weighs more. */
+const card = recipe('card', {
+  base: () => ({ '& p.card__title': { color: 'rgb(1, 0, 0)' } }),
+  parts: { title: () => ({ color: 'rgb(0, 1, 0)' }) },
+})
+
+/** `inside`: the inner recipe's var set by the outer one wins over the inner's own variant. */
+const box = recipe('box', {
+  vars: { fill: 'white' },
+  base: (v) => ({ 'background-color': v.fill }),
+  variants: { tone: { dark: { fill: 'rgb(0, 0, 0)' } } },
+})
+const shelf = recipe('shelf', {
+  base: () => ({}),
+  inside: [{ recipe: box, vars: { fill: 'rgb(244, 244, 244)' } }],
+})
+
+/** `inside` twice over one recipe: a swatch in a dialog in a frame, both setting its fill. */
+const swatch = recipe('swatch', {
+  vars: { fill: 'white' },
+  base: (v) => ({ 'background-color': v.fill }),
+})
+const frame = recipe('frame', {
+  base: () => ({}),
+  inside: [{ recipe: swatch, vars: { fill: 'rgb(1, 0, 0)' } }],
+})
+const dialog = recipe('dialog', {
+  base: () => ({}),
+  inside: [{ recipe: swatch, vars: { fill: 'rgb(0, 2, 0)' } }],
+})
+
+/** The nested swatch, with the two outer sheets in the order given. */
+function nestedPage(sheets: string[]): string {
+  return `<!doctype html><title>inside</title>
+${sheets.map((css) => `<style>${css}</style>`).join('\n')}
+<style>${swatch.css}</style>
+<div class="${frame()}"><div class="${dialog()}"><p id="nested" class="${swatch()}">s</p></div></div>`
+}
+
+/** Mixes the browser computes beside glyph: each space, two percents that add to less than 100%, alpha. */
+const MIXES = [
+  'color-mix(in srgb, #3b82f6 30%, #f59e0b)',
+  'color-mix(in oklab, #3b82f6 30%, #f59e0b)',
+  'color-mix(in oklch, #3b82f6 30%, #f59e0b)',
+  'color-mix(in oklch longer hue, #3b82f6 30%, #f59e0b)',
+  'color-mix(in srgb, #3b82f6 20%, #f59e0b 30%)',
+  'color-mix(in oklab, rgb(59 130 246 / 0.4) 50%, #f59e0b)',
+]
 
 /** A theme that fixes the dark scheme, and one that only changes colours. */
 const night = defineTheme(tokens, 'night', { colorScheme: 'dark' })
@@ -82,6 +162,8 @@ const odd = defineTheme(tokens, 'modo "noche" \\ </style>', {
  * sheets didn't fix the order, the probe's first mention would.
  */
 const PAGE = `<!doctype html><title>glyph</title>
+<style>${tag.css}</style>
+<style>${appElements.css}</style>
 <style>${base(tokens).css}</style>
 <style>${tokens.css}</style>
 <style>${reset.css}</style>
@@ -91,6 +173,13 @@ const PAGE = `<!doctype html><title>glyph</title>
 <style>${button.css}</style>
 <style>${odd.css}</style>
 <style>${row.css}</style>
+<style>${red.css}</style>
+<style>${nightfall.css}</style>
+<style>${dusk.css}</style>
+<style>${ember.css}</style>
+<style>${card.css}</style>
+<style>${shelf.css}</style>
+<style>${box.css}</style>
 <style>
   @layer glyph.recipes { .probe { color: rgb(0, 0, 1) } }
   @layer glyph.reset { #probe.probe { color: rgb(0, 0, 2) } }
@@ -109,6 +198,28 @@ const PAGE = `<!doctype html><title>glyph</title>
 <p id="ghost-small" class="${button({ intent: 'ghost', size: 'small' }).root}">g</p>
 <div><p id="row" class="${row({ stripe: 'on', tone: 'red' })}">r</p></div>
 <span id="mix" style="color: color-mix(in oklch, #3b82f6 20%, white)">mix</span>
+<code id="code">code</code>
+<kbd id="tagged" class="${tag()}">kbd</kbd>
+<div class="${card().root}"><p id="title" class="${card().title}">title</p></div>
+<div class="${shelf()}"><p id="boxed" class="${box({ tone: 'dark' })}">box</p></div>
+${MIXES.map((mix, i) => `<span id="mix-${i}" style="color: ${mix}">mix</span>`).join('\n')}
+<span id="soft" style="color: ${tokens.color['primary-soft']}">soft</span>
+<section data-theme="night">
+  <div id="red" data-theme="red">
+    <p id="red-text" style="background-color: ${tokens.color.surface}; outline-color: ${tokens.color.ring}; border-color: ${tokens.color['primary-soft']}">an accent in a dark room</p>
+  </div>
+</section>
+<section data-theme="nightfall">
+  <div data-theme="ember"><p id="ember-in-nightfall" style="outline-color: ${tokens.color.ring}">e</p></div>
+  <div data-theme="dusk">
+    <div data-theme="ember"><p id="ember-in-dusk" style="outline-color: ${tokens.color.ring}">e</p></div>
+  </div>
+</section>
+<section data-theme="dusk">
+  <div data-theme="nightfall">
+    <div data-theme="ember"><p id="ember-in-nightfall-in-dusk" style="outline-color: ${tokens.color.ring}">e</p></div>
+  </div>
+</section>
 <section id="night" data-theme="night">
   <p id="night-text">a dark room</p>
   <section id="paper" data-theme="paper">
@@ -132,6 +243,16 @@ function computed(page: Page, id: string, property: string): Promise<string> {
 function bytes(css: string): number[] {
   const { red, green, blue } = readColor(css)
   return [red, green, blue].map((c) => Math.round(c * 255))
+}
+
+/** Each channel, alpha too, 0–255, at most one apart: engines round their last digit their own way. */
+function expectNear(shown: string, computed: string): void {
+  const channels = (css: string) => {
+    const { red, green, blue, alpha } = readColor(css)
+    return [red, green, blue, alpha].map((c) => c * 255)
+  }
+  const [a, b] = [channels(shown), channels(computed)]
+  a.forEach((c, i) => expect(Math.abs(c - b[i]!)).toBeLessThanOrEqual(1))
 }
 
 for (const [name, engine] of engines) {
@@ -231,6 +352,84 @@ for (const [name, engine] of engines) {
     test("colorMix computes what the browser's color-mix(in oklch) shows", async () => {
       const shown = await computed(page, 'mix', 'color')
       expect(bytes(shown)).toEqual(bytes(colorMix('#3b82f6', 'white', 20)))
+    })
+
+    test("colorMix in each space, and glyph's color-mix(), compute what the browser shows", async () => {
+      for (const space of ['srgb', 'oklab', 'oklch'] as const) {
+        const i = ['srgb', 'oklab', 'oklch'].indexOf(space)
+        const mix = colorMix('#3b82f6', '#f59e0b', 30, { in: space })
+        expectNear(await computed(page, `mix-${i}`, 'color'), mix)
+      }
+      for (const [i, mix] of MIXES.entries())
+        expectNear(await computed(page, `mix-${i}`, 'color'), mix)
+    })
+
+    test('a color-mix() token: resolve() gives what the browser computes', async () => {
+      await page.emulateMedia({ colorScheme: 'light' })
+      const soft = resolve(tokens).values['color-primary-soft']
+      expectNear(await computed(page, 'soft', 'color'), soft)
+    })
+
+    test('an accent in a dark room keeps its surface and text, and changes only the accent and what points to it', async () => {
+      await page.emulateMedia({ colorScheme: 'light' })
+      expect(await computed(page, 'red', 'color-scheme')).toBe('dark')
+      expect(await computed(page, 'red-text', 'color')).toBe(
+        'rgb(238, 238, 238)',
+      )
+      expect(await computed(page, 'red-text', 'background-color')).toBe(
+        'rgb(17, 17, 17)',
+      )
+      expect(await computed(page, 'red-text', 'outline-color')).toBe(
+        'rgb(185, 28, 28)',
+      )
+      expectNear(
+        await computed(page, 'red-text', 'border-top-color'),
+        resolve(red).values['color-primary-soft'],
+      )
+    })
+
+    test("the app's element styles win over glyph's base and lose to a recipe, whatever the order of their sheets", async () => {
+      expect(await computed(page, 'code', 'font-family')).toBe('fantasy')
+      expect(await computed(page, 'tagged', 'font-family')).toBe('cursive')
+    })
+
+    test("a part wins over the base's nested rule, whatever that weighs", async () => {
+      expect(await computed(page, 'title', 'color')).toBe('rgb(0, 1, 0)')
+    })
+
+    test("inside: the outer recipe's value for the inner one's var wins over the inner one's variant", async () => {
+      expect(await computed(page, 'boxed', 'background-color')).toBe(
+        'rgb(244, 244, 244)',
+      )
+    })
+
+    test('an accent within a theme: a token the theme set to its own colour keeps it', async () => {
+      expect(await computed(page, 'ember-in-nightfall', 'outline-color')).toBe(
+        'rgb(255, 255, 0)',
+      )
+    })
+
+    test('an accent within themes nested: the nearest one listed decides, whatever the sheet order', async () => {
+      expect(await computed(page, 'ember-in-dusk', 'outline-color')).toBe(
+        'rgb(185, 28, 28)',
+      )
+      expect(
+        await computed(page, 'ember-in-nightfall-in-dusk', 'outline-color'),
+      ).toBe('rgb(255, 255, 0)')
+    })
+
+    test('inside: the nearest outer recipe sets the var, whatever order the sheets come in', async () => {
+      const nested = await browser.newPage()
+      for (const sheets of [
+        [frame.css, dialog.css],
+        [dialog.css, frame.css],
+      ]) {
+        await nested.setContent(nestedPage(sheets))
+        expect(await computed(nested, 'nested', 'background-color')).toBe(
+          'rgb(0, 2, 0)',
+        )
+      }
+      await nested.close()
     })
   })
 }

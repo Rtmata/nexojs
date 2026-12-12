@@ -23,6 +23,36 @@ const tokens = defineTokens(
 )
 
 describe('resolve', () => {
+  test('a color-mix() of tokens is computed, references followed in the scheme asked', () => {
+    const mixed = defineTokens(
+      {
+        color: {
+          ink: { light: '#000', dark: '#fff' },
+          soft: 'color-mix(in srgb, var(--color-ink) 50%, var(--blue-300))',
+        },
+      },
+      { refersTo: [palette] },
+    )
+    expect(resolve(mixed).values['color-soft']).toBe(
+      'color(srgb 0.2882 0.3863 0.4961)',
+    )
+    expect(resolve(mixed, { colorScheme: 'dark' }).values['color-soft']).toBe(
+      'color(srgb 0.7882 0.8863 0.9961)',
+    )
+  })
+
+  test('a loop through a color-mix() is named', () => {
+    const looped = defineTokens({
+      color: {
+        a: 'color-mix(in srgb, var(--color-b) 50%, white)',
+        b: 'var(--color-a)',
+      },
+    })
+    expect(() => resolve(looped)).toThrow(
+      'glyph: --color-a points back to itself (--color-a → --color-b → --color-a); one of them needs a value',
+    )
+  })
+
   test('references followed, the scheme picked, every token by its property name', () => {
     expect(resolve(tokens, { colorScheme: 'light' }).values).toEqual({
       'color-text': '#222',

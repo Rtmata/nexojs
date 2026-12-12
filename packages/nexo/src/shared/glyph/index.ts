@@ -7,9 +7,11 @@
  */
 export * from './pieces/base'
 export * from './pieces/color-mix'
+export * from './pieces/define-accent'
 export * from './pieces/define-fonts'
 export * from './pieces/define-theme'
 export * from './pieces/define-tokens'
+export * from './pieces/elements'
 export * from './pieces/preload-font'
 export * from './pieces/read-dtcg'
 export * from './pieces/readable-on'

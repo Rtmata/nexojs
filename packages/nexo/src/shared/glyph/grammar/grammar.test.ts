@@ -25,6 +25,19 @@ function reads(
 }
 
 describe('Grammar: what a person may type, by type', () => {
+  test('color: a color-mix() CSS would reject is no colour: a hue method in a space without hue, or both sides at 0%', () => {
+    expect(
+      reads('color', [
+        'color-mix(in srgb longer hue, red, blue)',
+        'color-mix(in oklab shorter hue, red, blue)',
+        'color-mix(in srgb, red 0%, blue 0%)',
+      ]),
+    ).toEqual([false, false, false])
+    expect(
+      reads('color', ['color-mix(in oklch longer hue, red, blue)']),
+    ).toEqual([true])
+  })
+
   test('dimension: lengths, percentages, 0', () => {
     expect(
       reads('dimension', [
