@@ -232,9 +232,11 @@ describe.skipIf(!chrome)('sequences in Chrome', () => {
       )
     })
     await clock.advance(400)
-    const count = await page.evaluate(async () => {
-      document.getElementById('title')!.getAnimations()[0]!.cancel()
-      await new Promise((settled) => setTimeout(settled, 0)) // the group's finished has rejected
+    await page.evaluate(() =>
+      document.getElementById('title')!.getAnimations()[0]!.cancel(),
+    )
+    await clock.advance(0) // a step for the group's finished to reject
+    const count = await page.evaluate(() => {
       ;(window as any).stop.abort()
       const count = document.getElementById('count')!
       return { left: count.getAnimations().length, inline: count.style.opacity }

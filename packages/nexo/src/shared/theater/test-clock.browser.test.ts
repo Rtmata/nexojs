@@ -54,6 +54,13 @@ describe.skipIf(!chrome)('testClock in Chrome', () => {
     expect(await timeOfA(page)).toBeCloseTo(176, 0)
   })
 
+  test("between advances, real time doesn't move the page's clock: performance.now and theater's values stay put", async () => {
+    const { page } = await clockedPage(browser, code, '<p id="a">a</p>')
+    const before = await page.evaluate(() => performance.now())
+    await page.waitForTimeout(200)
+    expect(await page.evaluate(() => performance.now())).toBe(before)
+  })
+
   test('a WAAPI animation made after the last advance is held at its start until the next one', async () => {
     const { page, clock } = await clockedPage(browser, code, '<p id="a">a</p>')
     await clock.advance(16)

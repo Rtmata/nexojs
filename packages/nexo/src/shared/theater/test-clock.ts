@@ -5,6 +5,7 @@
 export interface ClockPage {
   clock: {
     install(): Promise<void>
+    pauseAt(time: number): Promise<void>
     runFor(ms: number): Promise<void>
   }
   addInitScript(script: { content: string }): Promise<unknown>
@@ -305,6 +306,8 @@ export type { TestClock }
 export async function testClock(page: ClockPage): Promise<TestClock> {
   await page.evaluate(paintedOnce, undefined)
   await page.clock.install()
+  // installed, Playwright's clock still follows real time; paused where it stands, only advance moves it
+  await page.clock.pauseAt(await page.evaluate(() => Date.now(), undefined))
   await page.addInitScript({ content: INSTALL })
   await page.evaluate((code) => (0, eval)(code), INSTALL)
   return new TestClock(page)
