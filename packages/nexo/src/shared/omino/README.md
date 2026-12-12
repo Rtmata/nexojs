@@ -110,13 +110,15 @@ In the app's `tsconfig.json`:
 "jsxImportSource": "@nexoamigos/nexo/omino"
 ```
 
+The runtime it names, `@nexoamigos/nexo/omino/jsx-runtime`, is looked up from each file's own folder, as any import is: a `.tsx` outside the project (in `/tmp`) can't find it. Keep scripts that use JSX inside the project.
+
 That is the whole transformation: TypeScript and Bun turn `<h1 class="x">` into a call that only records what was written. Every piece has its own import path (`@nexoamigos/nexo/omino/render`, `…/for`, `…/swap`, …). The browser side, `mount`, lives in `@nexoamigos/nexo/omino/client`.
 
 ## Components
 
 - A component is a class with `template()`. It returns JSX, and may be `async` to load its own data on the server.
 - `static defaults` fills props that weren't passed (a prop passed as `undefined` counts as not passed). A subclass adds to its parent's defaults instead of replacing them. Annotate them as `Partial<Props>`.
-- `this.props.children` shows what was written inside the tag. `<Slot name="footer">` shows only the children marked `slot="footer"`, with its own children as the fallback.
+- `this.props.children` shows what was written inside the tag. A prop that takes markup or text is typed `Child` (`import type { Child } from '@nexoamigos/nexo/omino'`): JSX, a string, a number, a list of them, `null`, or a value that can change. `<Slot name="footer">` shows only the children marked `slot="footer"`, with its own children as the fallback.
 - `template(context, { signal })`: `context` is what `render(page, { context })` was given, the same object for every component of the page (declare its fields once with `interface RenderContext`). `signal` is the component's lifetime: pass it to effects, listeners and fetches.
 - `mounted({ signal })` runs in the browser only, once the component's nodes are in the document and before paint, children first. Clean up through the signal, or return a function.
 
@@ -131,7 +133,8 @@ That is the whole transformation: TypeScript and Bun turn `<h1 class="x">` into 
 
 ## Rendering on the server
 
-- `render(tree, init?)` returns a `Response`: `<!doctype html>`, the HTML, and an HTML content type unless `init.headers` sets one. `init` is a normal `ResponseInit` (`{ status: 404 }`) plus `context`, `only` and `nonce`.
+- `render(tree, init?)` returns a `Promise<Response>` (a component may load its data first): `<!doctype html>`, the HTML, and an HTML content type unless `init.headers` sets one. `init` is a normal `ResponseInit` (`{ status: 404 }`) plus `context`, `only` and `nonce`. A router handler returns it as it is; for the HTML as text (a preview, a test), `const html = await (await render(<Card />)).text()`.
+- The components' CSS goes into the page's `<head>`. A tree without one (a lone component, a segment) gets its `<style>`s in front of its HTML.
 - `render(page, { nonce: ctx.nonce })` writes the request's nonce on every `<style>` omino puts in the page (the components' CSS, page-wide sheets, a shadow root's), so a Content Security Policy that limits styles to the nonce lets them in. A page windmill's build renders ahead of time loses the nonce and gets the styles' hashes instead.
 - `<Segment name="shelf">` marks a region bridge can replace alone (`<div data-bridge-segment="shelf">`; `tag` picks the element). `render(page, { only: ['shelf'] })` answers with just those segments; a document (an `<html>`) with none of them answers whole (a link inside a segment that leads to another kind of page), which bridge takes as it is, in one request; a fragment with none of them answers empty.
 - On the server every changeable value is read once.

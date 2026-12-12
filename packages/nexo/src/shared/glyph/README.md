@@ -73,7 +73,7 @@ tokens.css // :root { color-scheme: light dark; --color-primary: #1d4ed8; … }
 ```
 
 - One rule names every custom property: `--<group>-<name>`.
-- The known groups and their types are `color`, `space`, `size`, `radius`, `font`, `weight`, `shadow`, `duration` (milliseconds, as numbers), `easing` and `z`. Any other group says its type: `brand: typed('color', { … })`.
+- The known groups and their types: `color` (`color`), `space`, `size` and `radius` (`dimension`, a length), `font` (`fontFamily`), `weight` (`fontWeight`), `shadow` (`shadow`), `duration` (`duration`, milliseconds as numbers), `easing` (`easing`) and `z` (`number`). Any other group says its type: `brand: typed('color', { … })`, `fs: typed('dimension', { meta: '0.75rem' })`. The types are `color`, `dimension`, `fontFamily`, `fontWeight`, `shadow`, `duration`, `easing` and `number`.
 - A token may point to another: `primary: palette.blue[700]` writes `--color-primary: var(--blue-700)`. When the other token lives in another token object (a palette), name it: `defineTokens({ … }, { refersTo: [palette] })`.
 - A colour may be `{ light, dark }`: it becomes `light-dark()`, following the page's `color-scheme`.
 - `colorScheme: 'dark'` (or `'light'`) fixes the page's scheme on `:root`: native controls and `light-dark()` colours show that side, and contrast is measured in it alone. Without it, `:root` gets `light dark` when a colour is `{ light, dark }`, else nothing.
@@ -93,13 +93,13 @@ const dusk = defineTheme(tokens, 'dusk', {
 })
 ```
 
-- A theme applies to any element with `data-theme="<name>"`, and themes nest. It writes only what changes, but its CSS carries every value, so it looks the same wherever it sits. It also sets `color` and `background-color` from `color.text` and `color.surface`, so a nested room shows its own text.
+- A theme applies to any element with `data-theme="<name>"`, and themes nest. You write only the values that change; glyph adds the base's to them, and the theme's CSS repeats the value of every token, changed or not, so the theme looks the same wherever it sits, inside another theme too. A theme that changes four colours of a hundred tokens still writes all hundred. It also sets `color` and `background-color` from `color.text` and `color.surface`, so a nested room shows its own text.
 - `colorScheme` is `'light'`, `'dark'`, or `'inherit'` (take the scheme of the room around it). Without it, the theme keeps its base's: `from`'s, else the tokens' own `colorScheme`; when neither says, it follows the system.
 - `from` builds on another theme of the same tokens: its values, scheme and contrast pairs.
 - Any text names a theme (`'modo noche'`).
 - **Themes a person writes:** `themeFrom(tokens, json)` checks a JSON value and gives `{ ok: true, theme }` or `{ ok: false, errors }`. Each error carries `path` (`'color.surface'`), `code` (`'notAColor'`), `data` and an English `message`, so an app can mark the field and say it in its own language. Values are read by each type's grammar, so only what is a colour, a length, a shadow… passes; `var(--token)` of the same type is allowed.
 - `adoptTheme(theme, { signal })` puts such a theme on the page while the signal lives.
-- `resolve(theme, { colorScheme: 'dark' })` gives the final values, with references followed and the side picked, for what the page's CSS doesn't reach: an iframe, a canvas, an email. `.css({ selector })` writes them under `:root` or any selector, such as `:host`.
+- `resolve(source, { colorScheme: 'dark' })` gives the final values of a theme or of the tokens themselves, with references followed and the side picked, for what the page's CSS doesn't reach: an iframe, a canvas, an email. Without `colorScheme`, it is the scheme the source fixes, else `'light'`. It returns `values`, each token by its property name without `--` (`values['color-surface']`), the `colorScheme` it used, and `.css({ selector })`, which writes them under `:root` or any selector, such as `:host`.
 
 ## Recipes
 
@@ -108,12 +108,16 @@ button() // 'button button--intent-primary button--size-medium'
 button({ intent: 'quiet' }) // 'button button--intent-quiet button--size-medium'
 ```
 
-- `vars` are the recipe's own custom properties with their defaults (`--button-bg`). `base` and each part read them as `v.bg`.
+- `vars` are the recipe's own custom properties with their defaults (`--button-bg`). `base` and each part read them as `v.bg`. A recipe with none leaves `vars` out.
+- Properties are CSS's own names in kebab-case, quoted: `'align-items': 'center'`, `'border-radius': v.radius`. TS marks `alignItems` as an error that says so, before it runs.
 - **A variant only changes vars.** It never writes properties, so it wins over the base without fighting specificity.
 - Nest CSS's own selectors anywhere: `'&:hover': { … }`, `'@media (width > 60rem)': { … }`. In a variant, a nested selector is a condition on the root itself (`&:hover`, `&:nth-child(2n)`), written inside `:where()` (`&:where(:hover)`): every variant weighs one class, so of two groups that set the same var the one declared later wins. A selector past the root (`& .icon`) or a pseudo-element (`&::before`, which `:where()` can't hold) throws: what is inside reads the vars by inheritance.
 - `when: [{ intent: 'quiet', size: 'small', set: { pad: '0' } }]` changes vars when several values meet.
-- `parts: { icon: (v) => ({ … }) }` makes the call return `{ root, icon }`, each part reading the root's vars by inheritance.
-- TS checks every var, group and value. A typo is an error before it runs.
+- `parts: { icon: (v) => ({ … }) }` makes the call return `{ root, icon }`, each part reading the root's vars by inheritance. A part's class is `<recipe>__<part>` (`button__icon`), for markup written by hand. Written into text (`` `${card()}` ``), the result is the root's classes; so no part can be called `root` or `toString`.
+- A value may be a number: with `variants: { cols: { 2: {…}, 12: {…} } }`, `grid({ cols: 12 })` and `grid({ cols: '12' })` both give the class `grid--cols-12`.
+- TS checks every var, group, value and property name. A typo is an error before it runs.
+- **Two recipes on one element** share the same layers (`glyph.recipes`, its base below its variants), so where both set the same property, the sheet the page has later wins. omino writes page-wide sheets in the order it first meets them while rendering, so that order is no contract: when one recipe adjusts another, write it as a condition on the other's class in its base (`'&.button': { 'box-shadow': … }`), which weighs more.
+- **Keyframes** don't go in a recipe: write them in a sheet of your own, `{ name: 'app.motion', css: '@keyframes rise { … }' }`, listed in the same `styles` list, and name them in the recipe (`animation: 'rise 300ms ease-out'`). For when a CSS animation is enough and when to reach for theater, see theater's README.
 - In development, `checkRecipes({ signal })` from `glyph/client` warns once for a recipe that is used but listed in no `styles` list.
 
 ## Fonts
@@ -130,7 +134,8 @@ const fonts = defineFonts({
 const tokens = defineTokens({ font: { body: fonts.body.stack } }) // '"Inter", "Inter fallback", sans-serif'
 ```
 
-- `fonts` is the sheet of `@font-face` rules. With `metrics`, it adds a fallback face from a font on the device, sized to match, so the page doesn't move when the font arrives.
+- Each of `files` is one `@font-face`: `src` (your file's path or URL), and optionally `weight` (`400`, or `'100 900'` for a variable font) and `style` (`'normal'`, `'italic'` or `'oblique'`). An italic in its own file is another entry: `{ src: '/fonts/inter-italic.woff2', weight: '100 900', style: 'italic' }`. `display` (`font-display`) is `'swap'` unless given.
+- `fonts` is the sheet of `@font-face` rules. With `metrics`, it adds a fallback face from a font on the device, sized to match, so the page doesn't move when the font arrives, and `stack` names it (`"Inter", "Inter fallback", sans-serif`). Without `metrics` there is no such face: `stack` is the font and your `fallback` (`"Inter", sans-serif`).
 - `preloadFont(fonts.body)` gives the `<link rel="preload">` HTML for the head (in omino: `raw(…)`).
 - `measureFont(fonts.body)` (development, in the browser) prints the `metrics` line to copy.
 - `loadFont({ family, files: [{ src }] }, { signal })` loads a font a person brings (a URL or its bytes) and gives its `@font-face` text for an iframe. In a worker it adds the font to the worker's own fonts (`self.fonts`), where text drawn on an `OffscreenCanvas` finds it.
@@ -138,6 +143,7 @@ const tokens = defineTokens({ font: { body: fonts.body.stack } }) // '"Inter", "
 ## Reset, base and the cascade
 
 - `reset` is a small reset. `base(tokens)` styles text, links, forms and tables from your tokens, with no classes. Both are optional.
+- `base` reads `color.text`, `color.surface`, `color.primary`, `color['on-primary']`, `color.border`, `font.body` and `font.mono`. TS asks for them; tokens without one of them throw at setup, naming each that is missing. Tokens of other names need a base of your own.
 - glyph's CSS lives in layers, written once at the top of every sheet: `glyph.reset, glyph.base, glyph.tokens, glyph.themes, glyph.recipes`. **Your own CSS, outside any layer, always wins**, whatever its specificity.
 
 ## DTCG

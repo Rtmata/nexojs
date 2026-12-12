@@ -46,6 +46,13 @@ describe('resolve', () => {
     )
   })
 
+  test('without options: the scheme the source fixes, else light', () => {
+    expect(resolve(tokens).colorScheme).toBe('light')
+    expect(resolve(tokens).values['color-text']).toBe('#222')
+    const sea = defineTheme(tokens, 'sea', { colorScheme: 'dark' })
+    expect(resolve(sea).values['color-text']).toBe('#eee')
+  })
+
   test('.css(): :root with the final values, for a document glyph does not reach', () => {
     expect(resolve(tokens, { colorScheme: 'dark' }).css()).toBe(`:root {
   color-scheme: dark;

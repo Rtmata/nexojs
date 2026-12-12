@@ -1,5 +1,7 @@
 import { noteCall } from './recipe-calls'
 import type {
+  CheckedParts,
+  CheckedStyle,
   CheckedVariants,
   Recipe,
   RecipeConfig,
@@ -34,10 +36,11 @@ import { CSS_NAME } from './token-group'
  *   static styles = [tokens, button]
  */
 export function recipe<
-  const V extends Vars,
+  const V extends Vars = {},
   const G extends CheckedVariants<G, V> = {},
-  const P = {},
->(name: string, config: RecipeConfig<V, G, P>): Recipe<G, P> {
+  const P extends CheckedParts<P> = {},
+  const B extends CheckedStyle<B> = {},
+>(name: string, config: RecipeConfig<V, G, P, B>): Recipe<G, P> {
   const definition = new RecipeDefinition(
     name,
     config as unknown as RecipeParts,
@@ -61,7 +64,7 @@ function callable(definition: RecipeDefinition): object {
 
 /** The config as glyph reads it, past the types that check it. */
 interface RecipeParts {
-  readonly vars: Vars
+  readonly vars?: Vars
   readonly base: (vars: VarReads<Vars>) => StyleObject
   readonly variants?: Readonly<
     Record<string, Readonly<Record<string, StyleObject>>>
@@ -81,11 +84,13 @@ class RecipeDefinition {
     Record<string, Readonly<Record<string, StyleObject>>>
   >
   private readonly defaults: Readonly<Record<string, string>>
+  private readonly vars: Vars
 
   constructor(
     private readonly name: string,
     private readonly config: RecipeParts,
   ) {
+    this.vars = config.vars ?? {}
     this.variants = config.variants ?? {}
     this.defaults = config.defaultVariants ?? {}
     this.checkNames()
@@ -108,7 +113,10 @@ class RecipeDefinition {
     const parts = Object.keys(this.config.parts ?? {})
     if (parts.length === 0) return root
     const partClasses = parts.map((p) => [p, `${this.name}__${p}`])
-    return Object.freeze({ root, ...Object.fromEntries(partClasses) })
+    // written into text (`${table()}`), it is the root's classes, not [object Object]
+    const toString = { value: () => root }
+    const classes = { root, ...Object.fromEntries(partClasses) }
+    return Object.freeze(Object.defineProperty(classes, 'toString', toString))
   }
 
   /** Each group's class: the value asked for, else its default, else none. */
@@ -142,7 +150,7 @@ class RecipeDefinition {
 
   /** Each var as the `var()` that reads it: what `base` and parts get. */
   private reads(): VarReads<Vars> {
-    const vars = Object.keys(this.config.vars)
+    const vars = Object.keys(this.vars)
     const reads = vars.map((v) => [v, `var(${this.varProperty(v)})`])
     return Object.fromEntries(reads) as VarReads<Vars>
   }
@@ -150,7 +158,7 @@ class RecipeDefinition {
   /** Each var's custom property with its default. */
   private defaultLines(): string[] {
     const where = `recipe "${this.name}" vars`
-    return Object.entries(this.config.vars).map(
+    return Object.entries(this.vars).map(
       ([v, value]) =>
         `${this.varProperty(v)}: ${valueText(value, `${where}.${v}`)};`,
     )
@@ -198,7 +206,7 @@ class RecipeDefinition {
   private varLines(set: StyleObject, at: string): string[] {
     const where = `recipe "${this.name}" ${at}`
     const name = (key: string) => {
-      if (Object.hasOwn(this.config.vars, key)) return this.varProperty(key)
+      if (Object.hasOwn(this.vars, key)) return this.varProperty(key)
       throw new Error(
         `glyph: ${where}: "${key}" is not a var of this recipe; a variant changes vars only`,
       )
@@ -251,7 +259,8 @@ class RecipeDefinition {
 
   /** Every name that goes into a class or a custom property. */
   private allNames(): string[] {
-    const { vars, parts = {} } = this.config
+    const { vars } = this
+    const { parts = {} } = this.config
     const groups = Object.entries(this.variants).flatMap(([g, values]) => [
       g,
       ...Object.keys(values),
@@ -263,6 +272,10 @@ class RecipeDefinition {
     if (Object.hasOwn(this.config.parts ?? {}, 'root'))
       throw this.mistake(
         "a part can't be called root, the call's result keeps it for the root's classes",
+      )
+    if (Object.hasOwn(this.config.parts ?? {}, 'toString'))
+      throw this.mistake(
+        "a part can't be called toString, the call's result keeps it for writing the root's classes into text",
       )
     if (Object.hasOwn(this.variants, 'set'))
       throw this.mistake(

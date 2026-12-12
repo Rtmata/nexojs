@@ -13,7 +13,8 @@ export type PropertyName<D> = {
  * scheme: references followed, light or dark picked, from the
  * definitions alone — no page is read, so it works on the server, in a
  * worker, in a test. For what glyph's sheets don't reach: a reader iframe,
- * a canvas, an email.
+ * a canvas, an email. Without `colorScheme`, the scheme the source
+ * fixes, else light.
  *
  *   const night = resolve(theme, { colorScheme: 'dark' })
  *   night.values['color-surface'] // '#111'
@@ -21,9 +22,11 @@ export type PropertyName<D> = {
  */
 export function resolve<D>(
   source: Defined<D>,
-  { colorScheme }: { readonly colorScheme: ColorScheme },
+  options: { readonly colorScheme?: ColorScheme } = {},
 ): ResolvedTokens<D> {
   const set = source[DEFINITION]
+  // the scheme the source fixes, else light: what a page with no color-scheme shows
+  const colorScheme = options.colorScheme ?? set.fixedScheme() ?? 'light'
   ensureScheme(set.fixedScheme(), colorScheme)
   const resolver = new Resolver(set, colorScheme)
   const values = set.properties().map((p) => [p, resolver.value(p)])

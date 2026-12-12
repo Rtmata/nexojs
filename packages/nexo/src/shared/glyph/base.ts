@@ -25,12 +25,37 @@ export interface BaseTokens {
  *   static styles = [reset, tokens, base(tokens)]
  */
 export function base(tokens: BaseTokens): Sheet {
+  ensureTokens(tokens)
   const parts = [
     ...[page, headings, flow, links, code, preformatted],
     ...[fields, choices, buttons, disabled, tables],
   ]
   const rules = parts.map((part) => part(tokens)).join('')
   return sheet('glyph.base', 'glyph.base', rules)
+}
+
+/** Every token `base` reads, as `group.name`. */
+const READ = [
+  ...['text', 'surface', 'primary', 'on-primary', 'border'].map(
+    (n) => `color.${n}`,
+  ),
+  ...['body', 'mono'].map((n) => `font.${n}`),
+]
+
+/**
+ * Tokens of other names (a cast, or plain JS) would write `undefined`
+ * into the CSS: they are named at setup instead.
+ */
+function ensureTokens(tokens: BaseTokens): void {
+  const groups = tokens as unknown as Record<string, Record<string, unknown>>
+  const lacking = READ.filter((path) => {
+    const [group, name] = path.split('.') as [string, string]
+    return typeof groups[group]?.[name] !== 'string'
+  })
+  if (lacking.length === 0) return
+  throw new Error(
+    `glyph: base: the tokens lack ${lacking.join(', ')}; base reads ${READ.slice(0, -1).join(', ')} and ${READ.at(-1)}`,
+  )
 }
 
 function page({ color, font }: BaseTokens): string {

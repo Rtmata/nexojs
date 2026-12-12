@@ -38,7 +38,8 @@ attach(document.body, panels, { signal })
 
 - **`params`:** a schema of parsers. Each param is read from `data-<panel>-<key>` (`autoPlay` → `data-gallery-auto-play`).
 - **`events`:** a map from `'<type> <selector>'` to a handler `(event, ctx, matched)`. One listener per event type sits on the panel's own element and matches the selector from the event's target, so children added later are heard too. A key without a selector (`'keydown'`) listens on the element itself. A key names the event that is listened to, as written. An event that doesn't bubble (`focus`, `toggle`, `mouseenter`…) can be heard on the panel's element itself, but not with a selector, since it never reaches the element from below: such a key throws where the panel is written, saying the fix (`focusin` for `focus`, or a listener in `connect`). A handler that throws is reported, and the next one still runs.
-- **`connect(el, params, { signal })`:** free code when it connects. What it returns is `ctx` for the handlers. Everything it adds should end with `signal`.
+- **`connect(el, params, { signal })`:** free code when it connects. What it returns is `ctx` for the handlers. Everything it adds should end with `signal`. `el` is an `Element`, since a panel may sit on SVG too: where you need an `HTMLElement`, check it (`if (!(el instanceof HTMLElement)) throw …`).
+- **Write `connect` before `events`.** TypeScript reads the options in order: a handler written before a `connect` that takes parameters gets `ctx` typed as `void`.
 
 Three ways to connect it:
 

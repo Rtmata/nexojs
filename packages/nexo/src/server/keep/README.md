@@ -174,7 +174,7 @@ Only `strict` mode needs the token; with the browser's headers it is never asked
 
 ## securityHeaders — the headers every response carries
 
-On by default: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: SAMEORIGIN`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`, `X-Permitted-Cross-Domain-Policies: none`, `X-DNS-Prefetch-Control: off`, `X-XSS-Protection: 0`, and over HTTPS `Strict-Transport-Security: max-age=15552000; includeSubDomains`. Each is a knob (`frameOptions`, `resourcePolicy`, `strictTransportSecurity`…) taking its own value or `false`. A header a handler set itself stays.
+On by default: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: SAMEORIGIN`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`, `X-Permitted-Cross-Domain-Policies: none`, `X-DNS-Prefetch-Control: off`, `X-XSS-Protection: 0`, and over HTTPS `Strict-Transport-Security: max-age=15552000; includeSubDomains`. Each is a knob (`frameOptions`, `resourcePolicy`, `strictTransportSecurity`…) taking its own value or `false`. A header a handler set itself stays. `X-Frame-Options: SAMEORIGIN` lets only pages of the same origin show yours in an `<iframe>`: to be framed from elsewhere (another port counts), give `frameOptions: false` and, to say who may, a policy's `frame-ancestors`.
 
 A Content Security Policy is written as it is sent, with `'nonce'` standing for the nonce keep mints per request:
 

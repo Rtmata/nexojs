@@ -109,3 +109,13 @@ test('base takes any object of the shape, and writes what it was given', () => {
   )
   expect(css).toContain('    color: white;\n    background-color: blue;')
 })
+
+test('base names the tokens it reads that the tokens lack, instead of writing undefined', () => {
+  const others = {
+    color: { ink: '#000', text: '#222' },
+    font: { body: 'serif' },
+  }
+  expect(() => base(others as never)).toThrow(
+    'glyph: base: the tokens lack color.surface, color.primary, color.on-primary, color.border, font.mono; base reads color.text, color.surface, color.primary, color.on-primary, color.border, font.body and font.mono',
+  )
+})

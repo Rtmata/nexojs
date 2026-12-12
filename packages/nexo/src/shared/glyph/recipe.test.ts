@@ -202,12 +202,81 @@ describe('recipe (D)', () => {
     expect(classes).toBe('plain')
   })
 
+  test('a recipe without vars of its own leaves them out', () => {
+    const grid = recipe('grid', {
+      base: () => ({ display: 'grid', gap: '1rem' }),
+      variants: { cols: { two: {}, three: {} } },
+    })
+    expect(grid({ cols: 'two' })).toBe('grid grid--cols-two')
+    expect(grid.css).toContain(
+      '.grid {\n      display: grid;\n      gap: 1rem;\n    }',
+    )
+  })
+
+  test('numeric variant keys are called as written, a number or its text', () => {
+    const span = recipe('span', {
+      base: () => ({}),
+      variants: { n: { 2: {}, 12: {} } },
+      defaultVariants: { n: 2 },
+    })
+    expect(span({ n: 12 })).toBe('span span--n-12')
+    expect(span({ n: '12' })).toBe('span span--n-12')
+    expect(span()).toBe('span span--n-2')
+    // @ts-expect-error — no value 5
+    expect(() => span({ n: 5 })).toThrow('n has no value "5"; it has 2, 12')
+  })
+
+  test('a recipe with parts written into text gives its root classes', () => {
+    const table = recipe('table', {
+      base: () => ({}),
+      parts: { num: () => ({ 'text-align': 'end' }) },
+    })
+    expect(`${table()}`).toBe('table')
+    expect(String(table())).toBe('table')
+    expect(Object.keys(table())).toEqual(['root', 'num'])
+  })
+
+  test("a part can't be called toString: it would hide the root's classes in text", () => {
+    expect(() =>
+      recipe('table', { base: () => ({}), parts: { toString: () => ({}) } }),
+    ).toThrow(
+      `glyph: recipe "table": a part can't be called toString, the call's result keeps it for writing the root's classes into text`,
+    )
+  })
+
+  test('the types: a property name in camelCase is an error before it runs', () => {
+    expect(() =>
+      recipe('x', {
+        // @ts-expect-error — CSS writes align-items
+        base: () => ({ alignItems: 'center' }),
+      }),
+    ).toThrow('"alignItems" is not a CSS property')
+    expect(() =>
+      recipe('x', {
+        // @ts-expect-error — nested too: CSS writes font-size
+        base: () => ({ '&:hover': { fontSize: '1rem' } }),
+      }),
+    ).toThrow('"fontSize" is not a CSS property')
+    expect(() =>
+      recipe('x', {
+        base: () => ({}),
+        // @ts-expect-error — in a part too: CSS writes margin-top
+        parts: { icon: () => ({ marginTop: '1rem' }) },
+      }),
+    ).toThrow('"marginTop" is not a CSS property')
+    const shape = recipe('shape', {
+      base: () => ({ '&.Open': { color: 'red' } }),
+    })
+    expect(shape.css).toContain('&.Open')
+  })
+
   test('mistakes in code throw and say how to fix them', () => {
     const base = () => ({})
     expect(() => recipe('my button', { vars: {}, base })).toThrow(
       `"my button" can't be part of a class`,
     )
     expect(() =>
+      // @ts-expect-error — CSS writes font-size
       recipe('x', { vars: {}, base: () => ({ fontSize: '1rem' }) }),
     ).toThrow(
       '"fontSize" is not a CSS property; write CSS\'s own name in kebab-case',

@@ -292,6 +292,8 @@ bun run build   # writes dist/
 bun run start   # serves dist/ the way production will
 ```
 
+`start` runs the server the build bundled, `dist/server/index.js`. A build for a static host (`target: 'static'`, see windmill's Targets) writes no server: look at it with `bun src/main.ts`, which serves `dist/` through `built` just the same, and publish `dist/public/`.
+
 The build prints what it did (`built 3 pages … 14 files written`) and writes:
 
 ```
