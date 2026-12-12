@@ -382,6 +382,15 @@ class RecipeDefinition {
         )
       seen.set(cls, label)
     }
+    // applyVariants removes `<name>--<group>-*`, which would also match a group named `<group>-…`
+    const groups = Object.keys(this.variants)
+    for (const group of groups) {
+      const longer = groups.find((other) => other.startsWith(`${group}-`))
+      if (longer)
+        throw this.mistake(
+          `the group ${longer} starts with ${group} and a dash, so changing ${group} (applyVariants) would also take ${longer}'s classes; rename one`,
+        )
+    }
   }
 
   /** Each group-value pair's class, with the pair as written: `size.small`. */

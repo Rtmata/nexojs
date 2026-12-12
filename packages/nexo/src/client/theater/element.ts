@@ -72,7 +72,10 @@ export function curveTiming(
  * piles up. Aborting the signal does the same where it is. An explicit
  * `cancel()` is WAAPI's: back to the start.
  */
-function keepWhatIsSeen(animation: Animation, signal?: AbortSignal): void {
+export function keepWhatIsSeen(
+  animation: Animation,
+  signal?: AbortSignal,
+): void {
   const retire = () => settle(animation)
   if (signal?.aborted) return retire()
   const ended = animation.finished.then(

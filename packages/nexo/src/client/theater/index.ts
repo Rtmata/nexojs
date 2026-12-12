@@ -7,6 +7,7 @@
  */
 export * from './pieces/after-animations'
 export * from './pieces/animate'
+export * from './pieces/animate-elements'
 export * from './pieces/animate-view'
 export * from './pieces/drag'
 export * from './pieces/easing'

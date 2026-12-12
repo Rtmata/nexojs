@@ -62,10 +62,10 @@ export function animate(
   }
   if (isSequence(first))
     return animateSequence(first, second as SequenceOptions)
-  return animateElements(first as Targets, second as Keyframes, options)
+  return animateElementTargets(first as Targets, second as Keyframes, options)
 }
 
-function animateElements(
+function animateElementTargets(
   targets: Targets,
   keyframes: Keyframes,
   options: AnimateOptions,

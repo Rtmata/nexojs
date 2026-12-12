@@ -407,6 +407,15 @@ describe('recipe (D)', () => {
       }),
     ).toThrow('a-b.c and a.b-c both make the class x--a-b-c; rename one')
     expect(() =>
+      recipe('x', {
+        vars: {},
+        base,
+        variants: { tone: { dark: {} }, 'tone-dark': { soft: {} } },
+      }),
+    ).toThrow(
+      "the group tone-dark starts with tone and a dash, so changing tone (applyVariants) would also take tone-dark's classes; rename one",
+    )
+    expect(() =>
       recipe('x', { vars: {}, base, parts: { root: base } }),
     ).toThrow("a part can't be called root")
   })

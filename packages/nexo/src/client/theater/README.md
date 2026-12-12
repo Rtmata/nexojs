@@ -71,6 +71,12 @@ Every piece takes a `signal`: aborting it stops what the piece started. Nothing 
 - **`repeatDelay`** (ms) rests between one time through and the next, holding where that one ended, as gsap's: with `direction: 'alternate'` it rests at both ends, and there is no rest before the first or after the last. The rest is part of the animation's time (`currentTime`, `finished`, speed). WAAPI has no rest, so an element's easing is written as a `linear()` with the rest inside each iteration.
 - **What you see stays.** On finish the last value is written inline and the WAAPI animation retired; on abort it stays where it was; only `cancel()` goes back to the start. Inline values beat class rules: remove them (`style.removeProperty`) when a class should rule again.
 
+## animateElements
+
+`animateElements(targets, keyframes, options)` (`@nexoamigos/nexo/theater/animate-elements`) is `animate` for elements only, on the browser's own WAAPI and nothing else: the same `Animation` shape back, the same speed below the element and reduced motion, and what you see stays, as with `animate`: its end is written inline when it finishes, an abort leaves it where it is, and only `cancel()` goes back to the start. Its options are the ones WAAPI runs as they are: `duration`, `delay` (ms, or a function of `(index, count)`, so `stagger(…)` works), `easing` (a CSS string), `iterations`, `direction`, `reduce` and `signal`. A value target, a sequence, `spring`, `repeatDelay` and a function easing are TS errors: they need theater's own curves and clock, which this piece leaves out.
+
+Pick it for a panel or a page script that only moves elements and should stay small: alone it is about 4.6 KB minified (2.1 KB gzip), 5.8 KB (2.6 KB gzip) with `stagger`, where `animate` alone is about 37 KB (12.8 KB gzip), almost all of it sequences, springs and values. Pick `animate` when the same script needs any of those, or a function easing: then the elements' part costs nothing more.
+
 ## tween
 
 `tween(target, initial, options)` is a value that lives over time. Each `set(next)` is exactly `animate` from where it is now to `next`, and returns that animation. A spring keeps the speed it had, so a new target in the middle doesn't jolt. `follow(source, { reactivity, …, signal })` is a signal that follows another through a tween. The signals library arrives as `reactivity` (`import * as connector from '@nexoamigos/nexo/connector'`): theater imports none. Its `signal` is required: the watch on `source` lives until it aborts.
