@@ -12,6 +12,7 @@ import {
   type Page,
 } from 'playwright'
 import { testClock, type TestClock } from '../../shared/theater/test-clock'
+import { animate } from './animate'
 import { animateElements } from './animate-elements'
 
 const engines: [string, BrowserType][] = [
@@ -220,6 +221,78 @@ for (const [i, [name]] of engines.entries()) {
         waited: (window as any).waited,
       }))
       expect(got).toEqual({ seen: 1, waited: true })
+    })
+
+    test("with a delay and fill: 'backwards' an element shows the first frame before its turn; animate the same", async () => {
+      const { page, clock } = await clockedPage(
+        browser,
+        '<p id="a">a</p><p id="b">b</p>',
+      )
+      await page.evaluate(() => {
+        const { animate, animateElements } = (window as any).theater
+        const options = { duration: 200, delay: 300, fill: 'backwards' }
+        animateElements(
+          document.getElementById('a'),
+          { opacity: [0, 1] },
+          options,
+        )
+        animate(document.getElementById('b'), { opacity: [0, 1] }, options)
+      })
+      await clock.advance(100)
+      expect(await style(page, 'a', 'opacity')).toBe('0')
+      expect(await style(page, 'b', 'opacity')).toBe('0')
+    })
+
+    test('without fill, during its delay an element shows its own style; animate the same', async () => {
+      const { page, clock } = await clockedPage(
+        browser,
+        '<p id="a">a</p><p id="b">b</p>',
+      )
+      await page.evaluate(() => {
+        const { animate, animateElements } = (window as any).theater
+        const options = { duration: 200, delay: 300 }
+        animateElements(
+          document.getElementById('a'),
+          { opacity: [0, 1] },
+          options,
+        )
+        animate(document.getElementById('b'), { opacity: [0, 1] }, options)
+      })
+      await clock.advance(100)
+      expect(await style(page, 'a', 'opacity')).toBe('1')
+      expect(await style(page, 'b', 'opacity')).toBe('1')
+    })
+
+    test('whatever fill says, the end stays inline, the animation is retired, and exits wait for it; animate the same', async () => {
+      const fills = ['none', 'backwards', 'forwards', 'both']
+      const ids = fills.flatMap((fill) => [`e-${fill}`, `a-${fill}`])
+      const { page, clock } = await clockedPage(
+        browser,
+        ids.map((id) => `<p id="${id}">${id}</p>`).join(''),
+      )
+      await page.evaluate((fills) => {
+        const w = window as any
+        const { animate, animateElements, finished } = w.theater
+        for (const fill of fills) {
+          const options = { duration: 200, delay: 100, fill }
+          const e = document.getElementById(`e-${fill}`)!
+          const a = document.getElementById(`a-${fill}`)!
+          animateElements(e, { opacity: [0.5, 0] }, options)
+          animate(a, { opacity: [0.5, 0] }, options)
+        }
+        w.seen = document.getAnimations().length
+        finished(document.body, { subtree: true }).then(() => (w.waited = true))
+      }, fills)
+      await clock.advance(200)
+      expect(await page.evaluate(() => (window as any).waited)).toBeUndefined()
+      await clock.advance(120)
+      for (const id of ids) expect(await inline(page, id)).toBe('opacity: 0;')
+      const left = await page.evaluate(() => ({
+        seen: (window as any).seen,
+        animations: document.getAnimations().length,
+        waited: (window as any).waited,
+      }))
+      expect(left).toEqual({ seen: 8, animations: 0, waited: true })
     })
 
     test('a call runs at its ms from the start, delay included, not before; pause holds it', async () => {
@@ -446,4 +519,16 @@ export function refused(el: Element): void {
   animateElements(el, { opacity: [0, 1] }, { easing: (t: number) => t })
   // @ts-expect-error — a call is [ms, function]
   animateElements(el, { opacity: [0, 1] }, { calls: [[() => {}, 100]] })
+}
+
+/** Never called: the compiler checks where animate takes fill. */
+export function fillOnlyOnElements(el: Element): void {
+  animate(el, { opacity: [0, 1] }, { delay: 100, fill: 'backwards' })
+  animateElements(el, { opacity: [0, 1] }, { delay: 100, fill: 'backwards' })
+  // @ts-expect-error — a value has no first frame to show: nothing on the page holds it
+  animate([0, 1], (v: number) => v, { fill: 'backwards' })
+  // @ts-expect-error — a sequence holds its first frame already (fill 'both')
+  animate([[el, { opacity: [0, 1] }]], { fill: 'backwards' })
+  // @ts-expect-error — nor a part of one
+  animate([[el, { opacity: [0, 1] }, { fill: 'backwards' }]])
 }

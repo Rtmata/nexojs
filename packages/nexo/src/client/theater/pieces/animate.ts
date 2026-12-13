@@ -2,6 +2,8 @@
 export { animate } from '../animate'
 export type {
   AnimateOptions,
+  ElementAnimateOptions,
+  Fill,
   Keyframes,
   Segment,
   SegmentOptions,

@@ -19,7 +19,7 @@ import { speedOf } from '../motion/speed'
  * any easing with a rest between times through, which WAAPI has not.
  */
 function timingOf(
-  options: AnimateOptions,
+  options: ElementAnimateOptions,
   speed: number,
 ): KeyframeAnimationOptions {
   const base = {
@@ -27,7 +27,7 @@ function timingOf(
     iterations: options.iterations ?? 1,
     direction: options.direction ?? 'normal',
     composite: compositeOf(options),
-    fill: 'forwards' as const,
+    fill: runningFill(options.fill),
   }
   const rest = repeatDelayOf(options) / speed
   if (rest === 0) return { ...base, ...curveTiming(options, speed) }
@@ -50,6 +50,34 @@ function timingOf(
     ),
   }
 }
+
+/** WAAPI's fill values; `'auto'` is left out: on an animation it means `'none'`. */
+export type Fill = 'none' | 'backwards' | 'forwards' | 'both'
+
+/** `animate`'s options for elements: those of any target, plus `fill`. */
+export interface ElementAnimateOptions extends AnimateOptions {
+  /**
+   * WAAPI's. Whatever it says the end stays (what you see stays), so it
+   * decides the delay: `'backwards'` or `'both'` show the first frame
+   * while the element waits; `'forwards'` (the default) or `'none'`, its
+   * own style.
+   */
+  fill?: Fill
+}
+
+/**
+ * The fill the browser runs: forwards always, so the end is there to
+ * keep; backwards too when the option asks to hold the first frame.
+ */
+export function runningFill(fill: Fill = 'forwards'): FillMode {
+  if (!FILLS.includes(fill))
+    throw new TypeError(
+      `theater: fill is ${JSON.stringify(fill)}; write 'none', 'backwards', 'forwards' or 'both'`,
+    )
+  return fill === 'backwards' || fill === 'both' ? 'both' : 'forwards'
+}
+
+const FILLS: readonly unknown[] = ['none', 'backwards', 'forwards', 'both']
 
 function compositeOf(options: AnimateOptions): CompositeOperation {
   return options.composite ?? 'replace'
@@ -141,6 +169,13 @@ const NOTHING_TO_KEEP = new Set([
 ])
 
 function commitIfRendered(animation: Animation): void {
+  // WebKit (Playwright's 2370, 2026-12) commits a stale value, often the
+  // first frame, after an animation with a delay ends on its own: 5 of 5
+  // fresh pages at a 100 ms delay. Seeking to where it is refreshes it (0
+  // of 5); pause(), finish(), two frames or reading the style did not.
+  // Kept until WebKit fixes it: VISION lists it to re-measure.
+  if (animation.currentTime !== null)
+    animation.currentTime = animation.currentTime
   try {
     animation.commitStyles()
   } catch (error) {
@@ -174,7 +209,7 @@ export interface Place {
 export function animateElement(
   el: Element,
   keyframes: Keyframes,
-  options: AnimateOptions,
+  options: ElementAnimateOptions,
   place?: Place,
 ): Animation {
   const reduced = reducedMotion()
@@ -221,7 +256,7 @@ function jump(
 /** All jumps under `reduce: 'jump'`; in a sequence, its place; else the options' timing. */
 function timingFor(
   el: Element,
-  options: AnimateOptions,
+  options: ElementAnimateOptions,
   reduced: boolean,
   place?: Place,
 ): KeyframeAnimationOptions {

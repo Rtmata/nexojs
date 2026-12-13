@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { animateElements } from './animate-elements'
+import { runningFill } from './element'
 
 test('calls: each is [ms, function], ms a finite number from 0; anything else throws saying how to fix', () => {
   const run = (calls: unknown) => () =>
@@ -39,4 +40,12 @@ test("calls with iterations other than 1 throws: a call has no single time in a 
       { iterations: 1, calls: [[100, () => {}]] },
     ),
   ).toThrow('elements animate on the page') // past this check: here, with no page, listOf's own error
+})
+
+test("fill: one of WAAPI's four values; anything else throws saying them, instead of quietly not holding the first frame", () => {
+  expect(() => runningFill('backward' as never)).toThrow(
+    "theater: fill is \"backward\"; write 'none', 'backwards', 'forwards' or 'both'",
+  )
+  expect(runningFill('backwards')).toBe('both')
+  expect(runningFill(undefined)).toBe('forwards')
 })

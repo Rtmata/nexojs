@@ -6,7 +6,7 @@ import {
 } from '../../shared/theater/options'
 import { reducedMotion } from '../motion/reduce'
 import { speedOf } from '../motion/speed'
-import { keepWhatIsSeen } from './element'
+import { keepWhatIsSeen, runningFill, type Fill } from './element'
 import { AnimationGroup } from './group'
 import { applyJumps, splitForReduce, type Keyframes } from './keyframes'
 import type { Playback } from './playback'
@@ -25,6 +25,8 @@ interface ElementTiming extends Pick<
   readonly delay?: number | ((index: number, count: number) => number)
   /** A CSS easing, as WAAPI reads it. `ease` by default (CSS's). */
   readonly easing?: string
+  /** As `animate`'s: `'backwards'` or `'both'` show the first frame during the delay; the end stays whatever it says. */
+  readonly fill?: Fill
 }
 
 /** `[ms, fn]`: ms from the start (delay included), before speed. */
@@ -79,7 +81,7 @@ export function animateElements(
             easing: options.easing ?? DEFAULT_EASING,
             iterations: options.iterations ?? 1,
             direction: options.direction ?? 'normal',
-            fill: 'forwards',
+            fill: runningFill(options.fill),
           }
     const animation = el.animate(split.keyframes, timing)
     keepWhatIsSeen(animation, options.signal)

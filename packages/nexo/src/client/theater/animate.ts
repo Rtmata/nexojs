@@ -1,5 +1,5 @@
 import { delayOf, type AnimateOptions } from '../../shared/theater/options'
-import { animateElement } from './element'
+import { animateElement, type ElementAnimateOptions } from './element'
 import { AnimationGroup } from './group'
 import type { Keyframes } from './keyframes'
 import { writerOf, type Playback, type ValueTarget } from './playback'
@@ -20,6 +20,7 @@ import {
 } from './value'
 
 export type { AnimateOptions } from '../../shared/theater/options'
+export type { ElementAnimateOptions, Fill } from './element'
 export type { Keyframes } from './keyframes'
 export type {
   Segment,
@@ -41,7 +42,7 @@ export type { Targets } from './targets'
 export function animate(
   targets: Targets,
   keyframes: Keyframes,
-  options?: AnimateOptions,
+  options?: ElementAnimateOptions,
 ): Playback
 export function animate(
   keyframes: number[],
@@ -55,7 +56,7 @@ export function animate(
 export function animate(
   first: Targets | number[] | SequenceItem[],
   second?: Keyframes | ValueTarget<number> | SequenceOptions,
-  options: AnimateOptions = {},
+  options: ElementAnimateOptions = {},
 ): Playback {
   if (isValueCall(first, second)) {
     return animateValue(first, second as ValueTarget<number>, options)
@@ -68,7 +69,7 @@ export function animate(
 function animateElementTargets(
   targets: Targets,
   keyframes: Keyframes,
-  options: AnimateOptions,
+  options: ElementAnimateOptions,
 ): Playback {
   const list = listOf(targets) // first: in a worker it says elements are the page's
   if (targets instanceof Element) {
