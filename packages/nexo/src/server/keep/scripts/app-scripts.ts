@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import { isNexoPath, NEXO_PREFIX } from '../../../shared/http/nexo-paths'
 import type { Context } from '../../../shared/http/types'
 import type { KeepRouter } from '../keep'
-import { isFile } from '../static/safe-file'
+import { isFile } from '../static/safe-folder'
 import type { StaticFolders } from '../static/static-folders'
 import { ClientScript } from '../../scripts/client-script'
 

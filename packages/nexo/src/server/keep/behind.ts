@@ -6,11 +6,14 @@
  *   { origin: 'https://museo.mx' }                       // one public site
  *   { protocolHeader: 'x-forwarded-proto', hostHeader: 'x-forwarded-host' } // read from the proxy's headers
  *
- * Name only headers your proxy writes itself: a browser can send any of
- * them too, and keep believes what it is told to.
+ * One way or the other, never both; with headers, at least one. Name
+ * only headers your proxy writes itself: a browser can send any of them
+ * too, and keep believes what it is told to.
  */
 export type Behind =
-  { origin: string } | { protocolHeader?: string; hostHeader?: string }
+  | { origin: string; protocolHeader?: never; hostHeader?: never }
+  | { origin?: never; protocolHeader: string; hostHeader?: string }
+  | { origin?: never; protocolHeader?: string; hostHeader: string }
 
 /**
  * The header a proxy writes the client's address in, and which entry is the
@@ -38,7 +41,7 @@ export function publicRequest(
   behind: Behind | undefined,
 ): (request: Request) => Request {
   if (behind === undefined) return (request) => request
-  if ('origin' in behind) {
+  if (behind.origin !== undefined) {
     const origin = URL.parse(behind.origin)
     if (origin?.protocol !== 'https:' && origin?.protocol !== 'http:')
       throw new Error(

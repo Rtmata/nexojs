@@ -33,7 +33,7 @@ export function nonceToHashes(policy: string, hashes: PageHashes): string[] {
   for (const written of policy.split(';')) {
     const [name, ...sources] = written.trim().split(/\s+/)
     if (!name) continue
-    const named = [
+    const hashesHere = [
       ...(name.startsWith('script') || name === 'default-src'
         ? hashes.scripts
         : []),
@@ -41,10 +41,14 @@ export function nonceToHashes(policy: string, hashes: PageHashes): string[] {
         ? hashes.styles
         : []),
     ]
-    const nonce = sources.findIndex((source) => source.startsWith("'nonce-"))
+    const nonceAt = sources.findIndex((source) => source.startsWith("'nonce-"))
     const kept = sources.filter((source) => !source.startsWith("'nonce-"))
-    if (nonce !== -1)
-      kept.splice(nonce, 0, ...[...new Set(named)].map((hash) => `'${hash}'`))
+    if (nonceAt !== -1)
+      kept.splice(
+        nonceAt,
+        0,
+        ...[...new Set(hashesHere)].map((hash) => `'${hash}'`),
+      )
     directives.push([name, ...kept].join(' '))
   }
   return directives

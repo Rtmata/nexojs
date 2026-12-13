@@ -9,7 +9,14 @@ function server(options: Omit<KeepOptions, 'router'> = {}) {
     .get('/', (ctx) => new Response(`token ${ctx.csrf?.token ?? 'none'}`))
     .post('/order', () => new Response('ordered'))
     .post('/api/orders', () => new Response('api'))
-    .post('/go', () => Response.redirect('http://museo.test/', 303))
+    .post('/go', (ctx) => {
+      ctx.csrf?.token // a page that leads on to a form
+      return Response.redirect('http://museo.test/', 303)
+    })
+    .post('/login', (ctx) => {
+      const headers = { 'set-cookie': 'session=a1; Path=/; HttpOnly' }
+      return new Response(`token ${ctx.csrf?.token}`, { headers })
+    })
   return keep({ router, ...options })
 }
 
@@ -111,6 +118,16 @@ describe('csrf: where a request comes from', () => {
     ).toBe(403)
   })
 
+  test('a form body that is no form is a refusal, not a server error', async () => {
+    const r = await post(
+      server({ csrf: { strict: true } }),
+      '/order',
+      { 'content-type': 'multipart/form-data; boundary=x' },
+      'garbage',
+    )
+    expect(r.status).toBe(403)
+  })
+
   test('a trusted origin that is not a URL is a setup mistake', () => {
     expect(() => server({ csrf: { trusted: ['museo'] } })).toThrow(
       'csrf: trusted origin "museo" is not a URL',
@@ -209,6 +226,14 @@ describe('csrf: the token', () => {
     const r = await post(server(), '/go', { origin: 'https://museo.test' })
     expect(r.status).toBe(303)
     expect(r.headers.get('set-cookie')).toStartWith(`${SECURE_COOKIE}=`)
+  })
+
+  test("the handler's own cookie and the token's both go out", async () => {
+    const r = await post(server(), '/login', { origin: 'https://museo.test' })
+    expect(r.headers.getSetCookie()).toEqual([
+      'session=a1; Path=/; HttpOnly',
+      expect.stringMatching(new RegExp(`^${SECURE_COOKIE}=`)),
+    ])
   })
 })
 

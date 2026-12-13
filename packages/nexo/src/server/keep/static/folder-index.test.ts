@@ -178,6 +178,19 @@ describe('static files: the index stays honest', () => {
     }
   })
 
+  test("a folder whose own path can't be resolved is said, not passed over", async () => {
+    const loop = join(root, 'loop')
+    await symlink(loop, loop)
+    const warns = spyOn(console, 'warn').mockImplementation(() => {})
+    const found = await new FolderWalker(loop).walk()
+    const said = warns.mock.calls.flat().map(String)
+    warns.mockRestore()
+    expect(found).toBeNull()
+    expect(said).toContain(
+      `keep: ${loop} could not be indexed; files are looked up on disk instead\n`,
+    )
+  })
+
   test("two folders on one path: the second one's hidden files are reported", async () => {
     const first = join(root, 'first')
     const second = join(root, 'second')

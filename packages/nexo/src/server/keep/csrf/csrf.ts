@@ -1,7 +1,6 @@
 import type { Context, Handler } from '../../../shared/http/types'
 import type { Middleware } from '../middleware'
 import { mint } from '../random'
-import { withHeaders } from '../response'
 import { TokenCookie } from './cookie'
 import {
   FetchSite,
@@ -28,9 +27,11 @@ export interface CsrfOptions {
  * token this site issued. One verdict: a request from outside gets a 403
  * before any handler runs. Every request, safe or not, gets a token in
  * `ctx.csrf.token` for its forms; a browser without one is given it in a
- * cookie with the response, unless a build rendered the page ahead of
- * time (`builtPage`): that page is the same for every visitor, and a CDN
- * keeps no answer that sets a cookie. keep turns this on by itself:
+ * cookie with the response, only when the handler read the token (a file,
+ * or a page without a form, sets no cookie: a CDN keeps no answer that
+ * sets one), and never when a build rendered the page ahead of time
+ * (`builtPage`): that page is the same for every visitor. keep turns this
+ * on by itself:
  *
  *   keep({ router })                                      // on
  *   keep({ router, csrf: false })                        // off
@@ -66,10 +67,10 @@ class Judge {
     handler: Handler,
     builtPage: boolean,
   ): Promise<Response> {
-    const issued = Issued.for(ctx.request)
-    if (await this.refuses(ctx, issued.token)) return refused()
-    const response = await handler({ ...ctx, csrf: { token: issued.token } })
-    return builtPage ? response : issued.stamp(response)
+    const token = RequestToken.for(ctx.request)
+    if (await this.refuses(ctx, token.value)) return refused()
+    const response = await handler({ ...ctx, csrf: token.forHandler() })
+    return builtPage ? response : token.withCookie(response)
   }
 
   private async refuses(ctx: Context, token: string): Promise<boolean> {
@@ -94,26 +95,46 @@ class Judge {
   }
 }
 
-/** The token of one request: the cookie's, or a fresh one the response hands out. */
-class Issued {
+/**
+ * The token of one request: the cookie's, or a fresh one the response
+ * hands out, only if the handler read it (as Django's `get_token`).
+ */
+class RequestToken {
+  private read = false
+
   private constructor(
-    readonly token: string,
+    readonly value: string,
     private readonly cookie: TokenCookie,
     private readonly fresh: boolean,
   ) {}
 
-  static for(request: Request): Issued {
+  static for(request: Request): RequestToken {
     const cookie = TokenCookie.for(new URL(request.url))
     const brought = cookie.read(request)
-    return new Issued(brought ?? mint(), cookie, brought === null)
+    return new RequestToken(brought ?? mint(), cookie, brought === null)
   }
 
-  /** The response with the cookie, when the request had none. */
-  stamp(response: Response): Response {
-    if (!this.fresh) return response
-    return withHeaders(response, [
-      ['set-cookie', this.cookie.write(this.token)],
-    ])
+  /** `ctx.csrf`: reading its `token` is what asks for the cookie. */
+  forHandler(): { readonly token: string } {
+    const token = this
+    return {
+      get token() {
+        token.read = true
+        return token.value
+      },
+    }
+  }
+
+  /**
+   * The response with the cookie, when the request had none and the
+   * handler read the token; next to any cookie the handler set (a copy,
+   * since some responses, a redirect, come with their headers sealed).
+   */
+  withCookie(response: Response): Response {
+    if (!this.fresh || !this.read) return response
+    const copy = new Response(response.body, response)
+    copy.headers.append('set-cookie', this.cookie.write(this.value))
+    return copy
   }
 }
 

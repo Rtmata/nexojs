@@ -7,11 +7,15 @@ const validators = new Validators(file)
 const h = (headers: Record<string, string>) => new Headers(headers)
 
 describe('Validators', () => {
-  test('a weak ETag from size and date, and the date to the second', () => {
-    expect(validators.etag).toBe(
-      `W/"1f-${Math.floor(file.lastModified / 1000).toString(16)}"`,
-    )
+  test('a weak ETag from size and date, and Last-Modified to the second', () => {
+    expect(validators.etag).toBe(`W/"1f-${file.lastModified.toString(16)}"`)
     expect(validators.lastModified).toBe('Tue, 20 Oct 2026 12:00:00 GMT')
+  })
+
+  test('a change within the same second, same size, is another ETag', () => {
+    const later = { ...file, lastModified: file.lastModified + 300 }
+    expect(new Validators(later).etag).not.toBe(validators.etag)
+    expect(new Validators(later).lastModified).toBe(validators.lastModified)
   })
 
   test('If-None-Match decides, and wins over If-Modified-Since', () => {

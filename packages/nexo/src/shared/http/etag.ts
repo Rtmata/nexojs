@@ -7,9 +7,11 @@
 export function matches(ifNoneMatch: string | null, etag: string): boolean {
   if (!ifNoneMatch) return false
   if (ifNoneMatch.trim() === '*') return true
-  return ifNoneMatch.split(',').some((tag) => weakless(tag) === weakless(etag))
+  return ifNoneMatch
+    .split(',')
+    .some((tag) => withoutWeakPrefix(tag) === withoutWeakPrefix(etag))
 }
 
-function weakless(tag: string): string {
+function withoutWeakPrefix(tag: string): string {
   return tag.trim().replace(/^W\//, '')
 }

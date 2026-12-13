@@ -2,7 +2,7 @@ import { decodedSegments } from '../../../shared/url/decode'
 import { FolderIndex, isFolder } from './folder-index'
 import type { CacheOption } from '../../http/cache-control'
 import { ensureCacheOption } from './freshness'
-import { SafeFile } from './safe-file'
+import { SafeFolder } from './safe-folder'
 
 /** A folder, the URL path it's served under, and how long browsers may keep its files. */
 export interface StaticMount {
@@ -23,7 +23,7 @@ export class Mount {
   readonly at: string
   readonly index: FolderIndex
   private warned = false
-  private readonly files: SafeFile
+  private readonly files: SafeFolder
 
   constructor(
     readonly dir: string,
@@ -34,7 +34,7 @@ export class Mount {
   ) {
     this.at = '/' + at.replace(/^\/+|\/+$/g, '')
     this.index = new FolderIndex(dir, watch)
-    this.files = new SafeFile(dir, cache)
+    this.files = new SafeFolder(dir, cache)
   }
 
   /** Whether this mount's path holds the pathname. */
@@ -57,9 +57,9 @@ export class Mount {
    */
   async serve(pathname: string, headers: Headers) {
     const relative = this.relativeOf(pathname)
-    const onDisk = this.index.find(relative)
-    if (onDisk === undefined) return null
-    const response = await this.files.serve(onDisk ?? relative, headers)
+    const indexed = this.index.find(relative)
+    if (indexed === undefined) return null
+    const response = await this.files.serve(indexed ?? relative, headers) // null: the index can't tell, ask the disk
     if (!response && !this.index.watched) await this.stillThere()
     return response
   }

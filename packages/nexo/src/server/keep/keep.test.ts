@@ -562,6 +562,28 @@ describe('starting, stopping and options', () => {
     log.mockRestore()
   })
 
+  test('a listen() that fails leaves the server answering as in development', async () => {
+    const server = keep({ router: boat() }).use({
+      onStart: () => {
+        throw new Error('no database')
+      },
+    })
+    await expect(server.listen(0, { health: '/health' })).rejects.toThrow(
+      'no database',
+    )
+    expect((await get(server, '/health')).status).toBe(404)
+  })
+
+  test('after stop(), the server answers as in development', async () => {
+    const server = keep({ router: boat() })
+    const log = spyOn(console, 'log').mockImplementation(() => {})
+    await server.listen(0, { health: '/health' })
+    log.mockRestore()
+    expect((await get(server, '/health')).status).toBe(200)
+    await server.stop()
+    expect((await get(server, '/health')).status).toBe(404)
+  })
+
   test('a static option without at, or with a wrong dir, says what it takes', () => {
     expect(() =>
       keep({ router: boat(), static: { dir: './x' } as any }),

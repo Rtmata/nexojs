@@ -59,17 +59,17 @@ export class FileResponse {
       !this.copy && this.validators.rangeApplies(headers)
         ? headers.get('range')
         : null
-    return this.for(range)
+    return this.withRange(range)
   }
 
-  private for(range: string | null): Response {
+  private withRange(range: string | null): Response {
     const size = this.file.size
     const wanted = range === null ? null : rangeIn(range, size)
     if (wanted === 'past the end') return this.unsatisfiable(size)
     return wanted ? this.part(wanted, size) : this.whole()
   }
 
-  /** The validators travel again, so the browser's copy stays known (§15.4.5). */
+  /** The validators travel again, so the browser's copy stays known (RFC 9110 §15.4.5). */
   private notModified(): Response {
     const headers = this.headers(null)
     headers.delete('content-type')

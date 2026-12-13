@@ -10,7 +10,7 @@ import { cacheControlOf, type CacheOption } from '../../http/cache-control'
  *   - hidden files and folders (`.env`, `.git/…`), except `.well-known`
  *   - paths with a null byte
  */
-export class SafeFile {
+export class SafeFolder {
   private readonly root: string
   private readonly cacheControl: string | null
 
@@ -25,7 +25,7 @@ export class SafeFile {
    * checked on disk every time, however it was found, and streamed;
    * `headers` are the request's, read for `Range` and the conditionals.
    *
-   *   await new SafeFile('./public').serve('logo.svg', request.headers)
+   *   await new SafeFolder('./public').serve('logo.svg', request.headers)
    */
   async serve(path: string, headers: Headers = new Headers()) {
     const target = await this.locate(path)
@@ -37,7 +37,7 @@ export class SafeFile {
    * The absolute path of the file `path` names inside the folder, when it
    * exists and may be served; `null` otherwise. Checked on disk each call.
    *
-   *   await new SafeFile('./dist/public').locate('en.html')
+   *   await new SafeFolder('./dist/public').locate('en.html')
    */
   async locate(path: string): Promise<string | null> {
     const target = await this.existing(path)

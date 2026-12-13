@@ -1,6 +1,6 @@
 import { matches } from '../../shared/http/etag'
 
-/** What a 304 carries over from the answer it replaces (RFC 9110 §15.4.5): the rest describes a body it doesn't send. */
+/** What a 304 carries over from the answer it replaces (RFC 9110 §15.4.5): the rest describes a body it doesn't send. Its cookies go too, each on its own. */
 const KEPT_ON_304 = [
   'etag',
   'cache-control',
@@ -34,5 +34,7 @@ export function notModified(
     const value = response.headers.get(name)
     if (value !== null) headers.set(name, value)
   }
+  for (const cookie of response.headers.getSetCookie())
+    headers.append('set-cookie', cookie)
   return new Response(null, { status: 304, headers })
 }

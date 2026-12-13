@@ -2,10 +2,10 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { SafeFile } from './static/safe-file'
+import { SafeFolder } from './static/safe-folder'
 
 const serveFile = (folder: string, path: string) =>
-  new SafeFile(folder).serve(path)
+  new SafeFolder(folder).serve(path)
 import { contentType } from '../http/mime'
 
 let folder: string
@@ -55,7 +55,7 @@ describe('contentType', () => {
 describe('serveFile on disk', () => {
   test('a folder created after the first request is served', async () => {
     const later = join(folder, 'later')
-    const safe = new SafeFile(later)
+    const safe = new SafeFolder(later)
 
     expect(await safe.serve('/a.txt')).toBeNull()
     await mkdir(later)
@@ -76,7 +76,7 @@ describe('serveFile on disk', () => {
 
 describe('byte ranges', () => {
   const ranged = (range: string | null) =>
-    new SafeFile(join(folder, 'public')).serve(
+    new SafeFolder(join(folder, 'public')).serve(
       '/style.css',
       new Headers(range === null ? {} : { range }),
     )

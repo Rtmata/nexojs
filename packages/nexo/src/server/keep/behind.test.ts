@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 import { boat } from '../../shared/boat'
+import type { Behind } from './behind'
 import { keep, type KeepOptions } from './keep'
 
 /** A server listening on a free port with these listen options; the "listening" line stays quiet. */
@@ -15,7 +16,11 @@ async function listening(
   }
 }
 
-const echoUrl = boat().get('/where', (ctx) => new Response(ctx.url.href))
+/** Answers with its URL; reads the csrf token, as a page with a form, so the cookie is sent. */
+const echoUrl = boat().get('/where', (ctx) => {
+  ctx.csrf?.token
+  return new Response(ctx.url.href)
+})
 
 describe('listen({ behind })', () => {
   test('with an origin, ctx.url is the public URL; https brings the __Host- cookie and HSTS', async () => {
@@ -123,5 +128,20 @@ describe('behind and clientAddress written wrong', () => {
       'keep: clientAddress.depth counts entries from the right, from 1; got 0',
     )
     expect(server.url).toBeNull()
+  })
+})
+
+describe('behind, as the types take it', () => {
+  test('an origin mixed with headers, or no header at all, does not compile', () => {
+    const written: Behind[] = [
+      { origin: 'https://museo.mx' },
+      { protocolHeader: 'x-forwarded-proto' },
+      { hostHeader: 'x-forwarded-host' },
+      // @ts-expect-error: the headers would be ignored
+      { origin: 'https://museo.mx', protocolHeader: 'x-forwarded-proto' },
+      // @ts-expect-error: names nothing to read
+      {},
+    ]
+    expect(written).toHaveLength(5)
   })
 })

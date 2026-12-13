@@ -1,6 +1,6 @@
 import { hex } from '../random'
 import type { RecordedResponse } from './store'
-import { BODY_CAP, REPLAYED_HEADER } from './vocabulary'
+import { BODY_CAP_BYTES, REPLAYED_HEADER } from './vocabulary'
 
 /** The request as a short string: the same key with another request is a client's mistake. */
 export async function fingerprintOf(request: Request): Promise<string> {
@@ -13,20 +13,60 @@ export async function fingerprintOf(request: Request): Promise<string> {
 }
 
 /**
- * The response read whole and given back as a fresh one carrying the same
- * bytes (a stream is buffered: an answer to a form is short), with what
- * is kept of it — nothing when too big to keep.
+ * The response given back as a fresh one carrying the same bytes, with
+ * what is kept of it. The body is read a chunk at a time up to the cap
+ * (an answer to a form is short); past it, what was read and the rest go
+ * on to the client as they come, and nothing is kept.
  */
 export async function recordingOf(
   response: Response,
 ): Promise<{ sent: Response; kept: RecordedResponse | null }> {
-  const bytes = response.body
-    ? new Uint8Array(await response.arrayBuffer())
-    : null
+  const { status } = response
+  if (!response.body)
+    return {
+      sent: response,
+      kept: { status, headers: [...response.headers], body: null },
+    }
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    chunks.push(value)
+    size += value.byteLength
+    if (size > BODY_CAP_BYTES)
+      return {
+        sent: new Response(resumed(chunks, reader), response),
+        kept: null,
+      }
+  }
+  const bytes = new Uint8Array(size)
+  let at = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, at)
+    at += chunk.byteLength
+  }
   const sent = new Response(bytes, response)
-  if (bytes && bytes.byteLength > BODY_CAP) return { sent, kept: null }
-  const headers = [...response.headers]
-  return { sent, kept: { status: response.status, headers, body: bytes } }
+  return { sent, kept: { status, headers: [...response.headers], body: bytes } }
+}
+
+/** The chunks already read, then the rest of the stream as it comes; cancelling it cancels the stream. */
+function resumed(
+  read: readonly Uint8Array[],
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    start(controller) {
+      for (const chunk of read) controller.enqueue(chunk)
+    },
+    async pull(controller) {
+      const { done, value } = await reader.read()
+      if (done) controller.close()
+      else controller.enqueue(value)
+    },
+    cancel: (reason) => reader.cancel(reason),
+  })
 }
 
 /** The recorded response, played again, and saying so. */

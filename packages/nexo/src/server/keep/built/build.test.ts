@@ -9,6 +9,7 @@ import { keep, type KeepOptions } from '../keep'
 let folder: string
 let dist: string
 let hostsDist: string
+let hostsReportDist: string
 const script = 'console.log("museum")\n'.repeat(100)
 
 /** Writes a file, making its folders. */
@@ -70,7 +71,48 @@ beforeAll(async () => {
   await put(join(hostsDist, 'public', 'museo.mx', 'index.html'), 'home')
   await put(join(hostsDist, 'public', 'es.museo.mx', 'index.html'), 'inicio')
 
+  // with hosts, under a report-only policy
+  hostsReportDist = join(folder, 'hosts-report-dist')
+  await put(
+    join(hostsReportDist, 'server', 'manifest.json'),
+    JSON.stringify({
+      version: 'ghi',
+      assets: {},
+      preloads: {},
+      cache: {},
+      pages: ['https://es.museo.mx/arcade'],
+      reportOnly: {
+        'https://es.museo.mx/arcade': {
+          scripts: ['sha256-arcade'],
+          styles: [],
+        },
+      },
+      hosts: ['es.museo.mx'],
+      serviceWorker: null,
+    }),
+  )
+  await put(
+    join(hostsReportDist, 'public', 'es.museo.mx', 'arcade.html'),
+    'arcade',
+  )
+
   await put(join(folder, 'static', 'logo.svg'), '<svg/>')
+  await mkdir(join(folder, 'unreadable', 'server', 'manifest.json'), {
+    recursive: true,
+  })
+  await put(
+    join(folder, 'bad-rule', 'server', 'manifest.json'),
+    JSON.stringify({
+      version: 'x',
+      assets: {},
+      preloads: {},
+      cache: { '/x/': 'forever' },
+      pages: [],
+      reportOnly: {},
+      hosts: null,
+      serviceWorker: null,
+    }),
+  )
   await put(join(folder, 'broken', 'server', 'manifest.json'), '{"version":')
 })
 
@@ -109,6 +151,29 @@ describe('listen({ built })', () => {
       `keep: built: ${join(folder, 'broken', 'server', 'manifest.json')} is not a build manifest`,
     )
     expect(server.url).toBeNull()
+  })
+
+  test("a manifest that can't be read says why, not to build again", async () => {
+    const server = keep({ router: boat() })
+    const path = join(folder, 'unreadable', 'server', 'manifest.json')
+    const failed = await server
+      .listen(0, { built: join(folder, 'unreadable') })
+      .catch((error) => error)
+    expect(failed.message).toBe(`keep: built: can't read ${path}`)
+    expect(failed.cause.code).toBe('EISDIR')
+  })
+
+  test('a manifest that is not one says what is wrong with it', async () => {
+    const server = keep({ router: boat() })
+    const broken = await server
+      .listen(0, { built: join(folder, 'broken') })
+      .catch((error) => error)
+    expect(broken.cause).toBeInstanceOf(SyntaxError)
+    await expect(
+      server.listen(0, { built: join(folder, 'bad-rule') }),
+    ).rejects.toThrow(
+      `keep: cache takes 'immutable', a number of milliseconds or false, not "forever"`,
+    )
   })
 
   test('serves the public folder before the router: a path its file, /x its x.html, / its index.html', async () => {
@@ -277,13 +342,62 @@ describe('built pages', () => {
     await server.stop()
   })
 
-  test('come without a csrf cookie, so a CDN can keep them; a live page still sets one', async () => {
-    const server = await listening({ router: router() }, { built: dist })
+  test('come without a csrf cookie, so a CDN can keep them; a live page with a form still sets one', async () => {
+    const forms = router().get(
+      '/form',
+      (ctx) => new Response(`<input name="_csrf" value="${ctx.csrf?.token}">`),
+    )
+    const server = await listening({ router: forms }, { built: dist })
 
     expect((await get(server, '/about')).headers.get('set-cookie')).toBeNull()
+    expect((await get(server, '/form')).headers.get('set-cookie')).toStartWith(
+      'csrf=',
+    )
+    await server.stop()
+  })
+
+  test('a file, as a page that never reads the token, comes without a csrf cookie', async () => {
+    const server = await listening({ router: router() }, { built: dist })
+
     expect(
-      (await get(server, '/search')).headers.get('set-cookie'),
-    ).toStartWith('csrf=')
+      (await get(server, '/_built/app-abc.js')).headers.get('set-cookie'),
+    ).toBeNull()
+    expect((await get(server, '/search')).headers.get('set-cookie')).toBeNull()
+    await server.stop()
+  })
+
+  test('asked as its .html, or / as /index, a page redirects to its own path, query kept', async () => {
+    const server = await listening(
+      { router: router(), securityHeaders: { csp: policy } },
+      { built: dist },
+    )
+
+    const html = await get(server, '/en.html?ref=x')
+    expect(html.status).toBe(308)
+    expect(html.headers.get('location')).toBe('/en?ref=x')
+    const index = await get(server, '/index')
+    expect(index.status).toBe(308)
+    expect(index.headers.get('location')).toBe('/')
+    expect((await get(server, '/en/arcade.html')).status).toBe(200) // no page of the manifest: a plain file
+    await server.stop()
+  })
+
+  test('with hosts, a report-only page gets its hashes whatever query or protocol the URL brings', async () => {
+    const server = await listening(
+      {
+        router: router(),
+        securityHeaders: { csp: policy, reportOnly: true },
+      },
+      { built: hostsReportDist },
+    )
+    const page = await server.fetch(
+      new Request('http://es.museo.mx/arcade?ref=x'),
+    )
+
+    expect(await page.text()).toBe('arcade')
+    expect(page.headers.get('content-security-policy-report-only')).toContain(
+      "'sha256-arcade'",
+    )
     await server.stop()
   })
 

@@ -43,16 +43,16 @@ The router may also be a plain `(request) => Response` function. Every option be
 
 ## Options
 
-| Option            | Default         | What it does                                                                                                                                                                                           |
-| ----------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `router`          | required        | A `boat()` router, anything meeting `KeepRouter`, or a plain `(request) => Response` function.                                                                                                         |
-| `static`          | none            | Folders served when no route matches: `'./public'`, `{ dir, at, cache, watch }`, or a list of both. Routes always win.                                                                                 |
-| `scripts`         | none            | The app's browser scripts: `{ entry, at }`, or a list. Each entry is bundled when keep is created and served at exactly `at`, before the router.                                                       |
-| `idleTimeout`     | `2 * 60 * 1000` | Milliseconds a silent connection stays open (0: forever; at most 255 s, Bun's limit). A stream sending heartbeats more often stays open.                                                               |
-| `csrf`            | on              | Requests that change something must come from this site. `false` turns it off; `{ trusted, except, strict }` tunes it.                                                                                 |
-| `securityHeaders` | on              | The headers every response carries. `false` turns them off; an object tunes each one or adds a Content Security Policy.                                                                                |
-| `idempotency`     | on              | A request sent twice with the same `Idempotency-Key` is answered once. `false` turns it off (a proxy that already does it); `{ ttl, store }` tunes how long (an hour by default) and where it is kept. |
-| `env`             | none            | What windmill's `declareEnv` returns: its public values go into every script keep bundles, as `__nexoPublicEnv`, where `declareEnv` reads them on the page.                                            |
+| Option            | Default         | What it does                                                                                                                                                                                                         |
+| ----------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `router`          | required        | A `boat()` router, anything meeting `KeepRouter`, or a plain `(request) => Response` function.                                                                                                                       |
+| `static`          | none            | Folders served when no route matches: `'./public'`, `{ dir, at, cache, watch }`, or a list of both. Routes always win.                                                                                               |
+| `scripts`         | none            | The app's browser scripts: `{ entry, at }`, or a list. Each entry is bundled when keep is created and served at exactly `at`, before the router.                                                                     |
+| `idleTimeout`     | `2 * 60 * 1000` | Milliseconds a silent connection stays open (0: forever; at most 255 s, Bun's limit). A stream sending heartbeats more often stays open.                                                                             |
+| `csrf`            | on              | Requests that change something must come from this site. `false` turns it off; `{ trusted, except, strict }` tunes it.                                                                                               |
+| `securityHeaders` | on              | The headers every response carries. `false` turns them off; an object tunes each one or adds a Content Security Policy.                                                                                              |
+| `idempotency`     | on              | A request sent twice with the same `Idempotency-Key` is answered once. `false` turns it off (a proxy that already does it); `{ ttl, store, scope }` tunes how long (an hour by default), where and whose it is kept. |
+| `env`             | none            | What windmill's `declareEnv` returns: its public values go into every script keep bundles, as `__nexoPublicEnv`, where `declareEnv` reads them on the page.                                                          |
 
 ## The server
 
@@ -87,7 +87,7 @@ server.use({
 
 A `Response` thrown anywhere is the answer; anything else thrown goes to the router's error handler, with the context of the route that failed.
 
-A handler only sets an `ETag`: when a GET or HEAD brings an `If-None-Match` that names it (compared weakly, as HTTP asks: `W/"v1"` names `"v1"`, `*` names any), keep answers 304 with no body, keeping `ETag`, `Cache-Control`, `Vary`, `Content-Location`, `Date` and `Expires`. Any other answer is compressed when that pays (see "Compression").
+A handler only sets an `ETag`: when a GET or HEAD brings an `If-None-Match` that names it (compared weakly, as HTTP asks: `W/"v1"` names `"v1"`, `*` names any), keep answers 304 with no body, keeping `ETag`, `Cache-Control`, `Vary`, `Content-Location`, `Date`, `Expires` and every `Set-Cookie` (a session the handler renewed still reaches the browser). Any other answer is compressed when that pays (see "Compression").
 
 ## Static files
 
@@ -98,7 +98,7 @@ static: [
 ]
 ```
 
-Every file comes with a weak `ETag` and `Last-Modified`, answers `304` to `If-None-Match` and `If-Modified-Since`, serves byte ranges (`Range`, with `If-Range`), and never leaves its folder: hidden files, paths with `..` and symlinks pointing out are 404.
+Every file comes with a weak `ETag` (from its size and the time it changed, to the millisecond) and `Last-Modified`, answers `304` to `If-None-Match` and `If-Modified-Since`, serves byte ranges (`Range`, with `If-Range`), and never leaves its folder: hidden files, paths with `..` and symlinks pointing out are 404.
 
 | `cache`       | `Cache-Control`                         | For                                                             |
 | ------------- | --------------------------------------- | --------------------------------------------------------------- |
@@ -162,7 +162,7 @@ One question for every request that is not GET, HEAD or OPTIONS, answered by the
 | `except`  | Paths never judged: as written, or a prefix ending in `/` (`'/api/'`).                  |
 | `strict`  | A request nobody can vouch for is refused. By default it passes (curl, tests, servers). |
 
-The token: every request gets one in `ctx.csrf.token`; a browser without it is given it in a cookie (`__Host-csrf` over HTTPS and on localhost, `csrf` elsewhere; behind a proxy, HTTPS is what `behind` says the public URL is), except with a page windmill's build rendered ahead of time, which is the same for every visitor and so writes no token (the build stops when one does). A form puts it in a hidden field, a `fetch` in a header:
+The token: every request gets one in `ctx.csrf.token`. A browser without it is given it in a cookie (`__Host-csrf` over HTTPS and on localhost, `csrf` elsewhere; behind a proxy, HTTPS is what `behind` says the public URL is) only when the handler read `ctx.csrf.token`, as Django's `get_token`: a file, or a page without a form, sets no cookie, so a CDN can keep it and no shared cache hands one token to everyone. The cookie goes next to any the handler set itself. A page windmill's build rendered ahead of time never gets one: it is the same for every visitor, so it writes no token (the build stops when one does). A form puts it in a hidden field, a `fetch` in a header:
 
 ```tsx
 ;<input type="hidden" name="_csrf" value={ctx.csrf.token} />
@@ -202,13 +202,23 @@ A page windmill's build rendered ahead of time is the same for every visitor, so
 
 ## idempotency — a request sent twice is answered once
 
-A client that may have to send a request again (bridge, when no response came back) puts the same `Idempotency-Key` on every try. keep records the first answer under the key and plays it again (`Idempotent-Replayed: true`) for the rest; the same key with another request is refused (422), and while the first is still being answered so is a second (409). Server errors (5xx) and answers over 1 MB are not recorded: a retry runs again. Requests without the header pass as they are.
+A client that may have to send a request again (bridge, when no response came back) puts the same `Idempotency-Key` on every try. keep records the first answer under the key and plays it again (`Idempotent-Replayed: true`) for the rest; the same key with another request is refused (422), and while the first is still being answered so is a second (409). Server errors (5xx), a stream of events (`text/event-stream`, which may never end) and answers over 1 MB are not recorded: a retry runs again; an answer over 1 MB reaches the client as it streams, never held whole. A path no route answers (404, 405) is not recorded either: it changed nothing. Requests without the header pass as they are.
+
+| Knob    | What it does                                                                                                                                                                                                                                              |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ttl`   | Milliseconds an answer is kept; an hour by default. While the handler still runs, its claim on the key is renewed every half `ttl`, and an answer that took longer than `ttl` is logged.                                                                  |
+| `store` | Where answers are kept: `new MemoryStore()` by default, `{ maxEntries }` (10 000) past which the oldest answered ones leave first; a claim still being answered never does.                                                                               |
+| `scope` | Whose a key is, `(ctx) => string \| null`: two clients sending the same key never share an answer. By default keep's csrf cookie, else the `Authorization` header; with neither the key is everyone's, and a recorded `Set-Cookie` is never played again. |
 
 ```ts
-keep({ router, idempotency: { ttl: 24 * 60 * 60 * 1000, store: myRedisStore } }) // ms, as every Nexo time; any { claim, get, set, delete }
+keep({ router, idempotency: { ttl: 24 * 60 * 60 * 1000, store: myRedisStore } }) // ms, as every Nexo time; any { claim, get, set, renew, delete }
+keep({
+  router,
+  idempotency: { scope: (ctx) => ctx.request.headers.get('x-user-id') },
+})
 ```
 
-A store shared by several servers must make `claim` one atomic step — Redis `SET key value NX PX ttl` — so two tries arriving at once can't both run the request. The memory store is atomic by being synchronous.
+A store shared by several servers must make `claim` one atomic step — Redis `SET key value NX PX ttl` — so two tries arriving at once can't both run the request. Each recording names its `owner`, the try that claimed the key: `set`, `renew` and `delete` change nothing when the live recording has another owner, so a try whose claim ran out never touches the claim of the try after it. With Redis each is a small script that reads the owner and writes in one step (`SET … XX PX`, `PEXPIRE`, `DEL`); `store.ts` shows it. The memory store is atomic by being synchronous.
 
 ## In production
 
@@ -226,19 +236,19 @@ await server.listen(3000, {
 
 `main.ts` passes these; `dev.ts` calls `listen(3000)` as always. Every option is optional.
 
-| Option          | What it does                                                                                                                   |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `signal`        | Aborting it stops the server, as `stop()` does. windmill's `whenAskedToStop()` aborts on SIGTERM (systemd, Docker) and Ctrl+C. |
-| `built`         | The folder windmill's build wrote: its public files answer before the router, and `ctx.asset` gives their hashed URLs.         |
-| `behind`        | The proxy in front: `{ origin }`, or `{ protocolHeader, hostHeader }` to read the public URL from its headers.                 |
-| `clientAddress` | `{ header, depth }`: `ctx.clientAddress` is the header's entry `depth` places from the right.                                  |
-| `health`        | `'/health'`, or `{ at, check }`: a path answered before everything else, for a balancer.                                       |
+| Option          | What it does                                                                                                                                       |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `signal`        | Aborting it stops the server, as `stop()` does. windmill's `whenAskedToStop()` aborts on SIGTERM (systemd, Docker) and Ctrl+C.                     |
+| `built`         | The folder windmill's build wrote: its public files answer before the router, and `ctx.asset` gives their hashed URLs.                             |
+| `behind`        | The proxy in front: `{ origin }`, or `{ protocolHeader, hostHeader }` (at least one, never with `origin`) to read the public URL from its headers. |
+| `clientAddress` | `{ header, depth }`: `ctx.clientAddress` is the header's entry `depth` places from the right.                                                      |
+| `health`        | `'/health'`, or `{ at, check }`: a path answered before everything else, for a balancer.                                                           |
 
 ### The build
 
-`built: './dist'` reads `dist/server/manifest.json`, which the build writes; without it, or with a file that isn't one, `listen()` fails and says to run the build. Then `dist/public` answers before the router, for GET and HEAD:
+`built: './dist'` reads `dist/server/manifest.json`, which the build writes; without it, or with a file that isn't one, `listen()` fails and says to run the build, naming what is wrong with the file; one that can't be read (permissions, a folder) says so instead, with the system's error as its cause. Then `dist/public` answers before the router, for GET and HEAD:
 
-- a path answers its file, and `/x` answers `x.html` (`/` answers `index.html`), so prerendered pages keep Nexo's slashless URLs;
+- a path answers its file, and `/x` answers `x.html` (`/` answers `index.html`), so prerendered pages keep Nexo's slashless URLs; a page is served at that URL only: `/x.html` and `/index` redirect there (308, query kept), so an old link still works and the page always gets the policy and cookies of a built page;
 - every file under `/_built/`, where the build puts what it names by a hash, gets `Cache-Control: public, max-age=31536000, immutable`; files under a static folder that had its own `cache` keep that rule; every other file, and the app's service worker (the manifest's `serviceWorker`, `/sw.js`) even inside such a folder, gets `no-cache`, with the same `ETag`, `Last-Modified`, 304s and byte ranges as the static folders;
 - when the pages differ by host (boat's `langFrom: 'subdomain'`), the build writes one folder per host, and the request's host picks it (the public host, with `behind`);
 - a static host's own files the build wrote (`_headers`, `_redirects`, `vercel.json`) are never served: they are the host's, not the site's;

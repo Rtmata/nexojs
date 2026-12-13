@@ -63,26 +63,33 @@ export function securityHeaders(
     builtHashes: (ctx: Context) => PageHashes | null
   },
 ): Middleware {
-  const walls = new Walls(options)
+  const fixed = new FixedHeaders(options)
   const reportOnly = options.reportOnly ?? false
   const policy = options.csp && new Policy(options.csp, reportOnly)
-  const nothing = { scripts: [], styles: [] }
+
+  /** The policy header's value for this request; `null` for none. */
+  function policyFor(ctx: Context, nonce: string): string | null {
+    if (!policy) return null
+    if (!builtPage(ctx)) return policy.value(nonce)
+    if (reportOnly) return policy.withHashes(builtHashes(ctx) ?? NO_HASHES)
+    return policy.outsideMeta()
+  }
+
   return (handler) => async (ctx) => {
     const nonce = mint()
     const response = await handler({ ...ctx, nonce })
-    const headers = walls.for(ctx.url)
-    const value = !builtPage(ctx)
-      ? policy?.value(nonce)
-      : reportOnly
-        ? policy?.withHashes(builtHashes(ctx) ?? nothing)
-        : policy?.outsideMeta()
+    const headers = fixed.headersFor(ctx.url)
+    const value = policyFor(ctx, nonce)
     if (policy && value) headers.push([policy.header, value])
     return withHeaders(response, headers)
   }
 }
 
-/** The fixed headers, resolved once: the default, the knob's value, or nothing. */
-class Walls {
+/** A built page the manifest names no hashes for. */
+const NO_HASHES: PageHashes = { scripts: [], styles: [] }
+
+/** The headers that don't change per request, resolved once: the default, the knob's value, or nothing. */
+class FixedHeaders {
   private readonly always: [string, string][]
   private readonly https: [string, string][]
 
@@ -93,11 +100,12 @@ class Walls {
         const value = chosen(knob)
         return value === false ? [] : [[HEADERS[knob], value]]
       })
-    this.always = entries(PLAIN)
+    this.always = entries(SENT_ALWAYS)
     this.https = entries(['strictTransportSecurity'])
   }
 
-  for(url: URL): [string, string][] {
+  /** Each header and its value, for a request to `url`: HSTS only over HTTPS. */
+  headersFor(url: URL): [string, string][] {
     const https = url.protocol === 'https:' ? this.https : []
     return [...this.always, ...https]
   }
@@ -130,6 +138,6 @@ const DEFAULTS: Record<Knob, string> = {
 }
 
 /** Every knob but HSTS, which only means something over HTTPS. */
-const PLAIN = (Object.keys(HEADERS) as Knob[]).filter(
+const SENT_ALWAYS = (Object.keys(HEADERS) as Knob[]).filter(
   (knob) => knob !== 'strictTransportSecurity',
 )

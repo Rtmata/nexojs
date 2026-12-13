@@ -8,8 +8,9 @@ export interface FileFacts {
 
 /**
  * How a browser can ask "has this file changed?" without downloading it
- * again: a weak ETag from the size and the date (what nginx and Caddy
- * send), and `Last-Modified` to the second. Conditional headers are read
+ * again: a weak ETag from the size and the date to the millisecond (what
+ * nginx and Caddy send, finer: two writes within one second differ), and
+ * `Last-Modified` to the second, as HTTP dates go. Conditional headers are read
  * as RFC 9110 §13 says: `If-None-Match` decides when present, else
  * `If-Modified-Since`; `If-Range` lets a range go on only while its
  * validator still holds.
@@ -23,7 +24,8 @@ export class Validators {
   constructor(file: FileFacts, encoding?: string) {
     this.seconds = Math.floor(file.lastModified / 1000)
     const coded = encoding ? `-${encoding}` : ''
-    this.etag = `W/"${file.size.toString(16)}-${this.seconds.toString(16)}${coded}"`
+    const ms = Math.floor(file.lastModified)
+    this.etag = `W/"${file.size.toString(16)}-${ms.toString(16)}${coded}"`
     this.lastModified = new Date(this.seconds * 1000).toUTCString()
   }
 

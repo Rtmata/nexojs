@@ -31,7 +31,7 @@ export interface Context<P extends Params = Params, L extends string = string> {
    * build's hashed URL, which browsers keep for a year.
    *
    *   <script type="module" src={ctx.asset('/app.js')}></script>
-   *   // '/app.js' in development, '/client-5f3a9c.js' in production (from ./src/client.ts)
+   *   // '/app.js' in development, '/_built/client-5f3a9c.js' in production (from ./src/client.ts)
    */
   asset: (path: string) => string
   /**
@@ -53,6 +53,7 @@ export interface Context<P extends Params = Params, L extends string = string> {
   /**
    * What keep's `csrf` gives every request: the token a form puts in its
    * `_csrf` field so the server knows the submission came from here.
+   * Reading it is what gives a new visitor the cookie that carries it.
    * Absent only when it is off (`keep({ csrf: false })`).
    */
   csrf?: { token: string }

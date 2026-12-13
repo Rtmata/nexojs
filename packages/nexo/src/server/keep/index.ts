@@ -21,6 +21,7 @@ export { IDEMPOTENCY_KEY_HEADER, MemoryStore } from './idempotency'
 export type {
   IdempotencyOptions,
   IdempotencyStore,
+  MemoryStoreOptions,
   Recorded,
   RecordedResponse,
 } from './idempotency'

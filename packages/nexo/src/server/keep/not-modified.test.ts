@@ -11,6 +11,12 @@ const headers = {
 const router = boat()
   .get('/page', () => new Response('page', { headers }))
   .post('/page', () => new Response('posted', { headers }))
+  .get('/renewed', () => {
+    const renewed = new Headers(headers)
+    renewed.append('set-cookie', 'session=a1; Path=/')
+    renewed.append('set-cookie', 'seen=1; Path=/')
+    return new Response('page', { headers: renewed })
+  })
 const server = keep({ router })
 
 const ask = (ifNoneMatch: string, method = 'GET') =>
@@ -42,5 +48,18 @@ describe('keep answers 304 for an ETag the browser already has', () => {
     const posted = await ask('"v1"', 'POST')
     expect(posted.status).toBe(200)
     expect(await posted.text()).toBe('posted')
+  })
+
+  test('keeps every cookie the answer set: a renewed session still reaches the browser', async () => {
+    const response = await server.fetch(
+      new Request('http://museo.test/renewed', {
+        headers: { 'if-none-match': '"v1"' },
+      }),
+    )
+    expect(response.status).toBe(304)
+    expect(response.headers.getSetCookie()).toEqual([
+      'session=a1; Path=/',
+      'seen=1; Path=/',
+    ])
   })
 })

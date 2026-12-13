@@ -164,7 +164,7 @@ export async function imagePlaceholder(file: string): Promise<string> {
   return readImage(file, (image) => image.placeholder())
 }
 
-/** `Bun.file` reads a file inside this executable too; Bun's error code goes into the message. */
+/** `Bun.file` reads a file inside this executable too; Bun's error code goes into the message, Bun's error into its cause. */
 async function readImage<T>(
   file: string,
   use: (image: Bun.Image) => Promise<T>,
@@ -172,8 +172,13 @@ async function readImage<T>(
   try {
     return await use(new Bun.Image(Bun.file(file)))
   } catch (error) {
-    const code = (error as { code?: string }).code ?? String(error)
-    throw new Error(`dock: can't read the image ${file} (${code})`)
+    const code =
+      error instanceof Error && 'code' in error
+        ? String(error.code)
+        : String(error)
+    throw new Error(`dock: can't read the image ${file} (${code})`, {
+      cause: error,
+    })
   }
 }
 
@@ -236,7 +241,7 @@ export function runBun(
         error.code === 'ENOENT'
           ? 'bun is not installed: install it (https://bun.sh) or put it on PATH'
           : `can't run bun (${error.code ?? error.message})`
-      fail(new Error(`dock: ${why}`))
+      fail(new Error(`dock: ${why}`, { cause: error }))
     })
   })
 }
@@ -295,10 +300,10 @@ export async function bundleToFiles(
   entries: readonly string[],
   options: BundleOptions,
 ): Promise<BundledFile[]> {
-  const { publicEnv, built: list } = options
+  const { publicEnv, built: builtList } = options
   const define: Record<string, string> = {}
   if (publicEnv) define.__nexoPublicEnv = JSON.stringify(publicEnv)
-  if (list) define.__nexoBuilt = JSON.stringify(list)
+  if (builtList) define.__nexoBuilt = JSON.stringify(builtList)
   const outdir = await mkdtemp(join(tmpdir(), 'nexo-bundle-'))
   try {
     const built = await Bun.build({

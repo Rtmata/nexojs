@@ -31,7 +31,7 @@ export function acceptedEncoding(
 }
 
 /** Below this, a body isn't worth the encoder's time: about what one packet carries anyway. */
-const SMALLEST = 1024
+const SMALLEST_COMPRESSED_BYTES = 1024
 
 /** brotli's quality for live answers: 5 shrinks a 1 MB script in tens of ms; 11, the build's, takes seconds. */
 const LIVE_BROTLI_QUALITY = 5
@@ -54,7 +54,7 @@ export function compressed(request: Request, response: Response): Response {
     request.method !== 'HEAD' &&
     !headers.has('content-encoding') &&
     compressible(headers.get('content-type')) &&
-    (length === null || Number(length) >= SMALLEST)
+    (length === null || Number(length) >= SMALLEST_COMPRESSED_BYTES)
   const encoding =
     worth && acceptedEncoding(request.headers.get('accept-encoding'), ENCODINGS)
   if (!encoding) return response

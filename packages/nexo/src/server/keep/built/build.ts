@@ -8,7 +8,7 @@ import { HASHED_FOLDER, HOST_FILES } from '../../http/built-files'
 import { cacheControlOf, type CacheOption } from '../../http/cache-control'
 import type { PageHashes } from '../../http/csp'
 import { ensureCacheOption } from '../static/freshness'
-import { SafeFile } from '../static/safe-file'
+import { SafeFolder } from '../static/safe-folder'
 import { filePathOf } from '../static/static-folders'
 
 /** `dist/server/manifest.json`: what the build wrote, as keep reads it. */
@@ -51,52 +51,73 @@ const COPY_SUFFIXES: Record<Encoding, string> = { br: 'br', gzip: 'gz' }
  *   build.asset('/app.js')                          // '/_built/client-5f3a9c.js'
  */
 export class Build {
-  /** The prerendered pages: their paths, or with hosts their host and path. */
+  /** The prerendered pages, by `keyOf`. */
   private readonly pages: ReadonlySet<string>
+  /** The pages built under a report-only policy, by `keyOf`, and what each names by hash. */
+  private readonly reportOnly: ReadonlyMap<string, PageHashes>
   /** Longest prefix first, so `/media/covers/` wins over `/media/`. */
   private readonly cache: readonly (readonly [string, CacheOption])[]
   /** The public folder; with `hosts`, one per host instead. */
-  private readonly folder: SafeFile
-  private readonly hostFolders: ReadonlyMap<string, SafeFile> | null
+  private readonly folder: SafeFolder
+  private readonly hostFolders: ReadonlyMap<string, SafeFolder> | null
 
   private constructor(
     dir: string,
     private readonly manifest: Manifest,
   ) {
     const publicDir = join(dir, 'public')
-    this.pages = new Set(
-      manifest.hosts
-        ? manifest.pages.map((page) => hostAndPath(new URL(page)))
-        : manifest.pages,
+    // with hosts the manifest names pages by URL; kept by host and path, as a request is looked up
+    const key = (page: string) =>
+      manifest.hosts ? hostAndPath(new URL(page)) : page
+    this.pages = new Set(manifest.pages.map(key))
+    this.reportOnly = new Map(
+      Object.entries(manifest.reportOnly).map(([page, hashes]) => [
+        key(page),
+        hashes,
+      ]),
     )
     this.cache = Object.entries(manifest.cache).sort(
       ([a], [b]) => b.length - a.length,
     )
-    this.folder = new SafeFile(publicDir)
+    this.folder = new SafeFolder(publicDir)
     this.hostFolders =
       manifest.hosts &&
-      new Map(manifest.hosts.map((h) => [h, new SafeFile(join(publicDir, h))]))
+      new Map(
+        manifest.hosts.map((h) => [h, new SafeFolder(join(publicDir, h))]),
+      )
   }
 
   /**
    * The build in `dir`, or the one inside this executable when it was
    * built as one (windmill's `target: 'binary'`); throws, saying to run the
-   * build, when its manifest is missing or isn't one.
+   * build, when its manifest is missing or isn't one, and why it isn't.
    */
-  static async read(given: string): Promise<Build> {
-    const dir = builtFolder(given)
-    const path = join(dir, 'server', 'manifest.json')
-    const text = await readFile(path, 'utf8').catch(() => null)
+  static async read(dir: string): Promise<Build> {
+    const folder = builtFolder(dir)
+    const path = join(folder, 'server', 'manifest.json')
+    const text = await readFile(path, 'utf8').catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+      throw new Error(`keep: built: can't read ${path}`, { cause: error })
+    })
     if (text === null)
       throw new Error(
         `keep: built: no build manifest at ${path}; run the build first (bun run build)`,
       )
-    const manifest = parsed(text)
-    if (!isManifest(manifest))
+    let manifest: unknown
+    try {
+      manifest = JSON.parse(text)
+    } catch (error) {
       throw new Error(
-        `keep: built: ${path} is not a build manifest; run the build again`,
+        `keep: built: ${path} is not a build manifest: ${(error as Error).message}; run the build again`,
+        { cause: error },
       )
-    return new Build(dir, manifest)
+    }
+    const problem = manifestProblem(manifest)
+    if (problem)
+      throw new Error(
+        `keep: built: ${path} is not a build manifest: ${problem}; run the build again`,
+      )
+    return new Build(folder, manifest as Manifest)
   }
 
   /**
@@ -124,15 +145,17 @@ export class Build {
    */
   isPage(method: string, url: URL): boolean {
     if (method !== 'GET' && method !== 'HEAD') return false
-    return this.pages.has(this.manifest.hosts ? hostAndPath(url) : url.pathname)
+    return this.pages.has(this.keyOf(url.hostname, url.pathname))
   }
 
   /** What the page a URL names was built naming by hash, for its report-only header; `null` for a page built without one. */
   reportOnlyHashes(url: URL): PageHashes | null {
-    const key = this.manifest.hosts ? url.href : url.pathname
-    return Object.hasOwn(this.manifest.reportOnly, key)
-      ? this.manifest.reportOnly[key]!
-      : null
+    return this.reportOnly.get(this.keyOf(url.hostname, url.pathname)) ?? null
+  }
+
+  /** A page's key: its path, or with hosts its host and path (`es.museo.mx/arcade`), whatever protocol, port or query the URL brings. */
+  private keyOf(hostname: string, pathname: string): string {
+    return this.manifest.hosts ? hostname + pathname : pathname
   }
 
   /** The file on disk a URL path names in the build (at a host's folder, with hosts), or `null`: what windmill's `image()` reads (`ctx.images`). */
@@ -146,8 +169,8 @@ export class Build {
   }
 
   /**
-   * The file for a request's URL (the public one, behind a proxy), or
-   * `null` to let the router answer. `headers` are the request's: the
+   * The file for a request's URL (the public one, behind a proxy), a
+   * redirect to a page's own path, or `null` to let the router answer. `headers` are the request's: the
    * conditionals, `Range` and `Accept-Encoding`.
    */
   async serve(url: URL, headers: Headers): Promise<Response | null> {
@@ -171,6 +194,21 @@ export class Build {
       }
     }
     if (!found) return null
+
+    // a page answers at its own path only: asked as `/en.html`, or `/` as `/index`, it redirects there, so an old link still works and a page has one URL
+    const pageAt =
+      found.name === 'index.html'
+        ? '/'
+        : `/${found.name.replace(/\.html$/, '')}`
+    if (
+      found.name.endsWith('.html') &&
+      pageAt !== pathname &&
+      this.pages.has(this.keyOf(url.hostname, pageAt))
+    )
+      return new Response(null, {
+        status: 308,
+        headers: { location: `${pageAt}${url.search}` },
+      })
 
     // its precompressed copies, for text: the browser's pick, unless it asks for a range (only of the file itself)
     const copies: EncodedCopy[] = []
@@ -208,16 +246,8 @@ function hostAndPath(url: URL): string {
   return url.hostname + url.pathname
 }
 
-function parsed(text: string): unknown {
-  try {
-    return JSON.parse(text)
-  } catch {
-    return null
-  }
-}
-
-/** Whether a value has every field of the manifest, of the right kind. */
-function isManifest(value: any): value is Manifest {
+/** What is wrong with a manifest, the first field that is, or `null` when every field is there and of the right kind. */
+function manifestProblem(value: any): string | null {
   const strings = (list: unknown) =>
     Array.isArray(list) && list.every((each) => typeof each === 'string')
   const record = (object: unknown, each: (value: unknown) => boolean) =>
@@ -225,24 +255,30 @@ function isManifest(value: any): value is Manifest {
     object !== null &&
     !Array.isArray(object) &&
     Object.values(object).every(each)
-  const isCacheOption = (rule: unknown) => {
+  if (typeof value?.version !== 'string') return '`version` is not a string'
+  if (!record(value.assets, (url) => typeof url === 'string'))
+    return '`assets` is not an object of URLs'
+  if (!record(value.preloads, strings))
+    return '`preloads` is not an object of URL lists'
+  if (!record(value.cache, () => true)) return '`cache` is not an object'
+  for (const [prefix, rule] of Object.entries(value.cache)) {
     try {
-      return ensureCacheOption(rule) !== undefined
-    } catch {
-      return false
+      ensureCacheOption(rule)
+    } catch (error) {
+      return `the cache rule of ${prefix}: ${(error as Error).message}`
     }
   }
-  return (
-    typeof value?.version === 'string' &&
-    record(value.assets, (url) => typeof url === 'string') &&
-    record(value.preloads, strings) &&
-    record(value.cache, isCacheOption) &&
-    strings(value.pages) &&
-    record(
+  if (!strings(value.pages)) return '`pages` is not a list of URLs'
+  if (
+    !record(
       value.reportOnly,
       (hashes: any) => strings(hashes?.scripts) && strings(hashes?.styles),
-    ) &&
-    (value.hosts === null || strings(value.hosts)) &&
-    (value.serviceWorker === null || typeof value.serviceWorker === 'string')
+    )
   )
+    return '`reportOnly` is not an object of page hashes'
+  if (value.hosts !== null && !strings(value.hosts))
+    return '`hosts` is neither null nor a list of hosts'
+  if (value.serviceWorker !== null && typeof value.serviceWorker !== 'string')
+    return '`serviceWorker` is neither null nor a path'
+  return null
 }

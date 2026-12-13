@@ -2,7 +2,7 @@ import { watch, type FSWatcher } from 'node:fs'
 import type { Dirent } from 'node:fs'
 import { readdir, realpath, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { inside, isPublicName, isPublicPath } from './safe-file'
+import { inside, isPublicName, isPublicPath } from './safe-folder'
 
 /**
  * Which files a static folder has, kept in memory while the server listens,
@@ -16,8 +16,8 @@ import { inside, isPublicName, isPublicPath } from './safe-file'
  * rebuild finds new folders, the watcher needs a moment to cover them, so
  * the index stays aside and confirms with one more rebuild.
  *
- * Watching costs the system inotify watches: one per folder since Bun 1.4
- * (Bun 1.3 took one per FILE; Linux allows 65,536 by default). A folder
+ * Watching costs one inotify watch per folder (Linux allows 65,536 by
+ * default). A folder
  * whose files never change while the server runs (pictures named by their
  * content) skips all of it (`watch: false`): no index, no watcher;
  * every request asks the disk, as Express's serve-static and Caddy's
@@ -34,7 +34,11 @@ export class FolderIndex {
   private stale = false
   private readonly walker: FolderWalker
   private readonly watcher: FolderWatcher
-  private readonly settle = new Debounce(() => this.rebuild(), 50, 500)
+  private readonly settle = new Debounce(
+    () => this.rebuild(),
+    QUIET_MS,
+    REBUILD_AT_LEAST_EVERY_MS,
+  )
 
   constructor(
     readonly dir: string,
@@ -118,9 +122,18 @@ export class FolderIndex {
   private coverNewFolders(): void {
     this.watcher.restart()
     this.stale = true
-    this.settle.trigger(300)
+    this.settle.trigger(NEW_FOLDER_SETTLE_MS)
   }
 }
+
+/** How long the folder stays quiet before the index is rebuilt. */
+const QUIET_MS = 50
+
+/** While changes keep coming, the index is still rebuilt this often. */
+const REBUILD_AT_LEAST_EVERY_MS = 500
+
+/** The watcher needs a moment to cover new folders: sooner, a file written in one is a false 404. */
+const NEW_FOLDER_SETTLE_MS = 300
 
 /** What a walk found: NFC path → path as written, and every folder visited. */
 interface Walk {
@@ -138,8 +151,13 @@ export class FolderWalker {
   constructor(readonly dir: string) {}
 
   async walk(): Promise<Walk | null> {
-    const root = await realpath(this.dir).catch(() => null)
-    if (!root) return null
+    let root: string
+    try {
+      root = await realpath(this.dir)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null // gone since keep checked it: nothing to say
+      return this.unreadable(error)
+    }
     const found: Walk = { files: new Map(), folders: new Set() }
     return this.walkInto('', root, found)
       .then(() => found)

@@ -45,7 +45,7 @@ export class OriginHeader implements Proof {
     const origin = request.headers.get('origin')
     if (origin === null) return null
     if (this.trusted.has(origin)) return 'here'
-    return sameSite(origin, new URL(request.url)) ? 'here' : 'outside'
+    return sameOrigin(origin, new URL(request.url)) ? 'here' : 'outside'
   }
 }
 
@@ -54,7 +54,7 @@ export class OriginHeader implements Proof {
  * `https://site` while keep sees `http://site`. Never the other way: an
  * `http://` page must not post to the `https://` site.
  */
-function sameSite(origin: string, url: URL): boolean {
+function sameOrigin(origin: string, url: URL): boolean {
   if (origin === url.origin) return true
   return url.protocol === 'http:' && origin === `https://${url.host}`
 }
@@ -63,7 +63,8 @@ function sameSite(origin: string, url: URL): boolean {
  * A token this site issued (see `ctx.csrf.token`), brought back in the
  * `x-csrf-token` header or the `_csrf` form field: the one in the cookie is here,
  * any other is outside. The body is read only when a form could carry it,
- * and only on a copy, so the handler still gets it whole.
+ * and only on a copy, so the handler still gets it whole; a body that is
+ * no form says nothing.
  */
 export class IssuedToken implements Proof {
   async judge(request: Request, token: string): Promise<Verdict | null> {
@@ -78,7 +79,10 @@ const FORM_TYPES = ['application/x-www-form-urlencoded', 'multipart/form-data']
 async function fieldOf(request: Request): Promise<string | null> {
   const type = request.headers.get('content-type')?.split(';')[0]?.trim()
   if (!type || !FORM_TYPES.includes(type)) return null
-  const fields = await request.clone().formData()
-  const value = fields.get(FIELD)
+  const fields = await request
+    .clone()
+    .formData()
+    .catch(() => null)
+  const value = fields?.get(FIELD)
   return typeof value === 'string' ? value : null
 }

@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import { isNexoPath, NEXO_PREFIX } from '../../../shared/http/nexo-paths'
 import type { KeepRouter } from '../keep'
 import { FolderWalker } from './folder-index'
-import { isFile } from './safe-file'
+import { isFile } from './safe-folder'
 import type { Mount } from './static-folders'
 
 /**
@@ -10,36 +10,29 @@ import type { Mount } from './static-folders'
  * answers first — owns their URL, and files under Nexo's own paths, which bridge, witness or terminal answer when used. It only warns: it never stops the server.
  */
 export class ShadowReport {
-  private readonly filesOf = new Map<Mount, Set<string>>()
-
   constructor(
     private readonly router: KeepRouter,
     private readonly mounts: readonly Mount[],
   ) {}
 
   async print(): Promise<void> {
-    for (const mount of this.mounts) await this.read(mount)
+    // each mount's files, read once
+    const filesOf = new Map<Mount, Set<string>>()
+    for (const mount of this.mounts)
+      filesOf.set(mount, new Set(await filesIn(mount)))
+
+    // each file whose URL something else answers first
     const lines: string[] = []
     for (const mount of this.mounts)
-      lines.push(...(await this.shadowedIn(mount)))
+      for (const relative of filesOf.get(mount)!) {
+        const pathname = (mount.at === '/' ? '' : mount.at) + '/' + relative
+        const cause = await this.ownerOf(pathname, mount, filesOf)
+        if (cause)
+          lines.push(
+            `    ${join(mount.dir, relative)}  →  ${encoded(pathname)}  (${cause})`,
+          )
+      }
     if (lines.length > 0) console.warn(warning(lines))
-  }
-
-  private async read(mount: Mount): Promise<void> {
-    this.filesOf.set(mount, new Set(await filesIn(mount)))
-  }
-
-  private async shadowedIn(mount: Mount): Promise<string[]> {
-    const lines: string[] = []
-    for (const relative of this.filesOf.get(mount)!) {
-      const pathname = (mount.at === '/' ? '' : mount.at) + '/' + relative
-      const cause = await this.ownerOf(pathname, mount)
-      if (cause)
-        lines.push(
-          `    ${join(mount.dir, relative)}  →  ${encoded(pathname)}  (${cause})`,
-        )
-    }
-    return lines
   }
 
   /**
@@ -49,21 +42,22 @@ export class ShadowReport {
   private async ownerOf(
     pathname: string,
     mount: Mount,
+    filesOf: ReadonlyMap<Mount, ReadonlySet<string>>,
   ): Promise<string | undefined> {
     if (isNexoPath(pathname))
       return `${NEXO_PREFIX} is Nexo's own: bridge, witness or terminal answer there first when used`
     const route = this.router.match('GET', encoded(pathname))
     if (route) return `route: GET ${route.route.pattern?.path ?? '?'}`
-    for (const m of this.mounts.slice(0, this.mounts.indexOf(mount)))
-      if (m.covers(pathname) && (await this.has(m, m.relativeOf(pathname))))
-        return `static: ${m.dir} at ${m.at}`
+    for (const earlier of this.mounts.slice(0, this.mounts.indexOf(mount))) {
+      if (!earlier.covers(pathname)) continue
+      const relative = earlier.relativeOf(pathname)
+      // from the index, or, for an unindexed mount, from the disk itself
+      const has = earlier.index.watched
+        ? filesOf.get(earlier)!.has(relative)
+        : await isFile(join(earlier.dir, relative))
+      if (has) return `static: ${earlier.dir} at ${earlier.at}`
+    }
     return undefined
-  }
-
-  /** From the index, or, for an unindexed mount, from the disk itself. */
-  private async has(mount: Mount, relative: string): Promise<boolean> {
-    if (mount.index.watched) return this.filesOf.get(mount)!.has(relative)
-    return isFile(join(mount.dir, relative))
   }
 }
 
