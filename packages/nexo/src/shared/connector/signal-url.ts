@@ -1,8 +1,16 @@
 import { batch } from './batch'
-import { signal, type Signal } from './signal'
+import { ensureOutsideComputed, signal, type Signal } from './signal'
 import { untrack } from './source'
 
 type ParamsInit = ConstructorParameters<typeof URLSearchParams>[0]
+
+/**
+ * How a `SignalURL` and its params keep each other in step, keyed by symbols
+ * this file keeps: called from outside, they would put the two out of step.
+ */
+const LINK = Symbol('link')
+const REPLACE = Symbol('replace')
+const PART_WRITTEN = Symbol('partWritten')
 
 /**
  * A real `URLSearchParams` (`fetch` sends it as a form) whose reads are
@@ -13,8 +21,9 @@ type ParamsInit = ConstructorParameters<typeof URLSearchParams>[0]
  *   query.set('page', '2')
  */
 export class SignalURLSearchParams extends URLSearchParams {
+  /** For `SignalURL`: told when these params change. */
+  [LINK]: (search: string) => void = () => {}
   private readonly text: Signal<string>
-  private written: (search: string) => void = () => {}
 
   constructor(init?: ParamsInit) {
     super(init)
@@ -72,32 +81,31 @@ export class SignalURLSearchParams extends URLSearchParams {
   }
 
   override append(name: string, value: string): void {
+    ensureOutsideComputed('a SignalURLSearchParams')
     super.append(name, value)
     this.wrote()
   }
 
   override delete(name: string, value?: string): void {
+    ensureOutsideComputed('a SignalURLSearchParams')
     super.delete(name, value)
     this.wrote()
   }
 
   override set(name: string, value: string): void {
+    ensureOutsideComputed('a SignalURLSearchParams')
     super.set(name, value)
     this.wrote()
   }
 
   override sort(): void {
+    ensureOutsideComputed('a SignalURLSearchParams')
     super.sort()
     this.wrote()
   }
 
-  /** For `SignalURL`: tell it when these params change. */
-  linkTo(written: (search: string) => void): void {
-    this.written = written
-  }
-
   /** For `SignalURL`: its search changed, so these become that search. */
-  replaceWith(search: string): void {
+  [REPLACE](search: string): void {
     for (const name of [...super.keys()]) super.delete(name)
     for (const [name, value] of new URLSearchParams(search))
       super.append(name, value)
@@ -108,7 +116,7 @@ export class SignalURLSearchParams extends URLSearchParams {
     const text = super.toString()
     batch(() => {
       this.text.set(text)
-      this.written(text)
+      this[LINK](text)
     })
   }
 }
@@ -137,14 +145,14 @@ const PARTS = [
  *   url.searchParams.set('page', '2')   // url.search follows
  */
 export class SignalURL extends URL {
-  private readonly current: Signal<string>
+  private readonly hrefState: Signal<string>
   private readonly params: SignalURLSearchParams
 
   constructor(url: string | URL, base?: string | URL) {
     super(url, base)
-    this.current = signal(nativeGet(this, 'href'))
+    this.hrefState = signal(nativeGet(this, 'href'))
     this.params = new SignalURLSearchParams(nativeGet(this, 'search'))
-    this.params.linkTo((search) => this.searchWritten(search))
+    this.params[LINK] = (search) => this.searchWritten(search)
   }
 
   override get searchParams(): SignalURLSearchParams {
@@ -152,7 +160,7 @@ export class SignalURL extends URL {
   }
 
   override toString(): string {
-    return this.current.get()
+    return this.hrefState.get()
   }
 
   override toJSON(): string {
@@ -160,16 +168,16 @@ export class SignalURL extends URL {
   }
 
   /** A part was written: `href` and the params follow. */
-  partWritten(): void {
+  [PART_WRITTEN](): void {
     batch(() => {
-      this.current.set(nativeGet(this, 'href'))
-      this.params.replaceWith(nativeGet(this, 'search'))
+      this.hrefState.set(nativeGet(this, 'href'))
+      this.params[REPLACE](nativeGet(this, 'search'))
     })
   }
 
   private searchWritten(search: string): void {
     nativeSet(this, 'search', search)
-    this.current.set(nativeGet(this, 'href'))
+    this.hrefState.set(nativeGet(this, 'href'))
   }
 }
 
@@ -196,7 +204,8 @@ for (const part of PARTS) {
 
 function writePart(part: string) {
   return function (this: SignalURL, value: string) {
+    ensureOutsideComputed('a SignalURL')
     nativeSet(this, part, value)
-    this.partWritten()
+    this[PART_WRITTEN]()
   }
 }

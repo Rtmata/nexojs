@@ -1,6 +1,6 @@
 import { batch } from './batch'
 import { KeySignals } from './key-signals'
-import { signal } from './signal'
+import { ensureOutsideComputed, signal, type Signal } from './signal'
 
 /**
  * The reading methods of an array, taken as they are: each one reads the whole
@@ -56,11 +56,11 @@ export interface SignalArray<T> extends Pick<ReadonlyArray<T>, Reads> {}
 export class SignalArray<T> implements Iterable<T> {
   private readonly items: T[]
   private readonly cells = new KeySignals<number, T | undefined>()
-  private readonly size: ReturnType<typeof signal<number>>
+  private readonly lengthSignal: Signal<number>
 
   constructor(items?: Iterable<T> | null) {
     this.items = [...(items ?? [])]
-    this.size = signal(this.items.length)
+    this.lengthSignal = signal(this.items.length)
   }
 
   get [Symbol.toStringTag](): string {
@@ -68,11 +68,12 @@ export class SignalArray<T> implements Iterable<T> {
   }
 
   get length(): number {
-    return this.size.get()
+    return this.lengthSignal.get()
   }
 
-  /** As `Array#at`: negative counts from the end. */
+  /** As `Array#at`: negative counts from the end, a fraction is cut, `NaN` is 0. */
   at(index: number): T | undefined {
+    index = Math.trunc(index) || 0
     if (index < 0) return this.fromEnd(index)
     if (index >= this.items.length) return this.outside()
     return this.cells.read(index, this.items[index])
@@ -102,9 +103,11 @@ export class SignalArray<T> implements Iterable<T> {
     return this.change(() => this.items.unshift(...values))
   }
 
-  splice(start: number, count?: number, ...values: T[]): T[] {
-    if (count === undefined) return this.change(() => this.items.splice(start))
-    return this.change(() => this.items.splice(start, count, ...values))
+  /** The arguments go to the native one as given: only a missing count removes to the end. */
+  splice(...args: [start: number, deleteCount?: number, ...items: T[]]): T[] {
+    return this.change(() =>
+      this.items.splice(...(args as [number, number, ...T[]])),
+    )
   }
 
   sort(compare?: (a: T, b: T) => number): this {
@@ -134,27 +137,28 @@ export class SignalArray<T> implements Iterable<T> {
 
   /** The length and every item. */
   private read(): readonly T[] {
-    const length = this.size.get()
+    const length = this.lengthSignal.get()
     for (let i = 0; i < length; i++) this.cells.read(i, this.items[i])
     return this.items
   }
 
   /** Counting from the end depends on the length too. */
   private fromEnd(index: number): T | undefined {
-    const at = this.size.get() + index
+    const at = this.lengthSignal.get() + index
     return at < 0 ? undefined : this.cells.read(at, this.items[at])
   }
 
   private outside(): undefined {
-    this.size.get()
+    this.lengthSignal.get()
     return undefined
   }
 
   private change<R>(native: () => R): R {
+    ensureOutsideComputed('a SignalArray')
     const result = native()
     batch(() => {
       this.cells.writeAll((index) => this.items[index])
-      this.size.set(this.items.length)
+      this.lengthSignal.set(this.items.length)
     })
     return result
   }

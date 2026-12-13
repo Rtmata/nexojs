@@ -14,7 +14,10 @@ import {
   throttle,
   untrack,
   watch,
+  type Computed,
+  type Scheduler,
 } from './index'
+import { OBSERVERS } from './source'
 
 const quiet = () => spyOn(console, 'error').mockImplementation(() => {})
 
@@ -135,7 +138,7 @@ describe('computed', () => {
     useB.set(false)
     b.set(2)
     expect(fromB).toHaveBeenCalledTimes(1)
-    expect(b.observers.size).toBe(0)
+    expect(b[OBSERVERS].size).toBe(0)
     stop()
   })
 
@@ -143,11 +146,11 @@ describe('computed', () => {
     const s = signal(1)
     const c = computed(() => s.get())
     c.get()
-    expect(s.observers.size).toBe(0)
+    expect(s[OBSERVERS].size).toBe(0)
     const stop = effect(() => c.get(), { scheduler: sync })
-    expect(s.observers.size).toBe(1)
+    expect(s[OBSERVERS].size).toBe(1)
     stop()
-    expect(s.observers.size).toBe(0)
+    expect(s[OBSERVERS].size).toBe(0)
     s.set(2)
     expect(c.get()).toBe(2)
   })
@@ -283,7 +286,7 @@ describe('effect', () => {
     stop()
     s.set(2)
     expect(seen).toHaveBeenCalledTimes(1)
-    expect(s.observers.size).toBe(0)
+    expect(s[OBSERVERS].size).toBe(0)
   })
 
   test('a shared signal ends it', () => {
@@ -851,5 +854,131 @@ describe('effects that return a promise', () => {
     effect(() => thenable, { scheduler: sync, onError: (e) => errors.push(e) })
     await settled()
     expect(errors).toEqual(['nope'])
+  })
+})
+
+describe('errors and ends that left nodes stuck (review)', () => {
+  test("an equals that throws while an effect checks its sources ends that run only; the batch's other effects still run", () => {
+    const onError = mock(() => {})
+    const s = signal<{ id: number } | null>({ id: 1 })
+    const c = computed(() => s.get(), { equals: (a, b) => a!.id === b!.id })
+    const other = signal(0)
+    let otherRuns = 0
+    effect(() => c.get(), { scheduler: sync, onError })
+    effect(() => (other.get(), otherRuns++), { scheduler: sync })
+    batch(() => {
+      s.set(null)
+      other.set(1)
+    })
+    other.set(2)
+    expect(onError).toHaveBeenCalledTimes(1)
+    expect(otherRuns).toBe(3)
+  })
+
+  test('a cycle that a change removes lets every computed in it recover', () => {
+    const flag = signal(true)
+    const a: Computed<number> = computed(() => (flag.get() ? b.get() : 0))
+    const b = computed(() => a.get() + 1)
+    expect(() => a.get()).toThrow('reads itself')
+    flag.set(false)
+    expect(b.get()).toBe(1)
+  })
+
+  test('a cleanup returned by a run that was already aborted runs at once', () => {
+    const cleanup = mock(() => {})
+    const m = manual()
+    const stop = effect(
+      () => {
+        stop()
+        return cleanup
+      },
+      { scheduler: m },
+    )
+    m.run()
+    expect(cleanup).toHaveBeenCalledTimes(1)
+  })
+
+  test('an effect that stops itself mid-run lets go of what it read before', () => {
+    const done = signal(false)
+    const x = signal(0)
+    const stop = effect(
+      () => {
+        if (done.get()) stop()
+        x.get()
+      },
+      { scheduler: sync },
+    )
+    done.set(true)
+    expect(x[OBSERVERS].size).toBe(0)
+  })
+
+  test('a scheduler that throws sends the error to onError; the effect lives on and the batch goes on', () => {
+    const onError = mock(() => {})
+    let broken = false
+    const flaky: Scheduler = {
+      schedule(run) {
+        if (broken) throw new Error('no frames here')
+        run()
+        return () => {}
+      },
+    }
+    const s = signal(0)
+    let runs = 0
+    let otherRuns = 0
+    effect(() => (s.get(), runs++), { scheduler: flaky, onError })
+    effect(() => (s.get(), otherRuns++), { scheduler: sync })
+    broken = true
+    s.set(1)
+    expect(onError).toHaveBeenCalledTimes(1)
+    expect(otherRuns).toBe(2)
+    broken = false
+    s.set(2)
+    expect(runs).toBe(2)
+  })
+
+  test('a watch whose first read fails still hears the first real change', () => {
+    const d = signal<{ name: string } | null>(null)
+    const seen: string[] = []
+    watch(
+      () => d.get()!.name,
+      (now) => seen.push(now),
+      { scheduler: sync, onError: () => {} },
+    )
+    d.set({ name: 'x' })
+    expect(seen).toEqual(['x'])
+  })
+
+  test('a watch whose signal is already aborted never reads its sources', () => {
+    const read = mock(() => 1)
+    watch(read, () => {}, { signal: AbortSignal.abort() })
+    expect(read).not.toHaveBeenCalled()
+  })
+})
+
+describe('the graph is connector’s own (review)', () => {
+  test('a signal and a computed show only their public members', () => {
+    const s = signal(1)
+    const c = computed(() => s.get())
+    // @ts-expect-error a signal's observers are connector's own
+    s.observers
+    // @ts-expect-error its version too
+    s.version
+    // @ts-expect-error a computed is marked only by its sources
+    c.mark
+    // @ts-expect-error and depends only while it runs
+    c.depend
+    for (const internal of [
+      'observers',
+      'version',
+      'refresh',
+      'subscribe',
+      'unsubscribe',
+      'track',
+      'markObservers',
+      'label',
+    ])
+      expect([internal in s, internal in c]).toEqual([false, false])
+    for (const internal of ['mark', 'depend', 'sources', 'pure'])
+      expect(internal in c).toBe(false)
   })
 })

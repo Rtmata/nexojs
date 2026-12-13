@@ -1,5 +1,16 @@
 import { batch } from './batch'
-import { current, Source, untrack, type Named } from './source'
+import {
+  current,
+  LABEL,
+  MARK_OBSERVERS,
+  PURE,
+  REFRESH,
+  Source,
+  TRACK,
+  untrack,
+  VERSION,
+  type Named,
+} from './source'
 
 /** Anything with a `.get()`: a signal, a computed, your own object. */
 export interface Readable<T> {
@@ -27,22 +38,21 @@ export interface ReadonlyView<T> extends Readable<T> {
  * `!equals(old, new)`, so to change an object, replace it.
  */
 export class Signal<T> extends Source implements Writable<T> {
-  private readonly equals: (previous: T, next: T) => boolean
-  private view?: ReadonlyView<T>
+  #value: T
+  readonly #equals: (previous: T, next: T) => boolean
+  #view?: ReadonlyView<T>
 
-  constructor(
-    private value: T,
-    options: SignalOptions<T> = {},
-  ) {
+  constructor(value: T, options: SignalOptions<T> = {}) {
     super('signal', options.name)
-    this.equals = options.equals ?? Object.is
+    this.#value = value
+    this.#equals = options.equals ?? Object.is
   }
 
-  refresh(): void {}
+  [REFRESH](): void {}
 
   get(): T {
-    this.track()
-    return this.value
+    this[TRACK]()
+    return this.#value
   }
 
   /** Exactly `untrack(() => s.get())`. */
@@ -51,12 +61,12 @@ export class Signal<T> extends Source implements Writable<T> {
   }
 
   set(next: T): void {
-    ensureOutsideComputed(this)
-    if (this.equals(this.value, next)) return
-    this.value = next
-    this.version++
+    ensureOutsideComputed(this[LABEL])
+    if (this.#equals(this.#value, next)) return
+    this.#value = next
+    this[VERSION]++
     current.clock++
-    batch(() => this.markObservers())
+    batch(() => this[MARK_OBSERVERS]())
   }
 
   /** Exactly `set(fn(peek()))`: the read doesn't make an effect depend on it. */
@@ -71,8 +81,8 @@ export class Signal<T> extends Source implements Writable<T> {
 
   /** The same node without `set`, for a class to expose. Made once. */
   asReadonly(): ReadonlyView<T> {
-    this.view ??= readonlyView(this)
-    return this.view
+    this.#view ??= readonlyView(this)
+    return this.#view
   }
 }
 
@@ -95,10 +105,15 @@ export function readonlyView<T>(node: ReadonlyView<T>): ReadonlyView<T> {
   }
 }
 
-function ensureOutsideComputed(written: Source): void {
+/**
+ * A computed only works out a value: writing while one runs throws. The
+ * collections call it before they change anything, so a refused write
+ * leaves nothing half done.
+ */
+export function ensureOutsideComputed(written: string): void {
   const running = current.observer
-  if (!running?.pure) return
+  if (!running?.[PURE]) return
   throw new Error(
-    `connector: ${written.label} was written while ${running.label} ran. A computed only works out a value: use an effect, or untrack() if the write is on purpose`,
+    `connector: ${written} was written while ${running[LABEL]} ran. A computed only works out a value: use an effect, or untrack() if the write is on purpose`,
   )
 }

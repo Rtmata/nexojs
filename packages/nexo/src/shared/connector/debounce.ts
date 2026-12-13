@@ -1,4 +1,4 @@
-import { report } from './effect'
+import { callOnError, isThenable, report } from './effect'
 import { signal, type ReadonlyView, type Signal } from './signal'
 
 export interface DebounceOptions {
@@ -8,6 +8,8 @@ export interface DebounceOptions {
   maxWait?: number
   /** Aborting it drops what's waiting and ignores every later call. */
   signal?: AbortSignal
+  /** Where its errors go, thrown or rejected. By default they're reported. */
+  onError?: (error: unknown) => void
 }
 
 /** The wrapped function, plus how to drop or force what's waiting. */
@@ -26,7 +28,7 @@ export interface Debounced<A extends unknown[]> {
  * the last call's arguments run when it ends, or at `maxWait`.
  */
 class Debouncer<A extends unknown[]> {
-  readonly waiting: Signal<boolean> = signal(false)
+  readonly pending: Signal<boolean> = signal(false)
   private args?: A
   private timer?: ReturnType<typeof setTimeout>
   private maxTimer?: ReturnType<typeof setTimeout>
@@ -51,17 +53,20 @@ class Debouncer<A extends unknown[]> {
 
   flush(): void {
     const args = this.args
-    this.stop()
+    this.cancel()
     if (args) this.run(args)
   }
 
   cancel(): void {
-    this.stop()
+    clearTimeout(this.timer)
+    clearTimeout(this.maxTimer)
+    this.timer = this.maxTimer = this.args = undefined
+    this.pending.set(false)
   }
 
   private hold(args: A): void {
     this.args = args
-    this.waiting.set(true)
+    this.pending.set(true)
     this.startMaxWait()
   }
 
@@ -76,19 +81,15 @@ class Debouncer<A extends unknown[]> {
     this.maxTimer = setTimeout(() => this.flush(), maxWait)
   }
 
-  private stop(): void {
-    clearTimeout(this.timer)
-    clearTimeout(this.maxTimer)
-    this.timer = this.maxTimer = this.args = undefined
-    this.waiting.set(false)
-  }
-
-  /** It runs from a timer: an error is reported, as an effect's. */
+  /** It runs from a timer: an error, thrown or rejected, goes to `onError`, as an effect's. */
   private run(args: A): void {
+    const onError = this.options.onError ?? report
     try {
-      this.fn(...args)
+      const result = this.fn(...args)
+      if (isThenable(result))
+        result.then(undefined, (error) => callOnError(onError, error))
     } catch (error) {
-      report(error)
+      callOnError(onError, error)
     }
   }
 }
@@ -105,11 +106,11 @@ export function debounce<A extends unknown[]>(
   ms: number,
   options: DebounceOptions = {},
 ): Debounced<A> {
-  const timers = new Debouncer(fn, ms, options)
-  const debounced = (...args: A) => timers.call(args)
+  const debouncer = new Debouncer(fn, ms, options)
+  const debounced = (...args: A) => debouncer.call(args)
   return Object.assign(debounced, {
-    cancel: () => timers.cancel(),
-    flush: () => timers.flush(),
-    pending: timers.waiting.asReadonly(),
+    cancel: () => debouncer.cancel(),
+    flush: () => debouncer.flush(),
+    pending: debouncer.pending.asReadonly(),
   })
 }

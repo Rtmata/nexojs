@@ -1,10 +1,22 @@
 import { readonlyView, type Readable, type ReadonlyView } from './signal'
 import {
   current,
+  DEPEND,
   Dependencies,
+  LABEL,
+  MARK,
+  MARK_OBSERVERS,
+  OBSERVERS,
+  PURE,
   reading,
+  REFRESH,
   Source,
+  SOURCES,
+  SUBSCRIBE,
+  TRACK,
+  UNSUBSCRIBE,
   untrack,
+  VERSION,
   type Named,
   type Observer,
 } from './source'
@@ -27,27 +39,30 @@ export class Computed<T>
   extends Source
   implements Observer, Readable<T>, ReadonlyView<T>
 {
-  readonly pure = true
-  private readonly dependencies = new Dependencies(this)
-  private readonly equals: (previous: T, next: T) => boolean
-  private result?: Result<T>
-  private view?: ReadonlyView<T>
-  private stale = false
-  private computing = false
-  private checkedAt = -1
+  readonly [PURE] = true
+  readonly #fn: () => T
+  readonly #dependencies = new Dependencies(this)
+  readonly #equals: (previous: T, next: T) => boolean
+  #result?: Result<T>
+  #view?: ReadonlyView<T>
+  #stale = false
+  #computing = false
+  #checkedAt = -1
 
-  constructor(
-    private readonly fn: () => T,
-    options: ComputedOptions<T> = {},
-  ) {
+  constructor(fn: () => T, options: ComputedOptions<T> = {}) {
     super('computed', options.name)
-    this.equals = options.equals ?? Object.is
+    this.#fn = fn
+    this.#equals = options.equals ?? Object.is
   }
 
+  /** A refresh that throws (a cycle) still counts as a read, so a change can end the error. */
   get(): T {
-    this.refresh()
-    this.track()
-    return deliver(this.result!)
+    try {
+      this[REFRESH]()
+    } finally {
+      this[TRACK]()
+    }
+    return deliver(this.#result!)
   }
 
   /** Exactly `untrack(() => c.get())`. */
@@ -61,85 +76,87 @@ export class Computed<T>
 
   /** The same node, typed for reading. Made once. */
   asReadonly(): ReadonlyView<T> {
-    this.view ??= readonlyView(this)
-    return this.view
+    this.#view ??= readonlyView(this)
+    return this.#view
   }
 
-  refresh(): void {
-    if (this.computing) throw this.cycle()
-    if (this.isFresh()) return
-    if (!this.result || this.dependencies.changed()) this.recompute()
-    this.stale = false
-    this.checkedAt = current.clock
+  [REFRESH](): void {
+    if (this.#computing) throw this.#cycle()
+    if (this.#isFresh()) return
+    if (!this.#result || this.#dependencies.changed()) this.#recompute()
+    this.#stale = false
+    this.#checkedAt = current.clock
   }
 
-  mark(): void {
-    if (this.stale) return
-    this.stale = true
-    this.markObservers()
+  [MARK](): void {
+    if (this.#stale) return
+    this.#stale = true
+    this[MARK_OBSERVERS]()
   }
 
-  depend(source: Source): void {
-    this.dependencies.add(source)
+  [DEPEND](source: Source): void {
+    this.#dependencies.add(source)
   }
 
-  override subscribe(observer: Observer): void {
-    if (this.observers.size === 0) this.goLive()
-    super.subscribe(observer)
+  override [SUBSCRIBE](observer: Observer): void {
+    if (this[OBSERVERS].size === 0) this.#goLive()
+    super[SUBSCRIBE](observer)
   }
 
-  override unsubscribe(observer: Observer): void {
-    super.unsubscribe(observer)
-    if (this.observers.size === 0) this.dependencies.disconnect()
+  override [UNSUBSCRIBE](observer: Observer): void {
+    super[UNSUBSCRIBE](observer)
+    if (this[OBSERVERS].size === 0) this.#dependencies.disconnect()
   }
 
   /** What it read in its last run. */
-  sources(): Source[] {
-    return this.dependencies.list()
+  [SOURCES](): Source[] {
+    return this.#dependencies.list()
   }
 
-  private isFresh(): boolean {
-    if (!this.result) return false
-    return this.observers.size > 0
-      ? !this.stale
-      : this.checkedAt === current.clock
+  #isFresh(): boolean {
+    if (!this.#result) return false
+    return this[OBSERVERS].size > 0
+      ? !this.#stale
+      : this.#checkedAt === current.clock
   }
 
-  private goLive(): void {
-    this.dependencies.connect()
-    this.stale = this.checkedAt !== current.clock
+  #goLive(): void {
+    this.#dependencies.connect()
+    // While nobody observed it, writes didn't mark it: if any happened since its last check, it must check again.
+    this.#stale = this.#checkedAt !== current.clock
   }
 
-  private recompute(): void {
-    const next = this.run()
-    if (this.isSameResult(next)) return
-    this.result = next
-    this.version++
+  #recompute(): void {
+    const next = this.#run()
+    if (this.#isSameResult(next)) return
+    this.#result = next
+    this[VERSION]++
   }
 
-  private run(): Result<T> {
-    this.computing = true
-    this.dependencies.begin()
+  #run(): Result<T> {
+    this.#computing = true
+    this.#dependencies.begin()
     try {
-      return { value: reading(this, this.fn) }
+      return { value: reading(this, this.#fn) }
     } catch (error) {
-      return { error } // what it read before throwing stays, so it can recover
+      // What it read before throwing stays, so it can recover.
+      return { error }
     } finally {
-      this.dependencies.end()
-      this.computing = false
+      this.#dependencies.end()
+      this.#computing = false
     }
   }
 
   /** `equals` is about values: to or from an error always counts as a change. */
-  private isSameResult(next: Result<T>): boolean {
-    const previous = this.result
+  #isSameResult(next: Result<T>): boolean {
+    const previous = this.#result
     if (!previous || 'error' in previous || 'error' in next) return false
-    return this.equals(previous.value, next.value)
+    return this.#equals(previous.value, next.value)
   }
 
-  private cycle(): Error {
+  #cycle(): Error {
     return new Error(
-      `connector: ${this.label} reads itself while it runs. Break the cycle between its sources`,
+      `connector: ${this[LABEL]} reads itself while it runs. Break the cycle between its sources`,
     )
   }
 }

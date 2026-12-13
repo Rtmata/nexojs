@@ -234,3 +234,86 @@ describe('abort listeners leave with the listener (review)', () => {
     removed.mockRestore()
   })
 })
+
+describe('each listener is its own (review)', () => {
+  test('the same function listening twice is two listeners: each stop ends its own', () => {
+    const e = event<number>()
+    const fn = mock(() => {})
+    const first = new AbortController()
+    e.on(fn, { signal: first.signal })
+    e.on(fn)
+    expect(e.size).toBe(2)
+    first.abort()
+    e.emit(1)
+    expect(fn).toHaveBeenCalledTimes(1)
+  })
+
+  test('a listener removed during an emit is not called by it', () => {
+    const e = event()
+    const removed = mock(() => {})
+    let stopIt = () => {}
+    e.on(() => stopIt())
+    stopIt = e.on(removed)
+    e.emit()
+    expect(removed).not.toHaveBeenCalled()
+  })
+
+  test('a once listener runs once, even when a listener before it emits again', () => {
+    const e = event<number>()
+    const once = mock((_: number) => {})
+    e.on((v) => {
+      if (v === 1) e.emit(2)
+    })
+    e.on(once, { once: true })
+    e.emit(1)
+    expect(once.mock.calls).toEqual([[2]])
+  })
+
+  test('clear removes their abort listeners too', () => {
+    const e = event()
+    const { signal } = new AbortController()
+    const removed = spyOn(signal, 'removeEventListener')
+    e.on(() => {}, { signal })
+    e.clear()
+    expect(removed).toHaveBeenCalledTimes(1)
+  })
+
+  test('a listener whose promise rejects goes to onError', async () => {
+    const onError = mock(() => {})
+    const e = event({ onError })
+    e.on(async () => {
+      throw new Error('send failed')
+    })
+    e.emit()
+    for (let i = 0; i < 3; i++) await null
+    expect(onError).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('debounce errors (review)', () => {
+  test('a rejected promise is reported, as a thrown error is', async () => {
+    const reported = spyOn(console, 'error').mockImplementation(() => {})
+    const d = debounce(async () => {
+      throw new Error('save failed')
+    }, 10)
+    d()
+    jest.advanceTimersByTime(20)
+    for (let i = 0; i < 3; i++) await null
+    expect(reported).toHaveBeenCalledTimes(1)
+    reported.mockRestore()
+  })
+
+  test('onError receives them instead', () => {
+    const onError = mock(() => {})
+    const d = debounce(
+      () => {
+        throw new Error('bad')
+      },
+      10,
+      { onError },
+    )
+    d()
+    jest.advanceTimersByTime(20)
+    expect(onError).toHaveBeenCalledTimes(1)
+  })
+})

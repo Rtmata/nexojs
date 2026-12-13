@@ -46,6 +46,8 @@ A reactive read always looks like a call: `.get()`. Reading without depending on
 
 Options: `equals` (when a new value counts as the same, `Object.is` by default) and `name`, shown in errors and by `sources()`.
 
+A signal shows `get`, `set`, `update`, `peek`, `asReadonly`, `toJSON` and `name`; a computed the same without `set` and `update`. That is all: the graph behind them (who observes a node, its version, how it is marked and refreshed) belongs to connector and can't be reached from outside, so no code can unhook a reader or fake a change.
+
 A signal notifies if and only if `!equals(old, new)`, so to change an object, replace it: `user.update((u) => ({ ...u, name }))`. Writing a signal while a computed runs is an error.
 
 ### A part of a value: lens
@@ -62,7 +64,7 @@ const sky = lens(draft, 'background', 'layers', name, 'enabled') // Writable<boo
 - **By read and write,** `lens(source, read, write)`: `read(value)` gives the part, `write(copy, part)` changes the copy it is given. For a part that isn't one field: `lens(draft, (d) => d.date.slice(0, 4), (copy, year) => { copy.date = year + copy.date.slice(4) })`. The keys' form is this one, with `read` and `write` made from the path.
 - `get()` reads the part out of `source.get()`, so a computed or an effect that reads the lens depends on the source, as if it read the source itself.
 - `set(part)` copies the source's value with `structuredClone`, writes the part into the copy, and sets the source to the copy: the source is a new value, so it notifies by `Object.is`, as any `set` does. Its read of the source isn't tracked: an effect that sets a lens doesn't depend on the source. Set to the part it already has, it changes nothing, as a signal's own `set`.
-- **Plain data only:** `structuredClone` copies objects, arrays, `Map`, `Set`, `Date` and the like. On `set`, a function or a signal inside the value throws `DataCloneError`, and an instance of a class of your own throws naming where it is (a copy would be a plain object, its methods gone, without a word).
+- **Plain data only:** `structuredClone` copies objects, arrays, `Map`, `Set`, `Date` and the like. On `set`, a function or a signal inside the value throws `DataCloneError`, and an instance of a class of your own throws naming where it is (a copy would be a plain object, its methods gone, without a word). So does a subclass of one of those (a `SignalDate` would come back a plain `Date`), and so do a `Map`'s keys.
 - **Keys on the way are the value's own:** a key the value doesn't have (or `__proto__`, `constructor`, `prototype`, unless its own) throws naming the path, so a key from outside (a URL, a name typed in) never reaches `Object`'s prototype. The last key may be new: setting it adds the field. Every `set` copies the whole value: keep a lens's source a draft, not the whole app.
 
 ## Effects
@@ -89,17 +91,17 @@ Each run gets its own `signal`, aborted just before the next run and when the ef
 
 Options: `scheduler`, `signal`, `onError`, `name`; `watch` adds `immediate`.
 
-**Errors.** An effect that throws ends that run, not the effect: it goes to `onError` (by default `reportError` in a browser, `console.error` elsewhere, so a server never falls over) and runs again on the next change. A returned promise that rejects goes there too, unless the rejection is that run's own cancellation (`signal.reason`, what `fetch` rejects with).
+**Errors.** An effect that throws ends that run, not the effect: it goes to `onError` (by default `reportError` in a browser, `console.error` elsewhere, so a server never falls over) and runs again on the next change. A returned promise that rejects goes there too, unless the rejection is that run's own cancellation (`signal.reason`, what `fetch` rejects with). So does an error while it checks what it read (a computed's `equals` that throws) and a scheduler that throws when asked to run it. An `onError` that throws goes to the report. A cleanup returned by a run that was already aborted (an effect that ended itself) runs at once.
 
 ## When effects run
 
-Every run goes through the effect's scheduler, the first one too. A scheduler is `{ schedule(run): cancel }`: being called is the "this is dirty" notice, and it decides when `run` happens. Write your own freely.
+Every run goes through the effect's scheduler, the first one too. A scheduler is `{ schedule(run): cancel }`: being called is the "this is stale" notice, and it decides when `run` happens. Write your own freely.
 
 | Scheduler      | When                                                                                      |
 | -------------- | ----------------------------------------------------------------------------------------- |
 | `microtask`    | The default: after the current code, before the browser paints.                           |
 | `sync`         | Right away, as soon as the write's batch ends.                                            |
-| `frame`        | On the next animation frame. Needs a browser: it throws where there's none.               |
+| `frame`        | On the next animation frame. Needs a browser: where there's none, `onError` gets why.     |
 | `later(ms)`    | After `ms`, everywhere.                                                                   |
 | `throttle(ms)` | At most once every `ms`.                                                                  |
 | `idle`         | When the browser is idle; `later(1)` where it can't say (WebKit, Bun): see `idle.native`. |
@@ -117,17 +119,17 @@ book.value.get() // undefined while loading
 book.status.get() // 'loading' → 'ready'
 ```
 
-A `watch` that loads: when its sources change it calls the loader with the run's `signal`, so the latest load wins and a stale answer is dropped.
+A `watch` that loads: when its sources change it calls the loader with the run's `signal`, so the latest load wins and a stale answer is dropped. Made with every source defined, it is `loading` from the start, though the load itself goes through its scheduler like any effect's first run: a render right after sees "loading", not "nothing to load". `resource()` is the one way to make one; `Resource` is its type.
 
 | Member                  | What it is                                                                                                                 |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `value`                 | The last result. `undefined` while new sources load (the old one would be false data); kept while reloading. Never throws. |
 | `error`                 | The last failure; it also goes to `onError`.                                                                               |
-| `status`                | `idle` (a source is `undefined`), `loading`, `reloading`, `ready`, `error`, `local`.                                       |
+| `status`                | `idle` (a source is `undefined`, or it ended), `loading`, `reloading`, `ready`, `error`, `local`.                          |
 | `isLoading`, `hasValue` | Computeds over `status` and `value`.                                                                                       |
 | `reload()`              | Load again with the same sources.                                                                                          |
 | `set(v)`, `update(fn)`  | A value of your own (optimistic): status `local`, the load in flight is dropped.                                           |
-| `dispose()`             | Ends it. Its `signal` option does too.                                                                                     |
+| `dispose()`             | Ends it. Its `signal` option does too. Ended while it loads, it is `idle`: nothing will arrive.                            |
 
 ## Collections
 
@@ -143,11 +145,11 @@ In-place change lives only here. Each is a structure of plain signals — one pe
 | `SignalURLSearchParams` | A real `URLSearchParams`.                                                             |
 | `MediaQuery`            | `new MediaQuery('(min-width: 60em)', { signal, fallback })`: a `Readable<boolean>`.   |
 
-To change an item, replace it: `log.set(0, { ...entry, text })`.
+To change an item, replace it: `log.set(0, { ...entry, text })`. Each method takes its arguments as the native one does: `at(1.5)` is `at(1)`, and `splice(1, undefined, x)` inserts. A collection written while a computed runs throws before it changes anything.
 
 ## Plain values
 
-Every node has `toJSON()`, so whatever goes through JSON needs nothing: `fetch`, Tauri `invoke`, `localStorage`. `snapshot(x)` is exactly what `JSON.stringify(x)` produces, as objects instead of text, for what skips `toJSON`: `postMessage`, `structuredClone`, IndexedDB.
+Every node has `toJSON()`, so whatever goes through JSON needs nothing: `fetch`, Tauri `invoke`, `localStorage`. `snapshot(x)` is exactly what `JSON.stringify(x)` produces, as objects instead of text, for what skips `toJSON`: `postMessage`, `structuredClone`, IndexedDB. Its type says the same: a `Map` or a `Set` is `{}`, a method is gone.
 
 ## Events
 
@@ -164,12 +166,12 @@ changed(settings.theme, themeChanged) // emits the new theme when it changes
 
 | Member                     | What it does                                                                   |
 | -------------------------- | ------------------------------------------------------------------------------ |
-| `on(fn, { signal, once })` | Listen, with `addEventListener`'s options. Returns how to stop.                |
+| `on(fn, { signal, once })` | Listen, with `addEventListener`'s options. Returns how to stop that listener.  |
 | `emit(value)`              | A plain function, so it can be passed as is: `<Editor onsave={saved.emit} />`. |
 | `next({ signal })`         | The next value as a promise; aborting rejects it.                              |
-| `size`, `clear()`          | How many listen; stop them all.                                                |
+| `size`, `clear()`          | How many listen; stop them all, their abort listeners too.                     |
 
-A listener that throws goes to `onError` and the others still run. A group of events is a plain object: `{ saved, closed }`.
+A listener that throws, or whose promise rejects, goes to `onError` and the others still run. Each `on` is a listener of its own: the same function passed twice listens twice, and each stop ends only its own (unlike `addEventListener`, which keeps one). As `dispatchEvent`, a listener removed during an `emit` isn't called by it, and a `once` listener is removed before it runs, so an `emit` from inside another listener can't call it twice. A group of events is a plain object: `{ saved, closed }`.
 
 ## Waiting for calls to stop
 
@@ -181,7 +183,7 @@ const query = debouncedValue(search, 300) // a value that follows `search` once 
 effect(() => list(query.get()))
 ```
 
-`debounce(fn, ms, { leading, maxWait, signal })` returns the function with `cancel()`, `flush()` and `pending` (a readable signal: "saving…"). `debouncedValue(source, ms)` is that, writing a signal from a `watch`; it hears every change, through computeds too. Debouncing is not a scheduler: a scheduler hears once per dirty effect, so it couldn't restart its wait.
+`debounce(fn, ms, { leading, maxWait, signal, onError })` returns the function with `cancel()`, `flush()` and `pending` (a readable signal: "saving…"). It runs from a timer, outside any effect, so its errors, thrown or rejected, go to its own `onError` (reported by default), not to the `onError` of a `watch` it is passed to. `debouncedValue(source, ms)` is that, writing a signal from a `watch`; it hears every change, through computeds too. Debouncing is not a scheduler: a scheduler hears once per stale effect, so it couldn't restart its wait.
 
 ## Why it works this way
 

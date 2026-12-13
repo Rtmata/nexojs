@@ -1,13 +1,32 @@
+/**
+ * The graph's own members, keyed by symbols that only connector's files
+ * import (neither its index nor its pieces export them). A signal or a
+ * computed shows its public API and nothing else: code outside can't unhook
+ * an observer, fake a change by bumping a version, or mark a computed stale.
+ */
+export const OBSERVERS = Symbol('observers')
+export const VERSION = Symbol('version')
+export const LABEL = Symbol('label')
+export const REFRESH = Symbol('refresh')
+export const SUBSCRIBE = Symbol('subscribe')
+export const UNSUBSCRIBE = Symbol('unsubscribe')
+export const TRACK = Symbol('track')
+export const MARK_OBSERVERS = Symbol('markObservers')
+export const MARK = Symbol('mark')
+export const DEPEND = Symbol('depend')
+export const PURE = Symbol('pure')
+export const SOURCES = Symbol('sources')
+
 /** Something that depends on sources: a computed or an effect. */
 export interface Observer {
   /** A source may have changed: note it, and pass it on. */
-  mark(): void
+  [MARK](): void
   /** A source was read while this observer ran. */
-  depend(source: Source): void
+  [DEPEND](source: Source): void
   /** Computeds are pure: writing a signal while one runs is an error. */
-  readonly pure: boolean
+  readonly [PURE]: boolean
   /** How errors name it. */
-  readonly label: string
+  readonly [LABEL]: string
 }
 
 /** Every node can carry a name, for errors and for inspecting. */
@@ -41,39 +60,39 @@ export const current = {
 }
 
 /**
- * A node others can depend on. `version` changes only when its result does,
+ * A node others can depend on. Its version changes only when its result does,
  * which is what lets a change stop spreading (pattern: observer, push-pull:
  * writes only mark, values are worked out when read).
  */
 export abstract class Source {
-  readonly observers = new Set<Observer>()
-  readonly label: string
-  version = 0
+  [VERSION] = 0
+  readonly [OBSERVERS] = new Set<Observer>()
+  readonly [LABEL]: string
 
   constructor(
     kind: 'signal' | 'computed',
     readonly name?: string,
   ) {
-    this.label = label(kind, name)
+    this[LABEL] = label(kind, name)
   }
 
   /** Bring the result up to date. A signal always is. */
-  abstract refresh(): void
+  abstract [REFRESH](): void
 
-  subscribe(observer: Observer): void {
-    this.observers.add(observer)
+  [SUBSCRIBE](observer: Observer): void {
+    this[OBSERVERS].add(observer)
   }
 
-  unsubscribe(observer: Observer): void {
-    this.observers.delete(observer)
+  [UNSUBSCRIBE](observer: Observer): void {
+    this[OBSERVERS].delete(observer)
   }
 
-  protected track(): void {
-    current.observer?.depend(this)
+  protected [TRACK](): void {
+    current.observer?.[DEPEND](this)
   }
 
-  protected markObservers(): void {
-    for (const observer of this.observers) observer.mark()
+  protected [MARK_OBSERVERS](): void {
+    for (const observer of this[OBSERVERS]) observer[MARK]()
   }
 }
 
@@ -116,8 +135,8 @@ export class Dependencies {
   }
 
   add(source: Source): void {
-    this.seen.set(source, source.version)
-    if (this.live) source.subscribe(this.owner)
+    this.seen.set(source, source[VERSION])
+    if (this.live) source[SUBSCRIBE](this.owner)
   }
 
   /** A run ended: stop hearing from what it no longer reads. */
@@ -129,20 +148,22 @@ export class Dependencies {
   /** In read order, stopping early: a branch no longer taken isn't worked out. */
   changed(): boolean {
     for (const [source, version] of this.seen) {
-      source.refresh()
-      if (source.version !== version) return true
+      source[REFRESH]()
+      if (source[VERSION] !== version) return true
     }
     return false
   }
 
   connect(): void {
     this.live = true
-    for (const source of this.seen.keys()) source.subscribe(this.owner)
+    for (const source of this.seen.keys()) source[SUBSCRIBE](this.owner)
   }
 
+  /** Also from what the last run read: an observer may end in the middle of a run. */
   disconnect(): void {
     this.live = false
-    for (const source of this.seen.keys()) source.unsubscribe(this.owner)
+    for (const source of this.previous.keys()) source[UNSUBSCRIBE](this.owner)
+    for (const source of this.seen.keys()) source[UNSUBSCRIBE](this.owner)
   }
 
   list(): Source[] {
@@ -151,6 +172,6 @@ export class Dependencies {
 
   private dropUnread(): void {
     for (const source of this.previous.keys())
-      if (!this.seen.has(source)) source.unsubscribe(this.owner)
+      if (!this.seen.has(source)) source[UNSUBSCRIBE](this.owner)
   }
 }

@@ -52,43 +52,55 @@ export function lens<
 >(source: Writable<T>, a: A, b: B, c: C, d: D, e: E): Writable<T[A][B][C][D][E]>
 export function lens(
   source: Writable<any>,
-  ...how: unknown[]
+  ...readWriteOrKeys: unknown[]
 ): Writable<unknown> {
-  let read: (value: any) => unknown
-  let write: (copy: any, part: unknown) => void
-  if (typeof how[0] === 'function') {
-    read = how[0] as typeof read
-    write = how[1] as typeof write
-  } else {
-    // the keys' own read and write: down to the part, and into its parent; each key on the way the value's own, so none reaches a prototype
-    const keys = how as PropertyKey[]
-    const down = (value: any, path: PropertyKey[]) =>
-      path.reduce((part, key, i) => {
-        const last = i === keys.length - 1 // the part itself may be new: a field the write adds
-        if (Object.hasOwn(Object(part), key)) return part[key]
-        if (last && !PROTOTYPE_KEYS.has(key)) return undefined
-        const where = keys
-          .slice(0, i + 1)
-          .map(String)
-          .join('.')
-        throw new Error(
-          `connector: lens: "${String(key)}" in ${where} is not a key of the value there`,
-        )
-      }, value)
-    read = (value) => down(value, keys)
-    write = (copy, part) => {
-      down(copy, keys.slice(0, -1))[keys.at(-1)!] = part // set reads first, on the same value: a key that can't be has thrown there
-    }
-  }
+  const { read, write } =
+    typeof readWriteOrKeys[0] === 'function'
+      ? {
+          read: readWriteOrKeys[0] as (value: any) => unknown,
+          write: readWriteOrKeys[1] as (copy: any, part: unknown) => void,
+        }
+      : keyPathLens(readWriteOrKeys as PropertyKey[])
   return {
     get: () => read(source.get()),
     set: (part) => {
-      const value = untrack(() => source.get()) // a write isn't a read: an effect that sets doesn't depend on the source
-      if (Object.is(read(value), part)) return // as a signal's own set: the same value changes nothing
-      plainOnly(value, '') // a copy would keep no class's methods, and say nothing
+      // A write isn't a read: an effect that sets doesn't depend on the source.
+      const value = untrack(() => source.get())
+      // As a signal's own set: the same value changes nothing.
+      if (Object.is(read(value), part)) return
+      // A copy would keep no class's methods, and say nothing.
+      plainOnly(value, '')
       const copy = structuredClone(value)
       write(copy, part)
       source.set(copy)
+    },
+  }
+}
+
+/**
+ * The keys' own read and write: down to the part, and into its parent. Each
+ * key on the way must be the value's own, so none reaches a prototype.
+ */
+function keyPathLens(keys: PropertyKey[]) {
+  const down = (value: any, path: PropertyKey[]) =>
+    path.reduce((part, key, i) => {
+      if (Object.hasOwn(Object(part), key)) return part[key]
+      // Only the lens's final key may be missing (a field the write adds); parents must exist.
+      const isFinalKey = i === keys.length - 1
+      if (isFinalKey && !PROTOTYPE_KEYS.has(key)) return undefined
+      const where = keys
+        .slice(0, i + 1)
+        .map(String)
+        .join('.')
+      throw new Error(
+        `connector: lens: "${String(key)}" in ${where} is not a key of the value there`,
+      )
+    }, value)
+  return {
+    read: (value: any) => down(value, keys),
+    // Reading down to the parent first, on the same value, has already thrown for a key that can't be.
+    write: (copy: any, part: unknown) => {
+      down(copy, keys.slice(0, -1))[keys.at(-1)!] = part
     },
   }
 }
@@ -101,7 +113,21 @@ const PROTOTYPE_KEYS = new Set<PropertyKey>([
 ])
 
 /** What structuredClone copies as it is: plain objects and arrays, and these. */
-const CLONED = [Date, RegExp, Map, Set, ArrayBuffer, DataView, Error]
+const CLONED = [
+  Date,
+  RegExp,
+  Map,
+  Set,
+  ArrayBuffer,
+  DataView,
+  Error,
+  EvalError,
+  RangeError,
+  ReferenceError,
+  SyntaxError,
+  TypeError,
+  URIError,
+]
 
 /**
  * Throws, naming where, if `value` holds an instance of a class of your
@@ -116,12 +142,13 @@ function plainOnly(
   if (typeof value !== 'object' || value === null || seen.has(value)) return
   seen.add(value)
   const proto = Object.getPrototypeOf(value)
+  // The exact prototype for the cloned types: a subclass (a SignalDate is a Date) would come back as its parent.
   const builtIn =
     proto === null ||
     proto === Object.prototype ||
     Array.isArray(value) ||
     ArrayBuffer.isView(value) ||
-    CLONED.some((type) => value instanceof type) ||
+    CLONED.some((type) => proto === type.prototype) ||
     (typeof Blob !== 'undefined' && value instanceof Blob)
   if (!builtIn)
     throw new Error(
@@ -129,7 +156,10 @@ function plainOnly(
     )
   const at = (key: string) => (path ? `${path}.${key}` : key)
   if (value instanceof Map)
-    for (const [key, item] of value) plainOnly(item, at(String(key)), seen)
+    for (const [key, item] of value) {
+      plainOnly(key, `a key of ${path || 'the value'}`, seen)
+      plainOnly(item, at(String(key)), seen)
+    }
   else if (value instanceof Set)
     for (const item of value) plainOnly(item, path, seen)
   else

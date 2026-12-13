@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, mock, spyOn, test } from 'bun:test'
+import * as connector from './index'
 import { flush, resource, signal } from './index'
 
 /** A promise you settle by hand, to see each status. */
@@ -183,5 +184,56 @@ describe('resource', () => {
     await tick()
     expect(JSON.stringify({ book })).toBe('{"book":{"title":"Dune"}}')
     book.dispose()
+  })
+})
+
+describe('resource ends and errors (review)', () => {
+  test('with every source defined it starts loading; the load still waits for the scheduler', () => {
+    const load = mock(async () => 'x')
+    const book = resource(signal(1), load)
+    expect(book.status.get()).toBe('loading')
+    expect(load).not.toHaveBeenCalled()
+    book.dispose()
+  })
+
+  test('ended while it loads, it is idle, not loading forever', () => {
+    const screen = new AbortController()
+    const byDispose = resource(signal(1), () => deferred<string>().promise)
+    const bySignal = resource(signal(1), () => deferred<string>().promise, {
+      signal: screen.signal,
+    })
+    flush()
+    byDispose.dispose()
+    screen.abort()
+    expect(byDispose.status.get()).toBe('idle')
+    expect(bySignal.status.get()).toBe('idle')
+  })
+
+  test('an onError that throws is reported, not left as an unhandled rejection', async () => {
+    const reported = spyOn(console, 'error').mockImplementation(() => {})
+    const book = resource(
+      signal(1),
+      async () => {
+        throw new Error('offline')
+      },
+      {
+        onError: () => {
+          throw new Error('strict logger')
+        },
+      },
+    )
+    flush()
+    await tick()
+    expect(reported.mock.calls.map(([e]) => (e as Error).message)).toEqual([
+      'strict logger',
+    ])
+    reported.mockRestore()
+    book.dispose()
+  })
+
+  test('Resource is a type only: resource() is the one way to make one', () => {
+    // @ts-expect-error a class a function returns is exported as a type only
+    connector.Resource
+    expect('Resource' in connector).toBe(false)
   })
 })

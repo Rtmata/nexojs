@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'bun:test'
-import { computed, effect, flush, lens, signal, sync } from './index'
+import {
+  computed,
+  effect,
+  flush,
+  lens,
+  signal,
+  SignalDate,
+  sync,
+} from './index'
 
 interface Draft {
   title: string
@@ -180,5 +188,18 @@ describe('lens types', () => {
       return enabled
     }
     expect(call).toBeFunction()
+  })
+})
+
+describe('lens and classes it would lose (review)', () => {
+  test('a SignalDate in the value throws on set: a copy would be a plain Date', () => {
+    const s = signal({ when: new SignalDate(0), title: 'a' })
+    expect(() => lens(s, 'title').set('b')).toThrow('when is a SignalDate')
+  })
+
+  test('a class instance as a Map key throws too', () => {
+    class Key {}
+    const s = signal({ m: new Map([[new Key(), 1]]), title: 'a' })
+    expect(() => lens(s, 'title').set('b')).toThrow('a key of m is a Key')
   })
 })

@@ -1,5 +1,6 @@
 import { batch } from './batch'
 import { KeySignals, Shape } from './key-signals'
+import { ensureOutsideComputed } from './signal'
 
 /**
  * A `Set` whose reads are tracked. `has(x)` for a value in it depends
@@ -34,27 +35,30 @@ export class SignalSet<T> implements Iterable<T> {
   }
 
   add(value: T): this {
+    ensureOutsideComputed('a SignalSet')
     if (this.items.has(value)) return this
     this.items.add(value)
-    this.shape.changed()
+    this.shape.markChanged()
     return this
   }
 
   delete(value: T): boolean {
+    ensureOutsideComputed('a SignalSet')
     if (!this.items.delete(value)) return false
     batch(() => {
       this.present.drop(value, false)
-      this.shape.changed()
+      this.shape.markChanged()
     })
     return true
   }
 
   clear(): void {
+    ensureOutsideComputed('a SignalSet')
     if (this.items.size === 0) return
     this.items.clear()
     batch(() => {
       this.present.dropAll(false)
-      this.shape.changed()
+      this.shape.markChanged()
     })
   }
 

@@ -59,7 +59,10 @@ export class DebouncedValue<T> implements ReadonlyView<T> {
       scheduler: sync,
       signal: options.signal,
     })
-    return () => (stop(), this.write.cancel())
+    return () => {
+      stop()
+      this.write.cancel()
+    }
   }
 }
 

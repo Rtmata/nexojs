@@ -1,10 +1,15 @@
 import { whenSettled } from './batch'
 import { microtask, type Scheduler } from './schedulers'
 import {
+  DEPEND,
   Dependencies,
   label,
+  LABEL,
+  MARK,
+  PURE,
   reading,
   Source,
+  SOURCES,
   type Named,
   type Observer,
 } from './source'
@@ -37,6 +42,22 @@ export function report(error: unknown): void {
   else console.error(error)
 }
 
+/**
+ * Hand `error` to an `onError`; one that throws goes to `report`, so the
+ * second error isn't lost and nothing falls over. Effects, events,
+ * resources and debounce all send their errors through here.
+ */
+export function callOnError(
+  onError: (error: unknown) => void,
+  error: unknown,
+): void {
+  try {
+    onError(error)
+  } catch (second) {
+    report(second)
+  }
+}
+
 /** Effects waiting on a scheduler, in order, for `flush` to find them. */
 const pending = new Set<EffectNode>()
 
@@ -46,9 +67,9 @@ const pending = new Set<EffectNode>()
  * subscribed and runs on the next change.
  */
 export class EffectNode implements Observer {
-  readonly pure = false
+  readonly [PURE] = false
   readonly name?: string
-  readonly label: string
+  readonly [LABEL]: string
   private readonly dependencies = new Dependencies(this)
   private readonly scheduler: Scheduler
   private readonly onError: (error: unknown) => void
@@ -63,7 +84,7 @@ export class EffectNode implements Observer {
     options: EffectOptions = {},
   ) {
     this.name = options.name
-    this.label = label('effect', options.name)
+    this[LABEL] = label('effect', options.name)
     this.scheduler = options.scheduler ?? microtask
     this.onError = options.onError ?? report
     this.dependencies.connect()
@@ -79,32 +100,32 @@ export class EffectNode implements Observer {
   }
 
   /** Whether `flush` should keep going for it: only schedulers that can loop. */
-  get settlesInTurn(): boolean {
+  get canLoopInTurn(): boolean {
     return this.scheduler.limit !== undefined
   }
 
   /** Have the scheduler run it for the first time. */
   begin(): void {
-    this.mark()
+    this[MARK]()
   }
 
   /** The first run right now, to read sources before anything can change. */
   beginNow(): void {
-    this.perform()
+    if (!this.ended) this.runBody()
   }
 
-  mark(): void {
+  [MARK](): void {
     if (this.stale || this.ended) return
     this.stale = true
     whenSettled(this.notify)
   }
 
-  depend(source: Source): void {
+  [DEPEND](source: Source): void {
     this.dependencies.add(source)
   }
 
-  /** Skip the wait. */
-  runNow(): void {
+  /** Skip the wait: run now if what it read changed. */
+  runNowIfChanged(): void {
     this.withdraw()
     this.runIfChanged()
   }
@@ -112,7 +133,7 @@ export class EffectNode implements Observer {
   /** One pass of `flush`: past its scheduler's limit, it's looping. */
   flushPass(pass: number): void {
     if (pass > (this.scheduler.limit ?? Infinity)) this.fail()
-    else this.runNow()
+    else this.runNowIfChanged()
   }
 
   /** It's looping: this run becomes an error instead. */
@@ -120,6 +141,10 @@ export class EffectNode implements Observer {
     this.withdraw()
     this.stale = false
     this.handle(this.looping(), this.run)
+  }
+
+  [SOURCES](): Source[] {
+    return this.dependencies.list()
   }
 
   readonly dispose: Dispose = () => {
@@ -130,21 +155,27 @@ export class EffectNode implements Observer {
     this.dependencies.disconnect()
   }
 
-  sources(): Source[] {
-    return this.dependencies.list()
-  }
-
-  /** A `sync` scheduler fires inside `schedule`: by then there's nothing to cancel. */
+  /**
+   * A `sync` scheduler fires inside `schedule`: by then there's nothing to
+   * cancel. A scheduler that throws (`frame` with no browser) ends this
+   * notice as an error of the effect's, which waits for the next change.
+   */
   private readonly notify = (): void => {
     if (this.ended || !this.stale || pending.has(this)) return
     pending.add(this)
-    const cancel = this.scheduler.schedule(this.fire)
-    if (pending.has(this)) this.cancel ??= cancel
+    try {
+      const cancel = this.scheduler.schedule(this.fire)
+      if (pending.has(this)) this.cancel ??= cancel
+    } catch (error) {
+      pending.delete(this)
+      this.stale = false
+      this.handle(error)
+    }
   }
 
   private readonly fire = (): void => {
     if (this.scheduler.exhausted?.()) this.fail()
-    else this.runNow()
+    else this.runNowIfChanged()
   }
 
   private withdraw(): void {
@@ -153,17 +184,27 @@ export class EffectNode implements Observer {
     pending.delete(this)
   }
 
+  /** Checking what it read runs computeds, and user code there can throw too. */
   private runIfChanged(): void {
     if (this.ended) return
     this.stale = false
-    if (!this.started || this.dependencies.changed()) this.perform()
+    let changed: boolean
+    try {
+      changed = !this.started || this.dependencies.changed()
+    } catch (error) {
+      return this.handle(error, this.run)
+    }
+    if (changed) this.runBody()
   }
 
-  private perform(): void {
+  private runBody(): void {
     const run = this.nextRun()
     this.dependencies.begin()
     try {
-      this.settle(this.callBody(run), run)
+      this.handleReturn(
+        reading(this, () => this.body(run)),
+        run,
+      )
     } catch (error) {
       this.handle(error, run)
     } finally {
@@ -178,17 +219,14 @@ export class EffectNode implements Observer {
     return this.run
   }
 
-  private callBody(run: AbortController): unknown {
-    return reading(this, () => this.body(run))
-  }
-
   /** A returned function is cleanup; a returned promise can still fail. */
-  private settle(result: unknown, run: AbortController): void {
+  private handleReturn(result: unknown, run: AbortController): void {
     if (typeof result === 'function') this.cleanUp(result, run)
     else if (isThenable(result))
       result.then(undefined, (error) => this.rejected(error, run))
   }
 
+  /** A run already aborted (the effect ended itself) cleans up at once. */
   private cleanUp(cleanup: Function, run: AbortController): void {
     const safely = () => {
       try {
@@ -197,7 +235,8 @@ export class EffectNode implements Observer {
         this.handle(error, run)
       }
     }
-    run.signal.addEventListener('abort', safely, { once: true })
+    if (run.signal.aborted) safely()
+    else run.signal.addEventListener('abort', safely, { once: true })
   }
 
   /** The cancellation the run itself asked for isn't an error. */
@@ -212,22 +251,18 @@ export class EffectNode implements Observer {
    */
   private handle(error: unknown, run?: AbortController): void {
     run?.abort()
-    try {
-      this.onError(error)
-    } catch (second) {
-      report(second)
-    }
+    callOnError(this.onError, error)
   }
 
   private looping(): Error {
     return new Error(
-      `connector: ${this.label} was stopped: effects keep waking each other. An effect probably writes something it reads: use untrack(), or the frame scheduler if it's an animation`,
+      `connector: ${this[LABEL]} was stopped: effects keep waking each other. An effect probably writes something it reads: use untrack(), or the frame scheduler if it's an animation`,
     )
   }
 }
 
 /** Anything with a `then`, not only this realm's `Promise`. */
-function isThenable(value: unknown): value is PromiseLike<unknown> {
+export function isThenable(value: unknown): value is PromiseLike<unknown> {
   return typeof (value as PromiseLike<unknown> | null)?.then === 'function'
 }
 
@@ -274,6 +309,6 @@ export function flush(): void {
   let due = [...pending]
   for (let pass = 1; due.length > 0; pass++) {
     for (const node of due) node.flushPass(pass)
-    due = [...pending].filter((node) => node.settlesInTurn)
+    due = [...pending].filter((node) => node.canLoopInTurn)
   }
 }

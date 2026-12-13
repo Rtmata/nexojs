@@ -1,6 +1,6 @@
 /**
- * Decides when a dirty effect runs (pattern: strategy). Being called is the
- * "this is dirty" notice; it returns how to cancel. Write your own freely.
+ * Decides when a stale effect runs (pattern: strategy). Being called is the
+ * "this is stale" notice; it returns how to cancel. Write your own freely.
  */
 export interface Scheduler {
   schedule(run: () => void): () => unknown

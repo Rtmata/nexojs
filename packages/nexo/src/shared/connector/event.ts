@@ -1,4 +1,4 @@
-import { report, type Dispose } from './effect'
+import { callOnError, isThenable, report, type Dispose } from './effect'
 import { label, type Named } from './source'
 import { watch, type WatchOptions, type WatchSource } from './watch'
 
@@ -17,6 +17,17 @@ export interface ListenOptions {
 
 type Listener<T> = (value: T) => unknown
 
+/**
+ * One call to `on`: the same function listening twice is two of these, so
+ * each stop ends only its own.
+ */
+interface Subscription<T> {
+  readonly fn: Listener<T>
+  readonly once: boolean
+  /** Removes it, and its abort listener with it. */
+  readonly off: () => void
+}
+
 /** `emit()` with nothing for an `event<void>()`, `emit(value)` otherwise. */
 type Payload<T> = [T] extends [void] ? [value?: T] : [value: T]
 
@@ -27,7 +38,7 @@ type Payload<T> = [T] extends [void] ? [value?: T] : [value: T]
 export class TypedEvent<T> {
   readonly name?: string
   readonly label: string
-  private readonly listeners = new Set<Listener<T>>()
+  private readonly subscriptions = new Set<Subscription<T>>()
   private readonly onError: (error: unknown) => void
 
   constructor(options: EventOptions = {}) {
@@ -38,7 +49,7 @@ export class TypedEvent<T> {
 
   /** How many listen. */
   get size(): number {
-    return this.listeners.size
+    return this.subscriptions.size
   }
 
   /** Listen; the returned function stops it. */
@@ -46,18 +57,27 @@ export class TypedEvent<T> {
     const { signal } = options
     if (signal?.aborted) return () => {}
     const off = () => {
-      this.listeners.delete(listener)
-      signal?.removeEventListener('abort', off)
+      this.subscriptions.delete(subscription)
+      unlisten(signal, off)
     }
-    const listener = options.once ? this.onceOf(fn, off) : fn
-    this.listeners.add(listener)
+    const subscription = { fn, once: options.once ?? false, off }
+    this.subscriptions.add(subscription)
     signal?.addEventListener('abort', off, { once: true })
     return off
   }
 
-  /** A plain function, so it can be passed as is: `onsave={saved.emit}`. */
+  /**
+   * A plain function, so it can be passed as is: `onsave={saved.emit}`. As
+   * `dispatchEvent`, a listener removed during the emit isn't called by it,
+   * and a `once` one is removed before it runs, so an emit inside it can't
+   * call it again.
+   */
   readonly emit = (...[value]: Payload<T>): void => {
-    for (const listener of [...this.listeners]) this.call(listener, value as T)
+    for (const subscription of [...this.subscriptions]) {
+      if (!this.subscriptions.has(subscription)) continue
+      if (subscription.once) subscription.off()
+      this.call(subscription.fn, value as T)
+    }
   }
 
   /** The next value, as a promise; aborting the signal rejects it. */
@@ -67,34 +87,27 @@ export class TypedEvent<T> {
     return new Promise((resolve, reject) => {
       const abort = () => reject(signal!.reason)
       signal?.addEventListener('abort', abort, { once: true })
-      const settle = (v: T) => (unlisten(signal, abort), resolve(v))
-      this.on(settle, { once: true, signal })
+      const resolveNext = (v: T) => {
+        unlisten(signal, abort)
+        resolve(v)
+      }
+      this.on(resolveNext, { once: true, signal })
     })
   }
 
-  /** Stop every listener. */
+  /** Stop every listener, and let go of their abort listeners. */
   clear(): void {
-    this.listeners.clear()
+    for (const subscription of [...this.subscriptions]) subscription.off()
   }
 
-  /** Fires once, then is gone (its abort listener with it). */
-  private onceOf(fn: Listener<T>, off: () => void): Listener<T> {
-    return (value: T) => (off(), fn(value))
-  }
-
-  private call(listener: Listener<T>, value: T): void {
+  /** A listener's error, thrown or rejected, goes to `onError`. */
+  private call(fn: Listener<T>, value: T): void {
     try {
-      listener(value)
+      const result = fn(value)
+      if (isThenable(result))
+        result.then(undefined, (error) => callOnError(this.onError, error))
     } catch (error) {
-      this.reportError(error)
-    }
-  }
-
-  private reportError(error: unknown): void {
-    try {
-      this.onError(error)
-    } catch (second) {
-      report(second)
+      callOnError(this.onError, error)
     }
   }
 }

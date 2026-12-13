@@ -1,3 +1,8 @@
 /** The `resource` piece: its own import path, only what is public. */
-export { Resource, resource } from '../resource'
-export type { Loader, ResourceOptions, ResourceStatus } from '../resource'
+export { resource } from '../resource'
+export type {
+  Loader,
+  Resource,
+  ResourceOptions,
+  ResourceStatus,
+} from '../resource'

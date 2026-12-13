@@ -1,4 +1,4 @@
-import { signal, type Signal } from './signal'
+import { ensureOutsideComputed, signal, type Signal } from './signal'
 import { untrack } from './source'
 
 /** Every method that reads the date: each one depends on its time. */
@@ -91,6 +91,7 @@ function readTime(name: PropertyKey) {
 
 function writeTime(name: PropertyKey) {
   return function (this: { time: Signal<number> }, ...args: unknown[]) {
+    ensureOutsideComputed('a SignalDate')
     const time = native[name]!.apply(this, args) as number
     this.time.set(time)
     return time

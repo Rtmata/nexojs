@@ -21,9 +21,15 @@ export class KeySignals<K, V> {
     for (const [key, cell] of this.signals) cell.set(valueOf(key))
   }
 
-  /** The key left: its readers hear `last` once, then it's forgotten. */
+  /**
+   * The key left: its readers hear `last` once, then it's forgotten. A cell
+   * that already holds `last` can't notify, so it stays: its readers then
+   * hear the key come back, when a write reaches the same cell.
+   */
   drop(key: K, last: V): void {
-    this.write(key, last)
+    const cell = this.signals.get(key)
+    if (!cell || Object.is(cell.peek(), last)) return
+    cell.set(last)
     this.signals.delete(key)
   }
 
@@ -46,7 +52,7 @@ export class Shape {
     this.changes.get()
   }
 
-  changed(): void {
+  markChanged(): void {
     this.changes.update((n) => n + 1)
   }
 }

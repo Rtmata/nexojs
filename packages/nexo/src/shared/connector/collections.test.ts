@@ -262,3 +262,72 @@ describe('snapshot', () => {
     })
   })
 })
+
+describe('collections (review)', () => {
+  test('a reader of an undefined value hears its key leave and come back', () => {
+    const m = new SignalMap<string, number | undefined>([['a', undefined]])
+    const seen: (number | undefined)[] = []
+    effect(() => void seen.push(m.get('a')), { scheduler: sync })
+    m.delete('a')
+    m.set('a', 5)
+    expect(seen.at(-1)).toBe(5)
+  })
+
+  test('at truncates as Array#at: 1.5 is 1, NaN is 0', () => {
+    const a = new SignalArray([10, 20, 30])
+    expect([a.at(1.5), a.at(NaN), a.at(-1.5)]).toEqual([20, 10, 30])
+  })
+
+  test('splice with an undefined count inserts, as the native one', () => {
+    const a = new SignalArray([1, 2, 3])
+    a.splice(1, undefined, 9)
+    expect(a.toJSON()).toEqual([1, 9, 2, 3])
+  })
+
+  test('a write inside a computed throws before it changes anything', () => {
+    const array = new SignalArray([1])
+    const date = new SignalDate(0)
+    const url = new SignalURL('https://a.test/x')
+    const map = new SignalMap<string, number>()
+    const set = new SignalSet<number>()
+    const writes = [
+      () => array.push(2),
+      () => date.setTime(5),
+      () => (url.pathname = '/y'),
+      () => url.searchParams.set('q', '1'),
+      () => map.set('k', 1),
+      () => set.add(1),
+    ]
+    for (const write of writes)
+      expect(() => computed(write).get()).toThrow('was written while')
+    expect(array.toJSON()).toEqual([1])
+    expect(date.getTime()).toBe(0)
+    expect(url.href).toBe('https://a.test/x')
+    expect(url.searchParams.get('q')).toBeNull()
+    expect([map.size, set.size]).toEqual([0, 0])
+  })
+
+  test('the link between a URL and its params is not public', () => {
+    const url = new SignalURL('https://a.test/?a=1')
+    // @ts-expect-error SignalURL keeps it to itself
+    url.partWritten
+    // @ts-expect-error the params' link to their URL too
+    url.searchParams.linkTo
+    // @ts-expect-error and how the URL rewrites them
+    url.searchParams.replaceWith
+    expect(['partWritten' in url, 'linkTo' in url.searchParams]).toEqual([
+      false,
+      false,
+    ])
+    expect('replaceWith' in url.searchParams).toBe(false)
+  })
+
+  test('a snapshot is typed as JSON keeps it: a Map is {}, a method is gone', () => {
+    const snap = snapshot({ m: new Map([['a', 1]]), f() {}, n: 1 })
+    // @ts-expect-error JSON keeps nothing of a Map
+    snap.m.size
+    // @ts-expect-error nor a method
+    snap.f
+    expect(snap).toEqual({ m: {}, n: 1 })
+  })
+})

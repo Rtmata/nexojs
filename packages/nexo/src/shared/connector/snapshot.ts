@@ -1,13 +1,22 @@
-/** What `JSON.stringify` keeps of a value, as a type. */
+/**
+ * What `JSON.stringify` keeps of a value, as a type: a `Map` or a `Set` is
+ * `{}`, and a function in an object is gone.
+ */
 export type Snapshot<T> = T extends { toJSON(): infer R }
   ? Snapshot<R>
   : T extends (...args: never[]) => unknown
     ? never
-    : T extends readonly unknown[]
-      ? { [K in keyof T]: Snapshot<T[K]> }
-      : T extends object
+    : T extends ReadonlyMap<unknown, unknown> | ReadonlySet<unknown>
+      ? {}
+      : T extends readonly unknown[]
         ? { [K in keyof T]: Snapshot<T[K]> }
-        : T
+        : T extends object
+          ? {
+              [
+                K in keyof T as Snapshot<T[K]> extends never ? never : K
+              ]: Snapshot<T[K]>
+            }
+          : T
 
 /**
  * Exactly what `JSON.stringify(x)` produces, as objects instead of text:

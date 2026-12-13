@@ -8,7 +8,7 @@ import {
   type RunContext,
 } from './effect'
 import type { Readable } from './signal'
-import { Source, untrack } from './source'
+import { Source, SOURCES, untrack } from './source'
 
 /** A function works as a `Readable` whose `get` is that function. */
 export type WatchSource<T> = Readable<T> | (() => T)
@@ -47,6 +47,7 @@ export function watch(
   const read = reader(sources)
   const body = watchBody(read, fn, options.immediate ?? false)
   const node = new EffectNode(body, options)
+  // Without immediate, the first run happens now and only reads the sources, so the callback starts with the next change.
   if (options.immediate) node.begin()
   else node.beginNow()
   return remember(node)
@@ -64,13 +65,15 @@ function watchBody(
   immediate: boolean,
 ) {
   let before: unknown
-  let silent = !immediate
+  let skipFirstCall = !immediate
   return (run: RunContext) => {
+    // Only the first run is skipped, whether its read works or throws.
+    const skip = skipFirstCall
+    skipFirstCall = false
     const now = read()
     const previous = before
     before = now
-    if (silent) silent = false
-    else return untrack(() => fn(now, previous, run))
+    if (!skip) return untrack(() => fn(now, previous, run))
   }
 }
 
@@ -100,6 +103,6 @@ export function isList(
  *   sources(stop)   // [a, b]
  */
 export function sources(of: Computed<any> | Dispose): Source[] {
-  if (of instanceof Computed) return of.sources()
-  return nodeOf(of)?.sources() ?? []
+  if (of instanceof Computed) return of[SOURCES]()
+  return nodeOf(of)?.[SOURCES]() ?? []
 }

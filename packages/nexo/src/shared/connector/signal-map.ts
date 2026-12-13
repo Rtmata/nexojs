@@ -1,5 +1,6 @@
 import { batch } from './batch'
 import { KeySignals, Shape } from './key-signals'
+import { ensureOutsideComputed } from './signal'
 
 /**
  * A `Map` whose reads are tracked. `get(k)` depends on that key's value;
@@ -42,32 +43,35 @@ export class SignalMap<K, V> implements Iterable<[K, V]> {
   }
 
   set(key: K, value: V): this {
+    ensureOutsideComputed('a SignalMap')
     const isNew = !this.items.has(key)
     this.items.set(key, value)
     batch(() => {
       this.cells.write(key, value)
-      if (isNew) this.shape.changed()
+      if (isNew) this.shape.markChanged()
     })
     return this
   }
 
   delete(key: K): boolean {
+    ensureOutsideComputed('a SignalMap')
     if (!this.items.delete(key)) return false
     batch(() => {
       this.cells.drop(key, undefined)
       this.present.drop(key, false)
-      this.shape.changed()
+      this.shape.markChanged()
     })
     return true
   }
 
   clear(): void {
+    ensureOutsideComputed('a SignalMap')
     if (this.items.size === 0) return
     this.items.clear()
     batch(() => {
       this.cells.dropAll(undefined)
       this.present.dropAll(false)
-      this.shape.changed()
+      this.shape.markChanged()
     })
   }
 
