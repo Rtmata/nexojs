@@ -373,3 +373,11 @@ describe("routes under /_nexo/, Nexo's own", () => {
     expect(router.routes).toHaveLength(4)
   })
 })
+
+describe('route() review', () => {
+  test('two keys that are the same language, spelled apart, throw', () => {
+    expect(() => route('x', { 'es-MX': '/a', es_mx: '/b' })).toThrow(
+      'boat: route "x" declares "es-MX" twice (as "es-MX" and "es_mx"). Keep one of them',
+    )
+  })
+})

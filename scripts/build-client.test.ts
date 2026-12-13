@@ -2,7 +2,10 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { entries } from './build-client'
+import { clientModules } from '../packages/nexo/src/server/windmill/client-build'
+
+const PACKAGE = resolve(import.meta.dir, '../packages/nexo')
+const entries = () => clientModules(PACKAGE)
 
 /** An export the client build makes: the source, and where its build lands. */
 type Built = {

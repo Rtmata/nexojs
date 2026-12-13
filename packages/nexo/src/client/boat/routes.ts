@@ -1,6 +1,7 @@
 import type { PathParams } from '../../shared/http/types'
 import type { NotFound } from '../../shared/http/not-found'
 import { Pattern } from '../../shared/boat/pattern'
+import { Variants, type RouteDef } from '../../shared/boat/route'
 import type { Params } from '../../shared/boat/types'
 import { decodedSegments } from '../../shared/url/decode'
 
@@ -28,9 +29,10 @@ export interface FailedContext<
 /**
  * boat's server form `{ load, page }`; `page` returns JSX here, not a
  * `Response`. `failed` is the page for a `load` that throws, this
- * route's own; without it the router's `failed(page)` answers.
+ * route's own; without it the router's `failed(page)` answers. `D` is
+ * what `load` returns, without `notFound()`: the data `page` gets.
  */
-export interface ClientRoute<P extends Params = Params, D = any> {
+export interface ClientRoute<P extends Params = Params, D = unknown> {
   load?(ctx: LoadContext<P>): D | NotFound | PromiseLike<D | NotFound>
   page(data: D, ctx: PageContext<P>): unknown
   failed?(ctx: FailedContext<P>): unknown
@@ -41,23 +43,51 @@ export interface ClientMatch {
   params: Params
 }
 
-type Table<R> = { [Path in keyof R]: ClientRoute<PathParams<Path & string>> }
-
 /**
  * Client routes: the same patterns as the server's — `:id`, `*`,
  * decoding, the most specific wins, two paths for the same URLs an error —
- * returned as the plain `match` function the client router takes.
+ * registered one call at a time, as on the server, so each page's data is
+ * typed from its own `load`. `match` is the plain function the client
+ * router takes.
  *
- *   const match = routes({ '/': shelf, '/book/:id': { load, page } })
+ *   const { match } = routes()
+ *     .get('/', { page: () => <Shelf /> })
+ *     .get('/book/:id', { load: ({ params }) => getBook(params.id), page: (book) => <Book book={book} /> })
  */
-export function routes<const R extends Table<R>>(
-  table: R,
-): (url: URL) => ClientMatch | null {
-  const compiled = Object.entries(table as Record<string, ClientRoute>).map(
-    ([path, route]) => ({ pattern: new Pattern(path), route }),
-  )
-  ensureDistinct(compiled.map(({ pattern }) => pattern))
-  return (url) => best(compiled, url)
+export class ClientRoutes {
+  private readonly compiled: { pattern: Pattern; route: ClientRoute }[] = []
+
+  /** A plain path: `.get('/book/:id', { load, page })` */
+  get<Path extends `/${string}`, D = undefined>(
+    path: Path,
+    route: ClientRoute<PathParams<Path>, D>,
+  ): this
+  /** A `route()` definition, each of its paths: `.get(bookRoute, { load, page })` */
+  get<R extends RouteDef<string, any>, D = undefined>(
+    def: R,
+    route: ClientRoute<R['params'], D>,
+  ): this
+  get(target: string | RouteDef<string, any>, route: ClientRoute<any, any>) {
+    const patterns =
+      typeof target === 'string'
+        ? [new Pattern(target)]
+        : Variants.of(target)
+            .entries()
+            .map(([, pattern]) => pattern)
+    // a route() whose languages share a path is one path here: the client has no language to tell them apart
+    const own = [...new Map(patterns.map((p) => [p.shape, p])).values()]
+    ensureDistinct([...this.compiled.map(({ pattern }) => pattern), ...own])
+    for (const pattern of own) this.compiled.push({ pattern, route })
+    return this
+  }
+
+  /** The route and params for a URL, or `null`: what `boat({ match })` takes. */
+  readonly match = (url: URL): ClientMatch | null => best(this.compiled, url)
+}
+
+/** Start the client routes: `routes().get(path, { load, page })`. */
+export function routes(): ClientRoutes {
+  return new ClientRoutes()
 }
 
 /**

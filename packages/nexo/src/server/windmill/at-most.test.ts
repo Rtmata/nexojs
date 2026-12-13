@@ -15,4 +15,11 @@ describe('mapAtMost', () => {
     expect(most).toBe(3)
     expect(answers).toEqual([50, 10, 40, 20, 30, 10, 20])
   })
+
+  test('a limit below 1 throws instead of answering with holes', async () => {
+    for (const limit of [0, -1, NaN])
+      await expect(mapAtMost([1], limit, async (n) => n)).rejects.toThrow(
+        `windmill: mapAtMost: the limit is ${limit}; give at least 1`,
+      )
+  })
 })

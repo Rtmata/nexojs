@@ -37,7 +37,28 @@ export interface ImageData {
  *   load: async (ctx) => image('/photos/hero.jpg', { widths: [480, 960, 1600], ctx })
  *   // in the page: <Img {...hero} sizes="100vw" alt="The museum's hall" />
  */
-export async function image(
+export function image(path: string, options: ImageOptions): Promise<ImageData> {
+  const files = options.ctx.images
+  if (!files?.ship) return pictureOf(path, options)
+  const made = madeIn.get(files) ?? new Map<string, Promise<ImageData>>()
+  madeIn.set(files, made)
+  const key = `${path} ${options.widths.join(' ')}`
+  let picture = made.get(key)
+  if (!picture) {
+    picture = pictureOf(path, options)
+    made.set(key, picture)
+  }
+  return picture
+}
+
+/**
+ * What each build has made, by its `images`: a picture the layout or many
+ * pages show is encoded once, not once per page. It goes with the build.
+ */
+const madeIn = new WeakMap<ImageFiles, Map<string, Promise<ImageData>>>()
+
+/** The picture made: the work `image()` does once per build. */
+async function pictureOf(
   path: string,
   options: ImageOptions,
 ): Promise<ImageData> {

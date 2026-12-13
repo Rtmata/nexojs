@@ -3,6 +3,7 @@ export { routes } from '../routes'
 export type {
   ClientMatch,
   ClientRoute,
+  ClientRoutes,
   LoadContext,
   PageContext,
 } from '../routes'

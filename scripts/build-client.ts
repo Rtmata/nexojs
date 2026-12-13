@@ -10,28 +10,21 @@
 import { resolve } from 'node:path'
 import {
   buildClient,
-  clientModules,
   watchClient,
 } from '../packages/nexo/src/server/windmill/client-build'
 import { whenAskedToStop } from '../packages/nexo/src/server/windmill/stop'
 
 const PACKAGE = resolve(import.meta.dir, '../packages/nexo')
+const OUTDIR = '--outdir='
 
-/** Each built subpath's source, from the package's `exports`. */
-export async function entries(): Promise<string[]> {
-  return clientModules(PACKAGE)
-}
-
-if (import.meta.main) {
-  const outdir =
-    Bun.argv.find((a) => a.startsWith('--outdir='))?.slice(9) ?? 'dist'
-  const code = await buildClient(PACKAGE, { outdir, output: 'all' })
-  if (!Bun.argv.includes('--watch')) process.exit(code)
-  await watchClient(PACKAGE, {
-    outdir,
-    signal: whenAskedToStop(),
-    output: 'all',
-    built: (code) =>
-      console.log(code === 0 ? 'built' : `bun build failed (exit ${code})`),
-  })
-}
+const outdir =
+  Bun.argv.find((a) => a.startsWith(OUTDIR))?.slice(OUTDIR.length) ?? 'dist'
+const code = await buildClient(PACKAGE, { outdir, output: 'all' })
+if (!Bun.argv.includes('--watch')) process.exit(code)
+await watchClient(PACKAGE, {
+  outdir,
+  signal: whenAskedToStop(),
+  output: 'all',
+  built: (code) =>
+    console.log(code === 0 ? 'built' : `bun build failed (exit ${code})`),
+})

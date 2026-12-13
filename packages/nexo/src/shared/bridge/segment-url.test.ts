@@ -86,3 +86,11 @@ describe('samePage', () => {
     expect(samePage(page('/a'), page('/b'))).toBe(false)
   })
 })
+
+describe('an encoded parameter name', () => {
+  test('?%5Fsegment is the segment parameter: removed and replaced', () => {
+    const url = new URL('http://m.test/a?%5Fsegment=shelf&x=1')
+    expect(withSegments(url, []).href).toBe('http://m.test/a?x=1')
+    expect(segmentsOf(withSegments(url, ['counter']))).toEqual(['counter'])
+  })
+})

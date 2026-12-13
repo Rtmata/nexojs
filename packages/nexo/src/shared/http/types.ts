@@ -185,6 +185,13 @@ export interface PrerenderedRedirect {
   readonly from: string
   readonly to: string | null
   readonly status: 301 | 302 | 303 | 307 | 308
+  /**
+   * Whether `from` takes a path's decoded segments, by the router's own
+   * rule, so a build reads a redirect exactly as the router does:
+   *
+   *   redirect.matches(decodedSegments('/old/pong/info')!)   // from '/old/:id/info' → true
+   */
+  matches(segments: readonly string[]): boolean
 }
 
 /** Where the not-found page of a language (or of none) is asked for. */

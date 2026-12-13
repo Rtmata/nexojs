@@ -28,7 +28,6 @@ export class Registration {
     private readonly def?: RouteDef<string, any>,
   ) {
     ensurePaths(this.label, paths)
-    ensureHandler(this.label, handler)
   }
 
   static read(args: readonly unknown[]): Registration {
@@ -58,56 +57,42 @@ export class Registration {
    * `only` subset). Routes with one path have no languages to check.
    */
   ensureLanguages(variants: Variants, languages: Languages<string>): void {
-    if (typeof this.paths === 'string') return this.ensureNoOnly()
-    const name = this.name!
-    if (languages.list.length === 0) {
+    const { name, only } = this
+    // a single path has no languages: { only } means nothing there
+    if (typeof this.paths === 'string') {
+      if (!only) return
+      throw new Error(
+        `boat: { only } is for routes declared per language, not for "${name ?? this.paths}". Remove { only }, or give the route a path per language`,
+      )
+    }
+    // paths per language need the router's languages
+    const declared = languages.list
+    if (declared.length === 0)
       throw new Error(
         `boat: route "${name}" has a path per language, but no languages were declared. Use boat({ languages: [...] })`,
       )
-    }
-    this.ensureDeclared(variants, languages.list)
-    this.ensureComplete(variants, this.only ?? languages.list)
-  }
-
-  private ensureNoOnly(): void {
-    if (!this.only) return
-    throw new Error(
-      `boat: { only } is for routes declared per language, not for "${this.name ?? this.paths}". Remove { only }, or give the route a path per language`,
-    )
-  }
-
-  private ensureDeclared(
-    variants: Variants,
-    declared: readonly string[],
-  ): void {
-    for (const lang of [...variants.languages, ...(this.only ?? [])]) {
-      if (findTag(declared, lang) === undefined) {
+    // every language it names, in a path or in { only }, is a declared one
+    for (const lang of [...variants.languages, ...(only ?? [])]) {
+      if (findTag(declared, lang) === undefined)
         throw new Error(
-          `boat: route "${this.name}" uses language "${lang}", which is not one of the languages (${quoted(declared)}). Add it to boat({ languages }) or drop that path`,
+          `boat: route "${name}" uses language "${lang}", which is not one of the languages (${quoted(declared)}). Add it to boat({ languages }) or drop that path`,
         )
-      }
     }
-  }
-
-  private ensureComplete(
-    variants: Variants,
-    expected: readonly string[],
-  ): void {
+    // a path for each expected language: { only }, else all of them
+    const expected = only ?? declared
     const missing = expected.filter((lang) => !variants.has(lang))
-    if (missing.length === 0) return this.ensureNoExtra(variants, expected)
-    throw new Error(
-      `boat: route "${this.name}" has no path for ${quoted(missing)}. Add it, or mark the route { only: [...] }`,
-    )
-  }
-
-  private ensureNoExtra(variants: Variants, expected: readonly string[]): void {
+    if (missing.length > 0)
+      throw new Error(
+        `boat: route "${name}" has no path for ${quoted(missing)}. Add it, or mark the route { only: [...] }`,
+      )
+    // and no path for a language { only } leaves out
     const extra = variants.languages.filter(
       (lang) => findTag(expected, lang) === undefined,
     )
-    if (extra.length === 0) return
-    throw new Error(
-      `boat: route "${this.name}" has a path for ${quoted(extra)}, which { only } leaves out. Add it to { only } or remove that path`,
-    )
+    if (extra.length > 0)
+      throw new Error(
+        `boat: route "${name}" has a path for ${quoted(extra)}, which { only } leaves out. Add it to { only } or remove that path`,
+      )
   }
 }
 
@@ -121,11 +106,15 @@ type Parts = [
 ]
 
 function partsOf(args: readonly unknown[]): Parts {
-  const [first, second, third] = args as [unknown, any, unknown]
-  if (isRouteDef(first))
+  const [first, second, third] = args
+  if (isRouteDef(first)) {
+    ensureHandler(first.name, second)
     return [first.name, first.paths, second, onlyOf(third), first]
-  if (typeof first === 'string' && first.startsWith('/'))
+  }
+  if (typeof first === 'string' && first.startsWith('/')) {
+    ensureHandler(first, second)
     return [undefined, first, second, onlyOf(third)]
+  }
   throw new Error(
     `boat: a route is a path starting with "/" or a route(); a name, or paths per language, go in route(): router.get(route(${typeof first === 'string' ? `'${first}'` : "'name'"}, '/path'), handler)`,
   )
@@ -144,7 +133,10 @@ function ensurePaths(label: string, paths: unknown): void {
 }
 
 /** A function, or `{ load, page }` (`load` optional): fail at registration, not per request. */
-function ensureHandler(label: string, handler: unknown): void {
+function ensureHandler(
+  label: string,
+  handler: unknown,
+): asserts handler is Handler {
   if (typeof handler === 'function') return
   const steps = handler as {
     load?: unknown

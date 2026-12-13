@@ -14,5 +14,5 @@
     "jsx": "react-jsx",
     "jsxImportSource": "@nexoamigos/nexo/omino"
   },
-  "include": ["packages/*/src"]
+  "include": ["packages/*/src", "scripts"]
 }

@@ -1,4 +1,4 @@
-import { findTag } from '../lang/tag'
+import { findTag, sameTag } from '../lang/tag'
 import { Pattern } from './pattern'
 import { quoted } from './quoted'
 import type { LinkParams, RouteDef, RoutePaths } from '../http/types'
@@ -148,5 +148,13 @@ function parsePaths(
     throw new Error(
       `boat: route "${name}" has no paths. Give it one per language: { en: '/…', es: '/…' }`,
     )
+  // One path per language: 'es-MX' and 'es_mx' are the same one, and only the first would ever answer.
+  for (const [at, [lang]] of entries.entries()) {
+    const twin = entries.slice(at + 1).find(([other]) => sameTag(lang, other))
+    if (twin)
+      throw new Error(
+        `boat: route "${name}" declares "${lang}" twice (as "${lang}" and "${twin[0]}"). Keep one of them`,
+      )
+  }
   return new Map(entries.map(([lang, path]) => [lang, new Pattern(path)]))
 }

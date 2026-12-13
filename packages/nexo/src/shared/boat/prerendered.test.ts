@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { route } from './route'
 import { boat } from './router'
+import { decodedSegments } from '../url/decode'
 
 const page = () => new Response('page')
 const ORIGIN = 'https://museo.mx'
@@ -105,7 +106,9 @@ describe('prerendered', () => {
 
     const { redirects } = await router.prerendered(ORIGIN)
 
-    expect(redirects).toEqual([
+    expect(
+      redirects.map(({ from, to, status }) => ({ from, to, status })),
+    ).toEqual([
       { from: '/en/about-us', to: '/en/about', status: 301 },
       { from: '/es/nosotros', to: '/es/acerca', status: 301 },
       { from: '/', to: '/en/about', status: 302 },
@@ -113,6 +116,32 @@ describe('prerendered', () => {
       { from: '/caf%C3%A9/:id', to: 'https://elsewhere.mx/x', status: 301 },
       { from: '/lookup/:id', to: null, status: 301 },
     ])
+  })
+
+  test('a listed redirect takes a path as the router does: a :param, a *, an empty segment, an encoded one', async () => {
+    const router = boat()
+      .redirect('/old/:id/info', '/')
+      .redirect('/covers/*', '/')
+      .redirect('/café/:id', '/')
+    const { redirects } = await router.prerendered(ORIGIN)
+    const paths = [
+      '/old/pong/info',
+      '/old//info',
+      '/covers',
+      '/covers/a/b',
+      '/covers//a',
+      '/caf%C3%A9/pong',
+      '/café/pong',
+      '/caf%C3%A9',
+      '/cafe/pong',
+    ]
+
+    for (const path of paths) {
+      const segments = decodedSegments(path)!
+      const byRouter = router.match('GET', path) !== null
+      const byList = redirects.some((redirect) => redirect.matches(segments))
+      expect({ path, taken: byList }).toEqual({ path, taken: byRouter })
+    }
   })
 
   test('languages sharing a path the URL cannot tell apart throw', async () => {

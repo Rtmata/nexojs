@@ -1,38 +1,42 @@
+import { elementOfHash, focusArrived } from '../focus/focus'
 import type { Arrival } from './sources'
 
 /**
- * Scrolling is Nexo's (one owner, bridge's vocabulary): a new page
- * starts at the top, or at its `#target`; back and forward return where
- * the visitor was on that page.
+ * Scrolling and focus are the router's (one owner, bridge's vocabulary):
+ * a new page starts at the top, or at its `#target`, and the focus follows
+ * the chain bridge uses; back and forward return where the visitor was in
+ * that entry of the history, and leave the focus alone.
  */
 export class Scroll {
+  /** Where the visitor was, by history entry: the same URL visited twice is two entries. */
   private readonly positions = new Map<string, number>()
+  /** The entry the visitor is on. */
+  private entry: string
+  /** What had the focus when the visitor left the page before. */
+  private focusedBefore: Element | null = null
 
-  /** Before leaving `url`: remember where the visitor was. */
-  leaving(url: URL): void {
-    this.positions.set(url.href, scrollY)
+  constructor(entry: string) {
+    this.entry = entry
   }
 
-  /** After the new page is in, on the next frame. */
-  arrived(url: URL, how: Arrival): void {
-    requestAnimationFrame(() => this.place(url, how))
+  /** Before the page changes for entry `next`'s: remember where the visitor was, and what had the focus. */
+  leaving(next: string): void {
+    this.positions.set(this.entry, scrollY)
+    this.focusedBefore = document.activeElement
+    this.entry = next
   }
 
-  private place(url: URL, how: Arrival): void {
-    if (how === 'traverse')
-      return scrollTo(0, this.positions.get(url.href) ?? 0)
-    const target = url.hash ? document.getElementById(decoded(url.hash)) : null
+  /** After the new page is in, on the next frame: scroll, then focus. */
+  arrived(url: URL, how: Arrival, entry: string): void {
+    requestAnimationFrame(() => this.place(url, how, entry))
+  }
+
+  private place(url: URL, how: Arrival, entry: string): void {
+    if (how === 'traverse') return scrollTo(0, this.positions.get(entry) ?? 0)
+    const target = elementOfHash(url.hash)
     if (target) target.scrollIntoView()
     else scrollTo(0, 0)
-  }
-}
-
-/** The `#id`, percent-decoded when it can be (`#100%` can't: then as written). */
-function decoded(hash: string): string {
-  const id = hash.slice(1)
-  try {
-    return decodeURIComponent(id)
-  } catch {
-    return id
+    const before = this.focusedBefore
+    focusArrived({ elements: [document.body], before, hash: url.hash })
   }
 }

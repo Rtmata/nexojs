@@ -4,15 +4,26 @@ export type Arrival = 'push' | 'replace' | 'traverse' | 'reload'
 /**
  * Where the client router's URL comes from: the app picks one,
  * visibly, and the router's logic is the same for every one. Each turns
- * scrolling and focus restoration over to Nexo (one owner).
+ * scrolling and focus over to the router (one owner): it scrolls, then
+ * moves the focus, after every navigation it claims.
  */
 export interface UrlSource {
   /** The URL now. */
   current(): URL
+  /**
+   * The key of the history entry the visitor is on: a scroll position
+   * belongs to the entry, not to its URL (the same URL visited twice is
+   * two entries, each with its own place on the page).
+   */
+  entry(): string
   /** Go there, as a new entry or replacing this one. */
   go(url: URL, options?: { replace?: boolean }): void
-  /** Leave for a URL the router doesn't own: a real navigation (the Navigation API does it by itself). */
-  leave?(url: URL): void
+  /**
+   * Leave for a URL the router doesn't own: a real navigation, and the
+   * server answers it. `replace`: in place of this entry (a URL the router
+   * took, whose `load` said `notFound()` with no not-found page).
+   */
+  leave?(url: URL, options?: { replace?: boolean }): void
   /**
    * Hear every URL change the router may own: `claims(url)` says whether
    * it does (a route matches), `arrived(url, how)` runs when it changed.
@@ -26,24 +37,31 @@ export interface SourceListener {
 }
 
 /**
- * The Navigation API (Chromium, including Android): every navigation the router claims
- * is intercepted, with scroll and focus left to Nexo. Baseline 2026; on
- * non-HTTP schemes (`tauri://`) WebKit only intercepts `#…` changes.
+ * The Navigation API (Baseline 2026): every navigation the router claims
+ * is intercepted, with scroll and focus left to the router. On non-HTTP
+ * schemes (`tauri://`) WebKit only intercepts `#…` changes.
  */
 export function navigationUrl(): UrlSource {
-  const nav = (globalThis as any).navigation
-  if (!nav)
+  if (!('navigation' in globalThis))
     throw new Error(
       'boat: navigationUrl() needs the Navigation API. Use historyUrl() or hashUrl() where it is missing',
     )
-  return new NavigationUrl(nav)
+  return new NavigationUrl(navigation)
 }
 
-class NavigationUrl implements UrlSource {
-  constructor(private readonly nav: any) {}
+/** The `info` of a navigation the router lets the browser make (`leave`): never intercepted. */
+const LEAVING = 'boat:leave'
 
+class NavigationUrl implements UrlSource {
+  constructor(private readonly nav: Navigation) {}
+
+  /** A document with no entry (an opaque origin) has `currentEntry` null: then the address bar's URL. */
   current(): URL {
-    return new URL(this.nav.currentEntry.url)
+    return new URL(this.nav.currentEntry?.url ?? location.href)
+  }
+
+  entry(): string {
+    return this.nav.currentEntry?.key ?? ''
   }
 
   go(url: URL, options?: { replace?: boolean }): void {
@@ -51,24 +69,30 @@ class NavigationUrl implements UrlSource {
     this.nav.navigate(url.href, { history })
   }
 
+  leave(url: URL, options?: { replace?: boolean }): void {
+    const history = options?.replace ? 'replace' : 'push'
+    this.nav.navigate(url.href, { history, info: LEAVING })
+  }
+
   listen(listener: SourceListener, { signal }: { signal: AbortSignal }): void {
-    const onNavigate = (event: any) => this.navigated(event, listener)
+    const onNavigate = (event: NavigateEvent) => this.navigated(event, listener)
     this.nav.addEventListener('navigate', onNavigate, { signal })
   }
 
   /** What the router claims is intercepted; the rest the browser keeps. */
-  private navigated(event: any, listener: SourceListener): void {
+  private navigated(event: NavigateEvent, listener: SourceListener): void {
     if (!event.canIntercept || event.downloadRequest || event.formData) return
+    if (event.info === LEAVING) return
     if (event.hashChange) return // a jump within the page: the browser scrolls, nothing reloads
     const url = new URL(event.destination.url)
     if (!listener.claims(url)) return
     const how = arrivalOf(event.navigationType)
-    const handler = () => listener.arrived(url, how)
+    const handler = async () => void (await listener.arrived(url, how))
     event.intercept({ scroll: 'manual', focusReset: 'manual', handler })
   }
 }
 
-function arrivalOf(type: string): Arrival {
+function arrivalOf(type: NavigationType): Arrival {
   if (type === 'traverse' || type === 'replace' || type === 'reload')
     return type
   return 'push'
@@ -102,8 +126,19 @@ export function hashUrl(): UrlSource {
   })
 }
 
+/**
+ * What a `pushState` source writes as an entry's state: its key. The
+ * router writes no other state, so the whole state is the key's; an entry
+ * someone else wrote (bridge, a `#hash` jump) has none, and its URL keys it.
+ */
+interface EntryState {
+  nexoEntry: string
+}
+
 class PushStateUrl implements UrlSource {
   private listener?: SourceListener
+  /** The URL the router last heard: a `popstate` that only moves the `#hash` from it is a jump within the page. */
+  private heard?: URL
 
   constructor(private readonly address: Address) {}
 
@@ -111,33 +146,81 @@ class PushStateUrl implements UrlSource {
     return this.address.read(location.href)
   }
 
-  leave(url: URL): void {
-    location.assign(url.href)
+  entry(): string {
+    const state: Partial<EntryState> | null = history.state
+    return state?.nexoEntry ?? this.current().href
+  }
+
+  leave(url: URL, options?: { replace?: boolean }): void {
+    if (options?.replace) location.replace(url.href)
+    else location.assign(url.href)
   }
 
   /** `pushState` fires nothing: the router hears it from here. */
   go(url: URL, options?: { replace?: boolean }): void {
     const href = this.address.write(url)
-    if (options?.replace) history.replaceState(null, '', href)
-    else history.pushState(null, '', href)
+    const state: EntryState = { nexoEntry: newEntryKey() }
+    if (options?.replace) history.replaceState(state, '', href)
+    else history.pushState(state, '', href)
+    this.heard = url
     this.listener?.arrived(url, options?.replace ? 'replace' : 'push')
   }
 
+  /** Back and forward to what the router claims; a `#hash` jump within the page, or an entry it doesn't own, is the browser's (and bridge's). */
   listen(listener: SourceListener, { signal }: { signal: AbortSignal }): void {
     this.listener = listener
+    this.heard = this.current()
     manualScroll(signal)
-    const onPop = () => listener.arrived(this.current(), 'traverse')
+    if (history.state === null) {
+      const state: EntryState = { nexoEntry: newEntryKey() }
+      history.replaceState(state, '') // the first entry has its key too
+    }
+    const onPop = () => {
+      const url = this.current()
+      if (this.heard && withinPage(url, this.heard)) return
+      if (!listener.claims(url)) return
+      this.heard = url
+      listener.arrived(url, 'traverse')
+    }
     addEventListener('popstate', onPop, { signal })
   }
 }
 
-/** `https://app/#/book/3?p=2` → `https://app/book/3?p=2`: the route's own URL. */
-function fromHash(href: string): URL {
-  const page = new URL(href)
-  const route = page.hash.slice(1) || '/'
-  const url = new URL(route.startsWith('/') ? route : `/${route}`, page.origin)
-  return url.origin === page.origin ? url : new URL('/', page.origin) // `#//other.host/x` is no route
+/** The same page, maybe another `#hash`: a jump the browser scrolls, nothing loads. */
+function withinPage(url: URL, before: URL): boolean {
+  return (
+    url.origin === before.origin &&
+    url.pathname === before.pathname &&
+    url.search === before.search
+  )
 }
+
+/** A key no other entry has, across reloads too (the state outlives the page). */
+function newEntryKey(): string {
+  return crypto.getRandomValues(new Uint32Array(2)).join('-')
+}
+
+/**
+ * `https://app/#/book/3?p=2` → `https://app/book/3?p=2`: the route's own
+ * URL, on a copy of the page's (a `tauri://` page has no origin to resolve
+ * against). `#//other.host/x` is no route: the page's root.
+ */
+export function fromHash(href: string): URL {
+  const url = new URL(href)
+  const written = url.hash.slice(1) || '/'
+  const route = new URL(
+    written.startsWith('/') ? written : `/${written}`,
+    ROUTE_BASE,
+  )
+  const ours = route.origin === ROUTE_BASE
+  url.pathname = ours ? route.pathname : '/'
+  url.search = ours ? route.search : ''
+  url.hash = ours ? route.hash : ''
+  return url
+}
+
+/** What a hash's route is read against, to see whether it names another host. */
+const ROUTE_BASE = 'http://route.invalid'
 
 function manualScroll(signal: AbortSignal): void {
   const before = history.scrollRestoration
@@ -156,7 +239,7 @@ export function memoryUrl(
 class MemoryUrl implements UrlSource {
   private readonly entries: URL[]
   private at = 0
-  private listening?: SourceListener
+  private listener?: SourceListener
 
   constructor(start: URL) {
     this.entries = [start]
@@ -166,15 +249,20 @@ class MemoryUrl implements UrlSource {
     return this.entries[this.at]!
   }
 
+  /** The entry's place in the list. */
+  entry(): string {
+    return String(this.at)
+  }
+
   go(url: URL, options?: { replace?: boolean }): void {
     if (options?.replace) this.entries[this.at] = url
     else this.entries.splice(++this.at, Infinity, url)
-    this.listening?.arrived(url, options?.replace ? 'replace' : 'push')
+    this.listener?.arrived(url, options?.replace ? 'replace' : 'push')
   }
 
   listen(listener: SourceListener, { signal }: { signal: AbortSignal }): void {
-    this.listening = listener
-    signal.addEventListener('abort', () => (this.listening = undefined), {
+    this.listener = listener
+    signal.addEventListener('abort', () => (this.listener = undefined), {
       once: true,
     })
   }
@@ -191,6 +279,6 @@ class MemoryUrl implements UrlSource {
     const to = this.at + by
     if (to < 0 || to >= this.entries.length) return
     this.at = to
-    this.listening?.arrived(this.current(), 'traverse')
+    this.listener?.arrived(this.current(), 'traverse')
   }
 }

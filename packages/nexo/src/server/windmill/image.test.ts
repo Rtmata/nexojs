@@ -58,6 +58,17 @@ describe('image', () => {
     expect(made.placeholder).toStartWith('data:image/png;base64,')
   })
 
+  test('in a build, a picture two pages show with the same widths is made once', async () => {
+    let shipped = 0
+    const ctx = at(() => shipped++)
+
+    const first = await image('/photos/hero.png', { widths: [40, 80], ctx })
+    const second = await image('/photos/hero.png', { widths: [40, 80], ctx })
+
+    expect(second).toEqual(first)
+    expect(shipped).toBe(2)
+  })
+
   test('without a build, gives the file as it is: its own URL and its size, no variants', async () => {
     expect(
       await image('/photos/hero.png', { widths: [40], ctx: at() }),

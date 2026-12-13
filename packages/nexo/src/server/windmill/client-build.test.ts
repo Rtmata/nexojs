@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -156,6 +156,36 @@ describe('nexoClient, the Vite plugin', () => {
     await stopped
 
     expect(codes).toEqual([0])
+  })
+
+  test('a build that throws (package.json half saved) is said with its error and a failing code, and the next change builds again', async () => {
+    const said = spyOn(console, 'error').mockImplementation(() => {})
+    const manifest = join(pkg, 'package.json')
+    const before = await readFile(manifest, 'utf8')
+    const stop = new AbortController()
+    const codes: number[] = []
+    const stopped = watchClient(pkg, {
+      outdir: 'dist',
+      signal: stop.signal,
+      built: (code) => codes.push(code),
+    })
+    try {
+      await put(manifest, before.slice(0, 20))
+      const end = Date.now() + 5000
+      while (codes.length === 0 && Date.now() < end) await Bun.sleep(25)
+      expect(codes[0]).not.toBe(0)
+      expect(String(said.mock.calls[0]?.[0])).toStartWith('windmill: ')
+
+      await put(manifest, before)
+      await put(join(pkg, 'src/a.ts'), `export const word = 'again'\n`)
+      expect(await appears(join(pkg, 'dist/a.js'), 'again', 5000)).toBe(true)
+    } finally {
+      stop.abort()
+      await stopped
+      said.mockRestore()
+      await put(manifest, before)
+      await put(join(pkg, 'src/a.ts'), `export const word = 'first'\n`)
+    }
   })
 
   test('a build that fails stops Vite, saying where to look', async () => {

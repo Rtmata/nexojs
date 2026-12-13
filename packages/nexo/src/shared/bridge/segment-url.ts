@@ -21,7 +21,7 @@ export function segmentsOf(url: URL | string): string[] {
  */
 export function withSegments(url: URL, names: readonly string[]): URL {
   const copy = new URL(url)
-  copy.search = without(copy.search)
+  copy.search = withoutSegmentParam(copy.search)
   if (!names.length) return copy
   const joint = copy.search ? '&' : '?'
   const list = names.map(encodeURIComponent).join(',')
@@ -29,10 +29,13 @@ export function withSegments(url: URL, names: readonly string[]): URL {
   return copy
 }
 
-/** The query without the segment parameter, the rest as written: `URLSearchParams` would respell it (`?etag` → `?etag=`, `/` → `%2F`). */
-function without(search: string): string {
-  const own = (part: string) =>
-    part === SEGMENT_PARAM || part.startsWith(`${SEGMENT_PARAM}=`)
+/**
+ * The query without the segment parameter, the rest as written:
+ * `URLSearchParams` would respell it (`?etag` → `?etag=`, `/` → `%2F`).
+ * Each part's name is read decoded, as `segmentsOf` reads it: `%5Fsegment` is `_segment`.
+ */
+function withoutSegmentParam(search: string): string {
+  const own = (part: string) => new URLSearchParams(part).has(SEGMENT_PARAM)
   const kept = search
     .slice(1)
     .split('&')

@@ -100,7 +100,7 @@ export async function buildClient(
 }
 
 /** How long a burst of changes (an editor saving several files, a branch switch) has to go quiet before one build runs, in ms. */
-const QUIET = 50
+const QUIET_MS = 50
 
 /**
  * Builds the client modules again on every change, watching from this
@@ -134,9 +134,20 @@ export function watchClient(
       changedMeanwhile = true
       return
     }
-    building = buildClient(packageDir, options).then(options.built)
-    await building
-    building = null
+    // one build, its code to `built`; one that throws (a package.json saved halfway) is said on stderr and counts as failed, and the next change tries again
+    building = buildClient(packageDir, options)
+      .catch((error) => {
+        console.error(
+          `windmill: watchClient: the client modules couldn't be built (${(error as Error)?.message ?? error}); fix it and save again`,
+        )
+        return 1
+      })
+      .then(options.built)
+    try {
+      await building
+    } finally {
+      building = null
+    }
     if (changedMeanwhile) {
       changedMeanwhile = false
       later()
@@ -144,7 +155,7 @@ export function watchClient(
   }
   const later = () => {
     clearTimeout(timer)
-    timer = setTimeout(run, QUIET)
+    timer = setTimeout(run, QUIET_MS)
   }
 
   // the sources at any depth, and package.json (watched through its folder: an editor that saves by replacing the file would end a watch on the file itself)
@@ -158,7 +169,7 @@ export function watchClient(
   return new Promise((done) => {
     const stop = async () => {
       clearTimeout(timer)
-      await building
+      await building?.catch(() => {}) // a `built` that threw has been thrown already
       done()
     }
     if (signal.aborted) stop()
@@ -214,8 +225,9 @@ export function clientBuildPlugin(packageDir: string): NexoClientPlugin {
     name: 'nexo-client',
     config(config, env) {
       command = env.command
-      const own = config.resolve?.conditions
-      const conditions = own
+      const appConditions = config.resolve?.conditions
+      // the app's own list stays (Vite concatenates the plugin's to it); without one, ours replaces Vite's defaults, so they come along
+      const conditions = appConditions
         ? [CONDITION]
         : [CONDITION, ...VITE_CLIENT_CONDITIONS]
       return { resolve: { conditions } }

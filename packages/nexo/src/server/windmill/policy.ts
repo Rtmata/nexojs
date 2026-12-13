@@ -37,7 +37,9 @@ export interface BuiltScripts {
  * names a built file gets the `integrity` its bytes give, and the policy
  * the page was answered with (its `Content-Security-Policy` header) goes
  * into a `<meta http-equiv>` at the top of `<head>`, each nonce in it
- * replaced by the page's hashes (see `nonceToHashes`): so
+ * replaced by the page's hashes (see `nonceToHashes`): the inline scripts
+ * and styles that carried the answer's nonce (one without it was blocked
+ * live and stays blocked), and each built script by its integrity. So
  * `'strict-dynamic'`, which ignores `'self'`, still lets the page's own
  * scripts run. When a policy names scripts by hash — the enforced one or
  * the report-only one, whose report then shows what enforcing it would
@@ -66,41 +68,47 @@ export function policyInPage(
   const scriptsByHash = [enforced, reportOnly].some(
     (policy) => policy !== null && namesScriptsByNonce(policy),
   )
+  const nonces = new Set(
+    [enforced, reportOnly].flatMap((policy) => noncesIn(policy ?? '')),
+  )
 
-  // every start tag without its nonce, each built script with its integrity, and the text of each inline script and style hashed (comments left as they are); under script hashes, the app's import map taken out, to be merged
+  // every start tag without its nonce, each built script with its integrity, and the text of each inline script and style that carried the answer's nonce hashed (one without it was blocked live, and stays blocked); comments left as they are; under script hashes, the app's import map taken out, to be merged
   const scripts: string[] = []
   const styles: string[] = []
   const chunks = new Set<string>()
   const ownMaps: string[] = []
   const bare = html.replace(
     PIECES,
-    (piece, raw?: string, attributes?: string, text?: string) => {
+    (piece, tagName?: string, attributes?: string, text?: string) => {
       if (piece.startsWith('<!--')) return piece
-      if (raw === undefined) return withoutNonce(piece)
+      if (tagName === undefined) return withoutNonce(piece)
       const isImportMap =
         attributeOf(attributes!, 'type')?.trim().toLowerCase() === 'importmap'
       if (scriptsByHash && isImportMap && ownMaps.length === 0) {
         ownMaps.push(text!)
         return ''
       }
-      let written = withoutNonce(attributes!)
+      let cleanAttributes = withoutNonce(attributes!)
       const url = attributeOf(attributes!, 'src')
       const integrity = url && built.integrityOf(url)
-      if (raw.toLowerCase() === 'style') styles.push(hashOf(text!))
-      else if (url === null)
-        scripts.push(hashOf(text!)) // an inline script
-      else if (integrity) {
+      const carriesNonce = nonces.has(attributeOf(attributes!, 'nonce') ?? '')
+      if (tagName.toLowerCase() === 'style') {
+        if (carriesNonce) styles.push(hashOf(text!))
+      } else if (url === null) {
+        if (carriesNonce) scripts.push(hashOf(text!)) // an inline script
+      } else if (integrity) {
+        // a built script: named by the hash its integrity checks, the app's own if it wrote one
         for (const chunk of built.chunksOf(url)) chunks.add(chunk)
-        if (!/\sintegrity\s*=/i.test(attributes!)) {
-          // a built script: named by the hash its integrity checks
+        const written = attributeOf(attributes!, 'integrity')
+        if (written === null) {
           scripts.push(integrity)
-          written = `${written.trimEnd()} integrity="${integrity}"`
-        }
+          cleanAttributes = `${cleanAttributes.trimEnd()} integrity="${integrity}"`
+        } else scripts.push(...written.trim().split(/\s+/))
       }
-      return `<${raw}${written}>${text}</${raw}>`
+      return `<${tagName}${cleanAttributes}>${text}</${tagName}>`
     },
   )
-  // under script hashes, one import map: the app's own (if any) with the chunks' integrity added where it gives none, each chunk and the map named by hash
+  // under script hashes, one import map: the app's own (if any) with the chunks' integrity added where it gives none, each chunk and the map named by hash; `<` written as \u003c, so a `</script>` in a URL can't end the element
   let importMap = ''
   if (scriptsByHash && (chunks.size > 0 || ownMaps.length > 0)) {
     const map = ownMaps.length > 0 ? importMapOf(ownMaps[0]!) : {}
@@ -109,7 +117,10 @@ export function policyInPage(
       integrity[chunk] ??= built.integrityOf(chunk)!
       scripts.push(integrity[chunk])
     }
-    const text = JSON.stringify({ ...map, integrity })
+    const text = JSON.stringify({ ...map, integrity }).replaceAll(
+      '<',
+      '\\u003c',
+    )
     scripts.push(hashOf(text))
     importMap = `<script type="importmap">${text}</script>`
   }
@@ -168,27 +179,42 @@ function namesScriptsByNonce(policy: string): boolean {
   })
 }
 
+/** The nonces a policy names (`'nonce-ab12'` → `ab12`). */
+function noncesIn(policy: string): string[] {
+  return [...policy.matchAll(/'nonce-([^']*)'/g)].map((found) => found[1]!)
+}
+
 /** An import map as the build reads one: its `integrity` by URL, the rest (`imports`, `scopes`) passed on as written. */
 interface ImportMap {
   integrity?: Record<string, string>
   [key: string]: unknown
 }
 
-/** The app's own import map read: a JSON object, its `integrity` (if any) an object. */
+/** The app's own import map read: a JSON object, its `integrity` (if any) an object of texts. */
 function importMapOf(text: string): ImportMap {
-  const isObject = (value: unknown) =>
-    typeof value === 'object' && value !== null && !Array.isArray(value)
   let map: unknown
   try {
     map = JSON.parse(text)
   } catch {
     map = null
   }
-  if (!isObject(map) || !isObject((map as ImportMap).integrity ?? {}))
+  if (!isImportMap(map))
     throw new Error(
-      `has an import map that isn't a JSON object (its integrity, if it gives one, an object too); write it as one, and the build adds each chunk's integrity to it: ${text.trim().slice(0, 80)}`,
+      `has an import map that isn't a JSON object (its integrity, if it gives one, an object of texts); write it as one, and the build adds each chunk's integrity to it: ${text.trim().slice(0, 80)}`,
     )
-  return map as ImportMap
+  return map
+}
+
+function isImportMap(value: unknown): value is ImportMap {
+  const isObject = (it: unknown): it is Record<string, unknown> =>
+    typeof it === 'object' && it !== null && !Array.isArray(it)
+  if (!isObject(value)) return false
+  const { integrity } = value
+  if (integrity === undefined) return true
+  return (
+    isObject(integrity) &&
+    Object.values(integrity).every((hash) => typeof hash === 'string')
+  )
 }
 
 /** A comment, a `<script>` or `<style>` with its text, or any other start tag. */

@@ -50,14 +50,14 @@ export interface RouteOptions<L extends string> {
   only?: readonly L[]
 }
 
+/** The schemes a redirect may name without `//`. */
+type Scheme = 'mailto' | 'tel' | 'sms' | 'geo' | 'data' | 'urn'
+
 /**
  * Where a declared redirect goes: a path or a full URL, a `route()`
  * (params carry over) or a function of the request. A route's name alone
  * is not one: its `route()` is, and the editor checks it.
  */
-/** The schemes a redirect may name without `//`. */
-type Scheme = 'mailto' | 'tel' | 'sms' | 'geo' | 'data' | 'urn'
-
 export type RedirectTarget =
   | `/${string}` // a path, or `//host/…`
   | `${string}://${string}`
@@ -244,9 +244,9 @@ class BoatRouter<L extends string> implements Router<L> {
   private readonly names = new NameBook()
   private readonly links: Links<L>
   private readonly redirects: Redirects
-  private notFoundRoute: Handler = () =>
+  private notFoundAnswer: Handler = () =>
     new Response('Not Found', { status: 404 })
-  private errorRoute: ErrorHandler = () =>
+  private errorAnswer: ErrorHandler = () =>
     new Response('Internal Server Error', { status: 500 })
 
   constructor(options?: BoatOptions<L>) {
@@ -266,7 +266,8 @@ class BoatRouter<L extends string> implements Router<L> {
     const handler = (ctx: Context) => redirect(resolve(ctx), declared.status)
     const redirectInfo = { status: declared.status, to: declared.to }
     this.add('GET', declared.registrationWith(handler), variants, redirectInfo)
-    this.remember(source, declared.to)
+    // a route() target: check() looks for its GET route, and the route is checked when it arrives
+    if (isRouteDef(declared.to)) this.redirects.track(source, declared.to)
     return this
   }
 
@@ -274,19 +275,13 @@ class BoatRouter<L extends string> implements Router<L> {
     this.redirects.check()
   }
 
-  /** Keep what `check()` and later registrations need to verify a redirect. */
-  private remember(source: RedirectSource, to: RedirectTarget): void {
-    const name = this.redirects.nameOf(to)
-    if (name !== undefined) this.redirects.track(source, name)
-  }
-
   notFound(handler: Handler): this {
-    this.notFoundRoute = handler
+    this.notFoundAnswer = handler
     return this
   }
 
   onError(handler: ErrorHandler): this {
-    this.errorRoute = handler
+    this.errorAnswer = handler
     return this
   }
 
@@ -326,11 +321,11 @@ class BoatRouter<L extends string> implements Router<L> {
   }
 
   get notFoundHandler(): Handler {
-    return this.notFoundRoute
+    return this.notFoundAnswer
   }
 
   get errorHandler(): ErrorHandler {
-    return this.errorRoute
+    return this.errorAnswer
   }
 
   private register(method: Method): Register<L> {
@@ -367,26 +362,23 @@ class BoatRouter<L extends string> implements Router<L> {
       throw new Error(
         `boat: route "${registration.label}" has params; give prerender the params of each page: { params: () => [...] }`,
       )
+    // its languages: exactly the declared ones, or its { only }
     registration.ensureLanguages(variants, this.langs)
+    // no other route answers the same URLs
     const routes = variants
       .entries()
       .map(([lang, pattern]) =>
         this.route(method, pattern, lang, registration, redirectInfo),
       )
     this.table.ensureFree(routes)
-    this.store(registration.name, variants, routes)
-  }
+    // its name: a known one has the same paths; a new one is reached by every redirect waiting for it
+    const { name } = registration
+    const newName = name !== undefined && this.names.isNew(name, variants)
+    if (newName) this.redirects.ensureArrival(name, variants)
 
-  private store(
-    name: string | undefined,
-    variants: Variants,
-    routes: Route[],
-  ): void {
-    if (name !== undefined && this.names.isNew(name, variants)) {
-      this.redirects.ensureArrival(name, variants)
-      this.names.add(name, variants)
-    }
-    if (name !== undefined) this.names.addMethod(name, routes[0]!.method)
+    // Everything checked: store the name, the method it answers, the routes.
+    if (newName) this.names.add(name, variants)
+    if (name !== undefined) this.names.addMethod(name, method)
     routes.forEach((route) => this.table.add(route))
   }
 
@@ -430,7 +422,7 @@ class BoatRouter<L extends string> implements Router<L> {
     if (typeof handler === 'function') return handler(routeCtx)
     if (handler.load === undefined) return handler.page(routeCtx)
     const data = await handler.load(routeCtx)
-    if (isNotFound(data)) return this.notFoundRoute(routeCtx)
+    if (isNotFound(data)) return this.notFoundAnswer(routeCtx)
     return data instanceof Response ? data : handler.page(data, routeCtx)
   }
 }
@@ -445,10 +437,11 @@ class RedirectDeclaration {
   ) {}
 
   static read(args: readonly unknown[]): RedirectDeclaration {
-    const [from, to, options] = args as [any, RedirectTarget, any]
+    const [from, to, options] = args
     ensureSource(from)
     ensureTarget(to)
-    const { status, only } = readOptions(options)
+    const label = typeof from === 'string' ? from : from.name
+    const { status, only } = readOptions(label, options)
     return new RedirectDeclaration(from, to, status, only)
   }
 
@@ -459,8 +452,10 @@ class RedirectDeclaration {
   }
 
   variants(): Variants {
-    if (isRouteDef(this.from)) return Variants.of(this.from)
-    return new Variants(this.label, this.from as RoutePaths)
+    const { from } = this
+    return typeof from === 'string'
+      ? new Variants(from, from)
+      : Variants.of(from)
   }
 
   /** The route that answers the source URLs with this redirect. */
@@ -470,7 +465,9 @@ class RedirectDeclaration {
 }
 
 /** A path, or a route() — a name with paths per language goes in route() too. */
-function ensureSource(from: unknown): void {
+function ensureSource(
+  from: unknown,
+): asserts from is `/${string}` | RouteDef<string, any> {
   if (isRouteDef(from) || (typeof from === 'string' && from.startsWith('/')))
     return
   throw new Error(
@@ -479,7 +476,7 @@ function ensureSource(from: unknown): void {
 }
 
 /** A path, a full URL, a route() or a function: a route's bare name is refused, its route() says the same and is checked. */
-function ensureTarget(to: unknown): void {
+function ensureTarget(to: unknown): asserts to is RedirectTarget {
   if (isTarget(to)) return
   const given =
     to === undefined
@@ -495,11 +492,36 @@ function isTarget(to: unknown): boolean {
   return typeof to === 'string' && (to.startsWith('/') || isAbsolute(to))
 }
 
-function readOptions(options: RedirectOptions<string> | null | undefined) {
-  if (options !== null && typeof options === 'object') {
-    return { status: options.status ?? 301, only: options.only }
-  }
-  return { status: options ?? 301, only: undefined }
+/**
+ * A status, or `{ status, only }`; `null` or nothing means 301. Checked
+ * here: a wrong one would otherwise fail on every visit, not now.
+ */
+function readOptions(
+  label: string,
+  options: unknown,
+): { status: RedirectStatus; only: readonly string[] | undefined } {
+  const given: { status?: unknown; only?: unknown } =
+    options !== null && typeof options === 'object'
+      ? options
+      : { status: options ?? undefined }
+  const { status = 301, only } = given
+  if (!isRedirectStatus(status))
+    throw new Error(
+      `boat: redirect from "${label}": "${String(status)}" is no redirect status. Use 301, 302, 303, 307 or 308`,
+    )
+  if (only !== undefined && !isLanguageList(only))
+    throw new Error(
+      `boat: redirect from "${label}": { only } is a list of languages, like { only: ['es'] }`,
+    )
+  return { status, only }
+}
+
+function isRedirectStatus(value: unknown): value is RedirectStatus {
+  return [301, 302, 303, 307, 308].includes(value as number)
+}
+
+function isLanguageList(value: unknown): value is readonly string[] {
+  return Array.isArray(value) && value.every((l) => typeof l === 'string')
 }
 
 export type { RoutePaths }

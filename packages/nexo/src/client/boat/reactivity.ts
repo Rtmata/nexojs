@@ -29,10 +29,14 @@ export interface ReactiveValue<T> extends ReadableLike<T> {
   asReadonly(): ReadableLike<T>
 }
 
+/** Where a resource is: connector's own words, met by shape (boat imports none). */
+export type ResourceStatus =
+  'idle' | 'loading' | 'reloading' | 'ready' | 'error' | 'local'
+
 /** connector's `resource`, as the router uses it. */
 export interface ResourceLike<T> {
   readonly value: ReadableLike<T | undefined>
-  readonly status: ReadableLike<string>
+  readonly status: ReadableLike<ResourceStatus>
   readonly error: ReadableLike<unknown>
   readonly isLoading: ReadableLike<boolean>
   reload(): void

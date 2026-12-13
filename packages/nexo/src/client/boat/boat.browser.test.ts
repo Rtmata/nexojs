@@ -128,6 +128,52 @@ describe('boat client', () => {
         expect(odd.path).toBe('/book/2')
       })
 
+      test("another site's URL is never claimed: visit() leaves for it", async () => {
+        expect(await play('otherSite')).toEqual({
+          claims: false,
+          left: ['push https://other.example/book/3'],
+        })
+      })
+
+      test('a load saying notFound() with no not-found page leaves for the server, in place of the entry', async () => {
+        expect(await play('notFoundWithoutPage')).toEqual({
+          left: ['replace /book/404'],
+          shown: 'shelf',
+        })
+      })
+
+      test("historyUrl: a #hash jump loads nothing; an entry the router doesn't own leaves the page as it is", async () => {
+        expect(await play('historyJumps')).toEqual({
+          afterJump: ['load 3'],
+          afterForeign: 'book 3',
+        })
+      })
+
+      test('<base target="_blank"> keeps a link without its own target for the browser', async () => {
+        expect(await play('baseTarget')).toEqual(['to-book:false'])
+      })
+
+      for (const kind of ['navigation', 'history', 'hash', 'memory']) {
+        test(`${kind}: back to the first of two visits to one URL returns to that visit's place`, async () => {
+          expect(await play('scrollPerEntry', kind)).toEqual({
+            heading: 'a',
+            scrollY: 100,
+          })
+        })
+      }
+
+      for (const kind of ['navigation', 'history', 'hash']) {
+        test(`${kind}: the focus after a navigation — document start when lost, the #hash, kept, autofocus; untouched on back and forward`, async () => {
+          expect(await play('focusChain', kind)).toEqual({
+            lost: 'body (given)',
+            hash: 'notes',
+            kept: 'shell',
+            autofocus: 'auto',
+            traverse: 'shell',
+          })
+        })
+      }
+
       for (const kind of ['navigation', 'history', 'hash']) {
         test(`${kind}: the chain — boat claims its links, the rest go on; back returns`, async () => {
           const result = await play('clickChain', kind)

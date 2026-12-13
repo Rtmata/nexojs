@@ -11,8 +11,8 @@ import { Scroll } from './scroll'
 import type { Arrival, UrlSource } from './sources'
 
 export interface BoatClientOptions {
-  /** URL → route and params, or `null`: `routes({ … })`, or your own. */
-  match: (url: URL) => ClientMatch | null
+  /** What the routes are: `routes().get(…)`, or your own `{ match }` (URL → route and params, or `null`). */
+  routes: { readonly match: (url: URL) => ClientMatch | null }
   /** Where the URL comes from: `navigationUrl()`, `historyUrl()`, `hashUrl()`, `memoryUrl()`. */
   source: UrlSource
   /** The signals library, as a value. */
@@ -37,11 +37,11 @@ export class ClientRouter {
   readonly data: ResourceLike<unknown>
   private readonly place: ReactiveValue<Place>
   private readonly shown: ReactiveValue<unknown>
-  private readonly scroll = new Scroll()
+  private readonly scroll: Scroll
   private notFoundPage?: (ctx: PageContext) => unknown
   private failedPage?: (ctx: FailedContext) => unknown
-  /** The place the resource is loading (or loaded) for: what `show` pairs the data with. */
-  private loading?: Place
+  /** The place the resource's data belongs to (loading or loaded): what `show` pairs the data with. */
+  private dataPlace?: Place
   /** The last page that wasn't a failure: what shows when a later load fails with no page for it. */
   private lastGood: unknown = null
   private shownGood = false
@@ -57,6 +57,7 @@ export class ClientRouter {
     )
     reactivity.effect(() => this.show(), { signal })
     this.listen()
+    this.scroll = new Scroll(source.entry()) // once listening: a source keys its first entry then
   }
 
   /**
@@ -78,7 +79,9 @@ export class ClientRouter {
   /**
    * The page for what no route has, and for a `load` that returns
    * `notFound()`. With it the router claims every URL; without it an
-   * unmatched one goes on to bridge, then the server.
+   * unmatched one goes on to bridge, then the server, and so does a URL
+   * whose `load` said `notFound()` (`source.leave`): the server's own
+   * not-found page answers it, as it would without JavaScript.
    */
   notFound(page: (ctx: PageContext) => unknown): this {
     this.notFoundPage = page
@@ -115,8 +118,12 @@ export class ClientRouter {
     return true
   }
 
+  /** A URL of this site that a route matches, or any of this site's with a not-found page; another site's never. */
   claims(url: URL): boolean {
-    return this.options.match(url) !== null || this.notFoundPage !== undefined
+    if (url.origin !== this.options.source.current().origin) return false
+    return (
+      this.options.routes.match(url) !== null || this.notFoundPage !== undefined
+    )
   }
 
   private listen(): void {
@@ -126,20 +133,32 @@ export class ClientRouter {
     claimClicks((url) => this.take(url), signal)
   }
 
-  /** A new place: its data loads; the navigation ends once it settles. */
-  private arrive(url: URL, how: Arrival): Promise<void> {
-    this.scroll.leaving(this.place.peek().url)
-    this.place.set(this.placeOf(url))
-    return this.settled().then(() => this.scroll.arrived(url, how))
+  /**
+   * A new place: its data loads; the navigation ends once it settles. A
+   * `notFound()` with no not-found page leaves for the server, in place of
+   * the entry (still this navigation's: a later one wins).
+   */
+  private async arrive(url: URL, how: Arrival): Promise<void> {
+    const { source, reactivity } = this.options
+    const entry = source.entry()
+    this.scroll.leaving(entry)
+    const place = this.placeOf(url)
+    this.place.set(place)
+    await this.settled()
+    if (this.place.peek() !== place) return
+    const data = reactivity.untrack(() => this.data.value.get())
+    if (isNotFound(data) && !this.notFoundPage && source.leave)
+      return source.leave(url, { replace: true })
+    this.scroll.arrived(url, how, entry)
   }
 
   private placeOf(url: URL): Place {
-    return { url, match: this.options.match(url) }
+    return { url, match: this.options.routes.match(url) }
   }
 
   /** The route's `load`, called on the route (a route may be a class instance using `this`). */
   private load(place: Place, run: { signal: AbortSignal }): unknown {
-    this.loading = place
+    this.dataPlace = place
     const route = place.match?.route
     if (!route?.load) return undefined
     return route.load({
@@ -149,14 +168,15 @@ export class ClientRouter {
     })
   }
 
-  /** Once its data is ready, the place's page; until then, the page before. A failure: its page, if there is one. */
+  /** Once its data is ready, the place's page; until then, the page before. A failure: its page, if there is one. A `notFound()` with no page for it: the page before, while `arrive` leaves for the server. */
   private show(): void {
     const status = this.data.status.get()
     if (status === 'error') return this.showFailure()
     if (status !== 'ready' && status !== 'local') return
     const value = this.data.value.get()
+    if (isNotFound(value) && !this.notFoundPage) return
     const place =
-      this.loading ?? this.options.reactivity.untrack(() => this.place.get())
+      this.dataPlace ?? this.options.reactivity.untrack(() => this.place.get())
     const page = this.pageOf(place, value)
     this.lastGood = page
     this.shownGood = true
@@ -166,7 +186,7 @@ export class ClientRouter {
   /** The route's `failed`, else the router's; neither: the last good page stays (never a stale failure page), the resource reported it. */
   private showFailure(): void {
     const { untrack } = this.options.reactivity
-    const place = this.loading ?? untrack(() => this.place.get())
+    const place = this.dataPlace ?? untrack(() => this.place.get())
     const route = place.match?.route
     const page = route?.failed ? route.failed.bind(route) : this.failedPage
     const ctx = { ...this.contextOf(place), error: this.data.error.get() }
@@ -201,7 +221,7 @@ export class ClientRouter {
 /**
  * The client router:
  *
- *   const router = boat({ match: routes({ … }), source: navigationUrl(), reactivity: connector, signal })
+ *   const router = boat({ routes: routes().get('/', home), source: navigationUrl(), reactivity: connector, signal })
  *   mount(<Shell>{router.page}</Shell>, document.body, { signal, reactivity: connector })
  */
 export function boat(options: BoatClientOptions): ClientRouter {

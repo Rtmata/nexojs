@@ -41,7 +41,7 @@ interface LanguageReader {
     url: URL,
     languages: readonly string[],
   ): string | undefined
-  place?(
+  urlInLanguage?(
     url: URL,
     lang: string,
     path: string,
@@ -97,8 +97,8 @@ export class Languages<L extends string> {
   }
 
   /** A URL for `path` in `lang`, for languages that share a path (subdomain, query). */
-  place(url: URL, lang: string, path: string): string | undefined {
-    return this.reader?.place?.(url, lang, path, this.list)
+  urlInLanguage(url: URL, lang: string, path: string): string | undefined {
+    return this.reader?.urlInLanguage?.(url, lang, path, this.list)
   }
 }
 
@@ -143,7 +143,12 @@ class SubdomainReader implements LanguageReader {
     return findTag(languages, url.hostname.split('.')[0]!)
   }
 
-  place(url: URL, lang: string, path: string, languages: readonly string[]) {
+  urlInLanguage(
+    url: URL,
+    lang: string,
+    path: string,
+    languages: readonly string[],
+  ) {
     const target = new URL(path, url)
     const labels = target.hostname.split('.')
     if (findTag(languages, labels[0]!)) labels[0] = lang
@@ -172,11 +177,7 @@ class CookieReader implements LanguageReader {
   constructor(private readonly name: string) {}
 
   read(request: Request, url: URL, languages: readonly string[]) {
-    return closest(languages, present(this.valueIn(request)))
-  }
-
-  private valueIn(request: Request): string | undefined {
-    return cookieValue(request, this.name)
+    return closest(languages, present(cookieValue(request, this.name)))
   }
 }
 
@@ -190,7 +191,7 @@ class QueryReader implements LanguageReader {
     return closest(languages, present(value))
   }
 
-  place(url: URL, lang: string, path: string) {
+  urlInLanguage(url: URL, lang: string, path: string) {
     const target = new URL(path, url)
     target.searchParams.set(this.name, lang)
     return target.pathname + target.search
@@ -226,11 +227,16 @@ class ChainReader implements LanguageReader {
     return undefined
   }
 
-  /** The first rule that can place the link does; the others are asked in turn. */
-  place(url: URL, lang: string, path: string, languages: readonly string[]) {
+  /** The first rule that can point at the language does; the others are asked in turn. */
+  urlInLanguage(
+    url: URL,
+    lang: string,
+    path: string,
+    languages: readonly string[],
+  ) {
     for (const reader of this.readers) {
-      const placed = reader.place?.(url, lang, path, languages)
-      if (placed) return placed
+      const found = reader.urlInLanguage?.(url, lang, path, languages)
+      if (found) return found
     }
     return undefined
   }
@@ -252,7 +258,6 @@ function qualityOf(part: string): { tag: string; q: number } {
   return { tag: tag!.trim(), q: q ? Number(q.trim().slice(2)) : 1 }
 }
 
-/** A cookie's value: unquoted, and percent-decoded when it was encoded. */
 /** The first candidate close to a declared language, as declared. */
 function closest(
   languages: readonly string[],

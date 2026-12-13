@@ -357,6 +357,51 @@ describe('build', () => {
     expect(await read('subroutine.js')).toBe('console.log(1)')
   })
 
+  test('a text file of exactly 1 KB gets compressed copies, as keep compresses it', async () => {
+    const router = boat().get('/exactly.css', {
+      page: () =>
+        new Response('a'.repeat(1024), {
+          headers: { 'content-type': 'text/css; charset=utf-8' },
+        }),
+      prerender: true,
+    })
+    const out = join(folder, 'kilobyte-dist')
+    const log = spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      await build({
+        server: keep({ router }),
+        out,
+        entry: join(folder, 'src', 'main.ts'),
+      })
+    } finally {
+      log.mockRestore()
+    }
+
+    expect(await tree(join(out, 'public'))).toContain('exactly.css.br')
+  })
+
+  test('two pages that would be written as the same file fail the build', async () => {
+    const router = boat()
+      .get('/report', { page: () => html('<p>report</p>'), prerender: true })
+      .get('/report.html', {
+        page: () =>
+          new Response('not the page', {
+            headers: { 'content-type': 'text/plain; charset=utf-8' },
+          }),
+        prerender: true,
+      })
+
+    await expect(
+      build({
+        server: keep({ router }),
+        out: join(folder, 'same-file-dist'),
+        entry: join(folder, 'src', 'main.ts'),
+      }),
+    ).rejects.toThrow(
+      '  - page http://localhost/report.html would be written as report.html, as page http://localhost/report is; change one of their paths',
+    )
+  })
+
   test('removes the files no page produces any more', async () => {
     games.pop()
     const summary = await built()
@@ -1174,6 +1219,27 @@ describe('targets', () => {
       }),
     ).rejects.toThrow(
       'http://localhost/en/about links /en/about-us, which no page or file of the build holds: a static site has no server to answer it',
+    )
+  })
+
+  test("with a host, a link a declared redirect's :param can't take (an empty segment) is broken, as boat reads it", async () => {
+    const router = boat()
+      .get('/', {
+        page: () => html('<a href="/old//info">old</a>'),
+        prerender: true,
+      })
+      .redirect('/old/:id/info', '/')
+
+    await expect(
+      build({
+        server: keep({ router }),
+        out: join(folder, 'empty-param-dist'),
+        entry: join(folder, 'src', 'main.ts'),
+        target: 'static',
+        host: 'netlify',
+      }),
+    ).rejects.toThrow(
+      'http://localhost/ links /old//info, which no page or file of the build holds',
     )
   })
 

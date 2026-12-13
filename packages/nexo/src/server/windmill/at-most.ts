@@ -10,6 +10,10 @@ export async function mapAtMost<T, R>(
   limit: number,
   work: (item: T) => Promise<R>,
 ): Promise<R[]> {
+  if (!(limit >= 1))
+    throw new RangeError(
+      `windmill: mapAtMost: the limit is ${limit}; give at least 1`,
+    )
   const answers: R[] = new Array(items.length)
   let next = 0
   const worker = async () => {

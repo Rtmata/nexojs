@@ -58,7 +58,8 @@ The server router is `@nexoamigos/nexo/boat`; the browser one is `@nexoamigos/ne
 
 - **Two ways to register, told apart by what you pass, never by its text:** a path (`router.get('/health', handler)`, a route with no name) or a `route()`. A name, or a path per language, always goes in `route()`.
 - `route('game', paths)` declares a route on its own, in any file: `router.get(gameRoute, handler)`. Links to it are checked by the editor (a missing param is a type error) and built without the router: `gameRoute.href({ id: 'nes' }, 'es')`. `router.href('game', …)` and `ctx.link('game', …)` build them by name too.
-- A redirect goes to a path, a full URL, a `route()` or a function. A route's bare name is refused: pass its `route()`.
+- A link is always one the router matches back: a param holding `/` or `\` throws (no route could match the encoded URL; a `*` takes several segments), a param missing from the values throws (one inherited from `Object.prototype` doesn't count), and a `*` value's empty parts are dropped, so `/*` filled with `/evil.com` gives `/evil.com`, never `//evil.com`, another host.
+- A redirect goes to a path, a full URL, a `route()` or a function. A route's bare name is refused: pass its `route()`. A `route()` target and the route registered under its name must have the same paths, in either order; otherwise registering the second throws, since the redirect would send visitors to URLs nothing answers.
 - `router.check()` throws if something declared can't work, such as a redirect to a `route()` never registered. keep calls it when the server starts.
 
 ## Languages
@@ -75,7 +76,7 @@ const consoleRoute = route('console', {
 router.get(consoleRoute, handler)
 ```
 
-- A route may have a path per language. Each becomes a normal route, and `ctx.lang` says which answered. A route declared per language needs a path for each language, unless it says `{ only: ['es'] }`.
+- A route may have a path per language. Each becomes a normal route, and `ctx.lang` says which answered. A route declared per language needs a path for each language, unless it says `{ only: ['es'] }`. Two keys that are one language spelled apart (`es-MX` and `es_mx`) throw.
 - `langFrom` says where a request's language comes from: `'prefix'`, `'subdomain'`, `'header'`, `{ cookie }`, `{ query }`, a list tried in order, or your own function. With a subdomain or a cookie, two languages may share a path.
 - `ctx.link('console', { id }, 'es')` links in another language; without the language, in the request's own.
 - `router.alternates(ctx)` gives the current page's URL in every language it exists in, for a language switcher or `hreflang` links.
@@ -88,7 +89,7 @@ router.redirect('/consolas/:id', consoleRoute) // 301, the same id
 router.redirect('/old/:id', (ctx) => `/new/${lookup(ctx.params.id)}`)
 ```
 
-A declared redirect is known to the router, so tools can list it or write it out for a static host. Params carry over to the target. For a page that only sometimes redirects, return `redirect(url)` from its `load`.
+A declared redirect is known to the router, so tools can list it or write it out for a static host. Params carry over to the target. Its status is 301, 302, 303, 307 or 308 (301 by default), and `{ only }` a list of languages: anything else throws where the redirect is declared, not on every visit. For a page that only sometimes redirects, return `redirect(url)` from its `load`.
 
 ## Prerendering
 
@@ -103,7 +104,7 @@ router.get(gameRoute, {
 
 - A route says the build renders it ahead of time where it is registered, next to `load` and `page`: `prerender: true` for a path without params, or `prerender: { params }`, a function (it may be async) giving the params of each page, computed by code from a database, files or an API. Each language the route has gets its pages without saying it twice; `params()` runs once for all of them.
 - A mistake throws where the route is registered: a value other than `true` or `{ params }`, `true` on a path with params (which pages?), or `prerender` on a method other than GET. A route written as one function has no place for it: write it as `{ page, prerender }`.
-- `router.prerendered(origin)` is what windmill's build reads, and changes nothing: `{ pages, notFound, redirects }`. Each page is `{ route, lang, url }`, with the route's name (or path) and a full URL at `origin`. When the language lives in the host (`langFrom: 'subdomain'`), each language's pages are at its own host (`https://es.museo.mx/arcade`), where a request reads the language back. `notFound` says where each language's not-found page is asked for: `/404` in no language, then `/en/404` with `'prefix'`, or `/404` at each language's host; the build asks keep for the `notFound` handler's page there directly (`fetch(request, { notFound: true })`), so a route that matches those paths (`/*`, or an app's own `/404`) doesn't get in the way. Two languages at one URL that only a cookie, a header or a query tells apart can't be two files: `prerendered()` throws, saying so. `redirects` lists each declared redirect as a static host writes it, `{ from, to, status }`, paths in the router's syntax with their fixed parts encoded (`/old/*` → `/en/*`, `/caf%C3%A9/:id`): each language of the source goes to the target in that language (a source in no language, to the default one's), and `to` is `null` when a function works it out, which no static host can run.
+- `router.prerendered(origin)` is what windmill's build reads, and changes nothing: `{ pages, notFound, redirects }`. Each page is `{ route, lang, url }`, with the route's name (or path) and a full URL at `origin`. When the language lives in the host (`langFrom: 'subdomain'`), each language's pages are at its own host (`https://es.museo.mx/arcade`), where a request reads the language back. `notFound` says where each language's not-found page is asked for: `/404` in no language, then `/en/404` with `'prefix'`, or `/404` at each language's host; the build asks keep for the `notFound` handler's page there directly (`fetch(request, { notFound: true })`), so a route that matches those paths (`/*`, or an app's own `/404`) doesn't get in the way. Two languages at one URL that only a cookie, a header or a query tells apart can't be two files: `prerendered()` throws, saying so. `redirects` lists each declared redirect as a static host writes it, `{ from, to, status }`, paths in the router's syntax with their fixed parts encoded (`/old/*` → `/en/*`, `/caf%C3%A9/:id`): each language of the source goes to the target in that language (a source in no language, to the default one's), and `to` is `null` when a function works it out, which no static host can run. Each also carries `matches(segments)`, the router's own rule for its source over a path's decoded segments, so the build checks a link against a redirect exactly as the router would answer it.
 
 ## In the browser
 
@@ -113,15 +114,13 @@ import { mount } from '@nexoamigos/nexo/omino/client'
 import { boat, navigationUrl, routes } from '@nexoamigos/nexo/boat/client'
 
 const router = boat({
-  match: routes({
-    '/': { page: () => <h1>Home</h1> },
-    '/games/:id': {
-      load: ({ params, signal }) =>
-        fetch(`/api/games/${params.id}`, { signal }).then((r) => r.json()),
+  routes: routes()
+    .get('/', { page: () => <h1>Home</h1> })
+    .get('/games/:id', {
+      load: ({ params, signal }) => getGame(params.id, signal),
       page: (game) => <h1>{game.title}</h1>,
       failed: ({ retry }) => <button onclick={retry}>Try again</button>,
-    },
-  }),
+    }),
   source: navigationUrl(),
   reactivity: connector,
   signal,
@@ -135,13 +134,16 @@ mount(
 )
 ```
 
-- `routes({ … })` uses the server's patterns (params, wildcards, decoding, the most specific wins; two paths for the same URLs throw, as on the server) and returns a plain `match` function. You may pass your own instead.
+- `routes()` takes one route per call, as the server's router does: `.get(path, route)` with a path or a `route()` (each of its paths). It uses the server's patterns (params, wildcards, decoding, the most specific wins; two paths for the same URLs throw, as on the server), and its `match` is the plain function the router takes. You may pass your own instead.
 - A route is `{ load?, page, failed? }`. `load` gets `{ params, url, signal }`; the latest navigation wins and a stale answer is dropped. While it loads, the page before stays and `router.data.isLoading` says so.
+- `page`'s data is typed as what its `load` returns, without `notFound()`, however `load` is written (`({ params }) => getGame(params.id)` included): one call per route is what lets TypeScript read each one on its own. A misspelled field of the data doesn't compile.
 - `router.page` is a hole for omino: put it where the page goes.
 - `failed` is the page for a `load` that throws, with `{ error, retry }`. A route's own wins over `router.failed(page)`. Without either, the page before stays and the error is reported.
 - **Where the URL comes from:** `navigationUrl()` (the Navigation API), `historyUrl()` (`pushState`), `hashUrl()` (`#/games/3`, any scheme, `tauri://` included) or `memoryUrl()` (tests, embedded views).
-- Clicks on links the router claims are taken; `router.visit(url)` goes there from a script. A URL no route claims leaves for real, and the server answers it. With `notFound` set, the router claims every URL.
-- Scroll is boat's: a new page starts at the top, or at its `#target`; back and forward return to where the visitor was.
+- Clicks on links the router claims are taken; `router.visit(url)` goes there from a script. A URL no route claims leaves for real, and the server answers it. With `notFound` set, the router claims every URL of the site; another site's URL is never the router's. A link the page's `<base target>` sends to another window is the browser's too.
+- A `load` that returns `notFound()` shows the `notFound` page. Without one, the router leaves for that URL in place of its entry, and the server's own not-found page answers it, as without JavaScript (`memoryUrl()` has no server: the page before stays).
+- Scroll and focus are boat's: a new page starts at the top, or at its `#target`, and then the focus goes where bridge sends it after a swap: the element the `#hash` names, else the focused element when it is still there (a link in the shell), else the new page's `autofocus`, else, when the focus left with the old page, the document's start. Back and forward return to where the visitor was in that entry of the history (the same URL visited twice is two places), and leave the focus alone.
+- With `historyUrl()` and `hashUrl()`, a `#hash` jump within the page and an entry the router doesn't own (bridge's) are the browser's: back and forward over them load nothing. Each entry the router writes carries `{ nexoEntry }` as its history state, the key its scroll position is kept under.
 
 ## Why it works this way
 

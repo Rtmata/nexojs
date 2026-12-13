@@ -58,7 +58,7 @@ export class Links<L extends string> {
       ? this.names.get(found.route.name)
       : undefined
     if (!found || !variants || variants.single) return {}
-    return this.placed(this.pathsIn(variants, found), url)
+    return this.alternateUrls(this.pathsIn(variants, found), url)
   }
 
   private variantsOf(target: Target): Variants {
@@ -89,17 +89,17 @@ export class Links<L extends string> {
    * langFrom that lives in the URL (subdomain, query) to point at each one;
    * cookies and headers can't, so those languages are left out.
    */
-  private placed(
+  private alternateUrls(
     paths: Partial<Record<L, string>>,
     url: URL,
   ): Partial<Record<L, string>> {
-    const placed: Partial<Record<L, string>> = {}
+    const alternateUrls: Partial<Record<L, string>> = {}
     for (const [lang, path] of Object.entries(paths) as [L, string][]) {
       const shared = sharers(paths, path) > 1
-      const located = shared ? this.languages.place(url, lang, path) : path
-      if (located) placed[lang] = located
+      const link = shared ? this.languages.urlInLanguage(url, lang, path) : path
+      if (link) alternateUrls[lang] = link
     }
-    return placed
+    return alternateUrls
   }
 }
 

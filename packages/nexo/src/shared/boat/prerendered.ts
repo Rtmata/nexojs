@@ -27,9 +27,9 @@ export async function prerenderedOf(
 ): Promise<Prerendered> {
   const base = new URL(origin)
   const atHost = (lang: string | undefined, path: string) => {
-    const placed =
-      lang === undefined ? undefined : languages.place(base, lang, path)
-    return placed && URL.canParse(placed) ? placed : undefined
+    const url =
+      lang === undefined ? undefined : languages.urlInLanguage(base, lang, path)
+    return url && URL.canParse(url) ? url : undefined
   }
 
   // every page of every route marked prerender; a route's languages share one call to its params()
@@ -83,10 +83,12 @@ export async function prerenderedOf(
     if (!route.redirect) continue
     const { to, status } = route.redirect
     const lang = route.lang ?? languages.default
+    const { pattern } = route
     redirects.push({
-      from: written(route.pattern),
+      from: written(pattern),
       to: targetOf(to, lang),
       status,
+      matches: (segments) => pattern.match(segments) !== null,
     })
   }
 

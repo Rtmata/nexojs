@@ -5,6 +5,7 @@ import { joined, transitionSays, ViewChange, type Direction } from './change'
 import { announce } from './events'
 import { lives } from './lives'
 import { BrowserFallback, type Fallback } from './fallback'
+import { elementOfHash } from '../focus/focus'
 import { FocusMove } from './focus'
 import type { HistoryKeeper } from './history'
 import type { Flight, Inflight } from './inflight'
@@ -224,7 +225,7 @@ export class Navigation {
 
   /** The `#hash` wins, as it does for the browser; else the option. */
   private scroll(elements: Element[], hash: string): void {
-    const anchor = anchorOf(hash)
+    const anchor = elementOfHash(hash)
     if (anchor) return anchor.scrollIntoView()
     // a new page starts at the top at once, as the browser's own navigation, whatever the page's scroll-behavior
     if (this.options.scroll === 'top') scrollTo({ top: 0, behavior: 'instant' })
@@ -302,17 +303,6 @@ async function ready(prepared: Prepared, flight: Flight): Promise<boolean> {
   if (flight.aborted) return false
   await prepared.ready(flight.signal)
   return !flight.aborted
-}
-
-/** The element a `#hash` names, if any; a hash that can't be read names none. */
-function anchorOf(hash: string): Element | null {
-  try {
-    return hash
-      ? document.getElementById(decodeURIComponent(hash.slice(1)))
-      : null
-  } catch {
-    return null
-  }
 }
 
 /** With the new element's lifetime: aborted when bridge takes it out. */

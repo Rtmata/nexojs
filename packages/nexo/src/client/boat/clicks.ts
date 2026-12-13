@@ -23,12 +23,13 @@ function linkOf(event: MouseEvent): HTMLAnchorElement | null {
   return link instanceof HTMLAnchorElement ? link : null
 }
 
-/** What the browser must keep: modified clicks, other buttons, downloads, other windows, other sites, jumps within the page. */
+/** A plain left click on a same-site link the router may take; false for what the browser must keep: modified clicks, other buttons, downloads, other windows (the link's `target`, else the page's `<base target>`), other sites, jumps within the page. */
 function isPlain(event: MouseEvent, link: HTMLAnchorElement): boolean {
   if (event.button !== 0 || event.defaultPrevented) return false
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
     return false
-  if (link.hasAttribute('download') || (link.target && link.target !== '_self'))
+  const target = link.target || baseTarget()
+  if (link.hasAttribute('download') || (target && target !== '_self'))
     return false
   const url = new URL(link.href)
   return url.origin === location.origin && !withinPage(url)
@@ -41,4 +42,9 @@ function withinPage(url: URL): boolean {
     url.pathname === here.pathname &&
     url.search === here.search
   )
+}
+
+/** The page's default target: the first `<base>` that has one, as the browser reads it. */
+function baseTarget(): string {
+  return document.querySelector('base[target]')?.getAttribute('target') ?? ''
 }

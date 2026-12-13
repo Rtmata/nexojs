@@ -24,21 +24,22 @@ export const RELOAD_PATH = '/_nexo/witness/reload' // every reserved path under 
  * ends, so one waiting for the full body would wait forever.
  */
 export function witness(): (handler: Handler) => Handler {
-  const boot = processId()
   return (handler) => async (ctx) => {
-    if (ctx.url.pathname === RELOAD_PATH) return helloStream(boot, ctx.request)
+    if (ctx.url.pathname === RELOAD_PATH) return helloStream(BOOT, ctx.request)
     const response = await answerOf(handler, ctx)
     if (!isDocument(ctx.request)) return response
-    return withScript(response, scriptFor(boot, ctx.nonce))
+    return withScript(response, scriptFor(BOOT, ctx.nonce))
   }
 }
 
-let boot: string | undefined
+/** This server process's id: a module is evaluated once per process. */
+const BOOT = crypto.randomUUID()
 
-/** One id per server process, made the first time witness() is called. */
-function processId(): string {
-  return (boot ??= crypto.randomUUID())
-}
+/** How long the browser waits before reconnecting, in ms: at once, so the page reloads as soon as `bun --watch` has restarted the server. */
+const RECONNECT_MS = 250
+
+/** How often an idle stream sends a ping, in ms, so idle timeouts don't cut it. */
+const HEARTBEAT_MS = 5000
 
 /**
  * The handler's answer, also when it's thrown. keep treats a thrown
@@ -127,15 +128,15 @@ function helloStream(boot: string, request: Request): Response {
   return new Response(body, { headers: SSE_HEADERS })
 }
 
-/** Send the hello now and a ping every 5 s; the timer is returned to stop it. */
+/** Send the hello now and a ping every `HEARTBEAT_MS`; the timer is returned to stop it. */
 function sayHello(
   controller: ReadableStreamDefaultController<Uint8Array>,
   boot: string,
   stop: () => void,
 ): ReturnType<typeof setInterval> {
   const send = (text: string) => trySend(controller, text, stop)
-  send(`retry: 250\nevent: hello\ndata: ${boot}\n\n`)
-  return setInterval(() => send(': ping\n\n'), 5000)
+  send(`retry: ${RECONNECT_MS}\nevent: hello\ndata: ${boot}\n\n`)
+  return setInterval(() => send(': ping\n\n'), HEARTBEAT_MS)
 }
 
 function trySend(

@@ -4,6 +4,7 @@ import { Pattern } from './pattern'
 import { quoted } from './quoted'
 import { Variants } from './route'
 import type { RedirectTarget } from './router'
+import type { RouteDef } from './route'
 import type { Context } from './types'
 
 /** Where a declared redirect sends a request, worked out per request. */
@@ -85,7 +86,12 @@ export class RedirectSource {
  */
 export class Redirects {
   /** Every redirect to a route name, to check at startup that it has a GET route. */
-  private readonly targets: { from: RedirectSource; to: string }[] = []
+  private readonly targets: {
+    from: RedirectSource
+    to: string
+    /** The paths of the route() the redirect was given. */
+    aimed: Variants
+  }[] = []
 
   constructor(
     private readonly names: NameBook,
@@ -109,20 +115,16 @@ export class Redirects {
     return this.toPath(to, from)
   }
 
-  /** Remember a redirect to a route(), so `check()` can find its GET route. */
-  track(from: RedirectSource, name: string): void {
-    this.targets.push({ from, to: name })
+  /** Remember a redirect to a route(), so `check()` can find its GET route and the route can be checked when it arrives. */
+  track(from: RedirectSource, target: RouteDef<string, any>): void {
+    this.targets.push({ from, to: target.name, aimed: Variants.of(target) })
   }
 
-  /** The route name a target points at, when it is a `route()`. */
-  nameOf(to: RedirectTarget): string | undefined {
-    return typeof to === 'object' ? to.name : undefined
-  }
-
-  /** A name just arrived: every redirect waiting for it must be able to reach it. */
+  /** A name just arrived: every redirect waiting for it must reach it, and aim at these same paths. */
   ensureArrival(name: string, variants: Variants): void {
-    for (const { from } of this.targets.filter((t) => t.to === name)) {
+    for (const { from, aimed } of this.targets.filter((t) => t.to === name)) {
       from.ensureReaches(name, variants)
+      ensureSamePaths(name, aimed, variants)
     }
   }
 
@@ -162,6 +164,9 @@ export class Redirects {
   ): Resolve {
     from.ensureNotNamed(name)
     from.ensureReaches(name, variants)
+    // A route already registered under this name must be this same route.
+    const known = this.names.get(name)
+    if (known) ensureSamePaths(name, variants, known)
     return (ctx) => this.locate(variants, ctx)
   }
 
@@ -171,6 +176,14 @@ export class Redirects {
     )
     return pattern.fill(pattern.pick(ctx.params))
   }
+}
+
+/** A redirect's route() and the registered route of that name must be one route: the same paths. */
+function ensureSamePaths(name: string, aimed: Variants, known: Variants): void {
+  if (aimed.sameAs(known)) return
+  throw new Error(
+    `boat: two different routes are named "${name}" (a redirect goes to one, a route registers the other). Give one of them another name, or redirect to the registered route()`,
+  )
 }
 
 /**

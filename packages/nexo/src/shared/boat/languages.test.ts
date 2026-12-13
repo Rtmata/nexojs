@@ -87,8 +87,8 @@ describe('href', () => {
   })
 
   test('encodes values', () => {
-    expect(router.href('console', { id: 'a b/c' }, 'en')).toBe(
-      '/en/console/a%20b%2Fc',
+    expect(router.href('console', { id: 'a b?c' }, 'en')).toBe(
+      '/en/console/a%20b%3Fc',
     )
   })
 

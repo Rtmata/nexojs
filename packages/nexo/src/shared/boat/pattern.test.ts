@@ -79,3 +79,25 @@ describe('compareSpecificity', () => {
     expect(more('/consola/:id', '/consola/*')).toBe(true)
   })
 })
+
+describe('fill', () => {
+  test('a wildcard value with empty parts never starts the path with "//"', () => {
+    expect(new Pattern('/*').fill({ '*': '/evil.com/a' })).toBe('/evil.com/a')
+    expect(new Pattern('/files/*').fill({ '*': 'a//b/' })).toBe('/files/a/b')
+  })
+
+  test('a value holding "/" or "\\" throws: the link could never match its route', () => {
+    expect(() => new Pattern('/book/:id').fill({ id: 'a/b' })).toThrow(
+      'boat: "/book/:id" can\'t take "a/b" as "id"',
+    )
+    expect(() => new Pattern('/files/*').fill({ '*': 'a\\b' })).toThrow(
+      'boat: "/files/*" can\'t take "a\\b" as "*"',
+    )
+  })
+
+  test("a param missing from the values isn't read from Object.prototype", () => {
+    expect(() => new Pattern('/user/:toString').fill()).toThrow(
+      'boat: "/user/:toString" needs the param "toString"',
+    )
+  })
+})

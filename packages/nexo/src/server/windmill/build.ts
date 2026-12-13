@@ -19,11 +19,7 @@ import {
   gzip,
 } from 'node:zlib'
 import type { ImageFiles, Prerendered } from '../../shared/http/types'
-import {
-  decodedSegments,
-  decodeSegment,
-  splitSegments,
-} from '../../shared/url/decode'
+import { decodedSegments } from '../../shared/url/decode'
 import { bundleToFiles, compileExecutable, EMBEDDED_BUILD } from '../dock/bun'
 import { HASHED_FOLDER } from '../http/built-files'
 import { cacheControlOf, type CacheOption } from '../http/cache-control'
@@ -158,8 +154,8 @@ export interface BuildSummary {
   reused: number
 }
 
-/** Text files from this size on get compressed copies; below it, one packet carries them anyway. */
-const SMALLEST_COMPRESSED = 1024
+/** Text files from this size on get compressed copies, as keep compresses them; below it, one packet carries them anyway. */
+const SMALLEST_COMPRESSED_BYTES = 1024
 
 const brotli = promisify(brotliCompress)
 const gzipped = promisify(gzip)
@@ -330,7 +326,8 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
       .digest('hex')
       .slice(0, 8)
     const extension = extname(path)
-    const hashed = `/${BUILT}${path.slice(0, -extension.length || undefined)}-${hash}${extension}`
+    const stem = extension ? path.slice(0, -extension.length) : path
+    const hashed = `/${BUILT}${stem}-${hash}${extension}`
     add(hashed.slice(1), { file: found.file })
     immutable.add(hashed)
     assets[path] = hashed
@@ -435,7 +432,11 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
   }
   const chunksOf = (src: string) =>
     reachedFrom(src, (url) => imported.get(url) ?? [])
-  const render = async (url: string, expected: 200 | 404, failure: string) => {
+  const render = async (
+    url: string,
+    expected: 200 | 404,
+    pageLabel: string,
+  ) => {
     const request = new Request(url, { headers: { cookie } })
     const response = await server.fetch(request, {
       asset,
@@ -445,14 +446,14 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
     })
     if (response.status !== expected) {
       await response.body?.cancel()
-      problems.add(`${failure} answered ${response.status}`)
+      problems.add(`${pageLabel} answered ${response.status}`)
       return
     }
     const bytes = new Uint8Array(await response.arrayBuffer())
     const text = new TextDecoder().decode(bytes)
     if (text.includes(token))
       problems.add(
-        `${failure} writes the csrf token, which every visitor of a page built ahead of time would share; render that route live, or rely on the Origin check`,
+        `${pageLabel} writes the csrf token, which every visitor of a page built ahead of time would share; render that route live, or rely on the Origin check`,
       )
     const headers = new Headers(response.headers)
     const isHtml = headers.get('content-type')?.startsWith('text/html')
@@ -472,7 +473,7 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
         { integrityOf, chunksOf },
       )
     } catch (error) {
-      problems.add(`${failure} ${(error as Error).message}`)
+      problems.add(`${pageLabel} ${(error as Error).message}`)
       return
     }
     if (page.header === null) headers.delete('content-security-policy')
@@ -496,13 +497,14 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
 
   // with pages at several hosts (the language in the host), each host gets a folder of its own
   const hostnames = new Set(rendered.map(({ url }) => url.hostname))
-  const hosts =
+  const hostFolders =
     hostnames.size > 1 ||
     (hostnames.size === 1 && !hostnames.has(origin.hostname))
       ? [...hostnames].sort()
       : null
   /** Where each page goes in `public/`: `<path>.html`, `/` as index.html; not HTML, at its path. */
   const pageFiles = new Map<(typeof rendered)[number], string>()
+  const writtenAs = new Map<string, URL>() // a file, by the page written as it
   for (const page of rendered) {
     const segments = decodedSegments(page.url.pathname) ?? []
     const path = segments.join('/')
@@ -512,23 +514,32 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
       problems.add(`page ${page.url} has no file name`)
       continue
     }
-    pageFiles.set(page, hosts ? `${page.url.hostname}/${name}` : name)
+    const file = hostFolders ? `${page.url.hostname}/${name}` : name
+    const before = writtenAs.get(file)
+    if (before) {
+      problems.add(
+        `page ${page.url} would be written as ${file}, as page ${before} is; change one of their paths`,
+      )
+      continue
+    }
+    writtenAs.set(file, page.url)
+    pageFiles.set(page, file)
   }
 
   // every internal link of every page answers: a page or a file of the build, else the server
   const built = new Set(
-    hosts
+    hostFolders
       ? [
-          ...hosts.flatMap((host) =>
-            [...files.keys()].map((p) => `${host}/${p}`),
+          ...hostFolders.flatMap((hostname) =>
+            [...files.keys()].map((p) => `${hostname}/${p}`),
           ),
         ]
       : files.keys(),
   )
   for (const name of pageFiles.values()) built.add(name)
-  if (serviceWorker !== undefined && hosts)
+  if (serviceWorker !== undefined && hostFolders)
     problems.add(
-      `the pages live at several hosts (${hosts.join(', ')}), and one service worker can't list each host's own; build without serviceWorker`,
+      `the pages live at several hosts (${hostFolders.join(', ')}), and one service worker can't list each host's own; build without serviceWorker`,
     )
   if (serviceWorker !== undefined && files.has('sw.js'))
     problems.add(
@@ -543,12 +554,13 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
       const internal =
         url !== null &&
         url.protocol === origin.protocol &&
-        (url.host === origin.host || (hosts?.includes(url.hostname) ?? false))
+        (url.host === origin.host ||
+          (hostFolders?.includes(url.hostname) ?? false))
       if (!internal) continue
       const segments = decodedSegments(url.pathname)
       if (segments && !segments.includes('')) {
         const path = segments.join('/')
-        const prefix = hosts ? `${url.hostname}/` : ''
+        const prefix = hostFolders ? `${url.hostname}/` : ''
         const names = path === '' ? ['index.html'] : [path, `${path}.html`]
         if (names.some((name) => built.has(prefix + name))) continue
       }
@@ -562,9 +574,7 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
         // a host writes the declared redirects into its own rules
         const redirected = listed.redirects.some(
           (redirect) =>
-            redirect.to !== null &&
-            segments &&
-            matches(redirect.from, segments),
+            redirect.to !== null && segments && redirect.matches(segments),
         )
         if (host !== undefined && redirected) continue
         problems.add(
@@ -646,9 +656,9 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
     const notFound = listed.notFound
       .filter(({ lang }) => lang !== undefined)
       .map(({ url }) => new URL(url).pathname.slice(0, -'/404'.length))
-    if (hosts)
+    if (hostFolders)
       problems.add(
-        `the pages live at several hosts (${hosts.join(', ')}), a site each: publish each host's folder with its host's files written by hand`,
+        `the pages live at several hosts (${hostFolders.join(', ')}), a site each: publish each host's folder with its host's files written by hand`,
       )
     hostOutput = hostFiles(host, { headers, redirects, notFound })
     for (const name of hostOutput.keys())
@@ -679,8 +689,8 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
   // everything public in its place, the pages included, with hosts once per host
   const publicFiles = new Map<string, Source>()
   for (const [path, source] of files)
-    for (const host of hosts ?? [null])
-      publicFiles.set(host ? `${host}/${path}` : path, source)
+    for (const hostname of hostFolders ?? [null])
+      publicFiles.set(hostname ? `${hostname}/${path}` : path, source)
   for (const [page, name] of pageFiles)
     publicFiles.set(name, { bytes: page.bytes })
 
@@ -700,7 +710,7 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
   /** A page as keep finds it: its path, or with hosts its whole URL. */
   const pageKey = (url: string) => {
     const parsed = new URL(url)
-    return hosts ? parsed.href : parsed.pathname
+    return hostFolders ? parsed.href : parsed.pathname
   }
   const pages = listed.pages.map(({ url }) => pageKey(url))
 
@@ -735,7 +745,7 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
     async ([source, path]) => {
       const bytes =
         'bytes' in source ? source.bytes : await readFile(source.file)
-      if (bytes.length <= SMALLEST_COMPRESSED) return null
+      if (bytes.length < SMALLEST_COMPRESSED_BYTES) return null
 
       // the last build's copies, kept only when both decompress to these very bytes: a build cut short may have left a new file beside old copies
       const last = join(out, 'public', path)
@@ -748,15 +758,19 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
           .then(([br, gz]) => br.equals(bytes) && gz.equals(bytes))
           .catch(() => false)
         if (same)
-          return { pair: kept.map((b) => new Uint8Array(b)), reused: true }
+          return {
+            br: new Uint8Array(kept[0]),
+            gz: new Uint8Array(kept[1]),
+            reused: true,
+          }
       }
 
       const quality = { [constants.BROTLI_PARAM_QUALITY]: 11 }
-      const both = await Promise.all([
+      const [br, gz] = await Promise.all([
         brotli(bytes, { params: quality }),
         gzipped(bytes, { level: 9 }),
       ])
-      return { pair: both.map((b) => new Uint8Array(b)), reused: false }
+      return { br: new Uint8Array(br), gz: new Uint8Array(gz), reused: false }
     },
   )
   const copies = new Map(
@@ -767,8 +781,8 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
   for (const [path, source] of publicFiles) {
     const copy = copies.get(source)
     if (!copy) continue
-    compressed.set(`${path}.br`, { bytes: copy.pair[0]! })
-    compressed.set(`${path}.gz`, { bytes: copy.pair[1]! })
+    compressed.set(`${path}.br`, { bytes: copy.br })
+    compressed.set(`${path}.gz`, { bytes: copy.gz })
     if (copy.reused) reused += 2
   }
 
@@ -782,7 +796,7 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
     reportOnly: Object.fromEntries(
       [...reportOnly].map(([url, hashes]) => [pageKey(url), hashes]),
     ),
-    hosts,
+    hosts: hostFolders,
     serviceWorker: serviceWorker === undefined ? null : '/sw.js',
   }
   const output = new Map<string, Source>()
@@ -849,18 +863,6 @@ async function packageName(file: string): Promise<string> {
     if (typeof name === 'string') return name.split('/').pop()!
     if (dirname(dir) === dir) return 'server'
   }
-}
-
-/** Whether a declared redirect's source (`/old/*`, `/consolas/:id`, boat's syntax) takes a path's decoded segments; `*` takes the rest, even nothing. */
-function matches(from: string, segments: readonly string[]): boolean {
-  const parts = splitSegments(from)
-  for (const [at, part] of parts.entries()) {
-    if (part === '*') return true
-    if (at >= segments.length) return false
-    if (!part.startsWith(':') && decodeSegment(part) !== segments[at])
-      return false
-  }
-  return parts.length === segments.length
 }
 
 /** The path inside a folder served at `at` for a URL path, or `null` when the folder doesn't hold it: `('/media', '/media/a.png')` → `'a.png'`. */

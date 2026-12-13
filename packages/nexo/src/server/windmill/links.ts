@@ -54,12 +54,29 @@ export function linksIn(html: string): string[] {
   return links
 }
 
-/** `a.png 1x, b.png 2x` → `['a.png', 'b.png']`. */
+/**
+ * `a.png 1x, b.png 2x` → `['a.png', 'b.png']`, read as HTML reads a
+ * srcset: a URL runs to the next space, so a comma inside it stays
+ * (`data:image/png;base64,AAAA 1x`); commas at its end close it; its
+ * descriptors run to the next comma.
+ */
 function urlsOfSrcset(srcset: string): string[] {
-  return srcset
-    .split(',')
-    .map((candidate) => candidate.trim().split(/\s+/)[0]!)
-    .filter((url) => url !== '')
+  const urls: string[] = []
+  let at = 0
+  while (at < srcset.length) {
+    // the URL: past spaces and commas, up to the next space; commas at its end close the candidate
+    at += /^[\s,]*/.exec(srcset.slice(at))![0].length
+    const url = /^\S*/.exec(srcset.slice(at))![0]
+    at += url.length
+    const trimmed = url.replace(/,+$/, '')
+    if (trimmed !== '') urls.push(trimmed)
+    if (trimmed !== url) continue
+
+    // its descriptors (`2x`, `480w`), up to the next comma
+    const comma = srcset.indexOf(',', at)
+    at = comma === -1 ? srcset.length : comma + 1
+  }
+  return urls
 }
 
 /** The character references a URL in an attribute is likely to hold: `&amp;`, quotes, `&#…;`. */
@@ -68,14 +85,21 @@ function decodedEntities(value: string): string {
     /&(amp|quot|apos|lt|gt|#\d+|#x[0-9a-f]+);/gi,
     (reference, name: string) => {
       const lower = name.toLowerCase()
-      if (lower.startsWith('#x'))
-        return String.fromCodePoint(parseInt(lower.slice(2), 16))
-      if (lower.startsWith('#'))
-        return String.fromCodePoint(Number(lower.slice(1)))
+      if (lower.startsWith('#')) {
+        const point = lower.startsWith('#x')
+          ? parseInt(lower.slice(2), 16)
+          : Number(lower.slice(1))
+        return point <= LAST_CODE_POINT
+          ? String.fromCodePoint(point)
+          : reference // no character: as written, like a name it doesn't know
+      }
       return NAMED[lower] ?? reference
     },
   )
 }
+
+/** Unicode's last code point: a reference past it names no character. */
+const LAST_CODE_POINT = 0x10ffff
 
 const NAMED: Readonly<Record<string, string>> = {
   amp: '&',

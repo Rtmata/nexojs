@@ -36,10 +36,10 @@ class Shell extends Component<{ busy: { get(): boolean } }> {
 }
 
 function table(log: string[], delays: Record<string, number> = {}) {
-  return routes({
-    '/': { page: () => <h1>shelf</h1> },
-    '/book/new': { page: () => <h1>new book</h1> },
-    '/book/:id': {
+  return routes()
+    .get('/', { page: () => <h1>shelf</h1> })
+    .get('/book/new', { page: () => <h1>new book</h1> })
+    .get('/book/:id', {
       load: async ({ params, signal }) => {
         log.push(`load ${params.id}`)
         let done = false
@@ -54,8 +54,8 @@ function table(log: string[], delays: Record<string, number> = {}) {
       page: (book: { title: string }, { params }) => (
         <h1 data-id={params.id}>{book.title}</h1>
       ),
-    },
-    '/links': {
+    })
+    .get('/links', {
       page: () => (
         <nav>
           <a id="to-book" href="/book/3">
@@ -69,14 +69,13 @@ function table(log: string[], delays: Record<string, number> = {}) {
           </a>
         </nav>
       ),
-    },
-  })
+    }).match
 }
 
 function start(source: UrlSource, log: string[] = [], lost = true) {
   const controller = new AbortController()
   const router = boat({
-    match: table(log),
+    routes: { match: table(log) },
     source,
     reactivity: connector,
     signal: controller.signal,
@@ -118,7 +117,7 @@ export async function latestWins() {
   const controller = new AbortController()
   const match = table(log, { '1': 100 })
   const router = boat({
-    match,
+    routes: { match },
     source: memoryUrl('/'),
     reactivity: connector,
     signal: controller.signal,
@@ -152,7 +151,7 @@ function claimsWithout(): boolean {
   const other = new AbortController()
   const source = memoryUrl('/')
   const router = boat({
-    match: table([]),
+    routes: { match: table([]) },
     source,
     reactivity: connector,
     signal: other.signal,
@@ -216,9 +215,9 @@ export async function clickChain(kind: 'navigation' | 'history' | 'hash') {
 /** A load that throws shows the route's `failed` page, else the router's, with a working retry. */
 export async function failing() {
   let attempts = 0
-  const match = routes({
-    '/': { page: () => <h1>shelf</h1> },
-    '/flaky': {
+  const match = routes()
+    .get('/', { page: () => <h1>shelf</h1> })
+    .get('/flaky', {
       load: async () => {
         if (++attempts < 2) throw new Error('boom')
         return { ok: true }
@@ -232,22 +231,21 @@ export async function failing() {
           </button>
         </section>
       ),
-    },
-    '/broken': {
+    })
+    .get('/broken', {
       load: () => Promise.reject(new Error('down')),
       page: () => <h1>never</h1>,
-    },
-    '/silent': {
+    })
+    .get('/silent', {
       load: () => Promise.reject(new Error('quiet')),
       page: () => <h1>never</h1>,
-    },
-  })
+    }).match
   const controller = new AbortController()
   const source = memoryUrl('/')
   const onError = (e: PromiseRejectionEvent | ErrorEvent) => e.preventDefault()
   window.addEventListener('unhandledrejection', onError)
   const router = boat({
-    match,
+    routes: { match },
     source,
     reactivity: connector,
     signal: controller.signal,
@@ -370,14 +368,13 @@ export async function receiversAndRecovery() {
       )
     }
   }
-  const match = routes({
-    '/': { page: () => <h1>shelf</h1> },
-    '/book/:id': new Books(),
-  })
+  const match = routes()
+    .get('/', { page: () => <h1>shelf</h1> })
+    .get('/book/:id', new Books()).match
   const controller = new AbortController()
   const source = memoryUrl('/')
   const router = boat({
-    match,
+    routes: { match },
     source,
     reactivity: connector,
     signal: controller.signal,
@@ -407,4 +404,208 @@ export async function receiversAndRecovery() {
   window.removeEventListener('unhandledrejection', onError)
   controller.abort()
   return { loaded, failed, recovered }
+}
+
+/** A source that remembers where the router sent the visitor away to, over a memory list. */
+function leavingSource(start: string) {
+  const memory = memoryUrl(start)
+  const left: string[] = []
+  const source: UrlSource = {
+    current: () => memory.current(),
+    entry: () => memory.entry(),
+    go: (url, options) => memory.go(url, options),
+    leave: (url, options) =>
+      void left.push(`${options?.replace ? 'replace' : 'push'} ${url.href}`),
+    listen: (listener, options) => memory.listen(listener, options),
+  }
+  return { source, left }
+}
+
+/** Batch 2: another site's URL is never the router's, even with a not-found page claiming every URL of this one. */
+export async function otherSite() {
+  const { source, left } = leavingSource('/')
+  const { router, controller } = start(source)
+  await settle()
+  const claims = router.claims(new URL('https://other.example/book/3'))
+  router.visit('https://other.example/book/3')
+  await settle()
+  controller.abort()
+  return { claims, left }
+}
+
+/** Batch 2: a `load` that says notFound() with no not-found page leaves for the server, in place of the entry. */
+export async function notFoundWithoutPage() {
+  const { source, left } = leavingSource('/')
+  const { router, heading, controller } = start(source, [], false)
+  await settle()
+  router.visit('/book/404')
+  await wait(40)
+  await settle()
+  const shown = heading()
+  controller.abort()
+  return { left: left.map((l) => l.replace(/memory:\/\/app/, '')), shown }
+}
+
+/** Batch 2: with historyUrl, a `#hash` jump within the page and an entry the router doesn't own (bridge's) are not the router's. */
+export async function historyJumps() {
+  history.replaceState(null, '', '/book/3')
+  const log: string[] = []
+  const { heading, controller } = start(historyUrl(), log, false)
+  await wait(40)
+  await settle()
+  location.hash = '#notes' // the browser's jump: popstate, and nothing to load
+  await wait(40)
+  await settle()
+  const afterJump = [...log]
+  history.pushState(null, '', '/elsewhere') // bridge's entry, a URL no route has
+  history.back()
+  await wait(60)
+  history.forward()
+  await wait(60)
+  await settle()
+  const afterForeign = heading()
+  controller.abort()
+  history.replaceState(null, '', '/')
+  return { afterJump, afterForeign }
+}
+
+/** Waits for back or forward to land and the router to place the page (a frame after it settles). */
+async function traversed(move: () => void) {
+  move()
+  await wait(80)
+  await settle()
+  await new Promise((done) =>
+    requestAnimationFrame(() => requestAnimationFrame(done)),
+  )
+}
+
+const tall = (name: string) => () => (
+  <section style="height: 5000px">
+    <h1>{name}</h1>
+  </section>
+)
+
+/** Batch 2: /a at 100 → /b → /a at 700 → /c, then back to the first /a: 100, its own entry's place. */
+export async function scrollPerEntry(
+  kind: 'navigation' | 'history' | 'hash' | 'memory',
+) {
+  const first = kind === 'hash' ? '/#/a' : '/a'
+  history.replaceState(null, '', first)
+  const memory = memoryUrl('/a')
+  const source = kind === 'memory' ? memory : sourceFor(kind)
+  const controller = new AbortController()
+  const router = boat({
+    routes: routes()
+      .get('/a', { page: tall('a') })
+      .get('/b', { page: tall('b') })
+      .get('/c', { page: tall('c') }),
+    source,
+    reactivity: connector,
+    signal: controller.signal,
+  })
+  const host = document.createElement('div')
+  document.body.replaceChildren(host)
+  mount(<main>{router.page}</main>, host, {
+    signal: controller.signal,
+    reactivity: connector,
+  })
+  await settle()
+  const back = () => (kind === 'memory' ? memory.back() : history.back())
+  scrollTo(0, 100)
+  for (const [to, then] of [
+    ['/b', null],
+    ['/a', 700],
+    ['/c', null],
+  ] as const) {
+    await traversed(() => router.visit(to))
+    if (then !== null) scrollTo(0, then)
+  }
+  for (let i = 0; i < 3; i++) await traversed(back)
+  const at = { heading: host.querySelector('h1')?.textContent, scrollY }
+  controller.abort()
+  history.replaceState(null, '', '/')
+  scrollTo(0, 0)
+  return at
+}
+
+/** Batch 2: after a navigation the focus follows bridge's chain; back and forward leave it alone. */
+export async function focusChain(kind: 'navigation' | 'history' | 'hash') {
+  history.replaceState(null, '', kind === 'hash' ? '/#/' : '/')
+  const controller = new AbortController()
+  const router = boat({
+    routes: routes()
+      .get('/', {
+        page: () => (
+          <section>
+            <h1>home</h1>
+            <a id="inside" href="/plain">
+              plain
+            </a>
+          </section>
+        ),
+      })
+      .get('/plain', { page: () => <h1>plain</h1> })
+      .get('/notes', { page: () => <h1 id="notes">notes</h1> })
+      .get('/form', { page: () => <input id="auto" autofocus /> }),
+    source: sourceFor(kind),
+    reactivity: connector,
+    signal: controller.signal,
+  })
+  const host = document.createElement('div')
+  document.body.replaceChildren(host)
+  mount(
+    <main>
+      <button id="shell">shell</button>
+      {router.page}
+    </main>,
+    host,
+    { signal: controller.signal, reactivity: connector },
+  )
+  await settle()
+  const focused = () => {
+    const active = document.activeElement
+    if (active === document.body)
+      return `body${document.body.getAttribute('tabindex') === '-1' ? ' (given)' : ''}`
+    return active?.id ?? null
+  }
+  // the link left with the old page: the document's start takes the focus
+  ;(host.querySelector('#inside') as HTMLElement).focus()
+  await traversed(() => router.visit('/plain'))
+  const lost = focused()
+  // a #hash names where it goes
+  await traversed(() => router.visit('/notes#notes'))
+  const hash = focused()
+  // a focus that stays (the shell's) is kept
+  ;(host.querySelector('#shell') as HTMLElement).focus()
+  await traversed(() => router.visit('/plain'))
+  const kept = focused()
+  // the new page's autofocus
+  ;(document.activeElement as HTMLElement | null)?.blur()
+  await traversed(() => router.visit('/form'))
+  const autofocus = focused()
+  // back and forward leave it alone, autofocus and all
+  ;(host.querySelector('#shell') as HTMLElement).focus()
+  await traversed(() => history.back())
+  await traversed(() => history.forward())
+  const traverse = focused()
+  controller.abort()
+  history.replaceState(null, '', '/')
+  return { lost, hash, kept, autofocus, traverse }
+}
+
+/** Batch 2: `<base target="_blank">` sends a link without its own target to another window: the browser's. */
+export async function baseTarget() {
+  history.replaceState(null, '', '/links')
+  const base = document.createElement('base')
+  base.target = '_blank'
+  document.head.append(base)
+  const { host, controller } = start(historyUrl(), [], false)
+  await settle()
+  const bubble = bubbleLog()
+  ;(host.querySelector('#to-book') as HTMLElement).click()
+  bubble.stop()
+  base.remove()
+  controller.abort()
+  history.replaceState(null, '', '/')
+  return bubble.seen
 }

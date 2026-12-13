@@ -248,3 +248,44 @@ describe('router.redirect() targets and sources', () => {
     )
   })
 })
+
+describe('router.redirect() review', () => {
+  test('a wildcard with empty segments never makes a "//host" location', async () => {
+    const router = boat().redirect('/viejo/*', '/*')
+    const location = (await visit(router, '/viejo//evil.com/a')).headers.get(
+      'location',
+    )!
+    expect(location.startsWith('//')).toBe(false)
+    expect(location).toBe('/evil.com/a')
+  })
+
+  test('a route() whose name arrives later with other paths fails when it arrives', () => {
+    const router = boat()
+    router.redirect('/old/:id', route('game', '/viejo-juego/:id'))
+    expect(() =>
+      router.get(route('game', '/games/:id'), () => new Response()),
+    ).toThrow('boat: two different routes are named "game"')
+    const registered = boat()
+    registered.get(route('game', '/games/:id'), () => new Response())
+    expect(() =>
+      registered.redirect('/old/:id', route('game', '/viejo-juego/:id')),
+    ).toThrow('boat: two different routes are named "game"')
+  })
+
+  test('a status no redirect has, or an only that is no list, throws at registration', () => {
+    expect(() => (boat() as any).redirect('/old', '/new', 'permanent')).toThrow(
+      'boat: redirect from "/old": "permanent" is no redirect status. Use 301, 302, 303, 307 or 308',
+    )
+    expect(() =>
+      (boat() as any).redirect('/old', '/new', { status: 200 }),
+    ).toThrow('"200" is no redirect status')
+    const press = route('press', { es: '/es/prensa' })
+    expect(() =>
+      (boat({ languages: ['en', 'es'] }) as any).redirect(press, '/es', {
+        only: 'es',
+      }),
+    ).toThrow(
+      'boat: redirect from "press": { only } is a list of languages, like { only: [\'es\'] }',
+    )
+  })
+})

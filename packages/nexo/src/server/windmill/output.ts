@@ -11,7 +11,7 @@ import {
   utimes,
   writeFile,
 } from 'node:fs/promises'
-import { dirname, join, relative } from 'node:path'
+import { dirname, join, relative, sep } from 'node:path'
 
 /** What a file of the build holds: bytes made by the build, or a file on disk it links to. */
 export type Source = { bytes: Uint8Array } | { file: string }
@@ -45,8 +45,24 @@ export async function writeChanged(
   // each file, unless it already holds what it should
   for (const [path, source] of files) {
     const target = join(dir, path)
-    const present = await stat(target).catch(() => null)
     const draft = `${target}.windmill-draft`
+
+    // a file of the last build where a folder now goes, or a folder where a file now goes, leaves first
+    const folders = dirname(path)
+      .split(sep)
+      .filter((part) => part !== '.')
+    for (let depth = 1; depth <= folders.length; depth++) {
+      const folder = join(dir, ...folders.slice(0, depth))
+      if ((await stat(folder).catch(() => null))?.isFile()) {
+        await rm(folder)
+        counts.removed++
+      }
+    }
+    if ((await stat(target).catch(() => null))?.isDirectory()) {
+      await rm(target, { recursive: true })
+      counts.removed++
+    }
+    const present = await stat(target).catch(() => null)
     await mkdir(dirname(target), { recursive: true })
     if ('bytes' in source) {
       const same =
