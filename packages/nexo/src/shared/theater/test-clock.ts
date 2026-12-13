@@ -4,7 +4,7 @@
  */
 export interface ClockPage {
   clock: {
-    install(): Promise<void>
+    install(options: { time: number }): Promise<void>
     pauseAt(time: number): Promise<void>
     runFor(ms: number): Promise<void>
   }
@@ -14,6 +14,14 @@ export interface ClockPage {
 
 /** One 60 Hz frame: how finely `advance` steps. */
 const FRAME_MS = 16
+
+/**
+ * How far behind its pause point Playwright's clock is installed. Once
+ * installed it follows real time until paused, and pausing at a time it
+ * has already passed throws; an hour is longer than any test takes to get
+ * from one call to the other.
+ */
+const INSTALLED_BEFORE_PAUSE_MS = 60 * 60 * 1000
 
 /**
  * The page's half of the clock. It runs in the page, sent there as its
@@ -305,9 +313,10 @@ export type { TestClock }
  */
 export async function testClock(page: ClockPage): Promise<TestClock> {
   await page.evaluate(paintedOnce, undefined)
-  await page.clock.install()
-  // installed, Playwright's clock still follows real time; paused where it stands, only advance moves it
-  await page.clock.pauseAt(await page.evaluate(() => Date.now(), undefined))
+  // installed, Playwright's clock follows real time: paused at a time it can't have reached yet, only advance moves it
+  const now = Date.now()
+  await page.clock.install({ time: now - INSTALLED_BEFORE_PAUSE_MS })
+  await page.clock.pauseAt(now)
   await page.addInitScript({ content: INSTALL })
   await page.evaluate((code) => (0, eval)(code), INSTALL)
   return new TestClock(page)

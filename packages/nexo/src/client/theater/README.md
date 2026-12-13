@@ -75,7 +75,25 @@ Every piece takes a `signal`: aborting it stops what the piece started. Nothing 
 
 `animateElements(targets, keyframes, options)` (`@nexoamigos/nexo/theater/animate-elements`) is `animate` for elements only, on the browser's own WAAPI and nothing else: the same `Animation` shape back, the same speed below the element and reduced motion, and what you see stays, as with `animate`: its end is written inline when it finishes, an abort leaves it where it is, and only `cancel()` goes back to the start. Its options are the ones WAAPI runs as they are: `duration`, `delay` (ms, or a function of `(index, count)`, so `stagger(…)` works), `easing` (a CSS string), `iterations`, `direction`, `reduce` and `signal`. A value target, a sequence, `spring`, `repeatDelay` and a function easing are TS errors: they need theater's own curves and clock, which this piece leaves out.
 
-Pick it for a panel or a page script that only moves elements and should stay small: alone it is about 4.6 KB minified (2.1 KB gzip), 5.8 KB (2.6 KB gzip) with `stagger`, where `animate` alone is about 37 KB (12.8 KB gzip), almost all of it sequences, springs and values. Pick `animate` when the same script needs any of those, or a function easing: then the elements' part costs nothing more.
+`calls: [[ms, fn], …]` runs functions at their time on the same clock: `ms` counts from the animation's start, its `delay` included, and is divided by the speed as the rest. A layer that fades out tells the page it can show itself as the fade starts, and is removed at its end:
+
+```ts
+animateElements(
+  layer,
+  { opacity: [1, 0] },
+  {
+    duration: 300,
+    calls: [
+      [0, () => page.show()],
+      [300, () => layer.remove()],
+    ],
+  },
+)
+```
+
+Each call is an empty WAAPI animation on the first element, part of the same group, so it follows what the elements follow: speed, `pause()` and `play()`, testClock, and `finished` resolves after the last call ran. They follow the rules of `animate`'s function segments: a call runs only moving forwards, never after `reverse()` nor on a seek (`currentTime`); `finish()` runs the ones still to come at once, in order; `cancel()` and an abort run none; one that throws is reported (`reportError`) and the others still run. Each runs once, at its time from the start, so `calls` takes `iterations` 1 only (TS and a throw say so): WAAPI's delay comes once, and a call would have no single time in a repeat. For functions on every time through, use `animate` with a sequence. Under reduced motion a call keeps its time, as what still animates does; with `reduce: 'jump'` all run at once, in order. With `calls`, one element gives a group back, not its `Animation`. An `ms` that is not a finite number from 0, or an entry that is not `[ms, function]`, throws saying so.
+
+Pick it for a panel or a page script that only moves elements and should stay small: alone it is about 5.9 KB minified (2.5 KB gzip), 7.1 KB (3.0 KB gzip) with `stagger`, where `animate` alone is about 37 KB (12.8 KB gzip), almost all of it sequences, springs and values. Pick `animate` when the same script needs any of those, or a function easing: then the elements' part costs nothing more.
 
 ## tween
 

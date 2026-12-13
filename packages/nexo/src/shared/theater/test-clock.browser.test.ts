@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { chromium, type Browser, type Page } from 'playwright'
 import { bundle, chrome, clockedPage } from '../../client/theater/page.fixture'
+import { testClock } from './test-clock'
 
 let browser: Browser
 // Launched outside any hook or test: when a test times out,
@@ -122,6 +123,24 @@ describe.skipIf(!chrome)('testClock in Chrome', () => {
     // the view's cover runs from 1500 − 720 = 780 to 1700: 920 px
     expect(await opacityAt(780 + 460)).toBeCloseTo(0.5, 1)
     expect(await opacityAt(780 + 230)).toBeCloseTo(0.25, 1)
+  })
+
+  test('testClock pauses the page however long the way to the page takes', async () => {
+    // Playwright's clock follows real time until paused and syncs at least
+    // every 100 ms: a slow trip to pauseAt lets it run past any time read before
+    const page = await browser.newPage()
+    const slowPage = Object.assign(Object.create(page), {
+      clock: Object.assign(Object.create(page.clock), {
+        pauseAt: async (time: number) => {
+          await Bun.sleep(150)
+          await page.clock.pauseAt(time)
+        },
+      }),
+    }) as Page
+    await testClock(slowPage)
+    const before = await page.evaluate(() => performance.now())
+    await page.waitForTimeout(200)
+    expect(await page.evaluate(() => performance.now())).toBe(before)
   })
 
   test('advance refuses a negative or NaN time', async () => {

@@ -29,14 +29,27 @@ if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
 const code = await built.outputs[0]!.text()
 
 /**
- * Stops the page's clock (Playwright's, installed before the page's code)
- * a moment ahead, so it isn't past that moment when the call lands: from
- * then on its timers move only by `runFor`, exactly, however loaded the
- * machine is. Stopped before the panel under test starts its timers; each
- * describe that stops it lets it go in `afterEach`.
+ * How far ahead of the page's time its clock is stopped. Until then it
+ * follows real time, and pausing at a time it has already passed throws;
+ * an hour is longer than any trip from reading the time to the pause.
  */
-const stopClock = async (page: Page) =>
-  page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100)
+const STOPPED_AHEAD_MS = 60 * 60 * 1000
+
+/**
+ * Stops the page's clock (Playwright's, installed before the page's code):
+ * from then on its timers move only by `runFor`, exactly, however loaded
+ * the machine is. Pausing ahead runs every timer due by then once, so the
+ * previous scenario's panels end first and none of theirs is left. Stopped
+ * before the panel under test starts its timers; a describe whose other
+ * tests need time moving lets it go in `afterEach`.
+ */
+async function stopClock(page: Page): Promise<void> {
+  const now = await page.evaluate(() => {
+    ;(window as any).library.endScenario()
+    return Date.now()
+  })
+  await page.clock.pauseAt(now + STOPPED_AHEAD_MS)
+}
 
 /** A page with the library loaded, its clock installed first. */
 async function clockedLibrary(
@@ -476,9 +489,6 @@ for (const [name, engine] of engines) {
     beforeEach(async () => {
       await stopClock(page)
     })
-    afterEach(async () => {
-      await page.clock.resume()
-    })
     afterAll(async () => {
       await browser?.close()
     })
@@ -617,6 +627,32 @@ for (const [name, engine] of engines) {
         'aria-valuemax': '60',
       })
       expect(await call('styleOf', '#two', '--slider-from')).toBe('60%')
+    })
+
+    test('stopClock stops the page however long the way to the page takes', async () => {
+      // the running clock syncs with real time at least every 100 ms: a slow trip to pauseAt lets it run past a time read before
+      const slowPage = Object.assign(Object.create(page), {
+        clock: Object.assign(Object.create(page.clock), {
+          pauseAt: async (time: number) => {
+            await Bun.sleep(250)
+            await page.clock.pauseAt(time)
+          },
+        }),
+      }) as Page
+      await stopClock(slowPage)
+      const before = await page.evaluate(() => performance.now())
+      await page.waitForTimeout(200)
+      expect(await page.evaluate(() => performance.now())).toBe(before)
+    })
+
+    test("stopClock runs none of the previous scenario's timers", async () => {
+      await call(
+        'setup',
+        '<div data-panel="activity" data-activity-idle="150"></div>',
+      )
+      await call('record')
+      await stopClock(page)
+      expect(await call('events')).toEqual([])
     })
 
     test('hover-intent: a mouse that stays, then leaves; one passing through means nothing', async () => {
@@ -1543,9 +1579,6 @@ for (const [name, engine] of engines) {
     })
     beforeEach(async () => {
       await stopClock(page)
-    })
-    afterEach(async () => {
-      await page.clock.resume()
     })
     afterAll(async () => {
       await browser?.close()

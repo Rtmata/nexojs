@@ -221,6 +221,208 @@ for (const [i, [name]] of engines.entries()) {
       }))
       expect(got).toEqual({ seen: 1, waited: true })
     })
+
+    test('a call runs at its ms from the start, delay included, not before; pause holds it', async () => {
+      const { page, clock } = await clockedPage(browser, '<p id="a">a</p>')
+      await page.evaluate(() => {
+        const w = window as any
+        w.log = []
+        w.anim = w.theater.animateElements(
+          document.getElementById('a'),
+          { opacity: [0, 1] },
+          {
+            duration: 400,
+            delay: 100,
+            calls: [[300, () => w.log.push('show')]],
+          },
+        )
+      })
+      const log = () => page.evaluate(() => (window as any).log)
+      await clock.advance(150)
+      await page.evaluate(() => (window as any).anim.pause())
+      await clock.advance(400)
+      expect(await log()).toEqual([])
+      await page.evaluate(() => (window as any).anim.play())
+      await clock.advance(140)
+      expect(await log()).toEqual([])
+      await clock.advance(20)
+      expect(await log()).toEqual(['show'])
+    })
+
+    test('a call follows the speed below the element: at half speed, at twice its ms', async () => {
+      const { page, clock } = await clockedPage(
+        browser,
+        '<main style="--theater-speed: 0.5"><p id="a">a</p></main>',
+      )
+      await page.evaluate(() => {
+        const w = window as any
+        w.log = []
+        w.theater.animateElements(
+          document.getElementById('a'),
+          { opacity: [0, 1] },
+          { duration: 400, calls: [[200, () => w.log.push('show')]] },
+        )
+      })
+      const log = () => page.evaluate(() => (window as any).log)
+      await clock.advance(390)
+      expect(await log()).toEqual([])
+      await clock.advance(20)
+      expect(await log()).toEqual(['show'])
+    })
+
+    test('finish() runs the calls still to come at once, in order, and finished resolves after the last', async () => {
+      const { page, clock } = await clockedPage(browser, '<p id="a">a</p>')
+      await page.evaluate(() => {
+        const w = window as any
+        w.log = []
+        w.anim = w.theater.animateElements(
+          document.getElementById('a'),
+          { opacity: [0, 1] },
+          {
+            duration: 400,
+            calls: [
+              [300, () => w.log.push('c')],
+              [50, () => w.log.push('a')],
+              [200, () => w.log.push('b')],
+            ],
+          },
+        )
+        w.anim.finished.then(() => w.log.push('finished'))
+      })
+      await clock.advance(100)
+      await page.evaluate(() => (window as any).anim.finish())
+      expect(await page.evaluate(() => (window as any).log)).toEqual([
+        'a',
+        'b',
+        'c',
+        'finished',
+      ])
+    })
+
+    test('cancel() runs none of the calls still to come', async () => {
+      const { page, clock } = await clockedPage(browser, '<p id="a">a</p>')
+      await page.evaluate(() => {
+        const w = window as any
+        w.log = []
+        w.anim = w.theater.animateElements(
+          document.getElementById('a'),
+          { opacity: [0, 1] },
+          { duration: 400, calls: [[200, () => w.log.push('show')]] },
+        )
+      })
+      await clock.advance(100)
+      await page.evaluate(() => (window as any).anim.cancel())
+      await clock.advance(400)
+      expect(await page.evaluate(() => (window as any).log)).toEqual([])
+    })
+
+    test('a call runs only moving forwards: not on the way back, nor on a seek', async () => {
+      const { page, clock } = await clockedPage(
+        browser,
+        '<p id="a">a</p><p id="b">b</p>',
+      )
+      await page.evaluate(() => {
+        const w = window as any
+        const { animateElements } = w.theater
+        w.log = []
+        w.back = animateElements(
+          document.getElementById('a'),
+          { opacity: [0, 1] },
+          { duration: 400, calls: [[200, () => w.log.push('back')]] },
+        )
+        w.seek = animateElements(
+          document.getElementById('b'),
+          { opacity: [0, 1] },
+          { duration: 400, calls: [[200, () => w.log.push('seek')]] },
+        )
+      })
+      await clock.advance(100)
+      await page.evaluate(() => {
+        const w = window as any
+        w.back.reverse()
+        w.seek.currentTime = 300
+      })
+      await clock.advance(400)
+      expect(await page.evaluate(() => (window as any).log)).toEqual([])
+    })
+
+    test("reduced motion: the calls keep their time; reduce: 'jump' runs them all at once, in order", async () => {
+      const { page, clock } = await clockedPage(
+        browser,
+        '<p id="a">a</p><p id="b">b</p>',
+      )
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      await page.evaluate(() => {
+        const w = window as any
+        const { animateElements } = w.theater
+        w.log = []
+        animateElements(
+          document.getElementById('a'),
+          { opacity: [0, 1] },
+          { duration: 400, calls: [[200, () => w.log.push('kept')]] },
+        )
+        animateElements(
+          document.getElementById('b'),
+          { opacity: [0, 1] },
+          {
+            duration: 400,
+            reduce: 'jump',
+            calls: [
+              [300, () => w.log.push('second')],
+              [100, () => w.log.push('first')],
+            ],
+          },
+        )
+      })
+      await clock.advance(16)
+      expect(await page.evaluate(() => (window as any).log)).toEqual([
+        'first',
+        'second',
+      ])
+      await clock.advance(200)
+      expect(await page.evaluate(() => (window as any).log)).toEqual([
+        'first',
+        'second',
+        'kept',
+      ])
+    })
+
+    test('a call that throws is reported, and the next still runs', async () => {
+      const { page, clock } = await clockedPage(browser, '<p id="a">a</p>')
+      await page.evaluate(() => {
+        const w = window as any
+        w.log = []
+        w.errors = []
+        addEventListener('error', (e: ErrorEvent) => {
+          e.preventDefault()
+          w.errors.push(e.message)
+        })
+        w.theater.animateElements(
+          document.getElementById('a'),
+          { opacity: [0, 1] },
+          {
+            duration: 400,
+            calls: [
+              [
+                100,
+                () => {
+                  throw new Error('boom')
+                },
+              ],
+              [100, () => w.log.push('next')],
+            ],
+          },
+        )
+      })
+      await clock.advance(120)
+      const seen = await page.evaluate(() => ({
+        log: (window as any).log,
+        errors: (window as any).errors,
+      }))
+      expect(seen.log).toEqual(['next'])
+      // one report; WebKit hides its message ("Script error.") as the bundle is a blob URL
+      expect(seen.errors).toHaveLength(1)
+    })
   })
 }
 
@@ -242,4 +444,6 @@ export function refused(el: Element): void {
   animateElements(el, { opacity: [0, 1] }, { repeatDelay: 200 })
   // @ts-expect-error — a function easing is sampled by animate; here a CSS easing only
   animateElements(el, { opacity: [0, 1] }, { easing: (t: number) => t })
+  // @ts-expect-error — a call is [ms, function]
+  animateElements(el, { opacity: [0, 1] }, { calls: [[() => {}, 100]] })
 }
