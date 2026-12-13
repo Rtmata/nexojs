@@ -27,7 +27,7 @@ type Kind = keyof typeof MOTION_STATE
  * passed, CSS has `@media`.
  */
 export class Motions {
-  private readonly own = {
+  private readonly authorMotions = {
     enter: new WeakMap<Element, MotionFn>(),
     exit: new WeakMap<Element, MotionFn>(),
   }
@@ -38,7 +38,7 @@ export class Motions {
     if (value == null) return // not given
     if (name === 'exit-timeout') this.timeouts.set(el, timeoutOf(el, value))
     else if (typeof value === 'function')
-      this.own[name as Kind].set(el, value as MotionFn)
+      this.authorMotions[name as Kind].set(el, value as MotionFn)
     else
       throw new Error(
         `omino: <${el.localName} ${name}> takes a function: (el, { signal, reducedMotion }) => Promise`,
@@ -49,7 +49,7 @@ export class Motions {
   leave(nodes: Node[], signal: AbortSignal): Promise<void> | undefined {
     const els = elementsIn(nodes)
     for (const el of els) markLeaving(el)
-    return this.await(els, 'exit', signal)
+    return this.waitAll(els, 'exit', signal)
   }
 
   enter(nodes: Node[], signal: AbortSignal): Promise<void> | undefined {
@@ -57,12 +57,12 @@ export class Motions {
     for (const el of els) el.setAttribute(MOTION_STATE.enter, '')
     const done = () =>
       els.forEach((el) => el.removeAttribute(MOTION_STATE.enter))
-    const waiting = this.await(els, 'enter', signal)
+    const waiting = this.waitAll(els, 'enter', signal)
     if (!waiting) return void done()
     return waiting.then(done)
   }
 
-  private await(
+  private waitAll(
     els: Element[],
     kind: Kind,
     signal: AbortSignal,
@@ -79,7 +79,7 @@ export class Motions {
     kind: Kind,
     signal: AbortSignal,
   ): Promise<unknown> | undefined {
-    const fn = this.own[kind].get(el)
+    const fn = this.authorMotions[kind].get(el)
     if (fn) return this.atMost(el, FIXED_WAIT, this.run(fn, el, signal))
     const animations = ending(el.getAnimations({ subtree: true })) // a spinner is no exit
     if (animations.length === 0) return undefined

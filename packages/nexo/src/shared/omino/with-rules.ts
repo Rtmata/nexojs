@@ -19,7 +19,9 @@ import { jsx } from './jsx-runtime'
  */
 export function withRules(rules: readonly string[], child: Child): Child {
   const css = [...new Set(rules)].join('\n')
-  const styles = [{ name: nameFromText('omino-rules', css), css }]
+  const styles = [
+    { name: nameFromText('omino-rules', css), css, whileUsed: true },
+  ]
   // omino writes a component's sheets with the page's CSS: a component for this one sheet carries it there
   class Rules extends Component {
     static styles = styles

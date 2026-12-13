@@ -36,7 +36,7 @@ describe('the client build', () => {
       expect(files(out)).toContain(join(out, built))
     }
     const defining = files(out).filter(
-      (f) => /class Element\d*\s*\{/.test(readFileSync(f, 'utf8')), // Bun 1.4 names it Element2: the DOM has an Element
+      (f) => /class OminoElement\s*\{/.test(readFileSync(f, 'utf8')), // omino's JSX element class, shared by every entry
     )
     expect(defining).toHaveLength(1)
   })

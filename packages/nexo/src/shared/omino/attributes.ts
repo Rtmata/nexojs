@@ -114,15 +114,49 @@ function isStyleObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** CSS's own names (kebab-case); each value maybe a hole, read once; `null`/`false` left out. */
-function styleText(tag: string, style: Record<string, unknown>): string {
+/**
+ * A style object as the attribute's text: CSS's own names (kebab-case);
+ * each value maybe a hole, read once; `null`/`false` left out. Shared with
+ * the client, for a style hole that returns an object.
+ */
+export function styleText(tag: string, style: Record<string, unknown>): string {
   const parts: string[] = []
   for (const [property, given] of Object.entries(style)) {
     ensureCssName(tag, property)
     const value = readOnce(given)
-    if (!isAbsent(value)) parts.push(`${property}: ${value}`)
+    if (isAbsent(value)) continue
+    ensureCssValue(tag, property, String(value))
+    parts.push(`${property}: ${value}`)
   }
   return parts.join('; ')
+}
+
+/**
+ * Shared with the client: a value is one declaration's. A `;`, `{` or `}`
+ * outside quotes and parentheses would end it and start another (from a
+ * visitor's data, any style at all); inside them it is text, as the `;` of
+ * a `url(data:image/png;base64,…)`.
+ */
+export function ensureCssValue(
+  tag: string,
+  property: string,
+  value: string,
+): void {
+  let depth = 0
+  let quote = ''
+  for (let at = 0; at < value.length; at++) {
+    const char = value[at]!
+    if (char === '\\')
+      at++ // an escaped character is just that character
+    else if (quote) quote = char === quote ? '' : quote
+    else if (char === '"' || char === "'") quote = char
+    else if (char === '(') depth++
+    else if (char === ')') depth = Math.max(0, depth - 1)
+    else if (depth === 0 && (char === ';' || char === '{' || char === '}'))
+      throw new Error(
+        `omino: <${tag} style={{ ${property} }}> holds a ';', '{' or '}' that would end the declaration and start another. Give each property its own key; inside quotes or url(…) they are fine`,
+      )
+  }
 }
 
 /** Shared with the client: `fontSize` would be ignored without a word. */
@@ -149,8 +183,11 @@ function initialValues(tag: string, props: Record<string, unknown>) {
   return initial
 }
 
+/** Compared as text, as the browser compares with the input's `value`: a "1" in the signal checks `value={1}`. */
 function inGroup(group: unknown, value: unknown): boolean {
-  return Array.isArray(group) ? group.includes(value) : group === value
+  const text = String(value)
+  if (Array.isArray(group)) return group.map(String).includes(text)
+  return group != null && String(group) === text
 }
 
 /** Names whose value the browser reads as HTML: srcdoc's page, and, through prop:, innerHTML and outerHTML. */

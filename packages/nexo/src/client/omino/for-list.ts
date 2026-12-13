@@ -54,55 +54,43 @@ export class ForList<T> {
 
   update(items: readonly T[]): void {
     this.waiting?.() // a reorder a move still holds goes first: the rows below start from the DOM as it is
-    const first = this.firstPhase
+    const treePhase = this.firstPhase // the first pass: mount releases the tree's phase, and new rows get no welcome
     this.firstPhase = undefined
-    const phase = first ?? new InsertedPhase()
+    const phase = treePhase ?? new InsertedPhase()
+
+    // The rows: the ones kept, with their new item and index, and the new ones built.
     const next = this.reactivity.batch(() => this.rowsFor(items, phase))
     const fresh = next.filter((row) => row.fresh)
-    // New rows are welcomed once the move lets go: they are in the DOM, and its measures are done.
-    const welcome = first ? () => {} : () => this.welcome(fresh, phase)
-    this.reconcile(next, welcome)
-  }
 
-  private reconcile(next: Row<T>[], welcome: () => void): void {
-    const reorder = once(() => this.reorderTo(next))
-    const settle = once(() => this.settle(reorder, welcome))
+    // The reorder, run once: the DOM in `next`'s order, and the list's with it, unless the list ended while a move held it.
+    const reorder = once(() => {
+      if (this.owner.signal.aborted) return
+      this.leave(next)
+      this.place(next)
+      this.order = next
+    })
+
+    // Once the move lets go: the reorder (if it didn't run it), then the new rows' welcome (their refs, then their entry), never between the move's measures, where a ref that scrolls or focuses would read as the others moving.
+    const settle = once(() => {
+      reorder()
+      if (treePhase || this.owner.signal.aborted) return
+      phase.release()
+      for (const row of fresh) this.motions.enter(rangeOf(row), row.life.signal)
+    })
     this.waiting = settle
-    afterMove(this.moveOrSettle(next, reorder, settle), settle)
-  }
 
-  /** What the move returned; one that throws still leaves the list in order and its new rows welcomed. */
-  private moveOrSettle(
-    next: Row<T>[],
-    reorder: () => void,
-    settle: () => void,
-  ): unknown {
+    // The kept rows slide; a move that throws still leaves the list in order and its new rows welcomed.
     const move = this.props.move
-    if (!move || this.order.length === 0) return undefined
-    try {
-      return this.moveRows(move, next, reorder)
-    } catch (error) {
-      settle()
-      throw error
+    let moving: unknown
+    if (move && this.order.length > 0) {
+      try {
+        moving = this.moveRows(move, next, reorder)
+      } catch (error) {
+        settle()
+        throw error
+      }
     }
-  }
-
-  /**
-   * Once the move lets go: the reorder (if it didn't run it), then the new
-   * rows' welcome — after the move, never between its measures, where a
-   * ref that scrolls or focuses would read as the others moving.
-   */
-  private settle(reorder: () => void, welcome: () => void): void {
-    reorder()
-    if (!this.owner.signal.aborted) welcome()
-  }
-
-  /** The DOM in `next`'s order, and the list's with it — unless the list ended while a move held it. */
-  private reorderTo(next: Row<T>[]): void {
-    if (this.owner.signal.aborted) return
-    this.leave(next)
-    this.place(next)
-    this.order = next
+    afterMove(moving, settle)
   }
 
   /** The kept rows slide, by CSS (`move`) or by the given function. Leaving rows are not handed over: holding them still for a slide would cancel their exit. */
@@ -111,44 +99,41 @@ export class ForList<T> {
     next: Row<T>[],
     reorder: () => void,
   ): unknown {
-    const staying = new Set(next)
-    const kept = this.order.filter((row) => staying.has(row))
+    const remaining = new Set(next)
+    const kept = this.order.filter((row) => remaining.has(row))
     const rows = kept.flatMap((row) => elementsIn(rangeOf(row)))
     if (typeof move === 'function') return move(rows, reorder)
     cssMove(rows, reorder)
   }
 
-  /** New rows after the first update: their refs run, then their entry. */
-  private welcome(fresh: Row<T>[], phase: InsertedPhase): void {
-    phase.release()
-    for (const row of fresh) this.motions.enter(rangeOf(row), row.life.signal)
-  }
-
-  /** Every item's row: the one it had, updated, or a new one. */
+  /**
+   * Every item's row: the one it had, or a new one. The new ones are built
+   * first; the kept ones get their item and index only once all were, so a
+   * template that throws leaves them as the DOM still shows them.
+   */
   private rowsFor(items: readonly T[], phase: InsertedPhase): Row<T>[] {
     const seen = new Set<unknown>()
     const keys = items.map((item, index) => this.keyOf(item, index, seen)) // all checked first: a duplicate builds nothing
-    const built: Row<T>[] = []
+    const built = new Set<Row<T>>()
+    let rows: Row<T>[]
     try {
-      return items.map((item, i) => this.rowFor(keys[i], item, i, phase, built))
+      rows = items.map((item, i) => {
+        const kept = this.rows.get(keys[i])
+        if (kept) return kept
+        const made = this.row(keys[i], item, i, phase)
+        built.add(made)
+        return made
+      })
     } catch (error) {
       for (const row of built) row.life.end() // a template that threw: what was built for this pass ends with it
       throw error
     }
-  }
-
-  private rowFor(
-    key: unknown,
-    item: T,
-    index: number,
-    phase: InsertedPhase,
-    built: Row<T>[],
-  ): Row<T> {
-    const row = this.rows.get(key)
-    if (row) return (row.item.set(item), row.index.set(index), row)
-    const made = this.row(key, item, index, phase)
-    built.push(made)
-    return made
+    rows.forEach((row, i) => {
+      if (built.has(row)) return
+      row.item.set(items[i]!)
+      row.index.set(i)
+    })
+    return rows
   }
 
   private keyOf(item: T, index: number, seen: Set<unknown>): unknown {
@@ -201,20 +186,20 @@ export class ForList<T> {
     else done()
   }
 
-  /** From the end: each row goes before the next one, unless it already stays. */
+  /** From the end: each row goes before the next one, unless it keeps its place. */
   private place(next: Row<T>[]): void {
-    const stays = staying(this.order, next)
+    const inPlace = rowsInPlace(this.order, next)
     let before: Node = this.end
     for (let i = next.length - 1; i >= 0; i--) {
       const row = next[i]!
-      if (!stays.has(row)) insert(row, before)
+      if (!inPlace.has(row)) insert(row, before)
       before = row.first
     }
   }
 }
 
 /** The rows that keep their place: the longest run already in the old order. */
-function staying<T>(old: Row<T>[], next: Row<T>[]): Set<Row<T>> {
+function rowsInPlace<T>(old: Row<T>[], next: Row<T>[]): Set<Row<T>> {
   const at = new Map(old.map((row, i) => [row, i]))
   const kept = next.filter((row) => at.has(row))
   const run = longestIncreasing(kept.map((row) => at.get(row)!))
@@ -257,11 +242,11 @@ function walkBack(tails: number[], previous: number[]): number[] {
 /** A new row's nodes from its fragment; a kept one's, moved (`moveBefore` keeps their state). */
 function insert<T>(row: Row<T>, before: Node): void {
   if (row.fresh) before.parentNode!.insertBefore(row.fresh, before)
-  else for (const node of rangeOf(row)) move(node, before)
+  else for (const node of rangeOf(row)) moveNode(node, before)
   row.fresh = undefined
 }
 
-function move(node: Node, before: Node): void {
+function moveNode(node: Node, before: Node): void {
   const parent = before.parentNode as ParentNode & Node
   if ('moveBefore' in parent && parent.isConnected)
     (parent as any).moveBefore(node, before)
@@ -282,7 +267,10 @@ function view<T>(value: ReactiveValue<T>) {
 function afterMove(moving: unknown, settle: () => void): void {
   const held = heldBy(moving)
   if (!held) return settle()
-  held.then(settle, (error: unknown) => (settle(), reportError(error)))
+  held.then(settle, (error: unknown) => {
+    settle()
+    reportError(error)
+  })
 }
 
 /**
@@ -305,6 +293,8 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
 function once(fn: () => void): () => void {
   let done = false
   return () => {
-    if (!done) ((done = true), fn())
+    if (done) return
+    done = true
+    fn()
   }
 }

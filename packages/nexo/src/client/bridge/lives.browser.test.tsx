@@ -10,6 +10,7 @@ import { keep, type Server } from '../../server/keep'
 import { boat } from '../../shared/boat'
 import { segmentsOf } from '../../shared/bridge/segment-url'
 import { Component, Segment, render, type Child } from '../../shared/omino'
+import { stylesOf } from '../../shared/omino/styles'
 
 const chrome = Boolean(
   Bun.which('google-chrome') || Bun.which('google-chrome-stable'),
@@ -195,14 +196,18 @@ describe.if(chrome)('segment lifetimes', () => {
     await page.waitForSelector('text=outer 2')
     await page.click('#next')
     await page.waitForSelector('text=outer 3')
-    const result = await evaluate(() => ({
-      inserted: document.querySelectorAll('style[data-scope-for="Badge"]')
-        .length,
-      adopted: document.adoptedStyleSheets.filter(
-        (sheet: any) => sheet[Symbol.for('nexo.named-sheet')]?.name === 'Badge',
-      ).length,
-      color: getComputedStyle(document.querySelector('b')!).color,
-    }))
+    const scope = stylesOf(Badge)!.own!.name // named by its CSS
+    const result = await page.evaluate(
+      (scope) => ({
+        inserted: document.querySelectorAll(`style[data-scope-for="${scope}"]`)
+          .length,
+        adopted: document.adoptedStyleSheets.filter(
+          (sheet: any) => sheet[Symbol.for('nexo.named-sheet')]?.name === scope,
+        ).length,
+        color: getComputedStyle(document.querySelector('b')!).color,
+      }),
+      scope,
+    )
     expect(result).toEqual({ inserted: 0, adopted: 1, color: 'rgb(255, 0, 0)' })
   })
 

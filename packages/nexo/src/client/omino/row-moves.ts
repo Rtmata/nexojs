@@ -22,18 +22,24 @@ interface Borrowed {
  * home. The mark goes when its transition ends.
  */
 export function cssMove(rows: Element[], reorder: () => void): void {
-  const before = new Map(rows.map((el) => [el, el.getBoundingClientRect()]))
+  const first = rows.map((el) => el.getBoundingClientRect())
   reorder()
-  const moved = rows.flatMap((el) => invert(el as HTMLElement, before.get(el)!))
+  const last = rows.map((el) => el.getBoundingClientRect()) // every place read before any is written: one layout, not one per row
+  const moved = rows.flatMap((el, i) =>
+    invert(el as HTMLElement, first[i]!, last[i]!),
+  )
   if (moved.length === 0) return
   void document.body.offsetHeight // one layout: the inverted places are the start
   for (const [el, borrowed] of moved) release(el, borrowed)
 }
 
 /** Back to its old place, without a transition; nothing when it didn't move. */
-function invert(el: HTMLElement, first: DOMRect): [HTMLElement, Borrowed][] {
+function invert(
+  el: HTMLElement,
+  first: DOMRect,
+  last: DOMRect,
+): [HTMLElement, Borrowed][] {
   if (!el.isConnected) return []
-  const last = el.getBoundingClientRect()
   const [dx, dy] = [first.left - last.left, first.top - last.top]
   if (dx === 0 && dy === 0) return []
   const borrowed = {

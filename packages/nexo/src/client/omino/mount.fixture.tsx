@@ -21,6 +21,8 @@ import {
 } from '../../shared/omino/index'
 import type { ComponentRun } from '../../shared/omino/component'
 import { withRules } from '../../shared/omino/with-rules'
+import { render } from '../../shared/omino/render'
+import { stylesOf } from '../../shared/omino/styles'
 import { nameFromText } from '../../shared/markup/name-from-text'
 import { adoptedSheets } from '../sheets/named-sheets'
 import { mount } from './index'
@@ -1121,9 +1123,12 @@ export function scopedStyles() {
     outside: color('.outside'),
     inner: color('.inner'),
     root: getComputedStyle(el.querySelector('article')!).paddingTop,
-    sheets: adopted('Tile'),
-    inserted: document.querySelectorAll('style[data-scope-for="Tile"]').length,
-    marked: el.querySelector('article')!.getAttribute('data-scope'),
+    sheets: adopted(scopeOf(Tile)),
+    inserted: document.querySelectorAll(
+      `style[data-scope-for="${scopeOf(Tile)}"]`,
+    ).length,
+    marked:
+      el.querySelector('article')!.getAttribute('data-scope') === scopeOf(Tile),
   }
 }
 
@@ -1158,7 +1163,7 @@ export function pageSheets() {
     inserted: document.querySelectorAll('style[data-sheet="test.mark"]').length,
     outside: getComputedStyle(el.querySelector('.outside')!).color,
     onlySheet: first!.getAttribute('data-scope'),
-    withOwn: second!.getAttribute('data-scope'),
+    withOwn: second!.getAttribute('data-scope') === scopeOf(MarkedToo),
   }
 }
 
@@ -1180,7 +1185,8 @@ export function shadowStyles() {
       a!.shadowRoot!.adoptedStyleSheets[0] ===
       b!.shadowRoot!.adoptedStyleSheets[0],
     headSheet:
-      document.querySelector('style[data-scope-for="Shadowed"]') !== null,
+      document.querySelector(`style[data-scope-for="${scopeOf(Shadowed)}"]`) !==
+        null || adopted(scopeOf(Shadowed)) > 0,
   }
 }
 
@@ -1401,6 +1407,11 @@ export function guardedProps() {
   }
 }
 
+/** The scope a styled component's root is marked with: named by its CSS. */
+function scopeOf(type: unknown): string {
+  return stylesOf(type)!.own!.name
+}
+
 /** How many sheets of this name the document holds as constructed sheets. */
 function adopted(name: string): number {
   return adoptedSheets().filter((sheet) => sheet.name === name).length
@@ -1445,23 +1456,23 @@ class MarkedBack extends Component {
   }
 }
 
-/** The server wrote the component's CSS: it stays the one; the same name with other CSS is an error, as on the server. */
+/** The server wrote the component's CSS: it stays the one; the same name with other CSS (two CSS texts with one hash) is an error, as on the server. */
 export function serverStyleKept() {
-  const style = document.createElement('style')
-  style.setAttribute('data-scope-for', 'Written')
-  style.textContent =
-    '@scope ([data-scope="Written"]) to ([data-scope]) {\n:scope { color: rgb(0, 0, 2) }\n}'
-  document.head.append(style)
-  run(<Written />)
-  let error = ''
-  try {
-    run(<WrittenOther />)
-  } catch (thrown) {
-    error = (thrown as Error).message
+  const write = (name: string, css: string) => {
+    const style = document.createElement('style') // as the server wrote it
+    style.setAttribute('data-scope-for', name)
+    style.textContent = `@scope ([data-scope="${name}"]) to ([data-scope]) {\n${css}\n}`
+    document.head.append(style)
   }
+  write(scopeOf(Written), Written.styles[0]!)
+  run(<Written />)
+  write(scopeOf(Collided), ':scope { color: rgb(0, 0, 3) }') // other CSS under its name
+  const error = errorOf(() => run(<Collided />))
   return {
-    styles: document.querySelectorAll('style[data-scope-for="Written"]').length,
-    adopted: adopted('Written'),
+    styles: document.querySelectorAll(
+      `style[data-scope-for="${scopeOf(Written)}"]`,
+    ).length,
+    adopted: adopted(scopeOf(Written)),
     error,
   }
 }
@@ -1473,10 +1484,10 @@ class Written extends Component {
   }
 }
 
-const WrittenOther = class Written extends Component {
-  static styles = [':scope { color: rgb(0, 0, 3) }'] // a plain string: the text the server's <style> holds, as written
+class Collided extends Component {
+  static styles = [':scope { color: rgb(0, 0, 4) }']
   template(): Child {
-    return <p>other</p>
+    return <p>collided</p>
   }
 }
 
@@ -1527,4 +1538,297 @@ class OwnCss extends Component {
   template(): Child {
     return <p class="cascade-own">own</p>
   }
+}
+
+/** The error a build throws, or '' when it builds. */
+function errorOf(build: () => unknown): string {
+  try {
+    build()
+    return ''
+  } catch (error) {
+    return (error as Error).message
+  }
+}
+
+/** Errors a hole's effect reports while `act` runs, kept from the page's console. */
+function reportedDuring(act: () => void): string[] {
+  const reported: string[] = []
+  const listen = (e: ErrorEvent) => {
+    reported.push(e.error?.message ?? e.message)
+    e.preventDefault()
+  }
+  window.addEventListener('error', listen)
+  try {
+    act()
+  } catch (error) {
+    reported.push((error as Error).message)
+  } finally {
+    window.removeEventListener('error', listen)
+  }
+  return reported
+}
+
+/** bind:group with numbers in the signal: unchecking takes the number out, checking puts the JSX value in as given (a number, not its text). */
+export function groupOfNumbers() {
+  const tags = signal<unknown[]>([1])
+  const size = signal<unknown>(1)
+  const { el } = run(
+    <form>
+      {[1, 2].map((v) => (
+        <input type="checkbox" value={v} bind:group={tags} />
+      ))}
+      {[1, 2].map((v) => (
+        <input type="radio" name="size" value={v} bind:group={size} />
+      ))}
+    </form>,
+  )
+  const [one, two, , radioTwo] = el.querySelectorAll('input')
+  const first = one!.checked
+  one!.checked = false
+  change(one!)
+  flush()
+  const after = one!.checked
+  two!.checked = true
+  change(two!)
+  radioTwo!.checked = true
+  change(radioTwo!)
+  flush()
+  return { first, after, tags: tags.get(), size: size.get() }
+}
+
+/** A multiple select reads its signal as a list of texts: numbers match their options, a string is no list. */
+export function multiSelectValues() {
+  const numbers = signal<unknown>([1, 3])
+  const text = signal<unknown>('ab')
+  const { el } = run(
+    <form>
+      <select class="numbers" multiple bind:value={numbers}>
+        <option value={1}>a</option>
+        <option value={2}>b</option>
+        <option value={3}>c</option>
+      </select>
+      <select class="text" multiple bind:value={text}>
+        <option value="a">a</option>
+        <option value="b">b</option>
+        <option value="ab">ab</option>
+      </select>
+    </form>,
+  )
+  const chosen = (selector: string) =>
+    [...el.querySelector<HTMLSelectElement>(selector)!.selectedOptions].map(
+      (option) => option.value,
+    )
+  return { numbers: chosen('.numbers'), text: chosen('.text') }
+}
+
+/** A web component's named slot: the attribute stays, as on the server. */
+export function slotAttribute() {
+  const { el } = run(
+    <x-dialog>
+      <div slot="footer">ok</div>
+    </x-dialog>,
+  )
+  return el.querySelector('div')!.getAttribute('slot')
+}
+
+/** A <script src> built in the browser would load and run code: refused. */
+export function scriptSource() {
+  return errorOf(() => run(<script src="https://elsewhere.example/x.js" />))
+}
+
+/** value is written after min, max and step: a range keeps a value above 100. */
+export function rangeValue() {
+  const { el } = run(
+    <input type="range" value={150} min={0} max={200} step={50} />,
+  )
+  return el.querySelector('input')!.value
+}
+
+/** A style hole that returns an object: written as the server writes it. */
+export function styleHoleObject() {
+  const color = signal('rgb(1, 2, 3)')
+  const { el } = run(
+    <p style={() => ({ color: color.get(), 'margin-top': '4px' })}>x</p>,
+  )
+  const p = el.querySelector('p')!
+  const first = p.getAttribute('style')
+  color.set('rgb(4, 5, 6)')
+  flush()
+  return { first, after: getComputedStyle(p).color }
+}
+
+/** `!important` in a style value is its priority; a value that would end its declaration is refused, as on the server. */
+export function styleImportant() {
+  const { el } = run(<p style={{ color: 'rgb(0, 0, 7) !important' }}>x</p>)
+  const p = el.querySelector('p')!
+  return {
+    color: getComputedStyle(p).color,
+    priority: p.style.getPropertyPriority('color'),
+    injected: errorOf(() =>
+      run(<p style={{ color: 'red; background: blue' }} />),
+    ),
+  }
+}
+
+/** A region whose new content throws while it is built: what that content began ends with it. */
+export function regionBuildFails() {
+  const tab = signal<'a' | 'b'>('a')
+  const lives: AbortSignal[] = []
+  class Broken extends Component {
+    template(_: object, { signal }: ComponentRun): Child {
+      lives.push(signal)
+      throw new Error('broken template')
+    }
+  }
+  const { controller } = run(
+    <section>{() => (tab.get() === 'b' ? <Broken /> : <p>ok</p>)}</section>,
+  )
+  const reported = reportedDuring(() => {
+    tab.set('b')
+    flush()
+  })
+  const ended = lives.every((life) => life.aborted) // before the mount ends, which would end them anyway
+  controller.abort()
+  return { reported, built: lives.length, ended }
+}
+
+/** A new row that throws: the rows kept keep their item and index too, as the DOM still shows them. */
+export function forNewRowThrows() {
+  type Item = { id: string; n: number }
+  const items = signal<Item[]>([
+    { id: 'a', n: 1 },
+    { id: 'b', n: 1 },
+  ])
+  const { el, controller } = run(
+    <ul>
+      <For each={items} key={(item) => item.id}>
+        {(item, index) => {
+          if (item.get().id === 'c') throw new Error('row c')
+          return (
+            <li>{() => `${item.get().id}${item.get().n}@${index.get()}`}</li>
+          )
+        }}
+      </For>
+    </ul>,
+  )
+  const reported = reportedDuring(() => {
+    items.set([
+      { id: 'b', n: 2 },
+      { id: 'c', n: 1 },
+    ])
+    flush()
+  })
+  flush()
+  const shown = texts(el)
+  controller.abort()
+  return { reported, shown }
+}
+
+/** An out-in region whose owner ends while the old content exits builds nothing new. */
+export async function outInAfterOwnerEnds() {
+  motionStyles()
+  const view = signal('a')
+  const built: string[] = []
+  class View extends Component<{ name: string }> {
+    template(): Child {
+      built.push(this.props.name)
+      return <p class="anim">{this.props.name}</p>
+    }
+  }
+  const { controller } = run(<div>{() => <View name={view.get()} />}</div>)
+  view.set('b')
+  flush()
+  controller.abort()
+  await wait(300)
+  return built
+}
+
+/** withRules' sheet leaves the document when the last markup using it ends. */
+export function rulesReleased() {
+  const rule = '.released { color: rgb(0, 0, 8) }'
+  const name = nameFromText('omino-rules', rule)
+  const shown = signal(true)
+  const { controller } = run(
+    <div>
+      {() =>
+        shown.get() ? withRules([rule], <p class="released">x</p>) : null
+      }
+    </div>,
+  )
+  const during = adopted(name)
+  shown.set(false)
+  flush()
+  const after = adopted(name)
+  controller.abort()
+  return { during, after }
+}
+
+/** Two users of the same rules share one sheet; it stays until both end. */
+export function rulesShared() {
+  const rule = '.shared-rule { color: rgb(0, 0, 9) }'
+  const name = nameFromText('omino-rules', rule)
+  const first = run(withRules([rule], <p class="shared-rule">a</p>))
+  const second = run(withRules([rule], <p class="shared-rule">b</p>))
+  const both = adopted(name)
+  first.controller.abort()
+  const one = adopted(name)
+  const color = getComputedStyle(second.el.querySelector('p')!).color
+  second.controller.abort()
+  return { both, one, color, none: adopted(name) }
+}
+
+const CARD_STYLES = [':scope { color: rgb(0, 10, 0) }']
+
+/** The same component as the server knows it, and as a minified client bundle names it. */
+const ServerCard = class ScopeCard extends Component {
+  static styles = CARD_STYLES
+  template(): Child {
+    return <p class="card">card</p>
+  }
+}
+
+const ClientCard = class e extends Component {
+  static styles = CARD_STYLES
+  template(): Child {
+    return <p class="card">card</p>
+  }
+}
+
+/** The server and the browser write the same data-scope, whatever the build named the class. */
+export async function scopeLikeServer() {
+  const html = await (await render(<ServerCard />)).text()
+  const server = /data-scope="([^"]+)"/.exec(html)?.[1]
+  const { el, controller } = run(<ClientCard />)
+  const client = el.querySelector('p')!.getAttribute('data-scope')
+  const color = getComputedStyle(el.querySelector('p')!).color
+  controller.abort()
+  return { same: server === client, color }
+}
+
+/** Two classes a build named alike ("e"), with different styles: each keeps its own. */
+export function minifiedNames() {
+  const Red = class e extends Component {
+    static styles = [':scope { color: rgb(10, 0, 0) }']
+    template(): Child {
+      return <p class="red">r</p>
+    }
+  }
+  const Blue = class e extends Component {
+    static styles = [':scope { color: rgb(0, 0, 10) }']
+    template(): Child {
+      return <p class="blue">b</p>
+    }
+  }
+  let colors: unknown
+  const error = errorOf(() => {
+    const { el } = run(
+      <div>
+        <Red />
+        <Blue />
+      </div>,
+    )
+    const color = (s: string) => getComputedStyle(el.querySelector(s)!).color
+    colors = { red: color('.red'), blue: color('.blue') }
+  })
+  return { error, colors }
 }

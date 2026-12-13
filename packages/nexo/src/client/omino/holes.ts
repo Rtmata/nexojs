@@ -6,7 +6,7 @@ const UNWRITTEN = Symbol('unwritten')
 /**
  * Binds holes to their places. A fixed value is written once. A hole
  * is an effect whose first run is now, while its node is made, and whose
- * later runs go on connector's default scheduler. It lives on the
+ * later runs go on the reactivity's `microtask` scheduler. It lives on the
  * place's signal.
  */
 export class Holes {

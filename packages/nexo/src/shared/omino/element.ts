@@ -6,12 +6,12 @@ export const Fragment = Symbol.for('omino.fragment')
 
 /**
  * What JSX produces: a description of an element, not HTML yet.
- * `<h1 class="title">NES</h1>` → Element('h1', { class: 'title', children: 'NES' })
+ * `<h1 class="title">NES</h1>` → OminoElement('h1', { class: 'title', children: 'NES' })
  *
  * A class rather than a plain shape, so a data record that happens to have
  * `type` and `props` fields is never mistaken for markup.
  */
-export class Element {
+export class OminoElement {
   constructor(
     readonly type: string | typeof Fragment | ComponentClass | typeof For,
     readonly props: Record<string, unknown>,
@@ -20,7 +20,7 @@ export class Element {
 
 /** Anything that can appear between tags or be returned from `template()`. */
 export type Child =
-  | Element
+  | OminoElement
   | RawHtml
   | Scoped
   | string

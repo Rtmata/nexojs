@@ -1,13 +1,15 @@
 import {
   classNames,
   ensureCssName,
+  ensureCssValue,
   ensureName,
   documentValue,
   ensureNoScriptUrl,
+  styleText,
   type ClassValue,
 } from '../../shared/omino/attributes'
 import { isHole } from '../../shared/omino/hole'
-import { Bindings, type Where } from './bindings'
+import { Bindings, rememberGivenValue, type Where } from './bindings'
 import type { Holes } from './holes'
 import { isEventName, listen } from './listeners'
 import type { Motions } from './motions'
@@ -46,17 +48,32 @@ export class ElementProps {
     this.bindings = new Bindings(holes)
   }
 
-  /** `bind:` last: it reads what the others set (`type`, `contenteditable`). */
+  /**
+   * The live state after the rest: a range's `value` would be clipped to
+   * the default `max` (100) if written before its own `max`, and rounded to
+   * a `step` not set yet. `bind:` last: it reads what the others set
+   * (`type`, `contenteditable`).
+   */
   apply(el: Element, props: Record<string, unknown>, at: Where) {
     const entries = Object.entries(props)
+    const isLive = (name: string) => LIVE.has(name) && el.namespaceURI !== SVG
     for (const [name, value] of entries)
-      if (!isBinding(name)) this.one(el, name, value, at.signal)
+      if (!isBinding(name) && !isLive(name))
+        this.applyProp(el, name, value, at.signal)
+    for (const [name, value] of entries)
+      if (isLive(name))
+        this.holes.write(value, (v) => setLive(el, name, v), at.signal)
     const on = props['bind-on'] as string | undefined
     for (const [name, value] of entries)
       if (isBinding(name)) this.bindings.bind(el, name.slice(5), value, on, at)
   }
 
-  private one(el: Element, name: string, value: unknown, signal: AbortSignal) {
+  private applyProp(
+    el: Element,
+    name: string,
+    value: unknown,
+    signal: AbortSignal,
+  ) {
     if (isEventName(name)) return listen(el, name, value, signal)
     if (name.startsWith('prop:')) return this.property(el, name, value, signal)
     if (name === 'bind-on') return
@@ -64,8 +81,6 @@ export class ElementProps {
     ensureName(el.localName, name)
     if (name === 'class') return this.classes(el, value, signal)
     if (name === 'style') return this.styles(el, value, signal)
-    if (LIVE.has(name) && el.namespaceURI !== SVG)
-      return this.holes.write(value, (v) => setLive(el, name, v), signal)
     this.holes.write(value, (v) => setAttribute(el, name, v), signal)
   }
 
@@ -134,17 +149,25 @@ export class ElementProps {
     for (const [names, value] of Object.entries(entry))
       this.holes.write(
         value,
-        (v) => (on.set(names, Boolean(v)), changed(held(on))),
+        (v) => {
+          on.set(names, Boolean(v))
+          changed(held(on))
+        },
         signal,
       )
   }
 
-  /** An object: CSS's own property names, each value maybe a hole. */
+  /** An object: CSS's own property names, each value maybe a hole. A hole that returns an object: its text, as the server writes it. */
   private styles(el: Element, value: unknown, signal: AbortSignal) {
     if (!isPlainObject(value))
       return this.holes.write(
         value,
-        (v) => setAttribute(el, 'style', v),
+        (v) =>
+          setAttribute(
+            el,
+            'style',
+            isPlainObject(v) ? styleText(el.localName, v) : v,
+          ),
         signal,
       )
     for (const [property, given] of Object.entries(value))
@@ -158,8 +181,7 @@ export class ElementProps {
     signal: AbortSignal,
   ) {
     ensureCssName(el.localName, property)
-    const style = (el as HTMLElement).style
-    this.holes.write(value, (v) => setStyle(style, property, v), signal)
+    this.holes.write(value, (v) => setStyle(el, property, v), signal)
   }
 }
 
@@ -182,6 +204,7 @@ function setAttribute(el: Element, name: string, given: unknown): void {
 }
 
 function setLive(el: Element, name: string, value: unknown): void {
+  if (name === 'value') rememberGivenValue(el, value)
   const isText = name === 'value' || name === 'defaultValue'
   ;(el as any)[name] = isText ? String(value ?? '') : Boolean(value)
 }
@@ -200,11 +223,20 @@ function setClass(el: Element, value: ClassValue): void {
   else el.removeAttribute('class')
 }
 
-function setStyle(style: CSSStyleDeclaration, name: string, value: unknown) {
+/** `!important` is the declaration's priority: `setProperty` takes it apart, and drops the whole value otherwise. */
+function setStyle(el: Element, name: string, value: unknown) {
+  const style = (el as HTMLElement).style
   if (value === null || value === undefined || value === false)
-    style.removeProperty(name)
-  else style.setProperty(name, String(value))
+    return style.removeProperty(name)
+  const text = String(value)
+  ensureCssValue(el.localName, name, text)
+  const important = IMPORTANT.exec(text)
+  if (important)
+    style.setProperty(name, text.slice(0, important.index), 'important')
+  else style.setProperty(name, text)
 }
+
+const IMPORTANT = /\s*!\s*important\s*$/i
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return (

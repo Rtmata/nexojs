@@ -396,7 +396,7 @@ for (const [name, engine] of engines) {
         root: '3px',
         sheets: 1,
         inserted: 0,
-        marked: 'Tile',
+        marked: true,
       })
     })
 
@@ -406,7 +406,7 @@ for (const [name, engine] of engines) {
         inserted: 0,
         outside: 'rgb(0, 128, 0)',
         onlySheet: null,
-        withOwn: 'MarkedToo',
+        withOwn: true,
       })
     })
 
@@ -422,12 +422,12 @@ for (const [name, engine] of engines) {
       expect(await play('pageSheetBack')).toEqual({ kept: true, back: 1 })
     })
 
-    test("a component's CSS the server wrote stays the one; the same name with other CSS throws", async () => {
+    test("a component's CSS the server wrote stays the one; the same name with other CSS (one hash for two texts) throws", async () => {
       const result = await play('serverStyleKept')
       expect(result.styles).toBe(1)
       expect(result.adopted).toBe(0)
       expect(result.error).toContain(
-        'two components named "Written" have different styles',
+        "omino: Collided's styles got the scope name",
       )
     })
 
@@ -490,6 +490,98 @@ for (const [name, engine] of engines) {
         log: ['ended'],
         empty: true,
         total: 1,
+      })
+    })
+
+    test('bind:group with numbers: unchecking takes the number out, checking puts the number in', async () => {
+      expect(await play('groupOfNumbers')).toEqual({
+        first: true,
+        after: false,
+        tags: [2],
+        size: 2,
+      })
+    })
+
+    test('a multiple select reads a list of texts: numbers match, a string is no list', async () => {
+      expect(await play('multiSelectValues')).toEqual({
+        numbers: ['1', '3'],
+        text: [],
+      })
+    })
+
+    test("a web component's slot attribute stays, as on the server", async () => {
+      expect(await play('slotAttribute')).toBe('footer')
+    })
+
+    test('a <script src> built in the browser is refused', async () => {
+      expect(await play('scriptSource')).toContain(
+        'omino: a <script src> made in the browser would load and run code',
+      )
+    })
+
+    test('value is written after min, max and step', async () => {
+      expect(await play('rangeValue')).toBe('150')
+    })
+
+    test('a style hole that returns an object is written as the server writes it', async () => {
+      expect(await play('styleHoleObject')).toEqual({
+        first: 'color: rgb(1, 2, 3); margin-top: 4px',
+        after: 'rgb(4, 5, 6)',
+      })
+    })
+
+    test("!important is the value's priority; a value that would end its declaration is refused", async () => {
+      const result = await play('styleImportant')
+      expect(result.color).toBe('rgb(0, 0, 7)')
+      expect(result.priority).toBe('important')
+      expect(result.injected).toContain(
+        "omino: <p style={{ color }}> holds a ';', '{' or '}' that would end the declaration and start another",
+      )
+    })
+
+    test('a region whose new content throws ends what that content began', async () => {
+      expect(await play('regionBuildFails')).toEqual({
+        reported: ['broken template'],
+        built: 1,
+        ended: true,
+      })
+    })
+
+    test('a new row that throws leaves the kept rows as the DOM shows them', async () => {
+      expect(await play('forNewRowThrows')).toEqual({
+        reported: ['row c'],
+        shown: ['a1@0', 'b1@1'],
+      })
+    })
+
+    test('an out-in region whose owner ended while the old content left builds nothing new', async () => {
+      expect(await play('outInAfterOwnerEnds')).toEqual(['a'])
+    })
+
+    test("withRules: the sheet leaves the document at its last user's end", async () => {
+      expect(await play('rulesReleased')).toEqual({ during: 1, after: 0 })
+    })
+
+    test('withRules: two users share one sheet, kept until both end', async () => {
+      expect(await play('rulesShared')).toEqual({
+        both: 1,
+        one: 1,
+        color: 'rgb(0, 0, 9)',
+        none: 0,
+      })
+    })
+
+    test('the server and the browser write the same data-scope, whatever the build named the class', async () => {
+      expect(await play('scopeLikeServer')).toEqual({
+        same: true,
+        color: 'rgb(0, 10, 0)',
+      })
+    })
+
+    test('two classes a build named alike keep their own styles', async () => {
+      expect(await play('minifiedNames')).toEqual({
+        error: '',
+        colors: { red: 'rgb(10, 0, 0)', blue: 'rgb(0, 0, 10)' },
       })
     })
   })

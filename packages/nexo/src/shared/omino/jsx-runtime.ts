@@ -10,7 +10,7 @@
  * Turning it into HTML happens later, in `render()`.
  */
 import type { ComponentClass } from './component'
-import { Element as OminoElement, Fragment, type Child } from './element'
+import { OminoElement, Fragment, type Child } from './element'
 import { For } from './for'
 import type { ClassValue } from './attributes'
 
@@ -73,7 +73,7 @@ export interface HtmlAttributes {
   exit?(el: Element, run: MotionRun): unknown
   /** The longest a leaving waits, in ms. */
   'exit-timeout'?: number
-  /** Not accepted: omino never diffs, so a key would do nothing. */
+  /** Not accepted on elements and components: only <For> lists by key (its own prop). */
   key?: never
   [attribute: string]: unknown
 }
@@ -93,7 +93,7 @@ export declare namespace JSX {
   }
   /**
    * Accepted by every component, on top of its own props. There is no `key`:
-   * omino renders once and never diffs, so it would do nothing.
+   * only <For> lists by key (its own prop).
    */
   interface IntrinsicAttributes {
     if?: unknown

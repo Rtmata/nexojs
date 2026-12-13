@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { renderToString } from '../../shared/omino/render'
+import { render } from '../../shared/omino/render'
 import { attach, panel, registry } from './index'
 import * as param from './pieces/params'
 
@@ -52,11 +52,11 @@ describe('typed server markup', () => {
   })
 
   test('the server renders it', async () => {
-    const html = await renderToString(
+    const response = await render(
       <section {...panels.markup({ gallery: { start: 2, loop: true } })} />,
     )
-    expect(html).toBe(
-      '<section data-panel="gallery" data-gallery-start="2" data-gallery-loop></section>',
+    expect(await response.text()).toBe(
+      '<!doctype html><section data-panel="gallery" data-gallery-start="2" data-gallery-loop></section>',
     )
   })
 

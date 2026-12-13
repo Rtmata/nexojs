@@ -1,5 +1,7 @@
+import { nameFromText } from '../markup/name-from-text'
 import { COMPONENT_STYLE, PAGE_SHEET } from '../markup/vocabulary'
-import { Element as OminoElement, Fragment, type Child } from './element'
+import { OminoElement, Fragment, Scoped, type Child } from './element'
+import { isHole } from './hole'
 import { escapeHtml } from './html'
 
 /**
@@ -9,11 +11,13 @@ import { escapeHtml } from './html'
  */
 export type Encapsulation = 'scope' | 'shadow' | 'none'
 
-/** The root of a component with styles carries its name. */
+/** The root of a component with styles carries its scope's name. */
 export const SCOPE_ATTRIBUTE = 'data-scope'
 
 /**
- * CSS as a plain string; the tag is there for editors to highlight it.
+ * CSS as a plain string; the tag is there for editors to highlight it. The
+ * text is taken as written (`strings.raw`), so CSS escapes stay CSS's own:
+ * `content: "\201C"` keeps its backslash, as in a stylesheet.
  *
  *   static styles = [css`:scope { padding: 1rem } h2 { margin: 0 }`]
  */
@@ -21,12 +25,21 @@ export function css(
   strings: TemplateStringsArray,
   ...values: (string | number)[]
 ): string {
-  return strings.reduce((text, part, i) => text + String(values[i - 1]) + part)
+  return strings.raw.reduce(
+    (text, part, i) => text + String(values[i - 1]) + part,
+  )
 }
 
 /** A component's own CSS, its name and encapsulation. */
 export interface ComponentStyles {
+  /**
+   * Made from the CSS and the encapsulation (`omino-scope-1x2y3z`), so the
+   * server and the browser name it alike: a build that minifies the client
+   * renames classes, and two of them may end up both called `e`.
+   */
   name: string
+  /** The class's name, for error messages only. */
+  component: string
   css: string
   encapsulation: Encapsulation
 }
@@ -39,6 +52,12 @@ export interface ComponentStyles {
 export interface PageSheet {
   readonly name: string
   readonly css: string
+  /**
+   * In the browser, taken out of the document once the last component
+   * listing it ends (`withRules`: its rules belong to the markup it wraps,
+   * and a value that changes would otherwise leave a sheet behind for each).
+   */
+  readonly whileUsed?: boolean
 }
 
 /** What a component's `styles` list holds, split: its own CSS, and the page-wide sheets. */
@@ -53,6 +72,12 @@ interface StyledClass {
   encapsulation?: Encapsulation
 }
 
+/** Each class's list, read and checked once: the result depends only on the class. */
+const stylesByClass = new WeakMap<
+  object,
+  { listed: ListedStyles | undefined }
+>()
+
 /**
  * The list read: strings are the component's own CSS, joined in order;
  * `{ name, css }` values are page-wide sheets.
@@ -60,15 +85,12 @@ interface StyledClass {
  *   static styles = [tokens, button, css`:scope { display: grid }`]
  */
 export function stylesOf(type: unknown): ListedStyles | undefined {
-  const cached = read.get(type as object)
+  const cached = stylesByClass.get(type as object)
   if (cached) return cached.listed
   const listed = readStyles(type)
-  read.set(type as object, { listed })
+  stylesByClass.set(type as object, { listed })
   return listed
 }
-
-/** Each class's list, read and checked once: the result depends only on the class. */
-const read = new WeakMap<object, { listed: ListedStyles | undefined }>()
 
 function readStyles(type: unknown): ListedStyles | undefined {
   const { name, styles, encapsulation = 'scope' } = type as StyledClass
@@ -78,8 +100,9 @@ function readStyles(type: unknown): ListedStyles | undefined {
     throw sheetsInShadow(name)
   const css = texts.join('\n')
   ensureClosed(name, [css, ...sheets.map((s) => s.css)])
-  const own = texts.length > 0 ? { name, css, encapsulation } : undefined
-  return { own, sheets }
+  if (texts.length === 0) return { sheets }
+  const scope = nameFromText(`omino-${encapsulation}`, css)
+  return { own: { name: scope, component: name, css, encapsulation }, sheets }
 }
 
 /** The component's own CSS texts, and the page-wide sheets, in their order. */
@@ -116,11 +139,7 @@ function notAStyle(name: string, item: unknown): Error {
   )
 }
 
-/**
- * shortcut: page-wide sheets don't reach into a shadow root, so a recipe's
- * classes wouldn't apply inside; upgrade (adopt them in each shadow root
- * too) when a shadow component needs one.
- */
+/** Page-wide sheets don't reach into a shadow root: a recipe's classes wouldn't apply inside. */
 function sheetsInShadow(name: string): Error {
   return new Error(
     `omino: ${name} lists page-wide sheets but has encapsulation 'shadow'; they reach the document only, not a shadow root. Use 'scope', or ask for shadow support`,
@@ -146,29 +165,42 @@ export function styledTree(
 ): Child {
   if (styles.encapsulation === 'none') return tree
   if (styles.encapsulation === 'shadow') return shadowHost(tree, styles, nonce)
-  return stamp(tree, styles.name)
+  return stamp(tree, styles)
 }
 
 /**
  * Every top-level element gets `data-scope`; fragments and lists are
  * looked through. A top-level component renders markup of its own, out of
- * this component's reach: the CSS would match nothing, so it is an error.
+ * this component's reach, and so do a value that can change and the
+ * children passed in: the CSS would match nothing, so they are errors.
  */
-function stamp(tree: Child, name: string): Child {
-  if (Array.isArray(tree)) return tree.map((child) => stamp(child, name))
+function stamp(tree: Child, styles: ComponentStyles): Child {
+  const { component } = styles
+  if (Array.isArray(tree)) return tree.map((child) => stamp(child, styles))
+  if (isHole(tree))
+    throw new Error(
+      `omino: ${component} has styles, but its template's root is a value that can change, which gets no ${SCOPE_ATTRIBUTE}: wrap it in an element`,
+    )
+  if (tree instanceof Scoped)
+    throw new Error(
+      `omino: ${component} has styles, but its template's root is its children, which get no ${SCOPE_ATTRIBUTE}: wrap them in an element`,
+    )
   if (!(tree instanceof OminoElement)) return tree
   if (tree.type === Fragment)
     return new OminoElement(Fragment, {
       ...tree.props,
-      children: stamp(tree.props.children as Child, name),
+      children: stamp(tree.props.children as Child, styles),
     })
   if (typeof tree.type !== 'string') {
     const root = (tree.type as { name: string }).name
     throw new Error(
-      `omino: ${name} has styles, but its template's root is the component ${root}, which gets no ${SCOPE_ATTRIBUTE}: put the styles on ${root}, or wrap the root in an element`,
+      `omino: ${component} has styles, but its template's root is the component ${root}, which gets no ${SCOPE_ATTRIBUTE}: put the styles on ${root}, or wrap the root in an element`,
     )
   }
-  return new OminoElement(tree.type, { ...tree.props, [SCOPE_ATTRIBUTE]: name })
+  return new OminoElement(tree.type, {
+    ...tree.props,
+    [SCOPE_ATTRIBUTE]: styles.name,
+  })
 }
 
 /**
@@ -182,7 +214,7 @@ function shadowHost(
 ): Child {
   if (!(tree instanceof OminoElement) || typeof tree.type !== 'string')
     throw new Error(
-      `omino: ${styles.name} has encapsulation 'shadow': its template must return one element, the shadow root's host`,
+      `omino: ${styles.component} has encapsulation 'shadow': its template must return one element, the shadow root's host`,
     )
   const { children, ...props } = tree.props
   return new OminoElement(tree.type, {
@@ -220,9 +252,7 @@ function ensureNoClosingTag(name: string, css: string): void {
  * The page's sheets on the server: each component's CSS once, into `<head>`,
  * or in front when there's none (a segment), each `<style>` with the
  * page's `nonce` when it has one (`render(page, { nonce: ctx.nonce })`),
- * so a Content Security Policy that names it lets them in. Two different
- * classes with one name and different styles would share a scope: that's
- * an error.
+ * so a Content Security Policy that names it lets them in.
  */
 export class PageSheets {
   private readonly sheets = new Map<string, ComponentStyles>()
@@ -232,7 +262,7 @@ export class PageSheets {
 
   add(styles: ComponentStyles): void {
     const known = this.sheets.get(styles.name)
-    if (known && known.css !== styles.css) throw sameName(styles.name)
+    if (known && known.css !== styles.css) throw sameScope(styles)
     this.sheets.set(styles.name, styles)
   }
 
@@ -272,8 +302,9 @@ export function samePageSheet(name: string): Error {
   )
 }
 
-function sameName(name: string): Error {
+/** Two different CSS texts hashed to one name: about once in four billion, but never silent. */
+export function sameScope(styles: ComponentStyles): Error {
   return new Error(
-    `omino: two components named ${name} have different styles, and they'd share one scope. Rename one class`,
+    `omino: ${styles.component}'s styles got the scope name "${styles.name}", which other styles already have (two CSS texts with one hash). Change either a little, a comment will do`,
   )
 }

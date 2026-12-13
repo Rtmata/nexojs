@@ -1,11 +1,18 @@
 import { describe, expect, test } from 'bun:test'
 import { nameFromText } from '../markup/name-from-text'
 import { Img } from './img'
-import { renderToString } from './render'
+import { render, type RenderOptions } from './render'
+import type { Child } from './element'
+
+/** What render() answers, as text without its doctype. */
+async function renderedHtml(tree: Child, options?: RenderOptions) {
+  const html = await (await render(tree, options)).text()
+  return html.replace(/^<!doctype html>/, '')
+}
 
 describe('Img', () => {
   test("writes the variants as srcset, the size, lazy and async loading, and the placeholder as a class rule in head (withRules' sheet), with no style attribute", async () => {
-    const html = await renderToString(
+    const html = await renderedHtml(
       <html>
         <head></head>
         <body>
@@ -38,7 +45,7 @@ describe('Img', () => {
 
   test('without variants or a placeholder writes a plain img; loading and any other attribute as given', async () => {
     expect(
-      await renderToString(
+      await renderedHtml(
         <Img
           src="/media/pong.png"
           srcset={[]}
@@ -53,6 +60,39 @@ describe('Img', () => {
       ),
     ).toBe(
       '<img src="/media/pong.png" width="480" height="360" alt="Pong" loading="eager" decoding="async" fetchpriority="high" class="cover">',
+    )
+  })
+
+  test('fetchpriority="high" loads at once: the picture that matters most never waits to be near the screen', async () => {
+    expect(
+      await renderedHtml(
+        <Img
+          src="/media/hero.webp"
+          width={1280}
+          height={720}
+          alt="Hero"
+          fetchpriority="high"
+        />,
+      ),
+    ).toBe(
+      '<img src="/media/hero.webp" width="1280" height="720" alt="Hero" loading="eager" decoding="async" fetchpriority="high">',
+    )
+  })
+
+  test('loading="lazy" with fetchpriority="high" is an error: one says wait, the other hurry', async () => {
+    await expect(
+      renderedHtml(
+        <Img
+          src="/media/hero.webp"
+          width={1280}
+          height={720}
+          alt="Hero"
+          loading="lazy"
+          fetchpriority="high"
+        />,
+      ),
+    ).rejects.toThrow(
+      'omino: <Img loading="lazy" fetchpriority="high"> asks to wait and to hurry at once. Leave out loading (high priority loads at once), or the priority',
     )
   })
 

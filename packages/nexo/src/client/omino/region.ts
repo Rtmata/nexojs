@@ -71,8 +71,10 @@ export class Region {
     try {
       this.swap(child, old, ++this.version)
     } catch (error) {
-      if (old && !old.life.signal.aborted)
-        ((this.current = old), (this.text = text))
+      if (old && !old.life.signal.aborted) {
+        this.current = old
+        this.text = text
+      }
       throw error
     }
   }
@@ -80,16 +82,20 @@ export class Region {
   private swap(child: Child, old: Content | undefined, version: number): void {
     if (this.order === 'in-out')
       return void then(this.come(child), () => this.go(old))
-    if (this.order === 'together') return void (this.come(child), this.go(old))
+    if (this.order === 'together') {
+      this.come(child)
+      this.go(old)
+      return
+    }
     const leaving = both(this.leaving, this.go(old))
     this.leaving = leaving
     then(leaving, () => this.after(child, version, leaving))
   }
 
-  /** The `out-in` second half: only the latest change comes in. */
+  /** The `out-in` second half: only the latest change comes in, and only while the region lives. */
   private after(child: Child, version: number, leaving?: Promise<void>): void {
     if (this.leaving === leaving) this.leaving = undefined
-    if (version !== this.version) return
+    if (version !== this.version || this.owner.signal.aborted) return
     try {
       this.come(child)
     } catch (error) {
@@ -119,9 +125,16 @@ export class Region {
     return true
   }
 
+  /** A build that throws ends the life it began on: what the content started (effects, listeners) ends with it. */
   private insert(child: Child, phase: InsertedPhase): Content {
     const life = this.owner.child()
-    const nodes = isNothing(child) ? [] : this.build(child, life, phase)
+    let nodes: Node[]
+    try {
+      nodes = isNothing(child) ? [] : this.build(child, life, phase)
+    } catch (error) {
+      life.end()
+      throw error
+    }
     this.text = isText(nodes) ? (nodes[0] as Text) : undefined
     const fragment = rangeFragment(nodes)
     this.current = contentOf(life, fragment)

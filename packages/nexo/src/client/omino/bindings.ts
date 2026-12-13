@@ -19,7 +19,8 @@ export interface WritableLike {
  */
 interface Kind {
   events: readonly string[]
-  read(el: Element): unknown
+  /** The DOM's value for the signal; `bound` is the signal, for a value made from what it holds (a checkbox group's list). */
+  read(el: Element, bound: WritableLike): unknown
   write?(el: Element, value: unknown): void
   /** The first write waits for the element to be in the document (`showModal()` needs that). */
   afterInsertion?: boolean
@@ -88,8 +89,7 @@ const MULTI_SELECT: Kind = {
   events: ['change'],
   read: (el) =>
     [...(el as HTMLSelectElement).selectedOptions].map((o) => o.value),
-  write: (el, v) =>
-    selectAll(el as HTMLSelectElement, (v as string[] | null) ?? []),
+  write: (el, v) => selectAll(el as HTMLSelectElement, textList(v)),
   watchOptions: true,
 }
 
@@ -179,19 +179,19 @@ const NATURAL: Record<string, Kind> = {
   },
 }
 
-/** `bind:group`: grouped by the shared signal, not by component. */
+/** `bind:group`: grouped by the shared signal, not by component. A checkbox's value is the list with this one in or out. */
 const GROUP_CHECKBOX: Kind = {
   events: ['change'],
-  read: (el) => (el as HTMLInputElement).value,
+  read: (el, bound) => toggled(bound.get(), el as HTMLInputElement),
   write: (el, v) =>
-    ((el as HTMLInputElement).checked = ((v as unknown[] | null) ?? [])
-      .map(String)
-      .includes((el as HTMLInputElement).value)),
+    ((el as HTMLInputElement).checked = textList(v).includes(
+      (el as HTMLInputElement).value,
+    )),
 }
 
 const GROUP_RADIO: Kind = {
   events: ['change'],
-  read: (el) => (el as HTMLInputElement).value,
+  read: (el) => givenValue(el as HTMLInputElement),
   write: (el, v) =>
     ((el as HTMLInputElement).checked =
       v != null && String(v) === (el as HTMLInputElement).value), // the server compared the JSX value (maybe a number) the same way
@@ -286,18 +286,11 @@ export class Bindings {
   ) {
     const update = (event: Event) => {
       if ((event as InputEvent).isComposing) return
-      writable.set(this.valueFor(el, kind, writable))
+      writable.set(kind.read(el, writable))
     }
     for (const type of events) el.addEventListener(type, update, { signal })
     if (events.includes('input'))
       el.addEventListener('compositionend', update, { signal })
-  }
-
-  /** `bind:group` reads through the signal: the checked one, or the list with this one in or out. */
-  private valueFor(el: Element, kind: Kind, writable: WritableLike): unknown {
-    return kind === GROUP_CHECKBOX
-      ? toggled(writable.get(), el as HTMLInputElement)
-      : kind.read(el)
   }
 }
 
@@ -392,8 +385,8 @@ function selectAll(el: HTMLSelectElement, values: string[]): void {
 function setOpen(el: Element, open: boolean): void {
   if (!(el instanceof HTMLDialogElement))
     return void ((el as HTMLDetailsElement).open = open)
-  if (open) !el.open && el.showModal()
-  else el.close()
+  if (!open) el.close()
+  else if (!el.open) el.showModal()
 }
 
 function writeMedia(
@@ -406,9 +399,21 @@ function writeMedia(
   if ((el as any)[property] !== value) (el as any)[property] = value
 }
 
-function toggled(list: unknown, el: HTMLInputElement): string[] {
-  const values = ((list as string[] | null) ?? []).filter((v) => v !== el.value)
-  return el.checked ? [...values, el.value] : values
+/** The group's list with this checkbox in or out, as the texts the inputs hold. */
+function toggled(list: unknown, el: HTMLInputElement): unknown[] {
+  const values = (Array.isArray(list) ? list : []).filter(
+    (v) => String(v) !== el.value,
+  )
+  return el.checked ? [...values, givenValue(el)] : values
+}
+
+/**
+ * A list bound to several controls, as the texts their values are
+ * compared with: a signal may hold numbers (`value={1}`); a value that is
+ * no list selects nothing.
+ */
+function textList(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(String) : []
 }
 
 function nullIfNaN(n: number): number | null {
@@ -490,4 +495,16 @@ function changesOptions(record: MutationRecord): boolean {
   return nodes.some(
     (n) => n instanceof HTMLOptionElement || n instanceof HTMLOptGroupElement,
   )
+}
+
+/** The `value` the JSX gave an input, as given (a number stays a number); the DOM keeps only its text. */
+const givenValues = new WeakMap<Element, unknown>()
+
+/** Called as `value` is written, so `bind:group` puts back what the JSX said, not its text. */
+export function rememberGivenValue(el: Element, value: unknown): void {
+  givenValues.set(el, value)
+}
+
+function givenValue(el: HTMLInputElement): unknown {
+  return givenValues.has(el) ? givenValues.get(el) : el.value
 }

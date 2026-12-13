@@ -57,8 +57,9 @@ const STYLE: RawTextKind = {
 /**
  * JavaScript and JSON: `</script` becomes `<\/script`, and `<script` (which
  * after a `<!--` starts the "double escaped" state, where the real closing
- * tag no longer counts) is written `<script`. Both read back as the
- * same text in JS strings, regexes, identifiers and JSON.
+ * tag no longer counts) is written `<\u0073cript` (the `s` as a JS escape).
+ * Both read back as the same text in JS strings, regexes, identifiers and
+ * JSON.
  */
 const SCRIPT_CODE: RawTextKind = {
   write: (text) =>

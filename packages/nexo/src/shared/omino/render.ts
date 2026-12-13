@@ -89,10 +89,10 @@ async function documentOrSegments(
 ): Promise<string> {
   const picker = only?.length ? new SegmentPicker(only) : undefined
   const sheets = new PageSheets(nonce)
-  const renderer = new Renderer(context, undefined, false, picker, sheets)
+  const renderer = new Renderer(context, { picker, sheets })
   const html = await renderer.page(tree)
-  const document = /^<html[\s>]/i.test(html)
-  if (picker && (picker.foundAny() || !document))
+  const isWholeDocument = /^<html[\s>]/i.test(html)
+  if (picker && (picker.foundAny() || !isWholeDocument))
     return renderer.sheets.into(picker.html())
   return '<!doctype html>' + renderer.sheets.into(html)
 }
@@ -110,18 +110,3 @@ function htmlHeaders(given: HeadersInit | undefined): Headers {
  * fields (the compiler demands a context otherwise), hence the cast.
  */
 const EMPTY_CONTEXT = Object.freeze({}) as RenderContext
-
-/**
- * Turn a tree into HTML text; with `only`, just the segments named. Internal
- * for now; `render()` is the public API.
- */
-export async function renderToString(
-  tree: Child,
-  context: RenderContext = EMPTY_CONTEXT,
-  only?: readonly string[],
-): Promise<string> {
-  const picker = only ? new SegmentPicker(only) : undefined
-  const renderer = new Renderer(context, undefined, false, picker)
-  const html = await renderer.page(tree)
-  return renderer.sheets.into(picker ? picker.html() : html)
-}

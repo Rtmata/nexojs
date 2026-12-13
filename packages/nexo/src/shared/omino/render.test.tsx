@@ -1,14 +1,20 @@
 import { describe, expect, test } from 'bun:test'
 import { Component, Slot, type ComponentProps } from './component'
-import { raw, type Child, type Element } from './element'
+import { raw, type Child, type OminoElement } from './element'
 import { jsx } from './jsx-runtime'
-import { render, renderToString } from './render'
+import { render, type RenderOptions } from './render'
 import { Segment } from './segment'
+
+/** What render() answers, as text without its doctype. */
+async function renderedHtml(tree: Child, options?: RenderOptions) {
+  const html = await (await render(tree, options)).text()
+  return html.replace(/^<!doctype html>/, '')
+}
 
 describe('elements', () => {
   test('renders tags, attributes and text', async () => {
     expect(
-      await renderToString(
+      await renderedHtml(
         <a href="/consola/nes" title="NES">
           Ver sala
         </a>,
@@ -18,20 +24,20 @@ describe('elements', () => {
 
   test('escapes text and attributes', async () => {
     const evil = '<script>alert("x")</script>'
-    expect(await renderToString(<p title={evil}>{evil}</p>)).toBe(
+    expect(await renderedHtml(<p title={evil}>{evil}</p>)).toBe(
       '<p title="&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;">&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;</p>',
     )
   })
 
   test('raw() inserts trusted HTML as is', async () => {
-    expect(await renderToString(<div>{raw('<b>curated</b>')}</div>)).toBe(
+    expect(await renderedHtml(<div>{raw('<b>curated</b>')}</div>)).toBe(
       '<div><b>curated</b></div>',
     )
   })
 
   test('boolean attributes and empty values', async () => {
     expect(
-      await renderToString(
+      await renderedHtml(
         <input
           disabled={true}
           hidden={false}
@@ -43,30 +49,30 @@ describe('elements', () => {
   })
 
   test('void elements have no closing tag', async () => {
-    expect(await renderToString(<img src="nes.png" alt="NES" />)).toBe(
+    expect(await renderedHtml(<img src="nes.png" alt="NES" />)).toBe(
       '<img src="nes.png" alt="NES">',
     )
   })
 
   test('void elements accept children that render nothing, not others', async () => {
     const show = false
-    expect(await renderToString(<br>{show && 'x'}</br>)).toBe('<br>')
-    expect(await renderToString(<img>{''}</img>)).toBe('<img>')
-    expect(await renderToString(<hr>{[]}</hr>)).toBe('<hr>')
-    await expect(renderToString(<br>x</br>)).rejects.toThrow(
+    expect(await renderedHtml(<br>{show && 'x'}</br>)).toBe('<br>')
+    expect(await renderedHtml(<img>{''}</img>)).toBe('<img>')
+    expect(await renderedHtml(<hr>{[]}</hr>)).toBe('<hr>')
+    await expect(renderedHtml(<br>x</br>)).rejects.toThrow(
       "can't have children",
     )
   })
 
   test('a data record is never mistaken for an element', async () => {
     const record = { type: 'consola', props: { id: 'nes' } }
-    await expect(renderToString(record as any)).rejects.toThrow("can't render")
+    await expect(renderedHtml(record as any)).rejects.toThrow("can't render")
   })
 
   test('lists, numbers, booleans and fragments', async () => {
     const games = ['Zelda', 'Metroid']
     expect(
-      await renderToString(
+      await renderedHtml(
         <>
           <ul>
             {games.map((g) => (
@@ -83,7 +89,7 @@ describe('elements', () => {
 
   test('if renders only when truthy', async () => {
     expect(
-      await renderToString(
+      await renderedHtml(
         <p>
           <span if={true}>sí</span>
           <span if={0}>no</span>
@@ -95,7 +101,7 @@ describe('elements', () => {
   test('class accepts strings, lists and objects', async () => {
     const size: string | undefined = undefined
     expect(
-      await renderToString(
+      await renderedHtml(
         <button
           class={[
             'btn',
@@ -106,28 +112,28 @@ describe('elements', () => {
         />,
       ),
     ).toBe('<button class="btn btn-primary btn-disabled"></button>')
-    expect(await renderToString(<i class={[false, null]} />)).toBe('<i></i>')
+    expect(await renderedHtml(<i class={[false, null]} />)).toBe('<i></i>')
     // review round 5: a class object with a key named `get` is classes, not a readable (it looped forever)
-    expect(await renderToString(<i class={{ get: true, set: false }} />)).toBe(
+    expect(await renderedHtml(<i class={{ get: true, set: false }} />)).toBe(
       '<i class="get"></i>',
     )
     expect(
-      await renderToString(<i class={['a', () => 'b', { get: () => 'c' }]} />),
+      await renderedHtml(<i class={['a', () => 'b', { get: () => 'c' }]} />),
     ).toBe('<i class="a b c"></i>')
   })
 
   test("a function handler is the browser's: left out; text is refused", async () => {
-    expect(await renderToString(<button onclick={() => {}} />)).toBe(
+    expect(await renderedHtml(<button onclick={() => {}} />)).toBe(
       '<button></button>',
     )
     // As text, which is how injected data would arrive.
     await expect(
-      renderToString(<img src="x" onerror="alert(1)" />),
+      renderedHtml(<img src="x" onerror="alert(1)" />),
     ).rejects.toThrow('no event handlers')
-    await expect(renderToString(<i onClick={() => {}} />)).rejects.toThrow(
+    await expect(renderedHtml(<i onClick={() => {}} />)).rejects.toThrow(
       'lowercase',
     )
-    await expect(renderToString(jsx('bad tag', {}))).rejects.toThrow(
+    await expect(renderedHtml(jsx('bad tag', {}))).rejects.toThrow(
       'is not a tag name',
     )
   })
@@ -139,22 +145,22 @@ describe('elements', () => {
   test('script and style content is raw text, not escaped', async () => {
     const json = JSON.stringify({ '@type': 'VideoGame', name: 'Zelda "II"' })
     expect(
-      await renderToString(<script type="application/ld+json">{json}</script>),
+      await renderedHtml(<script type="application/ld+json">{json}</script>),
     ).toBe(`<script type="application/ld+json">${json}</script>`)
-    expect(await renderToString(<style>{'a > b { color: red }'}</style>)).toBe(
+    expect(await renderedHtml(<style>{'a > b { color: red }'}</style>)).toBe(
       '<style>a > b { color: red }</style>',
     )
   })
 
   test('a closing tag inside script text cannot break out', async () => {
     expect(
-      await renderToString(<script>{'let s = "</SCRIPT><b>x"'}</script>),
+      await renderedHtml(<script>{'let s = "</SCRIPT><b>x"'}</script>),
     ).toBe('<script>let s = "<\\/SCRIPT><b>x"</script>')
   })
 
   test('neutralized script text is still valid JSON and JS', async () => {
     const data = { html: '<script>x</script>', note: '<!--<script' }
-    const page = await renderToString(
+    const page = await renderedHtml(
       <script type="application/ld+json">{JSON.stringify(data)}</script>,
     )
     const inner = page.slice(
@@ -178,15 +184,15 @@ describe('elements', () => {
       }
     }
     // Fallback text, then text passed as children.
-    expect(await renderToString(<Inline />)).toBe(
+    expect(await renderedHtml(<Inline />)).toBe(
       '<script>console.log(1)</script>',
     )
-    expect(await renderToString(<Inline>{'let a = 2'}</Inline>)).toBe(
+    expect(await renderedHtml(<Inline>{'let a = 2'}</Inline>)).toBe(
       '<script>let a = 2</script>',
     )
     // Markup is still refused, even through a slot.
     await expect(
-      renderToString(
+      renderedHtml(
         <Inline>
           <b>x</b>
         </Inline>,
@@ -198,16 +204,16 @@ describe('elements', () => {
     // `<!--<script` would otherwise start the "double escaped" state, in
     // which the real closing tag no longer ends the element.
     expect(
-      await renderToString(<script>{'x = "<!--<script>"; y = 1'}</script>),
+      await renderedHtml(<script>{'x = "<!--<script>"; y = 1'}</script>),
     ).toBe('<script>x = "<!--<\\u0073cript>"; y = 1</script>')
     expect(
-      await renderToString(<style>{'a::after { content: "<script>" }'}</style>),
+      await renderedHtml(<style>{'a::after { content: "<script>" }'}</style>),
     ).toBe('<style>a::after { content: "<script>" }</style>')
   })
 
   test('script and style refuse markup children', async () => {
     await expect(
-      renderToString(
+      renderedHtml(
         <script>
           <b>x</b>
         </script>,
@@ -236,26 +242,26 @@ describe('components', () => {
   }
 
   test('props, defaults and children', async () => {
-    expect(await renderToString(<Badge>3ª gen</Badge>)).toBe(
+    expect(await renderedHtml(<Badge>3ª gen</Badge>)).toBe(
       '<span class="badge badge-gray badge-md">3ª gen</span>',
     )
-    expect(await renderToString(<Badge tone="blue">x</Badge>)).toBe(
+    expect(await renderedHtml(<Badge tone="blue">x</Badge>)).toBe(
       '<span class="badge badge-blue badge-md">x</span>',
     )
   })
 
   test('subclasses override only what changes', async () => {
-    expect(await renderToString(<GoldBadge>x</GoldBadge>)).toBe(
+    expect(await renderedHtml(<GoldBadge>x</GoldBadge>)).toBe(
       '<span class="badge badge-gold badge-md">x</span>',
     )
-    expect(await renderToString(<GoldBadge size="sm">x</GoldBadge>)).toBe(
+    expect(await renderedHtml(<GoldBadge size="sm">x</GoldBadge>)).toBe(
       '<span class="badge badge-gold badge-sm">x</span>',
     )
   })
 
   test('a prop passed as undefined keeps its default', async () => {
     const size: 'sm' | undefined = undefined
-    expect(await renderToString(<Badge size={size}>x</Badge>)).toBe(
+    expect(await renderedHtml(<Badge size={size}>x</Badge>)).toBe(
       '<span class="badge badge-gray badge-md">x</span>',
     )
   })
@@ -269,8 +275,8 @@ describe('components', () => {
         return <b>{this.props.children}</b>
       }
     }
-    expect(await renderToString(<Labeled />)).toBe('<b>sin nombre</b>')
-    expect(await renderToString(<Labeled>NES</Labeled>)).toBe('<b>NES</b>')
+    expect(await renderedHtml(<Labeled />)).toBe('<b>sin nombre</b>')
+    expect(await renderedHtml(<Labeled>NES</Labeled>)).toBe('<b>NES</b>')
 
     // Default children are visible to <Slot /> too.
     class Slotted extends Labeled {
@@ -282,11 +288,11 @@ describe('components', () => {
         )
       }
     }
-    expect(await renderToString(<Slotted />)).toBe('<i>sin nombre</i>')
+    expect(await renderedHtml(<Slotted />)).toBe('<i>sin nombre</i>')
   })
 
   test('if also works on components', async () => {
-    expect(await renderToString(<Badge if={false}>x</Badge>)).toBe('')
+    expect(await renderedHtml(<Badge if={false}>x</Badge>)).toBe('')
   })
 
   test('template() can be async', async () => {
@@ -305,14 +311,14 @@ describe('components', () => {
         )
       }
     }
-    expect(await renderToString(<Related id="nes" />)).toBe(
+    expect(await renderedHtml(<Related id="nes" />)).toBe(
       '<ul><li>nes-1</li><li>nes-2</li></ul>',
     )
   })
 
   test('plain functions are rejected with a clear error', async () => {
     const NotAClass = () => <p />
-    await expect(renderToString(jsx(NotAClass as any, {}))).rejects.toThrow(
+    await expect(renderedHtml(jsx(NotAClass as any, {}))).rejects.toThrow(
       'extend Component',
     )
   })
@@ -337,7 +343,7 @@ describe('slots', () => {
 
   test('children go to their slot; unnamed ones to <Slot />', async () => {
     expect(
-      await renderToString(
+      await renderedHtml(
         <Card>
           <h2 slot="header">NES</h2>
           <p>La consola que salvó la industria.</p>
@@ -352,7 +358,7 @@ describe('slots', () => {
   })
 
   test('a slot shows its fallback when nothing is passed', async () => {
-    expect(await renderToString(<Card>solo texto</Card>)).toBe(
+    expect(await renderedHtml(<Card>solo texto</Card>)).toBe(
       '<article><header></header>solo texto<footer>Gaming Reservoir</footer></article>',
     )
   })
@@ -364,7 +370,7 @@ describe('slots', () => {
       }
     }
     expect(
-      await renderToString(
+      await renderedHtml(
         <Plain>
           <h2 slot="header">oculto</h2>
           <p>visible</p>
@@ -380,7 +386,7 @@ describe('slots', () => {
       }
     }
     expect(
-      await renderToString(
+      await renderedHtml(
         <Wrapper>
           <h2 slot="header">oculto</h2>
           <p>texto</p>
@@ -403,7 +409,7 @@ describe('slots', () => {
       }
     }
     expect(
-      await renderToString(
+      await renderedHtml(
         <Forwarding>
           <h2 slot="header">NES</h2>
           <p>texto</p>
@@ -421,7 +427,7 @@ describe('slots', () => {
       }
     }
     expect(
-      await renderToString(
+      await renderedHtml(
         <Inline>
           <b slot="x">no</b>
           {'y = 1'}
@@ -432,7 +438,7 @@ describe('slots', () => {
 
   test('slot children inside fragments reach their slot', async () => {
     expect(
-      await renderToString(
+      await renderedHtml(
         <Card>
           <>
             <h2 slot="header">NES</h2>
@@ -447,7 +453,7 @@ describe('slots', () => {
 
   test('a slot child with a falsy if leaves the fallback in place', async () => {
     expect(
-      await renderToString(
+      await renderedHtml(
         <Card>
           <a slot="footer" if={false}>
             no
@@ -462,7 +468,7 @@ describe('slots', () => {
 
   test('slot is a normal attribute when not a direct child of a component', async () => {
     expect(
-      await renderToString(
+      await renderedHtml(
         <my-element>
           <span slot="icon">★</span>
         </my-element>,
@@ -486,7 +492,7 @@ describe('slots', () => {
     }
 
     expect(
-      await renderToString(
+      await renderedHtml(
         <Layout>
           <span slot="title">Consolas</span>
           contenido
@@ -561,11 +567,11 @@ describe('render context', () => {
   })
 
   test('without one, optional fields read as undefined', async () => {
-    expect(await renderToString(<Flag />)).toBe('<span></span>')
+    expect(await renderedHtml(<Flag />)).toBe('<span></span>')
   })
 
   test('a test hands the context to template() itself', () => {
-    const tree = new Flag({}).template({ lang: 'es' }) as Element
+    const tree = new Flag({}).template({ lang: 'es' }) as OminoElement
     expect(tree.props.children).toBe('es')
   })
 
@@ -597,12 +603,12 @@ describe('render context', () => {
         return <b>{context.greet()}</b>
       }
     }
-    const html = await renderToString(
+    const html = await renderedHtml(
       <>
         <Greeting />
         <Greeting />
       </>,
-      given,
+      { context: given },
     )
     expect(html).toBe('<b>hola</b><b>hola</b>')
     expect(seen).toEqual([given, given])
@@ -622,15 +628,15 @@ describe('leaves, tags and scripts', () => {
   }
 
   test("'' renders nothing, so a slot still shows its fallback", async () => {
-    expect(await renderToString(<Layout>{''}</Layout>)).toBe(
+    expect(await renderedHtml(<Layout>{''}</Layout>)).toBe(
       '<main>fallback</main>',
     )
-    expect(await renderToString(<img>{''}</img>)).toBe('<img>')
+    expect(await renderedHtml(<img>{''}</img>)).toBe('<img>')
   })
 
   test('void and raw-text tags are known in any case', async () => {
-    expect(await renderToString(<bR />)).toBe('<bR>')
-    expect(await renderToString(<sCript>{'a<b'}</sCript>)).toBe(
+    expect(await renderedHtml(<bR />)).toBe('<bR>')
+    expect(await renderedHtml(<sCript>{'a<b'}</sCript>)).toBe(
       '<sCript>a<b</sCript>',
     )
   })
@@ -638,10 +644,10 @@ describe('leaves, tags and scripts', () => {
   test('a non-JS script is written as is, and refuses what would end it', async () => {
     const tpl = '<p>{{name}}</p>'
     expect(
-      await renderToString(<script type="text/template">{tpl}</script>),
+      await renderedHtml(<script type="text/template">{tpl}</script>),
     ).toBe(`<script type="text/template">${tpl}</script>`)
     await expect(
-      renderToString(<script type="text/template">{'</script>'}</script>),
+      renderedHtml(<script type="text/template">{'</script>'}</script>),
     ).rejects.toThrow('in a <template> element')
   })
 
@@ -652,25 +658,25 @@ describe('leaves, tags and scripts', () => {
   })
 
   test('a Slot rendered on its own shows its fallback', async () => {
-    expect(await renderToString(<Slot>alone</Slot>)).toBe('alone')
+    expect(await renderedHtml(<Slot>alone</Slot>)).toBe('alone')
   })
 })
 
 describe('safety, foreign content and failures', () => {
   test('a script URL is refused like an event handler', async () => {
     await expect(
-      renderToString(<a href=" javascript:alert(1)">x</a>),
+      renderedHtml(<a href=" javascript:alert(1)">x</a>),
     ).rejects.toThrow('holds a script URL')
-    await expect(renderToString(<form action="VBScript:x" />)).rejects.toThrow(
+    await expect(renderedHtml(<form action="VBScript:x" />)).rejects.toThrow(
       'script URL',
     )
-    expect(await renderToString(<a href="/nes">x</a>)).toBe(
+    expect(await renderedHtml(<a href="/nes">x</a>)).toBe(
       '<a href="/nes">x</a>',
     )
   })
 
   test('an event handler with no value writes nothing and passes', async () => {
-    expect(await renderToString(<button onclick={undefined}>ok</button>)).toBe(
+    expect(await renderedHtml(<button onclick={undefined}>ok</button>)).toBe(
       '<button>ok</button>',
     )
   })
@@ -678,7 +684,7 @@ describe('safety, foreign content and failures', () => {
   test('inside <svg>, <style> text is escaped like any text', async () => {
     const css = 'a{}<img src=x onerror=alert(1)>'
     expect(
-      await renderToString(
+      await renderedHtml(
         <svg>
           <style>{css}</style>
         </svg>,
@@ -689,14 +695,14 @@ describe('safety, foreign content and failures', () => {
   test('a script with no type, or a legacy JS type, is JavaScript', async () => {
     const off = false
     expect(
-      await renderToString(
+      await renderedHtml(
         <script type={off && 'module'}>{'"</script>"'}</script>,
       ),
     ).toBe('<script>"<\\/script>"</script>')
   })
 
   test('the first newline of <pre> survives the HTML parser', async () => {
-    expect(await renderToString(<pre>{'\nline'}</pre>)).toBe(
+    expect(await renderedHtml(<pre>{'\nline'}</pre>)).toBe(
       '<pre>\n\nline</pre>',
     )
   })
@@ -715,7 +721,7 @@ describe('safety, foreign content and failures', () => {
       }
     }
     expect(
-      await renderToString(
+      await renderedHtml(
         <Card>
           <p slot="footer">F</p>
         </Card>,
@@ -732,7 +738,7 @@ describe('safety, foreign content and failures', () => {
     }
     const notChild = { not: 'a child' } as unknown as Child
     await expect(
-      renderToString(
+      renderedHtml(
         <div>
           <Slow />
           {notChild}
@@ -808,11 +814,11 @@ describe('segments', () => {
   }
 
   test('<Segment> is a plain element carrying the attribute bridge looks for', async () => {
-    expect(await renderToString(<Segment name="shelf">x</Segment>)).toBe(
+    expect(await renderedHtml(<Segment name="shelf">x</Segment>)).toBe(
       '<div data-bridge-segment="shelf">x</div>',
     )
     expect(
-      await renderToString(
+      await renderedHtml(
         <Segment name="counter" tag="span">
           3
         </Segment>,
@@ -822,7 +828,7 @@ describe('segments', () => {
 
   test('<Segment> passes other attributes on to its element', async () => {
     expect(
-      await renderToString(
+      await renderedHtml(
         <Segment name="counter" tag="span" class="wall" data-bridge-twin>
           3
         </Segment>,
@@ -846,9 +852,9 @@ describe('segments', () => {
 
   test('a segment the page lacks adds nothing; none found is an empty body', async () => {
     expect(
-      await renderToString(<Page n={1} />, undefined, ['shelf', 'nope']),
+      await renderedHtml(<Page n={1} />, { only: ['shelf', 'nope'] }),
     ).toBe('<div data-bridge-segment="shelf"><ul><li>sf2</li></ul></div>')
-    expect(await renderToString(<Page n={1} />, undefined, ['nope'])).toBe('')
+    expect(await renderedHtml(<Page n={1} />, { only: ['nope'] })).toBe('')
   })
 
   test('render(only) of a document with none of the segments asked for answers it whole, so bridge needs no second request; a fragment stays empty', async () => {
@@ -875,10 +881,10 @@ describe('segments', () => {
         <Segment name="shelf">a</Segment>
       </Segment>
     )
-    expect(await renderToString(tree, undefined, ['room'])).toBe(
+    expect(await renderedHtml(tree, { only: ['room'] })).toBe(
       '<div data-bridge-segment="room"><div data-bridge-segment="shelf">a</div></div>',
     )
-    expect(await renderToString(tree, undefined, ['shelf'])).toBe(
+    expect(await renderedHtml(tree, { only: ['shelf'] })).toBe(
       '<div data-bridge-segment="shelf">a</div>',
     )
   })
@@ -915,12 +921,12 @@ describe('the server side of client features', () => {
   test('style objects: CSS names, holes read once, null left out', async () => {
     const size = { get: () => '10px' }
     expect(
-      await renderToString(
+      await renderedHtml(
         <p style={{ 'font-size': size, '--accent': 'red', color: null }} />,
       ),
     ).toBe('<p style="font-size: 10px; --accent: red"></p>')
     await expect(
-      renderToString(<p style={{ fontSize: '1px' }} />),
+      renderedHtml(<p style={{ fontSize: '1px' }} />),
     ).rejects.toThrow("'font-size'")
   })
 
@@ -928,28 +934,89 @@ describe('the server side of client features', () => {
     const name = { get: () => 'Ada', set() {} }
     const on = { get: () => true, set() {} }
     const size = { get: () => 'm', set() {} }
-    expect(await renderToString(<input bind:value={name} />)).toBe(
+    expect(await renderedHtml(<input bind:value={name} />)).toBe(
       '<input value="Ada">',
     )
     expect(
-      await renderToString(<input type="checkbox" bind:checked={on} />),
+      await renderedHtml(<input type="checkbox" bind:checked={on} />),
     ).toBe('<input type="checkbox" checked>')
     expect(
-      await renderToString(<input type="radio" value="m" bind:group={size} />),
+      await renderedHtml(<input type="radio" value="m" bind:group={size} />),
     ).toBe('<input type="radio" value="m" checked>')
-    expect(await renderToString(<details bind:open={on} />)).toBe(
+    expect(await renderedHtml(<details bind:open={on} />)).toBe(
       '<details open></details>',
     )
+  })
+
+  test('bind:group compares as text, as the browser does: a "1" in the signal checks value={1}', async () => {
+    const picked = { get: () => ['1'], set() {} }
+    const one = { get: () => '1', set() {} }
+    expect(
+      await renderedHtml(
+        <input type="checkbox" value={1} bind:group={picked} />,
+      ),
+    ).toBe('<input type="checkbox" value="1" checked>')
+    expect(
+      await renderedHtml(<input type="radio" value={1} bind:group={one} />),
+    ).toBe('<input type="radio" value="1" checked>')
+  })
+
+  test('bind:value on a <textarea> writes the value as its text', async () => {
+    const notes = { get: () => 'hola <b>', set() {} }
+    expect(await renderedHtml(<textarea bind:value={notes} />)).toBe(
+      '<textarea>hola &lt;b&gt;</textarea>',
+    )
+  })
+
+  test('bind:value on a <select> marks the option with that value, or those in the list of a multiple one', async () => {
+    const size = { get: () => 'l', set() {} }
+    const many = { get: () => [1, 3], set() {} }
+    expect(
+      await renderedHtml(
+        <select bind:value={size}>
+          <option value="m">M</option>
+          <optgroup label="big">
+            <option value="l">L</option>
+          </optgroup>
+        </select>,
+      ),
+    ).toBe(
+      '<select><option value="m">M</option><optgroup label="big"><option value="l" selected>L</option></optgroup></select>',
+    )
+    expect(
+      await renderedHtml(
+        <select multiple bind:value={many}>
+          <option value={1}>a</option>
+          <option value={2}>b</option>
+          <option value={3}>c</option>
+        </select>,
+      ),
+    ).toBe(
+      '<select multiple><option value="1" selected>a</option><option value="2">b</option><option value="3" selected>c</option></select>',
+    )
+  })
+
+  test("a style value that would end its declaration (a ';', '{' or '}' outside quotes and parentheses) is refused; a data: URL's ';' is fine", async () => {
+    await expect(
+      renderedHtml(<p style={{ color: 'red; background: url(x)' }} />),
+    ).rejects.toThrow(
+      "omino: <p style={{ color }}> holds a ';', '{' or '}' that would end the declaration and start another",
+    )
+    expect(
+      await renderedHtml(
+        <p style={{ 'background-image': 'url(data:image/png;base64,AA)' }} />,
+      ),
+    ).toBe('<p style="background-image: url(data:image/png;base64,AA)"></p>')
   })
 })
 
 describe('srcdoc', () => {
   test('a page in srcdoc takes only HTML marked with raw()', async () => {
-    expect(
-      await renderToString(<iframe srcdoc={raw('<p>a "book"</p>')} />),
-    ).toBe('<iframe srcdoc="&lt;p&gt;a &quot;book&quot;&lt;/p&gt;"></iframe>')
+    expect(await renderedHtml(<iframe srcdoc={raw('<p>a "book"</p>')} />)).toBe(
+      '<iframe srcdoc="&lt;p&gt;a &quot;book&quot;&lt;/p&gt;"></iframe>',
+    )
     await expect(
-      renderToString(<iframe srcdoc={'<script>alert(1)</script>'} />),
+      renderedHtml(<iframe srcdoc={'<script>alert(1)</script>'} />),
     ).rejects.toThrow(
       "<iframe srcdoc> is read as HTML, so plain text isn't taken there; pass raw(html) for HTML you trust",
     )

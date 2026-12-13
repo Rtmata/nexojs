@@ -25,10 +25,12 @@ import { withRules } from './with-rules'
  * It takes data, from anywhere: windmill's `image()` gives exactly these
  * props (`<Img {...hero} sizes="100vw" alt="…" />`), and so can any
  * pipeline of the app's own. `loading` and `decoding` can be changed, and
- * any other attribute goes on the `<img>` as written.
+ * any other attribute goes on the `<img>` as written. The picture that
+ * matters most (the largest at the top) takes `fetchpriority="high"`, and
+ * with it loads at once.
  */
 export class Img extends Component<ImgProps> {
-  static defaults: Partial<ImgProps> = { loading: 'lazy', decoding: 'async' }
+  static defaults: Partial<ImgProps> = { decoding: 'async' }
 
   template(): Child {
     const {
@@ -40,11 +42,16 @@ export class Img extends Component<ImgProps> {
       alt,
       loading,
       decoding,
+      fetchpriority,
       placeholder,
       class: classes,
       children,
       ...attributes
     } = this.props
+    if (loading === 'lazy' && fetchpriority === 'high')
+      throw new Error(
+        'omino: <Img loading="lazy" fetchpriority="high"> asks to wait and to hurry at once. Leave out loading (high priority loads at once), or the priority',
+      )
     const list = srcset?.length
       ? srcset.map(({ url, width }) => `${url} ${width}w`).join(', ')
       : undefined
@@ -57,8 +64,9 @@ export class Img extends Component<ImgProps> {
       width,
       height,
       alt,
-      loading,
+      loading: loading ?? (fetchpriority === 'high' ? 'eager' : 'lazy'),
       decoding,
+      fetchpriority,
       ...attributes,
       class: name ? [name, classes] : classes,
       children,
@@ -86,8 +94,10 @@ export interface ImgProps {
   alt: string
   /** A small image as a URL (windmill's ThumbHash `data:` URL), shown behind the picture until it loads. */
   placeholder?: string | null
-  /** `'lazy'` by default: loaded as it nears the screen. `'eager'` for the one at the top. */
+  /** `'lazy'` by default: loaded as it nears the screen. `'eager'` with `fetchpriority="high"`, or for any other at the top. */
   loading?: 'lazy' | 'eager'
+  /** `'high'` for the picture that matters most, one or two per page (the largest at the top): asked for first, and at once. */
+  fetchpriority?: 'high' | 'low' | 'auto'
   /** `'async'` by default: decoded without holding up the rest of the page. */
   decoding?: 'async' | 'sync' | 'auto'
   /** Classes of the picture's own, after the placeholder's. */

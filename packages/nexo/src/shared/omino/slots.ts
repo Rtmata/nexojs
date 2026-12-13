@@ -1,5 +1,11 @@
 import { isSlotClass } from './component'
-import { Element, Fragment, Scoped, type Child, type Scope } from './element'
+import {
+  OminoElement,
+  Fragment,
+  Scoped,
+  type Child,
+  type Scope,
+} from './element'
 import { readOnce } from './hole'
 import { isNothing } from './leaf'
 
@@ -46,11 +52,12 @@ export class SlotResolver {
     if (Array.isArray(children))
       return children.flatMap((c) => this.flatten(c, scope))
     if (isNothing(children)) return []
-    if (children instanceof Element) return this.flattenElement(children, scope)
+    if (children instanceof OminoElement)
+      return this.flattenElement(children, scope)
     return [{ child: children, scope }]
   }
 
-  private flattenElement(element: Element, scope: Scope): Placed[] {
+  private flattenElement(element: OminoElement, scope: Scope): Placed[] {
     if (isSkipped(element)) return []
     if (element.type !== Fragment) return [{ child: element, scope }]
     return this.flatten(element.props.children as Child, scope)
@@ -74,7 +81,7 @@ export class SlotResolver {
 }
 
 /** `if` works on every element and component: falsy means "not rendered". */
-export function isSkipped(element: Element): boolean {
+export function isSkipped(element: OminoElement): boolean {
   return 'if' in element.props && !readOnce(element.props.if)
 }
 
@@ -87,20 +94,20 @@ export function childrenOf(props: { children?: unknown }): Scoped | undefined {
 }
 
 /** A <Slot>, or an element of a class that extends it. */
-export function isSlot(child: Child): child is Element {
-  return child instanceof Element && isSlotClass(child.type)
+export function isSlot(child: Child): child is OminoElement {
+  return child instanceof OminoElement && isSlotClass(child.type)
 }
 
 function slotOf(child: Child): string | undefined {
-  return child instanceof Element
+  return child instanceof OminoElement
     ? (child.props.slot as string | undefined)
     : undefined
 }
 
 function withoutSlot(child: Child): Child {
-  if (!(child instanceof Element) || !('slot' in child.props)) return child
+  if (!(child instanceof OminoElement) || !('slot' in child.props)) return child
   const { slot: _slot, ...props } = child.props
-  return new Element(child.type, props)
+  return new OminoElement(child.type, props)
 }
 
 /** A component's props: children remember the scope they were written in. */

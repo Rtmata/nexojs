@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 import { Component, css, render, type Child } from './index'
-import { renderToString } from './render'
+import { stylesOf } from './styles'
+import type { RenderOptions } from './render'
+
+/** What render() answers, as text without its doctype. */
+async function renderedHtml(tree: Child, options?: RenderOptions) {
+  const html = await (await render(tree, options)).text()
+  return html.replace(/^<!doctype html>/, '')
+}
 
 class Card extends Component {
   static styles = [
@@ -56,46 +63,92 @@ describe('component styles on the server', () => {
     const html = await (
       await render(page([<Card>a</Card>, <Card>b</Card>]))
     ).text()
-    expect(html).toContain('<section data-scope="Card"><p>a</p></section>')
-    expect(html.match(/data-scope-for="Card"/g)).toHaveLength(1)
+    const scope = stylesOf(Card)!.own!.name
+    expect(html).toContain(`<section data-scope="${scope}"><p>a</p></section>`)
+    expect(html.match(/data-scope-for=/g)).toHaveLength(1)
     const sheet = html.slice(html.indexOf('<style'), html.indexOf('</head>'))
     expect(sheet).toStartWith(
-      '<style data-scope-for="Card">@scope ([data-scope="Card"]) to ([data-scope]) {',
+      `<style data-scope-for="${scope}">@scope ([data-scope="${scope}"]) to ([data-scope]) {`,
     )
     expect(sheet).toContain('padding: 1rem')
     expect(sheet).toEndWith('}</style>')
   })
 
   test('without a head (a fragment, a segment) the styles go in front', async () => {
-    const html = await renderToString(<Card>a</Card>)
-    expect(html.startsWith('<style data-scope-for="Card">')).toBe(true)
+    const html = await renderedHtml(<Card>a</Card>)
+    expect(html).toStartWith(
+      `<style data-scope-for="${stylesOf(Card)!.own!.name}">`,
+    )
   })
 
   test("encapsulation 'none': global, unmarked", async () => {
-    const html = await renderToString(page(<Loud />))
+    const html = await renderedHtml(page(<Loud />))
     expect(html).toContain('<b>!</b>')
     expect(html).toContain(
-      '<style data-scope-for="Loud">b { color: red }</style>',
+      `<style data-scope-for="${stylesOf(Loud)!.own!.name}">b { color: red }</style>`,
     )
   })
 
   test("encapsulation 'shadow': a declarative shadow root with its styles, nothing in head", async () => {
-    const html = await renderToString(page(<Boxed />))
+    const html = await renderedHtml(page(<Boxed />))
     expect(html).toContain(
       '<x-box><template shadowrootmode="open"><style>p { color: blue }</style><p>inside</p></template></x-box>',
     )
     expect(html).not.toContain('data-scope-for')
   })
 
-  test('two classes with one name and different styles are an error', async () => {
-    const Other = class Card extends Component {
+  test('two classes a build gave one name (minified, both "e") keep a scope each: the scope is named by the CSS', async () => {
+    const Red = class e extends Component {
+      static styles = ['p { color: red }']
+      template(): Child {
+        return <p />
+      }
+    }
+    const Green = class e extends Component {
       static styles = ['p { color: green }']
       template(): Child {
         return <p />
       }
     }
-    await expect(renderToString(page([<Card />, <Other />]))).rejects.toThrow(
-      'two components named Card',
+    const html = await renderedHtml(page([<Red />, <Green />]))
+    const scopes = [...html.matchAll(/<p data-scope="([^"]+)">/g)].map(
+      (found) => found[1],
+    )
+    expect(scopes).toHaveLength(2)
+    expect(scopes[0]).not.toBe(scopes[1])
+    expect(html.match(/data-scope-for=/g)).toHaveLength(2)
+  })
+
+  test('css keeps CSS escapes as written', () => {
+    expect(css`
+      a::before {
+        content: '\201C';
+      }
+    `).toContain(String.raw`content: '\201C';`)
+    expect(css`
+      i::before {
+        content: '\f101';
+      }
+    `).toContain(String.raw`content: '\f101';`)
+  })
+
+  test('the sheets go into head in the order of the tree, whichever template finishes first', async () => {
+    class Slow extends Component {
+      static styles = [{ name: 'slow', css: '.slow {}' }]
+      async template(): Promise<Child> {
+        await new Promise((done) => setTimeout(done, 5))
+        return <i />
+      }
+    }
+    class Quick extends Component {
+      static styles = [{ name: 'quick', css: '.quick {}' }]
+      template(): Child {
+        return <b />
+      }
+    }
+    const html = await renderedHtml(page([<Slow />, <Quick />]))
+    expect(html.indexOf('data-sheet="slow"')).toBeLessThan(
+      html.indexOf('data-sheet="quick"'),
     )
   })
 
@@ -116,10 +169,10 @@ describe('component styles on the server', () => {
         return <b />
       }
     }
-    const html = await renderToString(page([<Buy />, <Plain />, <Buy />]))
+    const html = await renderedHtml(page([<Buy />, <Plain />, <Buy />]))
     expect(html.match(/data-sheet=/g)).toHaveLength(1)
     expect(html).toContain(
-      '<style data-sheet="glyph.recipes(button)">.button { color: red }</style><style data-scope-for="Buy">',
+      `<style data-sheet="glyph.recipes(button)">.button { color: red }</style><style data-scope-for="${stylesOf(Buy)!.own!.name}">`,
     )
     expect(html).toContain('<b></b>') // only sheets: nothing to scope, no mark
   })
@@ -138,7 +191,9 @@ describe('component styles on the server', () => {
     ).text()
 
     expect(html).toContain('<style nonce="r4nd0m" data-sheet="tokens">')
-    expect(html).toContain('<style nonce="r4nd0m" data-scope-for="Card">')
+    expect(html).toContain(
+      `<style nonce="r4nd0m" data-scope-for="${stylesOf(Card)!.own!.name}">`,
+    )
     expect(html).toContain(
       '<template shadowrootmode="open"><style nonce="r4nd0m">',
     )
@@ -153,7 +208,7 @@ describe('component styles on the server', () => {
         }
       }
     const [A, B] = [one('a {}'), one('b {}')]
-    await expect(renderToString(page([<A />, <B />]))).rejects.toThrow(
+    await expect(renderedHtml(page([<A />, <B />]))).rejects.toThrow(
       'two sheets named "same" have different CSS',
     )
     class Single extends Component {
@@ -162,7 +217,7 @@ describe('component styles on the server', () => {
         return <p />
       }
     }
-    await expect(renderToString(<Single />)).rejects.toThrow(
+    await expect(renderedHtml(<Single />)).rejects.toThrow(
       'Single.styles is a list',
     )
     class Wrong extends Component {
@@ -171,7 +226,7 @@ describe('component styles on the server', () => {
         return <p />
       }
     }
-    await expect(renderToString(<Wrong />)).rejects.toThrow(
+    await expect(renderedHtml(<Wrong />)).rejects.toThrow(
       'each item is CSS text or a sheet with a name and its css',
     )
     class Shadowy extends Component {
@@ -181,7 +236,7 @@ describe('component styles on the server', () => {
         return <x-y />
       }
     }
-    await expect(renderToString(<Shadowy />)).rejects.toThrow(
+    await expect(renderedHtml(<Shadowy />)).rejects.toThrow(
       "Shadowy lists page-wide sheets but has encapsulation 'shadow'",
     )
   })
@@ -198,7 +253,7 @@ describe('component styles on the server', () => {
         return <Inner />
       }
     }
-    await expect(renderToString(<Outer />)).rejects.toThrow(
+    await expect(renderedHtml(<Outer />)).rejects.toThrow(
       "omino: Outer has styles, but its template's root is the component Inner, which gets no data-scope: put the styles on Inner, or wrap the root in an element",
     )
     class Listed extends Component {
@@ -207,8 +262,35 @@ describe('component styles on the server', () => {
         return [<p />, <Inner />]
       }
     }
-    await expect(renderToString(<Listed />)).rejects.toThrow(
+    await expect(renderedHtml(<Listed />)).rejects.toThrow(
       "omino: Listed has styles, but its template's root is the component Inner",
+    )
+  })
+
+  test('a root that is a hole or the children gets no data-scope either: an error, not CSS that matches nothing', async () => {
+    class Toggled extends Component {
+      static styles = ['p { color: red }']
+      template(): Child {
+        return () => <p />
+      }
+    }
+    class Wrapper extends Component {
+      static styles = ['p { color: red }']
+      template(): Child {
+        return this.props.children
+      }
+    }
+    await expect(renderedHtml(<Toggled />)).rejects.toThrow(
+      "omino: Toggled has styles, but its template's root is a value that can change, which gets no data-scope: wrap it in an element",
+    )
+    await expect(
+      renderedHtml(
+        <Wrapper>
+          <p />
+        </Wrapper>,
+      ),
+    ).rejects.toThrow(
+      "omino: Wrapper has styles, but its template's root is its children, which get no data-scope: wrap them in an element",
     )
   })
 
@@ -219,6 +301,6 @@ describe('component styles on the server', () => {
         return <p />
       }
     }
-    await expect(renderToString(<Bad />)).rejects.toThrow('</style')
+    await expect(renderedHtml(<Bad />)).rejects.toThrow('</style')
   })
 })

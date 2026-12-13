@@ -6,7 +6,7 @@ import {
   type ComponentClass,
 } from '../../shared/omino/component'
 import {
-  Element as OminoElement,
+  OminoElement,
   Fragment,
   Scoped,
   type Child,
@@ -32,7 +32,7 @@ import { Motions } from './motions'
 import { ElementProps } from './props'
 import type { Reactivity } from './reactivity'
 import { Region } from './region'
-import { ensurePageSheet, ensureSheet, shadowSheet } from './sheets'
+import { ensureSheet, shadowSheet, usePageSheet } from './sheets'
 
 const HTML = 'http://www.w3.org/1999/xhtml'
 const SVG = 'http://www.w3.org/2000/svg'
@@ -164,9 +164,9 @@ export class DomBuilder {
   ): Element {
     assertTag(tag)
     const el = create(tag, place.ns)
-    const { children, if: _if, slot: _slot, ref, ...rest } = props
+    const { children, if: _if, ref, ...rest } = props
     const inside = { ...place, ns: namespaceInside(tag, el.namespaceURI!) }
-    if (el.localName === 'script') ensureInert(rest.type, children as Child)
+    if (el.localName === 'script') ensureInert(rest, children as Child)
     if (children instanceof ShadowContent) this.shadow(el, children, inside)
     else this.children(el, children as Child, inside)
     this.props.apply(el, rest, this.where(place))
@@ -206,7 +206,7 @@ export class DomBuilder {
   ): Node[] {
     const instance = new type(componentProps(props, place.scope))
     const life = place.life.child()
-    const tree = styled(type, this.template(instance, life))
+    const tree = styled(type, this.template(instance, life), life.signal)
     const scope = { children: childrenOf(instance.props) }
     const nodes = this.build(tree, { ...place, life, scope })
     this.whenMounted(instance, { ...place, life })
@@ -259,11 +259,11 @@ export class DomBuilder {
   }
 }
 
-/** Its root marked and its CSS in the document, or its shadow root. */
-function styled(type: ComponentClass, tree: Child): Child {
+/** Its root marked and its CSS in the document, or its shadow root; `signal` is the component's life, which a sheet may last for. */
+function styled(type: ComponentClass, tree: Child, signal: AbortSignal): Child {
   const listed = stylesOf(type)
   if (!listed) return tree
-  for (const sheet of listed.sheets) ensurePageSheet(sheet)
+  for (const sheet of listed.sheets) usePageSheet(sheet, signal)
   const { own } = listed
   if (!own) return tree
   if (own.encapsulation !== 'shadow') ensureSheet(own)
@@ -295,9 +295,13 @@ function parse(html: string, ns: string): Node[] {
   return [...(wrapper ? content.firstChild!.childNodes : content.childNodes)]
 }
 
-/** A <script> made in the browser runs: only data types are allowed (JSON). */
-function ensureInert(type: unknown, children: Child): void {
-  if (isNothing(children) || /json$/i.test(String(type ?? ''))) return
+/** A <script> made in the browser runs: only data is allowed (JSON), and nothing to load. */
+function ensureInert(props: Record<string, unknown>, children: Child): void {
+  if (props.src != null && props.src !== false)
+    throw new Error(
+      `omino: a <script src> made in the browser would load and run code. Load code with import; for data, give it type="application/json" and the data as its text`,
+    )
+  if (isNothing(children) || /json$/i.test(String(props.type ?? ''))) return
   throw new Error(
     `omino: a <script> made in the browser would run its text. Load code with import; for data, give it type="application/json"`,
   )

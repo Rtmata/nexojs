@@ -1,5 +1,5 @@
 import type { Child } from './element'
-import { isHole, readerOf, type ReadableLike } from './hole'
+import { readerOf, type ReadableLike } from './hole'
 
 /** What `For` lists: a `Readable` of an array, a function, or a `SignalArray`. */
 export type ForEach<T> =
@@ -46,22 +46,25 @@ export class For<T> {
 
   /** The server's way: every item once, as fixed values. */
   template(): Child {
-    return itemsOf(this.props.each).map((item, index) =>
+    return readEach(this.props.each)().map((item, index) =>
       this.props.children(fixed(item), fixed(index)),
     )
   }
 }
 
-/** The items now, read the way `each` was given. */
-export function itemsOf<T>(each: ForEach<T>): readonly T[] {
-  if (isHole(each)) return readerOf(each)()
-  return [...(each as Iterable<T>)]
+/**
+ * How to read `each` again: an iterable through a copy, a hole as is. The
+ * iterable is asked first: a Map (or Headers, URLSearchParams) has a
+ * `get(key)` of its own, which would read as a hole's.
+ */
+export function readEach<T>(each: ForEach<T>): () => readonly T[] {
+  if (isIterable(each)) return () => [...each]
+  return readerOf(each)
 }
 
-/** How to read `each` again: a hole as is, an iterable through a copy. */
-export function readEach<T>(each: ForEach<T>): () => readonly T[] {
-  if (isHole(each)) return readerOf(each)
-  return () => [...(each as Iterable<T>)]
+/** A signal holding an array is no iterable itself, and a `SignalArray` has no `get`. */
+function isIterable<T>(each: ForEach<T>): each is Iterable<T> {
+  return typeof each === 'object' && each !== null && Symbol.iterator in each
 }
 
 function fixed<T>(value: T): ReadableLike<T> {
