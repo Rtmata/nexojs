@@ -1,4 +1,5 @@
 import { checkProblems, contrastShortfalls, lineOf } from './contrast-checks'
+import { referenceCycles } from './grammar/cycles'
 import { rule, sheet, type Sheet } from './sheet'
 import type { ContrastPair } from './theme'
 import { groupFrom, type TokenGroup } from './token-group'
@@ -125,7 +126,11 @@ function tokenObject(table: TokenGroup[], set: TokenSet): object {
   })
 }
 
-/** The tokens' values, once their scheme is one and their pairs name real colours that reach the contrast asked. */
+/**
+ * The tokens' values, once their scheme is one, each custom property has
+ * one token, no reference loops back, and their pairs name real colours
+ * that reach the contrast asked.
+ */
 function checkedSet(
   table: TokenGroup[],
   options: {
@@ -139,13 +144,39 @@ function checkedSet(
     throw new Error(
       `glyph: colorScheme: ${JSON.stringify(colorScheme)} is not "light" or "dark"`,
     )
+  ensureOneTokenPerProperty(table)
   const referred = refersTo.map((tokens) => tokens[DEFINITION])
   const set = new TokenSet(table, contrastChecks, referred, colorScheme)
+  const paths = table.flatMap((group) =>
+    group.tokenNames().map((token) => `${group.name}.${token}`),
+  )
+  const cycles = referenceCycles(set, paths).map((error) => error.message)
   const named = checkProblems(set, contrastChecks)
   const problems =
-    named.length > 0 ? named : contrastShortfalls(set).map(lineOf)
+    [cycles, named].find((lines) => lines.length > 0) ??
+    contrastShortfalls(set).map(lineOf)
   if (problems.length > 0) throw new Error(`glyph: ${problems.join('; ')}`)
   return set
+}
+
+/**
+ * `--<group>-<token>` can be spelt twice when a group name has a dash
+ * (`color` + `surface-dark`, `color-surface` + `dark`): CSS would keep the
+ * last, and glyph would measure and resolve the first.
+ */
+function ensureOneTokenPerProperty(table: readonly TokenGroup[]): void {
+  const owners = new Map<string, string>()
+  for (const group of table)
+    for (const token of group.tokenNames()) {
+      const property = `${group.name}-${token}`
+      const path = `${group.name}.${token}`
+      const before = owners.get(property)
+      if (before)
+        throw new Error(
+          `glyph: ${before} and ${path} both write --${property}; rename one`,
+        )
+      owners.set(property, path)
+    }
 }
 
 /**

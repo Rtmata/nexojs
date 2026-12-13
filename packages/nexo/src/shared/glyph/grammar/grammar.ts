@@ -1,10 +1,11 @@
 import { isMixSpace } from '../color/interpolate'
 import { mixParts } from '../color/mix-text'
 import { readColor } from '../color/read'
+import { referenceName } from '../reference'
 import type { TokenSet } from '../token-set'
 import type { TokenType } from '../typed'
 import { References, WRONG, type Issue } from './issue'
-import { MATH, mathKind } from './math'
+import { MATH, MAX_DEPTH, mathKind } from './math'
 import { dimensionOf, isLength, numberOf } from './numbers'
 import { splitTop } from './split'
 
@@ -23,7 +24,8 @@ export class Grammar {
 
   /** Nothing when `text` reads as `type`, else why not. */
   issue(type: TokenType, text: string): Issue | undefined {
-    if (this.references.is(text)) return this.references.check(text, type)
+    if (this.references.isReference(text))
+      return this.references.check(text, type)
     return this.readers[type](text)
   }
 
@@ -44,14 +46,17 @@ export class Grammar {
   /**
    * A colour glyph can read, so its contrast can be measured; in a
    * `color-mix()` glyph computes, each side is one, or a colour token.
+   * `depth` counts the mixes around it: past `MAX_DEPTH` the text is not
+   * a value a person writes, and reading on would only spend the stack.
    */
-  private color(text: string): Issue | undefined {
+  private color(text: string, depth = 0): Issue | undefined {
     const mix = mixParts(text)
     if (mix && isMixSpace(mix.space)) {
+      if (depth >= MAX_DEPTH) return WRONG
       for (const { color } of mix.sides) {
-        const issue = this.references.is(color)
+        const issue = this.references.isReference(color)
           ? this.references.check(color, 'color')
-          : this.color(color)
+          : this.color(color, depth + 1)
         if (issue) return issue
       }
       return undefined
@@ -64,8 +69,10 @@ export class Grammar {
     }
   }
 
-  /** A length, a percentage, `0`, or math that comes to a length. */
-  /** Its callers take a whole reference first. */
+  /**
+   * A length, a percentage, `0`, or math that comes to a length. Its
+   * callers take a whole reference first.
+   */
   private length(text: string): Issue | undefined {
     if (MATH.test(text)) return lengthFrom(mathKind(text, this.references))
     const found = dimensionOf(text)
@@ -95,7 +102,7 @@ export class Grammar {
   /** What one part of a shadow layer is. */
   private role(part: string): Role | Issue {
     if (part.toLowerCase() === 'inset') return 'inset'
-    if (this.references.is(part)) return this.referredRole(part)
+    if (this.references.isReference(part)) return this.referredRole(part)
     if (this.length(part) === undefined) return 'length'
     return this.color(part) === undefined ? 'color' : WRONG
   }
@@ -105,7 +112,7 @@ export class Grammar {
     if (type === 'dimension') return 'length'
     if (type === 'color') return 'color'
     if (typeof type !== 'string') return type
-    return { kind: 'mistyped', name: part.slice(6, -1), type }
+    return { kind: 'mistyped', name: referenceName(part)!, type }
   }
 }
 
@@ -114,7 +121,9 @@ type Role = 'inset' | 'length' | 'color'
 /** At most one inset and one colour; two to four lengths side by side, the blur not negative. */
 function shadowShape(roles: Role[], parts: string[]): Issue | undefined {
   if (!fitsShadow(roles)) return WRONG
-  const blur = dimensionOf(parts[roles.indexOf('length') + 2] ?? '')
+  const firstLength = roles.indexOf('length')
+  // the lengths are offset-x, offset-y, blur, spread: the third is the blur
+  const blur = dimensionOf(parts[firstLength + 2] ?? '')
   return blur && blur.value < 0 ? WRONG : undefined
 }
 

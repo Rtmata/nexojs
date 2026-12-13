@@ -55,6 +55,11 @@ describe('Grammar: what a person may type, by type', () => {
     expect(
       reads('dimension', ['1remx', '12', '1 rem', 'rem', '', '1px 2px']),
     ).toEqual(Array(6).fill(false))
+    // a number's dot needs digits after it, in math too
+    expect(reads('dimension', ['1.rem', 'calc(1. * 1rem)'])).toEqual([
+      false,
+      false,
+    ])
   })
 
   test('dimension: calc, min, max, clamp, with references inside', () => {

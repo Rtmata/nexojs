@@ -12,8 +12,9 @@ export type VarReads<V> = {
 type Nested = `&${string}` | `@${string}`
 
 /**
- * What a variant (or a `when`'s `set`) may write: vars of the recipe, and
- * nested rules of the same. Anything else is a TS error that says so.
+ * What a variant may write: vars of the recipe, and nested rules of the
+ * same. Anything else is a TS error that says so, by key (a `when`'s
+ * `set` is `WhenSet`).
  */
 export type VarSet<S, V> = {
   readonly [K in keyof S]: K extends keyof V
@@ -23,11 +24,16 @@ export type VarSet<S, V> = {
       : `glyph: "${K & string}" is not a var of this recipe; its vars are ${keyof V & string}`
 }
 
-/** Every group's values, each a `VarSet` checked against the vars. */
+/**
+ * Every group's values, each a `VarSet` checked against the vars. A group
+ * called `set` is an error: `when` keeps the name for the vars it sets.
+ */
 export type CheckedVariants<G, V> = {
-  readonly [Group in keyof G]: {
-    readonly [Value in keyof G[Group]]: VarSet<G[Group][Value], V>
-  }
+  readonly [Group in keyof G]: Group extends 'set'
+    ? "glyph: a variant group can't be called set, when keeps it for the vars it sets"
+    : {
+        readonly [Value in keyof G[Group]]: VarSet<G[Group][Value], V>
+      }
 }
 
 /**
@@ -42,7 +48,11 @@ export type Choice<G> = {
   readonly [Group in keyof G]?: ValueOf<G[Group]>
 }
 
-/** What a `when`'s `set` may write: vars of the recipe, and nested rules of the same. */
+/**
+ * What a `when`'s `set` may write: vars of the recipe, and nested rules of
+ * the same. Unlike `VarSet` it is partial and has no message per key: a
+ * wrong key is TS's own "does not exist" error.
+ */
 export type WhenSet<V> = { readonly [K in keyof V]?: CssValue } & {
   readonly [K in Nested]?: WhenSet<V>
 }
@@ -108,7 +118,10 @@ export type CheckedInside<I> = {
     : { readonly recipe: HasVars<Vars>; readonly vars: Vars }
 }
 
-/** What `apply` takes: anything with a `classList`, as an element has. */
+/**
+ * What `apply` takes: anything with a `classList` it can write, as an
+ * element has. `applyVariants` also reads it: `HasReadableClassList`.
+ */
 export interface HasClassList {
   readonly classList: {
     add(...tokens: string[]): void

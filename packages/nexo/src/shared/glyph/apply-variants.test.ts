@@ -58,6 +58,17 @@ describe('applyVariants: a variant group swapped without the recipe', () => {
     expect(classes()).toEqual(['card', 'card--size-l', 'card--state-idle'])
   })
 
+  test('a group that is no class part throws before any class changes', () => {
+    const { el, classes } = element('card', 'card--state-idle')
+    const choice = { state: 'leaving', 'bad group': 'x' }
+    expect(() =>
+      applyVariants(el, 'card', choice as unknown as { state: 'leaving' }),
+    ).toThrow(
+      'glyph: applyVariants: "bad group" is not a variant group; give a group of the recipe, as its recipe() names it',
+    )
+    expect(classes()).toEqual(['card', 'card--state-idle'])
+  })
+
   test('gives the classes recipe.apply gives for the same choice, when a value is chosen', () => {
     const choice = { state: 'leaving', size: 'l', span: 2 } as const
     const mine = element('card', 'card--state-idle', 'card--size-s', 'x')

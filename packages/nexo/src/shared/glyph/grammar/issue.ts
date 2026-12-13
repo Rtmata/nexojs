@@ -26,8 +26,8 @@ export const WRONG: Issue = { kind: 'wrong' }
 export class References {
   constructor(private readonly set: TokenSet) {}
 
-  /** Whether `text` is a reference at all. */
-  is(text: string): boolean {
+  /** Whether `text` is a reference at all: one whole `var(--name)`. */
+  isReference(text: string): boolean {
     return referenceName(text) !== undefined
   }
 

@@ -1,5 +1,5 @@
-import { REFERENCE_SOURCE } from '../reference'
-import { dimensionOf, isLength } from './numbers'
+import { REFERENCE_SOURCE, referenceName } from '../reference'
+import { dimensionOf, isLength, NUMBER_SOURCE } from './numbers'
 import { WRONG, type Issue, type References } from './issue'
 
 /** What a math expression is: a length (or percentage), or a plain number. */
@@ -10,7 +10,7 @@ export const MATH = /^(calc|min|max|clamp)\(/i
 
 /** A number with its unit, `var(--x)`, a function's name with its `(`, or one sign. */
 const TOKEN = new RegExp(
-  String.raw`\s+|${REFERENCE_SOURCE}|(?:calc|min|max|clamp)\(|[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?:%|[A-Za-z]+)?|[()*/,+-]`,
+  String.raw`\s+|${REFERENCE_SOURCE}|(?:calc|min|max|clamp)\(|${NUMBER_SOURCE}(?:%|[A-Za-z]+)?|[()*/,+-]`,
   'giy',
 )
 
@@ -45,8 +45,11 @@ function normalized(token: string): string {
   return token.startsWith('var(') ? token : token.toLowerCase()
 }
 
-/** How deep parentheses and functions may nest: far past any real value, far short of the stack. */
-const MAX_DEPTH = 32
+/**
+ * How deep parentheses and functions may nest, here and in a colour's
+ * `color-mix()`: far past any real value, far short of the stack.
+ */
+export const MAX_DEPTH = 32
 
 /** How many arguments a function takes; min and max take any. */
 const ARGUMENTS: Record<string, number> = { calc: 1, clamp: 3 }
@@ -90,14 +93,20 @@ class MathReader {
   /** Sums separated by commas. */
   private args(): Kind[] {
     const kinds = [this.sum()]
-    while (this.peek() === ',') kinds.push((this.take(), this.sum()))
+    while (this.peek() === ',') {
+      this.take()
+      kinds.push(this.sum())
+    }
     return kinds
   }
 
   /** Products joined by ` + ` or ` - `, all of one kind. */
   private sum(): Kind {
     const kinds = [this.product()]
-    while (this.signAhead()) kinds.push((this.take(), this.product()))
+    while (this.takeSpaceBeforeSign()) {
+      this.take()
+      kinds.push(this.product())
+    }
     return same(kinds)
   }
 
@@ -146,16 +155,20 @@ class MathReader {
     if (typeof type !== 'string') throw new Failed(type)
     if (type === 'dimension') return 'length'
     if (type === 'number') return 'number'
-    const name = token.slice(6, -1)
-    throw new Failed({ kind: 'mistyped', name, type })
+    throw new Failed({ kind: 'mistyped', name: referenceName(token)!, type })
   }
 
-  /** ` + ` or ` - ` with a space on each side: without them it's a sign. */
-  private signAhead(): boolean {
+  /**
+   * Whether ` + ` or ` - ` comes next, with a space on each side (without
+   * them it's a sign); when it does, the space before it is taken, so the
+   * operator is the next token.
+   */
+  private takeSpaceBeforeSign(): boolean {
     const [before, op, after] = this.tokens.slice(this.at, this.at + 3)
-    return before === ' ' && (op === '+' || op === '-') && after === ' '
-      ? (this.at++, true)
-      : false
+    const isOperator =
+      before === ' ' && (op === '+' || op === '-') && after === ' '
+    if (isOperator) this.at++
+    return isOperator
   }
 
   /** The next token past any space, without moving: a space may still be part of ` + `. */

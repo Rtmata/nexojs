@@ -120,9 +120,24 @@ describe('readColor: what it cannot read throws', () => {
     'currentColor',
     'color(display-p3 1 0 0)',
     'rgb(1x 2 3)',
+    // the alpha follows a slash in the space syntax; commas go between every component or none
+    'rgb(255 255 255 1)',
+    'rgb(255, 255 255)',
+    'rgb(255 255 255, 1)',
+    'oklch(0.5, 0.1, 120)',
+    // a number's dot needs digits after it
+    'rgb(255. 0 0)',
   ])('%s', (text) => {
     expect(() => readColor(text)).toThrow(
       `glyph: "${text}" is not a colour glyph can read; write hex, rgb(), hsl(), oklch(), oklab(), color(srgb), color-mix() or a CSS colour name`,
+    )
+  })
+
+  test('color-mix() nested past 32 levels throws instead of spending the stack', () => {
+    const nested = (levels: number): string =>
+      levels === 0 ? 'red' : `color-mix(in srgb, ${nested(levels - 1)}, blue)`
+    expect(() => readColor(nested(33))).toThrow(
+      'nests color-mix() more than 32 deep',
     )
   })
 

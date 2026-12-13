@@ -1,6 +1,6 @@
 import { cssString } from '../css-string'
 import { round } from '../grammar/numbers'
-import { isRecord as isJson } from '../theme-values'
+import { isRecord as isJson } from '../token-group'
 import { CSS_NAME } from '../token-group'
 import { defineTokens, type Tokens } from '../tokens'
 import { GROUP_TYPES, typed, type TokenType } from '../typed'

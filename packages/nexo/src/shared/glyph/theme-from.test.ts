@@ -182,6 +182,52 @@ describe('themeFrom', () => {
     })
   })
 
+  test('a form feed is a line break to CSS: refused as text that would leave its declaration', () => {
+    const fonts = defineTokens({ font: { body: 'serif' } })
+    expect(
+      themeFrom(fonts, { name: 'x', font: { body: '"a\fb"' } }),
+    ).toMatchObject({
+      ok: false,
+      errors: [{ path: 'font.body', code: 'unsafeText' }],
+    })
+  })
+
+  test('a number JSON reads as Infinity is of the wrong kind', () => {
+    const numbers = defineTokens({ z: { top: 10 }, duration: { fast: 150 } })
+    const json = JSON.parse(
+      '{"name":"x","z":{"top":1e999},"duration":{"fast":1e999}}',
+    )
+    expect(themeFrom(numbers, json)).toEqual({
+      ok: false,
+      errors: [
+        {
+          path: 'z.top',
+          code: 'wrongKind',
+          data: { value: Infinity, expected: 'number' },
+          message: 'z.top: Infinity is not a number',
+        },
+        {
+          path: 'duration.fast',
+          code: 'wrongKind',
+          data: { value: Infinity, expected: 'duration' },
+          message:
+            'duration.fast: Infinity is not milliseconds as a number, such as 150',
+        },
+      ],
+    })
+  })
+
+  test('color-mix() nested past 32 levels is no colour, not a frozen tab', () => {
+    const nested = (levels: number): string =>
+      levels === 0 ? 'red' : `color-mix(in srgb, ${nested(levels - 1)}, blue)`
+    expect(
+      themeFrom(tokens, { name: 'x', color: { primary: nested(33) } }),
+    ).toMatchObject({
+      ok: false,
+      errors: [{ path: 'color.primary', code: 'notAColor' }],
+    })
+  })
+
   test("the tokens' pairs that fall short are among its errors", () => {
     const result = themeFrom(tokens, {
       name: 'pale',

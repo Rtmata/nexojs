@@ -1,6 +1,7 @@
 import { ThemeDraft, type Theme } from './theme'
 import type { ThemeError } from './theme-error'
-import { isRecord, typedValue } from './theme-values'
+import { checkPersonValue } from './theme-values'
+import { isRecord } from './token-group'
 import { DEFINITION, type Defined } from './token-set'
 
 /** What `themeFrom` gives: the theme, or every mistake found. */
@@ -41,7 +42,7 @@ function draftOf<D>(
   const { name, colorScheme, ...changes } = json
   const parts = { name, colorScheme, checks: [], changes }
   const set = tokens[DEFINITION]
-  return new ThemeDraft<D>({ tokens: set, base: set }, parts, typedValue)
+  return new ThemeDraft<D>({ tokens: set, base: set }, parts, checkPersonValue)
 }
 
 function notAnObject(value: unknown): ThemeError {

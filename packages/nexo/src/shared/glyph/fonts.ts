@@ -1,6 +1,6 @@
 import { cssString } from './css-string'
 import type { Sheet } from './sheet'
-import { BREAKS_OUT } from './style-block'
+import { ENDS_DECLARATION } from './style-block'
 
 /** One file of a font: a weight (a range for a variable font) and a style. */
 export interface FontFile {
@@ -47,6 +47,21 @@ export interface Font {
 /** Each font by its key, and the sheet of `@font-face` rules that a `styles` list names. */
 export type Fonts<F> = { readonly [K in keyof F]: Font } & Sheet
 
+/** What each font of `F` must be: a definition, or, for a key the fonts keep, an error that says why. */
+export type CheckedFonts<F> = {
+  readonly [K in keyof F]: K extends 'name' | 'css'
+    ? "glyph: a font can't be called name or css: the fonts keep them for their sheet"
+    : FontDefinition
+}
+
+/** Which face of a font `preloadFont` gives the link for. */
+export interface PreloadFace {
+  /** `400` when left out: the weight body text shows. */
+  readonly weight?: number
+  /** `normal` when left out. */
+  readonly style?: 'normal' | 'italic' | 'oblique'
+}
+
 /**
  * Your font files as `@font-face` rules, written once from one declaration:
  * the family name can't drift between the rule and its uses, since
@@ -61,10 +76,10 @@ export type Fonts<F> = { readonly [K in keyof F]: Font } & Sheet
  *   static styles = [fonts, tokens]
  */
 /* @__NO_SIDE_EFFECTS__ */
-export function defineFonts<const F extends Record<string, FontDefinition>>(
+export function defineFonts<const F extends CheckedFonts<F>>(
   definitions: F,
 ): Fonts<F> {
-  const entries = Object.entries(definitions)
+  const entries = Object.entries(definitions as Record<string, FontDefinition>)
   for (const [key, definition] of entries) checkDefinition(key, definition)
   const rules = entries.flatMap(([, definition]) => facesOf(definition))
   const fonts = entries.map(([key, definition]) => [key, fontOf(definition)])
@@ -76,20 +91,44 @@ export function defineFonts<const F extends Record<string, FontDefinition>>(
 }
 
 /**
- * The `<link rel="preload">` for each of a font's files, as HTML for the
- * `<head>`: omino places it with `raw()`, any other page as it is.
+ * The `<link rel="preload">` for the one file that draws a weight and
+ * style of the font — 400 normal unless asked, what body text shows — as
+ * HTML for the `<head>`: omino places it with `raw()`, any other page as
+ * it is. One file only: every preload competes with the page's first
+ * image and CSS, so the faces shown lower load when the text asks.
+ * A file without a weight draws any; a range, the weights inside it.
  *
  *   <head>{raw(preloadFont(fonts.body))}</head>
+ *   preloadFont(fonts.body, { weight: 700, style: 'italic' })
  */
-export function preloadFont(font: Font): string {
-  return font.files
-    .map(({ src }) => {
-      const type = MEDIA_TYPES[extensionOf(src)]
-      const typed = type ? ` type="${type}"` : ''
-      return `<link rel="preload" as="font"${typed} href="${htmlAttribute(src)}" crossorigin>`
-    })
-    .join('\n')
+export function preloadFont(font: Font, face: PreloadFace = {}): string {
+  const { weight = 400, style = 'normal' } = face
+  const file = font.files.find(
+    (f) => (f.style ?? 'normal') === style && drawsWeight(f, weight),
+  )
+  if (!file) {
+    const drawn = font.files.map(
+      (f) => `${f.weight ?? 'any weight'} ${f.style ?? 'normal'}`,
+    )
+    throw new Error(
+      `glyph: preloadFont: ${JSON.stringify(font.family)} has no file for weight ${weight}, ${style}; its files draw ${drawn.join(', ')}`,
+    )
+  }
+  const type = MEDIA_TYPES[extensionOf(file.src)]
+  const typed = type ? ` type="${type}"` : ''
+  return `<link rel="preload" as="font"${typed} href="${htmlAttribute(file.src)}" crossorigin>`
 }
+
+/** Whether `file` draws `weight`: no weight is any, a range holds its ends, a keyword is its number. */
+function drawsWeight(file: FontFile, weight: number): boolean {
+  if (file.weight === undefined) return true
+  const [low, high = low] = String(file.weight)
+    .split(/\s+/)
+    .map((w) => WEIGHT_KEYWORDS[w] ?? Number(w))
+  return weight >= low! && weight <= high!
+}
+
+const WEIGHT_KEYWORDS: Record<string, number> = { normal: 400, bold: 700 }
 
 /** One `@font-face` per file, then the adjusted fallback when there are metrics. */
 function facesOf(definition: FontDefinition): string[] {
@@ -178,47 +217,47 @@ function htmlAttribute(text: string): string {
     .replace(/>/g, '&gt;')
 }
 
-/** What a weight may be: 1–1000, a range of two, or a keyword. */
+/** What a weight may be: a number, a range of two, or a keyword; each number 1–1000 (CSS Fonts 4). */
 const WEIGHT = /^(?:normal|bold|\d+(?:\.\d+)?(?:\s+\d+(?:\.\d+)?)?)$/
 
-/** A mistake in a declaration is a mistake in code: it throws, saying the first one (CONTRIBUTING). */
+/**
+ * A mistake in a declaration is a mistake in code: it throws, saying the
+ * first one (CONTRIBUTING). Plain JS (TS stops a reserved key already)
+ * may give anything, so each check stands on the ones before it.
+ */
 function checkDefinition(key: string, definition: FontDefinition): void {
-  for (const check of DEFINITION_CHECKS) {
-    const problem = check(key, definition)
-    if (problem) throw new Error(`glyph: defineFonts ${key}: ${problem}`)
+  const fail = (problem: string): never => {
+    throw new Error(`glyph: defineFonts ${key}: ${problem}`)
   }
+  const { family, files, fallback, metrics } = definition
+  if (key === 'name' || key === 'css')
+    fail(
+      "a font can't be called name or css: the fonts keep them for their sheet",
+    )
+  if (!isText(family)) fail('family is the font\'s name, such as "Inter"')
+  if (!Array.isArray(files) || files.length === 0)
+    fail('files lists at least one file: [{ src: "/fonts/inter.woff2" }]')
+  const badFile = files.map(fileProblem).find(Boolean)
+  if (badFile) fail(badFile)
+  if (!isText(fallback) || ENDS_DECLARATION.test(fallback))
+    fail('fallback is what shows without the font, such as "sans-serif"')
+  const badMetrics = metrics === undefined ? undefined : metricsProblem(metrics)
+  if (badMetrics) fail(badMetrics)
 }
-
-type Check = (key: string, definition: FontDefinition) => string | undefined
-
-/** In order: each gives what is wrong, or nothing; a later one may rely on the earlier. */
-const DEFINITION_CHECKS: readonly Check[] = [
-  (key) =>
-    key === 'name' || key === 'css'
-      ? "a font can't be called name or css: the fonts keep them for their sheet"
-      : undefined,
-  (_, { family }) =>
-    isText(family) ? undefined : 'family is the font\'s name, such as "Inter"',
-  (_, { files }) =>
-    Array.isArray(files) && files.length > 0
-      ? undefined
-      : 'files lists at least one file: [{ src: "/fonts/inter.woff2" }]',
-  (_, { files }) => files.map(fileProblem).find(Boolean),
-  (_, { fallback }) =>
-    isText(fallback) && !BREAKS_OUT.test(fallback)
-      ? undefined
-      : 'fallback is what shows without the font, such as "sans-serif"',
-  (_, { metrics }) =>
-    metrics === undefined ? undefined : metricsProblem(metrics),
-]
 
 function fileProblem(file: FontFile): string | undefined {
   const { src, weight } = file
   if (typeof src !== 'string' || src === '' || /[\n\r]/.test(src))
     return `${JSON.stringify(src)} can't be a file's src`
-  if (weight !== undefined && !WEIGHT.test(String(weight)))
-    return `weight ${JSON.stringify(weight)} is a number such as 400, a range such as "100 900", normal or bold`
+  if (weight !== undefined && !isWeight(String(weight)))
+    return `weight ${JSON.stringify(weight)} is a number such as 400, a range such as "100 900", normal or bold; each number from 1 to 1000`
   return undefined
+}
+
+function isWeight(text: string): boolean {
+  if (!WEIGHT.test(text)) return false
+  const numbers = text.split(/\s+/).filter((w) => !(w in WEIGHT_KEYWORDS))
+  return numbers.map(Number).every((n) => n >= 1 && n <= 1000)
 }
 
 function metricsProblem(metrics: FontMetrics): string | undefined {

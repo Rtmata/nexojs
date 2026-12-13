@@ -1,21 +1,31 @@
 /** A token's name as it may follow `--`: the one rule every glyph name keeps. */
-const NAME = String.raw`[A-Za-z0-9_-]+`
+export const NAME = String.raw`[A-Za-z0-9_-]+`
 
 /** `var(--name)` as a pattern's source, for readers that put it among others. */
 export const REFERENCE_SOURCE = String.raw`var\(--(${NAME})\)`
 
-/** Every `var(--name)` in a value: `0 1px var(--color-text)`. */
+/**
+ * A quoted string or a comment, matched whole so a `var(--…)` inside it is
+ * passed over: CSS reads none there. Then a reference, its name captured.
+ */
+const TEXT_OR_REFERENCE = String.raw`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|/\*[\s\S]*?\*/|${REFERENCE_SOURCE}`
+
+/** Every `var(--name)` in a value, none inside quotes or a comment: `0 1px var(--color-text)`. */
 export function referencesIn(text: string): string[] {
-  return [...text.matchAll(new RegExp(REFERENCE_SOURCE, 'g'))].map((m) => m[1]!)
+  return [...text.matchAll(new RegExp(TEXT_OR_REFERENCE, 'g'))].flatMap((m) =>
+    m[1] === undefined ? [] : [m[1]],
+  )
 }
 
-/** A value with each `var(--name)` replaced. */
+/** A value with each `var(--name)` outside quotes and comments replaced. */
 export function replaceReferences(
   text: string,
   by: (name: string) => string,
 ): string {
-  return text.replace(new RegExp(REFERENCE_SOURCE, 'g'), (_, name: string) =>
-    by(name),
+  return text.replace(
+    new RegExp(TEXT_OR_REFERENCE, 'g'),
+    (whole, name: string | undefined) =>
+      name === undefined ? whole : by(name),
   )
 }
 

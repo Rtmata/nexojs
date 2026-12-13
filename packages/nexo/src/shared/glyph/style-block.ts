@@ -18,11 +18,15 @@ export function isNested(key: string): boolean {
 /** A property name CSS reads: `color`, `-webkit-line-clamp`, `--x`. */
 const PROPERTY = /^-{0,2}[a-z][a-z0-9-]*$/
 
-/** What would end a declaration, the rule, or the `<style>` around it. */
-export const BREAKS_OUT = /[;{}\n\r]|<\/style/i
+/**
+ * What would end a declaration, the rule, or the `<style>` around it, in
+ * a value written in code; a form feed is a line break to CSS. Values a
+ * person typed are held to more: `UNSAFE_IN_PERSON_VALUE` in theme-values.
+ */
+export const ENDS_DECLARATION = /[;{}\n\r\f]|<\/style/i
 
 /**
- * A block as lines, nested rules indented inside their own braces. `name`
+ * A block as lines, nested rules indented inside their own braces. `propertyOf`
  * turns a key into the property written — as written for a style, `--<recipe>-<var>`
  * for a variant's vars — or says why it can't be one; `selectorOf` turns
  * a nested key into the selector written (a variant's weighs no more than
@@ -30,31 +34,31 @@ export const BREAKS_OUT = /[;{}\n\r]|<\/style/i
  */
 export function blockLines(
   block: StyleObject,
-  name: (key: string) => string,
+  propertyOf: (key: string) => string,
   where: string,
   selectorOf: (key: string) => string = (key) => key,
 ): string[] {
   return Object.entries(block).flatMap(([key, value]) =>
     isNested(key)
-      ? nestedLines(key, value, name, where, selectorOf)
-      : [`${name(key)}: ${valueText(value, `${where} ${key}`)};`],
+      ? nestedLines(key, value, propertyOf, where, selectorOf)
+      : [`${propertyOf(key)}: ${valueText(value, `${where} ${key}`)};`],
   )
 }
 
 function nestedLines(
   key: string,
   value: CssValue | StyleObject,
-  name: (key: string) => string,
+  propertyOf: (key: string) => string,
   where: string,
   selectorOf: (key: string) => string,
 ): string[] {
-  if (BREAKS_OUT.test(key))
+  if (ENDS_DECLARATION.test(key))
     throw new Error(`glyph: ${where}: "${key}" can't be a selector here`)
   if (typeof value !== 'object')
     throw new Error(
       `glyph: ${where} ${key}: a nested rule holds an object of declarations`,
     )
-  const lines = blockLines(value, name, `${where} ${key}`, selectorOf)
+  const lines = blockLines(value, propertyOf, `${where} ${key}`, selectorOf)
   return ruleLines(selectorOf(key), lines)
 }
 
@@ -79,7 +83,7 @@ export function propertyName(where: string): (key: string) => string {
 /** A value, once it stays inside its declaration. */
 export function valueText(value: unknown, where: string): string {
   if (typeof value === 'number' && Number.isFinite(value)) return String(value)
-  if (typeof value === 'string' && !BREAKS_OUT.test(value)) return value
+  if (typeof value === 'string' && !ENDS_DECLARATION.test(value)) return value
   throw new Error(
     `glyph: ${where}: ${JSON.stringify(value)} can't be a CSS value here; write text without ; { } or line breaks, or a number`,
   )

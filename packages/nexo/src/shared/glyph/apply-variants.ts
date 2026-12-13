@@ -1,7 +1,10 @@
 import type { Recipe } from './recipe-types'
 
-/** What `applyVariants` changes: a `classList` it can read and write, as an element's. */
-export interface HasClasses {
+/**
+ * What `applyVariants` changes: a `classList` it can read and write, as an
+ * element's. `recipe.apply` needs no reading: `HasClassList`.
+ */
+export interface HasReadableClassList {
   readonly classList: Iterable<string> & {
     add(...tokens: string[]): void
     remove(...tokens: string[]): void
@@ -35,7 +38,7 @@ const CLASS_PART = /^\S+$/
  */
 export function applyVariants<
   R = Recipe<Record<string, Record<string, unknown>>, {}>,
->(el: HasClasses, name: string, choice: VariantChoice<R>): void {
+>(el: HasReadableClassList, name: string, choice: VariantChoice<R>): void {
   // every name and value checked first: a mistake leaves the element as it was
   if (!CLASS_PART.test(name))
     throw new Error(
@@ -43,6 +46,10 @@ export function applyVariants<
     )
   const chosen = Object.entries(choice as Record<string, unknown>)
   for (const [group, value] of chosen) {
+    if (!CLASS_PART.test(group))
+      throw new Error(
+        `glyph: applyVariants: ${JSON.stringify(group)} is not a variant group; give a group of the recipe, as its recipe() names it`,
+      )
     const text = typeof value === 'number' ? String(value) : value
     if (
       text === undefined ||

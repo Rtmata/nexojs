@@ -29,8 +29,8 @@ export type ThemeError =
       'badColorScheme',
       { readonly value: unknown; readonly allowed: readonly ThemeScheme[] }
     >
-  | Mistake<'unknownGroup', Unknown>
-  | Mistake<'unknownToken', Unknown>
+  | Mistake<'unknownGroup', UnknownName>
+  | Mistake<'unknownToken', UnknownName>
   | Mistake<
       'wrongKind',
       { readonly value: unknown; readonly expected: TokenType }
@@ -43,7 +43,7 @@ export type ThemeError =
   | Mistake<'translucent', { readonly value: string }>
 
 /** A name that isn't there, and the nearest one that is, if any is near. */
-interface Unknown {
+interface UnknownName {
   readonly name: string
   readonly suggestion?: string
 }

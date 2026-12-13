@@ -52,7 +52,7 @@ export function recipe<
 >(name: string, config: RecipeConfig<V, G, P, B, I>): Recipe<G, P, V> {
   const definition = new RecipeDefinition(
     name,
-    config as unknown as RecipeParts,
+    config as unknown as UncheckedConfig,
   )
   return callable(definition) as unknown as Recipe<G, P, V>
 }
@@ -85,7 +85,7 @@ function callable(definition: RecipeDefinition): object {
 type AskedValues = Readonly<Record<string, string | undefined>>
 
 /** The config as glyph reads it, past the types that check it. */
-interface RecipeParts {
+interface UncheckedConfig {
   readonly vars?: Vars
   readonly base: (vars: VarReads<Vars>) => StyleObject
   readonly variants?: Readonly<
@@ -114,7 +114,7 @@ class RecipeDefinition {
 
   constructor(
     private readonly name: string,
-    private readonly config: RecipeParts,
+    private readonly config: UncheckedConfig,
   ) {
     this.vars = config.vars ?? {}
     this.variants = config.variants ?? {}
@@ -294,13 +294,15 @@ class RecipeDefinition {
   /** A variant writes vars only, by their custom property. */
   private varLines(set: StyleObject, at: string): string[] {
     const where = `recipe "${this.name}" ${at}`
-    const name = (key: string) => {
+    const propertyOf = (key: string) => {
       if (Object.hasOwn(this.vars, key)) return this.varProperty(key)
       throw new Error(
         `glyph: ${where}: "${key}" is not a var of this recipe; a variant changes vars only`,
       )
     }
-    return blockLines(set, name, where, (key) => variantSelector(key, where))
+    return blockLines(set, propertyOf, where, (key) =>
+      variantSelector(key, where),
+    )
   }
 
   private varProperty(v: string): string {
@@ -340,10 +342,15 @@ class RecipeDefinition {
 
   private checkCharacters(): void {
     const bad = this.allNames().find((n) => !CSS_NAME.test(n))
-    if (bad === undefined) return
-    throw this.mistake(
-      `"${bad}" can't be part of a class or custom property name; use letters, digits, - and _`,
-    )
+    if (bad !== undefined)
+      throw this.mistake(
+        `"${bad}" can't be part of a class or custom property name; use letters, digits, - and _`,
+      )
+    // every class starts with the name: `.3d` is no selector CSS reads, and the browser drops the rule
+    if (!STARTS_IDENTIFIER.test(this.name))
+      throw this.mistake(
+        `a class can't start with a digit, or with - and a digit; start the name with a letter, such as "x${this.name}"`,
+      )
   }
 
   /** Every name that goes into a class or a custom property. */
@@ -440,6 +447,9 @@ function variantSelector(key: string, where: string): string {
     )
   return `&:where(${conditions.map((c) => c.slice(1)).join(', ')})`
 }
+
+/** How a CSS identifier starts (CSS Syntax 3): `--`, or a letter or `_`, maybe after one `-`. */
+const STARTS_IDENTIFIER = /^(?:--|-?[A-Za-z_])/
 
 /** What joins a selector to another inside or beside it; the space is the descendant combinator. */
 const COMBINATORS = ' >+~'

@@ -65,13 +65,18 @@ describe('defineFonts', () => {
     )
   })
 
-  test('preloadFont: a link per file, as HTML for the head', () => {
+  test('preloadFont: the link for the one file that draws a weight and style, 400 normal unless asked', () => {
     expect(preloadFont(fonts.body)).toBe(
-      '<link rel="preload" as="font" type="font/woff2" href="/fonts/inter.woff2" crossorigin>\n' +
-        '<link rel="preload" as="font" type="font/woff2" href="/fonts/inter-italic.woff2" crossorigin>',
+      '<link rel="preload" as="font" type="font/woff2" href="/fonts/inter.woff2" crossorigin>',
+    )
+    expect(preloadFont(fonts.body, { weight: 700, style: 'italic' })).toBe(
+      '<link rel="preload" as="font" type="font/woff2" href="/fonts/inter-italic.woff2" crossorigin>',
     )
     expect(preloadFont(fonts.mono)).toBe(
       '<link rel="preload" as="font" type="font/ttf" href="/fonts/mono.ttf?v=2" crossorigin>',
+    )
+    expect(() => preloadFont(fonts.body, { weight: 950 })).toThrow(
+      'glyph: preloadFont: "Inter" has no file for weight 950, normal; its files draw 100 900 normal, 100 900 italic',
     )
   })
 
@@ -108,7 +113,18 @@ describe('defineFonts', () => {
       }),
     ).toThrow('metrics.descent is a ratio')
     expect(() =>
+      // @ts-expect-error — the fonts keep css for their sheet
       defineFonts({ css: { family: 'A', files: [file], fallback: 'serif' } }),
     ).toThrow("a font can't be called name or css")
+    for (const weight of [0, '0 5000', 1001])
+      expect(() =>
+        defineFonts({
+          body: {
+            family: 'A',
+            files: [{ src: '/f', weight }],
+            fallback: 'serif',
+          },
+        }),
+      ).toThrow(`weight ${JSON.stringify(weight)} is a number such as 400`)
   })
 })

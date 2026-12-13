@@ -11,7 +11,9 @@ export function closest(
   candidates: readonly string[],
 ): string | undefined {
   const limit = Math.max(1, Math.ceil(name.length / 3))
+  // the edits are never fewer than the lengths differ: such a candidate needs no table
   const near = candidates
+    .filter((candidate) => Math.abs(name.length - candidate.length) <= limit)
     .map((candidate) => ({ candidate, edits: edits(name, candidate) }))
     .filter((c) => c.edits <= limit)
     .sort((a, b) => a.edits - b.edits)

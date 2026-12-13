@@ -68,7 +68,7 @@ function colorGroups(set: TokenSet): string[] {
  * of text, for the error `defineTokens` and `defineTheme` throw.
  */
 export function contrastShortfalls(set: TokenSet): (ThemeError | string)[] {
-  return set.checks.flatMap((check) => new PairMeasure(set, check).errors())
+  return set.checks.flatMap((check) => new PairShortfalls(set, check).errors())
 }
 
 /** A shortfall's line: its message, or the text it already is. */
@@ -76,8 +76,8 @@ export function lineOf(shortfall: ThemeError | string): string {
   return typeof shortfall === 'string' ? shortfall : shortfall.message
 }
 
-/** One pair of one set, in each scheme it can show. */
-class PairMeasure {
+/** One pair of one set, measured in each scheme it can show: what falls short. */
+class PairShortfalls {
   constructor(
     private readonly set: TokenSet,
     private readonly check: ContrastCheck,

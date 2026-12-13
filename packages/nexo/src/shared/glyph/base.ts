@@ -145,10 +145,10 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress {
 `
 }
 
-/** After the fields, so a submit input (also an input) looks like a button. */
+/** After the fields, so a submit input (also an input) looks like a button; a file input's button too. */
 function buttons({ color }: BaseTokens): string {
   return `
-button, input[type="submit"], input[type="reset"], input[type="button"] {
+button, input[type="submit"], input[type="reset"], input[type="button"], ::file-selector-button {
   padding: 0.5rem 1rem;
   border: 1px solid ${color.primary};
   border-radius: 0.375rem;

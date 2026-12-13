@@ -281,6 +281,17 @@ describe('defineTheme: a mistake throws and says how to fix it', () => {
     )
   })
 
+  test('references that loop back, as themeFrom finds them', () => {
+    const loops = defineTokens({ color: { a: '#fff', b: '#000' } })
+    expect(() =>
+      defineTheme(loops, 'loop', {
+        color: { a: 'var(--color-b)', b: 'var(--color-a)' },
+      }),
+    ).toThrow(
+      'glyph: theme "loop": color.a: --color-a points back to itself (--color-a → --color-b → --color-a); one of them needs a value',
+    )
+  })
+
   test('an empty name', () => {
     expect(() => defineTheme(tokens, '', {})).toThrow(
       `glyph: theme "": name: "" can't be a theme name; write some text, such as "night"`,

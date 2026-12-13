@@ -421,6 +421,33 @@ describe('recipe (D)', () => {
   })
 })
 
+describe('recipe: names and values the browser would drop', () => {
+  test('a name that starts with a digit, or - and a digit, makes no class selector: it throws', () => {
+    const base = () => ({})
+    for (const name of ['3d', '-1a'])
+      expect(() => recipe(name, { base })).toThrow(
+        `glyph: recipe "${name}": a class can't start with a digit, or with - and a digit; start the name with a letter, such as "x${name}"`,
+      )
+  })
+
+  test('a form feed is a line break to CSS: a value with one throws', () => {
+    expect(() =>
+      recipe('x', { vars: { bg: 'red\fblue' }, base: () => ({}) }),
+    ).toThrow("can't be a CSS value here")
+  })
+
+  test('the types: a variant group called set is an error, as at run time', () => {
+    expect(() =>
+      recipe('x', {
+        vars: { bg: 'red' },
+        base: () => ({}),
+        // @ts-expect-error — when keeps set for the vars it sets
+        variants: { set: { a: { bg: 'blue' } } },
+      }),
+    ).toThrow("a variant group can't be called set")
+  })
+})
+
 test('two checks: ending the older one leaves the newer listening', () => {
   const heard: string[] = []
   const older = new AbortController()

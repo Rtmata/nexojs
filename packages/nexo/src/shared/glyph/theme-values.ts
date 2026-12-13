@@ -3,7 +3,13 @@ import { readColor } from './color/read'
 import { Grammar } from './grammar/grammar'
 import type { Issue } from './grammar/issue'
 import { at, type ThemeError, type ValueFault } from './theme-error'
-import { cssValue, EXPECTED, isLightDark, type TokenGroup } from './token-group'
+import {
+  cssValue,
+  EXPECTED,
+  isRecord,
+  shownValue,
+  type TokenGroup,
+} from './token-group'
 import type { TokenSet } from './token-set'
 import type { TokenType } from './typed'
 
@@ -14,19 +20,24 @@ export type ValueCheck = (
   set: TokenSet,
 ) => ValueFault | undefined
 
-/** Characters that would end the declaration or the rule, or the `<style>` around it. */
-const BREAKS_OUT = /[;{}<>\\\n\r]/
+/**
+ * Characters that would end the declaration or the rule, or the `<style>`
+ * around it, in a value a person typed: more than `ENDS_DECLARATION` asks
+ * of code (`<`, `>` and `\` too), since no one reads that JSON before the
+ * page does. A form feed is a line break to CSS.
+ */
+const UNSAFE_IN_PERSON_VALUE = /[;{}<>\\\n\r\f]/
 
 /**
  * A value written in code: only its kind, as `defineTokens` checks (any
  * CSS colour stays allowed, `color-mix()` included; TS checks it too).
  */
-export function codeValue(
+export function checkCodeValue(
   type: TokenType,
   value: unknown,
 ): ValueFault | undefined {
   if (cssValue(type, value) !== undefined) return undefined
-  const text = `${JSON.stringify(value)} is not ${EXPECTED[type]}`
+  const text = `${shownValue(value)} is not ${EXPECTED[type]}`
   return { code: 'wrongKind', data: { value, expected: type }, text }
 }
 
@@ -36,15 +47,15 @@ export function codeValue(
  * family list, a shadow… — each slot taking `var(--token)` of its type.
  * Text that could leave its declaration is refused before it is read.
  */
-export function typedValue(
+export function checkPersonValue(
   type: TokenType,
   value: unknown,
   set: TokenSet,
 ): ValueFault | undefined {
-  const kind = codeValue(type, value)
-  if (kind) return kind
   const grammar = new Grammar(set)
   if (type === 'color') return colorFault(value, grammar)
+  const kind = checkCodeValue(type, value)
+  if (kind) return kind
   return typeof value === 'string'
     ? textFault(type, value, grammar)
     : numberFault(type, value, grammar)
@@ -105,9 +116,14 @@ function unknownToken(group: TokenGroup, name: string): ThemeError {
   return { path, code: 'unknownToken', data: { name, suggestion }, message }
 }
 
+/** Text, or `{ light, dark }` with each side read: a side that isn't text is named, not the pair. */
 function colorFault(value: unknown, grammar: Grammar): ValueFault | undefined {
-  const sides = isLightDark(value) ? [value.light, value.dark] : [value]
-  return sides.map((side) => sideFault(side, grammar)).find(Boolean)
+  if (isRecord(value) && 'light' in value && 'dark' in value)
+    return [value.light, value.dark]
+      .map((side) => sideFault(side, grammar))
+      .find(Boolean)
+  if (typeof value !== 'string') return checkCodeValue('color', value)
+  return sideFault(value, grammar)
 }
 
 function sideFault(side: unknown, grammar: Grammar): ValueFault | undefined {
@@ -125,7 +141,7 @@ function textFault(
   grammar: Grammar,
 ): ValueFault | undefined {
   // an open quote is each grammar's to refuse: a family may hold an apostrophe
-  if (BREAKS_OUT.test(value)) {
+  if (UNSAFE_IN_PERSON_VALUE.test(value)) {
     const text = `${JSON.stringify(value)} can't be a CSS value here: ; { } < > \\ and line breaks aren't allowed`
     return { code: 'unsafeText', data: { value }, text }
   }
@@ -175,8 +191,4 @@ function unreadable(value: string): ValueFault {
     text = (error as Error).message.replace(/^glyph: /, '')
   }
   return { code: 'notAColor', data: { value }, text }
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

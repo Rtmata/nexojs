@@ -182,6 +182,78 @@ describe('defineTokens: a mistake throws and says how to fix it', () => {
     )
   })
 
+  test('a number that is not finite is of the wrong kind', () => {
+    expect(() => defineTokens({ z: { top: Infinity } })).toThrow(
+      'glyph: z.top is Infinity; a number token is a number',
+    )
+  })
+
+  test('references that loop back throw where the tokens are defined, through a color-mix() too', () => {
+    expect(() =>
+      defineTokens({ color: { a: 'var(--color-b)', b: 'var(--color-a)' } }),
+    ).toThrow(
+      'glyph: color.a: --color-a points back to itself (--color-a → --color-b → --color-a); one of them needs a value',
+    )
+    expect(() =>
+      defineTokens({
+        color: {
+          a: 'color-mix(in srgb, var(--color-b) 50%, white)',
+          b: 'var(--color-a)',
+        },
+      }),
+    ).toThrow('--color-a points back to itself')
+  })
+
+  test('a value that would leave its declaration throws, naming the token', () => {
+    expect(() =>
+      defineTokens({ space: { 1: '1rem; } body { display: none' } }),
+    ).toThrow(
+      'glyph: space.1 is "1rem; } body { display: none"; a token\'s value can\'t hold ; { } or line breaks, which would end its declaration',
+    )
+  })
+
+  test('a group that is not an object of tokens throws, naming it', () => {
+    expect(() => defineTokens({ space: 'm' } as never)).toThrow(
+      'glyph: "space" is not an object of tokens; write space: { name: value }',
+    )
+    expect(() => defineTokens({ color: null } as never)).toThrow(
+      'glyph: "color" is not an object of tokens; write color: { name: value }',
+    )
+    expect(() =>
+      defineTokens({ brand: typed('color', null as never) }),
+    ).toThrow(
+      'glyph: "brand" is not an object of tokens; write brand: { name: value }',
+    )
+  })
+
+  test('{ light, dark } with a side that is not text is of the wrong kind', () => {
+    const text = { light: '#222', dark: 0 } as never
+    expect(() => defineTokens({ color: { text } })).toThrow(
+      'glyph: color.text is {"light":"#222","dark":0}; a color token is a CSS colour or { light, dark }',
+    )
+  })
+
+  test('two groups that write the same custom property throw, naming both', () => {
+    expect(() =>
+      defineTokens({
+        color: { 'surface-dark': '#fff', text: '#000' },
+        'color-surface': typed('color', { dark: '#000' }),
+      }),
+    ).toThrow(
+      'glyph: color.surface-dark and color-surface.dark both write --color-surface-dark; rename one',
+    )
+  })
+
+  test('changing the object given afterwards changes nothing: the tokens keep a copy', () => {
+    const color = { primary: '#000', text: { light: '#111', dark: '#eee' } }
+    const tokens = defineTokens({ color })
+    color.primary = '#fff'
+    color.text.dark = '#000'
+    const values = resolve(tokens, { colorScheme: 'dark' }).values
+    expect(values['color-primary']).toBe('#000')
+    expect(values['color-text']).toBe('#eee')
+  })
+
   test('a name that would need escaping in CSS', () => {
     expect(() => defineTokens({ space: { '1.5': '6px' } })).toThrow(
       "glyph: space.1.5 can't be part of a CSS custom property name; use letters, digits, - and _",

@@ -69,7 +69,7 @@ test('base: classless styles that read your tokens, in glyph.base', () => {
     accent-color: var(--color-primary);
   }
 
-  button, input[type="submit"], input[type="reset"], input[type="button"] {
+  button, input[type="submit"], input[type="reset"], input[type="button"], ::file-selector-button {
     padding: 0.5rem 1rem;
     border: 1px solid var(--color-primary);
     border-radius: 0.375rem;

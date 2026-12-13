@@ -12,7 +12,7 @@ import { cssString } from './css-string'
 import { referenceCycles } from './grammar/cycles'
 import { unreadableColors } from './grammar/readable'
 import type { ThemeError } from './theme-error'
-import { changeProblems, codeValue, type ValueCheck } from './theme-values'
+import { changeProblems, checkCodeValue, type ValueCheck } from './theme-values'
 import type { NamesOf } from './tokens'
 import type {
   GROUP_TYPES,
@@ -133,7 +133,7 @@ function draftOf<D>(
   } = options
   const parts = { name, colorScheme, checks: contrastChecks, changes }
   const sets = { tokens: tokens[DEFINITION], base: from[DEFINITION] }
-  return new ThemeDraft<D>(sets, parts, codeValue)
+  return new ThemeDraft<D>(sets, parts, checkCodeValue)
 }
 
 /** What a theme was written with, before anything is checked. */
@@ -163,7 +163,11 @@ export class ThemeDraft<D> {
     this.base = sets.base
   }
 
-  /** A person's mistakes, for `themeFrom`; the contrast is measured once the rest is right. */
+  /**
+   * A person's mistakes, for `themeFrom`: what was written, then the
+   * loops its references make, then colours glyph can't read; the contrast
+   * is measured once the rest is right.
+   */
   errors(): ThemeError[] {
     const written = this.written()
     if (written.length > 0) return written
@@ -173,6 +177,24 @@ export class ThemeDraft<D> {
     const unreadable = unreadableColors(merged, this.changes())
     if (unreadable.length > 0) return unreadable
     return contrastShortfalls(merged).map(asError)
+  }
+
+  /**
+   * `errors()` for code (`defineTheme`, `defineAccent`), as lines: the same
+   * checks in the same order, with the pairs' own mistakes too. A colour
+   * glyph can't read is a line of the contrast, as in `defineTokens`.
+   */
+  messages(): string[] {
+    if (this.base.origin !== this.tokens.origin) return [OTHER_TOKENS]
+    const written = [
+      ...this.written().map((error) => error.message),
+      ...checkProblems(this.base, this.parts.checks),
+    ]
+    if (written.length > 0) return written
+    const merged = this.merged()
+    const cycles = referenceCycles(merged, this.changedPaths())
+    if (cycles.length > 0) return cycles.map((error) => error.message)
+    return contrastShortfalls(merged).map(lineOf)
   }
 
   private changes(): Record<string, Record<string, unknown>> {
@@ -186,18 +208,7 @@ export class ThemeDraft<D> {
     )
   }
 
-  /** The same in code, as lines, with the pairs' own mistakes too. */
-  messages(): string[] {
-    if (this.base.origin !== this.tokens.origin) return [OTHER_TOKENS]
-    const written = [
-      ...this.written().map((error) => error.message),
-      ...checkProblems(this.base, this.parts.checks),
-    ]
-    if (written.length > 0) return written
-    return contrastShortfalls(this.merged()).map(lineOf)
-  }
-
-  /** The theme, once `problems()` is empty. */
+  /** The theme, once `messages()` (code) or `errors()` (`themeFrom`) is empty. */
   theme(): Theme<D> {
     const set = this.merged()
     const name = this.parts.name as string

@@ -41,18 +41,6 @@ describe('resolve', () => {
     )
   })
 
-  test('a loop through a color-mix() is named', () => {
-    const looped = defineTokens({
-      color: {
-        a: 'color-mix(in srgb, var(--color-b) 50%, white)',
-        b: 'var(--color-a)',
-      },
-    })
-    expect(() => resolve(looped)).toThrow(
-      'glyph: --color-a points back to itself (--color-a → --color-b → --color-a); one of them needs a value',
-    )
-  })
-
   test('references followed, the scheme picked, every token by its property name', () => {
     expect(resolve(tokens, { colorScheme: 'light' }).values).toEqual({
       'color-text': '#222',
@@ -133,13 +121,9 @@ describe('resolve', () => {
     )
   })
 
-  test('references that go round in a circle', () => {
-    const loop = defineTokens({
-      color: { a: 'var(--color-b)', b: 'var(--color-a)' },
-    })
-    expect(() => resolve(loop, { colorScheme: 'light' })).toThrow(
-      'glyph: --color-a points back to itself (--color-a → --color-b → --color-a); one of them needs a value',
-    )
+  test('a reference inside a quoted string is text, not a reference', () => {
+    const quoted = defineTokens({ font: { body: '"var(--missing)", serif' } })
+    expect(resolve(quoted).values['font-body']).toBe('"var(--missing)", serif')
   })
 
   test('the types: values keyed by property name, a typo is an error', () => {

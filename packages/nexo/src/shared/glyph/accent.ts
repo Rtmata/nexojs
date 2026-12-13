@@ -1,6 +1,6 @@
 import { sheet } from './sheet'
 import { ruleLines } from './style-block'
-import { codeValue } from './theme-values'
+import { checkCodeValue } from './theme-values'
 import {
   THEME_NAME,
   ThemeDraft,
@@ -46,7 +46,7 @@ export function defineAccent<D>(
   const set = tokens[DEFINITION]
   const parts = { name, colorScheme: undefined, checks: [], changes }
   const draftOver = (base: TokenSet<D>) =>
-    new ThemeDraft<D>({ tokens: set, base }, parts, codeValue)
+    new ThemeDraft<D>({ tokens: set, base }, parts, checkCodeValue)
 
   // Each theme in within checked as one, then the changes over its values
   const themes = within.map((theme, i) => {

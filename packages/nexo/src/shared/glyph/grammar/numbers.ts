@@ -1,8 +1,12 @@
-/** CSS's number: `1`, `-0.5`, `.5`, `1e3`. */
-const NUMBER = String.raw`[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?`
+/**
+ * CSS's number as a pattern's source: `1`, `-0.5`, `.5`, `1e3`; a dot needs
+ * digits after it (`1.` is no number to CSS). The one pattern every glyph
+ * reader of numbers uses: lengths, math and colours.
+ */
+export const NUMBER_SOURCE = String.raw`[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?`
 
 /** A number, then a unit or `%`, or nothing. */
-const DIMENSION = new RegExp(`^(${NUMBER})(%|[A-Za-z]+)?$`)
+const DIMENSION = new RegExp(`^(${NUMBER_SOURCE})(%|[A-Za-z]+)?$`)
 
 /** CSS Values 4's lengths, the viewport and container ones included. */
 const LENGTH_UNITS = new Set([

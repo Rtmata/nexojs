@@ -1,3 +1,5 @@
+import { NAME } from './reference'
+import { ENDS_DECLARATION } from './style-block'
 import {
   GROUP_TYPES,
   TypedGroup,
@@ -5,8 +7,8 @@ import {
   type TokenType,
 } from './typed'
 
-/** What may follow `--` in a custom property glyph writes, unescaped. */
-export const CSS_NAME = /^[A-Za-z0-9_-]+$/
+/** What may follow `--` in a custom property glyph writes, unescaped: the name rule references read too. */
+export const CSS_NAME = new RegExp(`^${NAME}$`)
 
 /**
  * Names a group can't take, and why: the token object keeps two for its
@@ -28,11 +30,11 @@ const WRITERS: Record<TokenType, (value: unknown) => string | undefined> = {
     isLightDark(v) ? `light-dark(${v.light}, ${v.dark})` : text(v),
   dimension: text,
   fontFamily: text,
-  fontWeight: (v) => (typeof v === 'number' ? String(v) : text(v)),
+  fontWeight: (v) => (isFinite(v) ? String(v) : text(v)),
   shadow: text,
-  duration: (v) => (typeof v === 'number' ? `${v}ms` : reference(v)),
+  duration: (v) => (isFinite(v) ? `${v}ms` : reference(v)),
   easing: text,
-  number: (v) => (typeof v === 'number' ? String(v) : reference(v)),
+  number: (v) => (isFinite(v) ? String(v) : reference(v)),
 }
 
 /** What each type expects, for the error that names a wrong value. */
@@ -57,15 +59,23 @@ export function cssValue(type: TokenType, value: unknown): string | undefined {
  * `--<group>-<name>`, the one rule, and is read through `var()` of it.
  */
 export class TokenGroup {
+  private readonly tokens: Readonly<Record<string, unknown>>
+
+  /** `tokens` is copied, `{ light, dark }` too: changing the object given later changes nothing here. */
   constructor(
     readonly name: string,
     readonly type: TokenType,
-    private readonly tokens: Readonly<Record<string, unknown>>,
+    tokens: Readonly<Record<string, unknown>>,
   ) {
     checkName(name, `group "${name}"`)
     if (Object.hasOwn(RESERVED, name)) throw new Error(reservedMessage(name))
     for (const token of Object.keys(tokens))
       checkName(token, `${name}.${token}`)
+    const copied = Object.entries(tokens).map(([token, value]) => [
+      token,
+      isRecord(value) ? Object.freeze({ ...value }) : value,
+    ])
+    this.tokens = Object.freeze(Object.fromEntries(copied))
   }
 
   /** name → `var(--<group>-<name>)`, the leaves of the token object. */
@@ -111,11 +121,16 @@ export class TokenGroup {
 
   private written(token: string, value: unknown): string {
     const css = cssValue(this.type, value)
-    if (css !== undefined) return css
-    const shown = JSON.stringify(value)
-    throw new Error(
-      `glyph: ${this.name}.${token} is ${shown}; a ${this.type} token is ${EXPECTED[this.type]}`,
-    )
+    const where = `${this.name}.${token}`
+    if (css === undefined)
+      throw new Error(
+        `glyph: ${where} is ${shownValue(value)}; a ${this.type} token is ${EXPECTED[this.type]}`,
+      )
+    if (ENDS_DECLARATION.test(css))
+      throw new Error(
+        `glyph: ${where} is ${JSON.stringify(css)}; a token's value can't hold ; { } or line breaks, which would end its declaration`,
+      )
+    return css
   }
 }
 
@@ -125,13 +140,18 @@ export class TokenGroup {
  */
 export function groupFrom(name: string, value: unknown): TokenGroup {
   if (value instanceof TypedGroup) return typedGroup(name, value)
-  if (Object.hasOwn(GROUP_TYPES, name))
-    return new TokenGroup(
-      name,
-      GROUP_TYPES[name as keyof typeof GROUP_TYPES],
-      value as Record<string, unknown>,
-    )
-  throw new Error(unknownGroupMessage(name))
+  if (!Object.hasOwn(GROUP_TYPES, name))
+    throw new Error(unknownGroupMessage(name))
+  const type = GROUP_TYPES[name as keyof typeof GROUP_TYPES]
+  return new TokenGroup(name, type, ensureTokens(name, value))
+}
+
+/** A group's tokens are an object (plain JS, or a cast, may give anything): checked before they're read. */
+function ensureTokens(name: string, value: unknown): Record<string, unknown> {
+  if (isRecord(value)) return value
+  throw new Error(
+    `glyph: "${name}" is not an object of tokens; write ${name}: { name: value }`,
+  )
 }
 
 function unknownGroupMessage(name: string): string {
@@ -147,7 +167,7 @@ function typedGroup(
     throw new Error(
       `glyph: typed('${group.type}', …) for "${name}": the types are ${Object.keys(WRITERS).join(', ')}`,
     )
-  return new TokenGroup(name, group.type, group.tokens)
+  return new TokenGroup(name, group.type, ensureTokens(name, group.tokens))
 }
 
 function checkName(name: string, where: string): void {
@@ -161,13 +181,27 @@ function reservedMessage(name: string): string {
   return `glyph: a token group can't be called "${name}": ${RESERVED[name]}`
 }
 
+/** `{ light, dark }`, each side text: a colour per scheme. */
 export function isLightDark(value: unknown): value is LightDark {
   return (
-    typeof value === 'object' &&
-    value !== null &&
-    'light' in value &&
-    'dark' in value
+    isRecord(value) &&
+    typeof value.light === 'string' &&
+    typeof value.dark === 'string'
   )
+}
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** A number CSS can write: `Infinity` and `NaN` aren't. */
+function isFinite(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+/** A value for a message: `Infinity` as itself, which JSON would show as `null`. */
+export function shownValue(value: unknown): string {
+  return typeof value === 'number' ? String(value) : JSON.stringify(value)
 }
 
 function text(value: unknown): string | undefined {

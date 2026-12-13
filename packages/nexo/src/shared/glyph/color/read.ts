@@ -6,13 +6,17 @@ import {
   type Mixed,
   type MixSpace,
 } from './interpolate'
+import { MAX_DEPTH } from '../grammar/math'
+import { NUMBER_SOURCE } from '../grammar/numbers'
 import { mixParts, type MixParts } from './mix-text'
 import { NAMED_COLORS } from './named'
 import { oklabToRgb, oklchToOklab, type Rgb } from './spaces'
 
 /** A CSS number with its unit, if any: `50%`, `.5`, `120deg`, `1e2`. */
-const NUMBER =
-  /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(%|deg|grad|rad|turn)?$/
+const NUMBER = new RegExp(`^(${NUMBER_SOURCE})(%|deg|grad|rad|turn)?$`)
+
+/** The functions CSS still reads with commas between every component (CSS Color 4's legacy syntax). */
+const COMMA_SYNTAX = new Set(['rgb', 'rgba', 'hsl', 'hsla'])
 
 const HEX = /^([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/
 
@@ -80,11 +84,17 @@ function mixed(x: Rgb, y: Rgb, parts: MixParts, space: MixSpace): Mixed {
   return { ...result, alpha: result.alpha * alphaScale }
 }
 
-/** Reads one colour; every mistake names the text it was given. */
+/**
+ * Reads one colour; every mistake names the text it was given. `depth`
+ * counts the `color-mix()`es around it.
+ */
 class ColorReader {
   private readonly source: string
 
-  constructor(private readonly text: string) {
+  constructor(
+    private readonly text: string,
+    private readonly depth = 0,
+  ) {
     this.source = text.trim().toLowerCase()
   }
 
@@ -93,11 +103,19 @@ class ColorReader {
     if (this.source.startsWith('color-mix(')) return mixedToRgb(this.mix())
     const call = /^([a-z]+)\((.*)\)$/.exec(this.source)
     if (!call) return this.named()
-    return this.call(call[1]!, call[2]!.split(/[\s,/]+/).filter(Boolean))
+    return this.call(call[1]!, call[2]!)
   }
 
-  /** Each side read, then mixed in the space it names. */
+  /**
+   * Each side read, then mixed in the space it names. Past `MAX_DEPTH`
+   * mixes the text is not a value a person writes, and reading on would
+   * only spend the stack.
+   */
   private mix(): Mixed {
+    if (this.depth >= MAX_DEPTH)
+      throw new UnreadableColor(
+        `glyph: color-mix() nests color-mix() more than ${MAX_DEPTH} deep, down to "${this.text}"; write the colour a mix gives instead`,
+      )
     const parts = mixParts(this.source)
     if (!parts)
       throw new UnreadableColor(
@@ -107,7 +125,9 @@ class ColorReader {
       throw new UnreadableColor(
         `glyph: "${this.text}" mixes in ${parts.space}; glyph computes color-mix() in ${MIX_SPACES.slice(0, -1).join(', ')} and ${MIX_SPACES.at(-1)}`,
       )
-    const [x, y] = parts.sides.map((side) => readColor(side.color))
+    const [x, y] = parts.sides.map((side) =>
+      new ColorReader(side.color, this.depth + 1).read(),
+    )
     return mixed(x!, y!, parts, parts.space)
   }
 
@@ -129,11 +149,12 @@ class ColorReader {
   }
 
   /** `rgb(…)` and its kin: three components and an optional alpha. */
-  private call(name: string, args: string[]): Rgb {
-    if (name === 'color') return this.srgb(args)
-    if (args.length !== 3 && args.length !== 4) this.fail()
-    const [x, y, z, a] = args as [string, string, string, string?]
+  private call(name: string, inside: string): Rgb {
+    const { values, alpha: a } = this.components(name, inside)
     const alpha = clamp(a === undefined ? 1 : this.scaled(a, FULL.alpha))
+    if (name === 'color') return this.srgb(values, alpha)
+    if (values.length !== 3) this.fail()
+    const [x, y, z] = values as [string, string, string]
     if (name === 'rgb' || name === 'rgba') return this.rgb(x, y, z, alpha)
     if (name === 'hsl' || name === 'hsla') return this.hsl(x, y, z, alpha)
     if (name === 'oklch') return this.oklch(x, y, z, alpha)
@@ -148,15 +169,34 @@ class ColorReader {
     return { red: red!, green: green!, blue: blue!, alpha }
   }
 
+  /**
+   * What is inside the parentheses, as CSS Color 4 separates it: spaces
+   * between the components and the alpha after a `/`, or, in `rgb()` and
+   * `hsl()` only, a comma between every one, the alpha fourth.
+   */
+  private components(
+    name: string,
+    inside: string,
+  ): { values: string[]; alpha?: string } {
+    const isOne = (part: string) => /^\S+$/.test(part)
+    if (inside.includes(',')) {
+      const parts = inside.split(',').map((part) => part.trim())
+      const fits = parts.length === 3 || parts.length === 4
+      if (!COMMA_SYNTAX.has(name) || !fits || !parts.every(isOne)) this.fail()
+      return { values: parts.slice(0, 3), alpha: parts[3] }
+    }
+    const [main = '', alpha, ...more] = inside.split('/')
+    const values = main.trim().split(/\s+/).filter(Boolean)
+    if (more.length > 0) this.fail()
+    if (alpha === undefined) return { values }
+    if (!isOne(alpha.trim())) this.fail()
+    return { values, alpha: alpha.trim() }
+  }
+
   /** `color(srgb r g b / a)`: channels 0–1, kept beyond them as CSS keeps a wider colour. */
-  private srgb([space, ...channels]: string[]): Rgb {
-    if (space !== 'srgb' || (channels.length !== 3 && channels.length !== 4))
-      this.fail()
-    const [red, green, blue] = channels
-      .slice(0, 3)
-      .map((c) => this.scaled(c, 1))
-    const a = channels[3]
-    const alpha = clamp(a === undefined ? 1 : this.scaled(a, FULL.alpha))
+  private srgb([space, ...channels]: string[], alpha: number): Rgb {
+    if (space !== 'srgb' || channels.length !== 3) this.fail()
+    const [red, green, blue] = channels.map((c) => this.scaled(c, 1))
     return { red: red!, green: green!, blue: blue!, alpha }
   }
 

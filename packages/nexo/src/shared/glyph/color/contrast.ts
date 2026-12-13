@@ -10,7 +10,7 @@ export const REQUIRED_RATIO = { text: 4.5, ui: 3 } as const
 export type ContrastUse = keyof typeof REQUIRED_RATIO
 
 /** One pair, measured: what themes' `contrastChecks` report from. */
-export interface PairCheck {
+export interface ContrastResult {
   readonly ratio: number
   readonly required: number
   /** WCAG compares the exact ratio: 4.49:1 doesn't round up to pass 4.5:1. */
@@ -40,7 +40,7 @@ export function checkPair(
   foreground: string,
   background: string,
   use: ContrastUse,
-): PairCheck {
+): ContrastResult {
   const ratio = contrastRatio(foreground, background)
   const required = REQUIRED_RATIO[use]
   return { ratio, required, passes: ratio >= required }
