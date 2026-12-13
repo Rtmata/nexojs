@@ -14,6 +14,11 @@ describe('freshnessOf', () => {
     expect(freshnessOf(200, 'max-age=later', 60_000)).toBe(60_000)
   })
 
+  test('a max-age in quotes is read as its number', () => {
+    expect(freshnessOf(200, 'max-age="0"', 60_000)).toBe(0)
+    expect(freshnessOf(200, 'max-age="30"', 60_000)).toBe(30_000)
+  })
+
   test('no-store and errors are never kept', () => {
     expect(freshnessOf(200, 'no-store', 60_000)).toBeNull()
     expect(freshnessOf(200, 'max-age=60, no-store', 60_000)).toBeNull()

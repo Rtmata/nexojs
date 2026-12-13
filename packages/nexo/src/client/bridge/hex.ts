@@ -1,4 +1,6 @@
 import type { HistoryKeeper } from './history'
+import { lives } from './lives'
+import { candidates } from './watch'
 
 export const HEX = 'data-bridge-hex'
 
@@ -6,10 +8,15 @@ export const HEX = 'data-bridge-hex'
  * Markers along a long page (`data-bridge-hex="/es/arcade/anio/1985"` on
  * each year heading). When the topmost visible marker changes, the URL is
  * replaced with its value, so the address follows the scroll and a reload
- * or a shared link lands where the reader was.
+ * or a shared link lands where the reader was. A segment that arrives is a
+ * marker itself when it carries the attribute. A marker is watched while
+ * the segment it is in lives, as `Watch` does: the observer holds what it
+ * watches, so one that leaves the page is let go with it.
  */
 export class HexTrail {
   private readonly visible = new Set<Element>()
+  /** What the observer watches now: content scanned again adds nothing. */
+  private readonly watching = new WeakSet<Element>()
   private readonly observer = new IntersectionObserver((entries) =>
     this.update(entries),
   )
@@ -24,8 +31,18 @@ export class HexTrail {
   }
 
   scan(root: ParentNode): void {
-    for (const marker of root.querySelectorAll(`[${HEX}]`))
+    for (const marker of candidates(root, `[${HEX}]`)) {
+      const life = lives.around(marker)
+      if (this.watching.has(marker) || life.aborted) continue
+      this.watching.add(marker)
       this.observer.observe(marker)
+      const leave = () => {
+        this.watching.delete(marker)
+        this.observer.unobserve(marker)
+        this.visible.delete(marker)
+      }
+      life.addEventListener('abort', leave, { once: true })
+    }
   }
 
   private update(entries: IntersectionObserverEntry[]): void {
@@ -39,7 +56,7 @@ export class HexTrail {
 
   private follow(marker: Element): void {
     const url = new URL(marker.getAttribute(HEX)!, location.href)
-    if (url.href !== location.href) this.history.retitle(url)
+    if (url.href !== location.href) this.history.readdress(url)
   }
 }
 

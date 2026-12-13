@@ -25,14 +25,19 @@ export type ResultOf<C extends CommandSpec> =
 export type CodeOf<C extends CommandSpec> = keyof NonNullable<C['errors']> &
   string
 
-/** The handler's way out: a declared code, typed. */
+/**
+ * The handler's way out: a declared code, typed. An error that declares
+ * its `data` can't go without it: `fail('conflict', { current: 2 })`.
+ */
 export type Fail<C extends CommandSpec> = <K extends CodeOf<C>>(
   code: K,
-  data?: NonNullable<C['errors']>[K]['data'] extends StandardSchemaV1<any>
-    ? Output<NonNullable<C['errors']>[K]['data']>
-    : unknown,
-  message?: string,
+  ...[data, message]: DataAndMessage<NonNullable<C['errors']>[K]>
 ) => never
+
+/** The data an error declares, required; else any data, or none. */
+type DataAndMessage<E> = E extends { data: StandardSchemaV1<any> }
+  ? [data: Output<E['data']>, message?: string]
+  : [data?: unknown, message?: string]
 
 export function failFor<C extends CommandSpec>(): Fail<C> {
   return ((code: string, data?: unknown, message?: string) => {

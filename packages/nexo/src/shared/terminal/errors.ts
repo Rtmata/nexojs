@@ -24,8 +24,10 @@ export class CommandError<
     message: string,
     readonly data?: Data,
     readonly status?: number,
+    /** `cause`: the error underneath, kept for its stack. */
+    options?: ErrorOptions,
   ) {
-    super(message)
+    super(message, options)
     this.name = 'CommandError'
   }
 }

@@ -1,5 +1,6 @@
 import type { Call, Transport } from './client'
 import { CommandError } from './errors'
+import { isRecord } from './schema'
 
 export const BASE = '/_nexo/terminal'
 
@@ -20,10 +21,15 @@ export function http(options: HttpOptions = {}): Transport {
   const fetch_ = options.fetch ?? ((url, init) => fetch(url, init))
   return {
     async send(call, { signal } = {}) {
-      const response = await fetch_(...request(base, call, signal)).catch(
-        unreachable,
-      )
-      return answer(response)
+      let response: Response
+      let text: string
+      try {
+        response = await fetch_(...request(base, call, signal))
+        text = await response.text() // a connection can still break here, mid-body
+      } catch (error) {
+        throw signal?.aborted ? signal.reason : unreachable(error)
+      }
+      return answer(response, text)
     },
   }
 }
@@ -40,27 +46,26 @@ function request(
   return [url, { method: 'POST', headers, body, signal }]
 }
 
-async function answer(response: Response): Promise<unknown> {
-  const text = await response.text()
+function answer(response: Response, text: string): unknown {
   const body = parsed(text)
   if (response.ok && body === NOT_JSON) throw notJson(response, text)
   if (response.ok) return body
   throw failure(response, text, body)
 }
 
-/** The server's structured error, or what it did send (a proxy's text) with the status. */
+/** The server's structured error, or what it did send (a proxy's text, another server's JSON) with the status: a code or a message that isn't text isn't taken. */
 function failure(
   response: Response,
   text: string,
   body: unknown,
 ): CommandError {
-  const given = body === NOT_JSON ? {} : ((body ?? {}) as Record<string, any>)
-  const {
-    code = 'internal',
-    message = text || response.statusText,
-    data,
-  } = given
-  return new CommandError(code, message, data, response.status)
+  const given = isRecord(body) ? body : {}
+  const code = typeof given.code === 'string' ? given.code : 'internal'
+  const message =
+    typeof given.message === 'string'
+      ? given.message
+      : text || response.statusText
+  return new CommandError(code, message, given.data, response.status)
 }
 
 /** A 2xx that isn't JSON (a captive portal, a proxy's HTML page) is no result. */
@@ -84,9 +89,8 @@ function parsed(text: string): unknown {
   }
 }
 
-/** No reply at all (offline, DNS, CORS): still a `CommandError`, so `isCommandError` holds everywhere. An abort keeps its reason. */
-function unreachable(error: unknown): never {
-  if ((error as DOMException)?.name === 'AbortError') throw error
+/** No reply, or one cut short (offline, DNS, CORS, a connection that broke mid-body): still a `CommandError`, so `isCommandError` holds everywhere. An abort isn't one: it keeps its reason (see `send`). */
+function unreachable(error: unknown): CommandError {
   const message = error instanceof Error ? error.message : String(error)
-  throw new CommandError('unreachable', `no reply: ${message}`, error)
+  return new CommandError('unreachable', `no reply: ${message}`, error)
 }

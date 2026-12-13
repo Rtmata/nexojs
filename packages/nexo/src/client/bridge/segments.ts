@@ -1,11 +1,12 @@
 import { namedStylesIn } from '../sheets/named-sheets'
 import { segmentIn } from './attributes'
+import { lives } from './lives'
 import type { Loaded } from './loader'
 import type { Options } from './options'
 import { WholePage } from './page'
-import { bringSheets } from './sheets'
+import { bringSheets, useSheets } from './sheets'
 import {
-  apply,
+  applySwaps,
   errorSwap,
   Leave,
   leavingOf,
@@ -53,7 +54,21 @@ export class BySegments implements Swapper {
       ready: async () => {},
       leave: (live) => leave.run(leaving(), live),
       stay: () => leave.stay(),
-      apply: () => (bringSheets(namedStylesIn(loaded.page)), apply(swaps)),
+      apply: () => {
+        // the sheets first, so the new markup never shows unstyled
+        const sheets = namedStylesIn(loaded.page)
+        bringSheets(sheets)
+        // held through the swap: a component in the old content that ends must not take a sheet the new content uses
+        const swap = new AbortController()
+        useSheets(sheets, swap.signal)
+        try {
+          const elements = applySwaps(swaps)
+          for (const element of elements) useSheets(sheets, lives.of(element))
+          return elements
+        } finally {
+          swap.abort()
+        }
+      },
     }
   }
 

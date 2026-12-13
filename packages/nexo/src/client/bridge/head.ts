@@ -1,4 +1,5 @@
 import type { NamedSheet } from '../sheets/named-sheets'
+import { parsed } from './origin'
 import { bringSheets, dropUnlisted, sheetsIn } from './sheets'
 
 /**
@@ -13,18 +14,27 @@ import { bringSheets, dropUnlisted, sheetsIn } from './sheets'
  * `<meta>` is never merged: the browser keeps enforcing the first page's,
  * and one added would only narrow it. What goes in and out is decided once, up
  * front, so placing a stylesheet early never changes what the merge sees
- * afterwards.
+ * afterwards. A relative `href` or `src` in the new head is the new page's
+ * (`url`, or its `<base>`): one this page would read elsewhere is written
+ * whole before anything moves, so a stylesheet never loads from the page
+ * being left, and two heads are compared by where their elements point,
+ * however each wrote it.
  */
 export class HeadMerge {
-  private readonly wanted: Set<string>
-  private readonly present: Set<string>
+  private readonly incomingMarkup: Set<string>
+  private readonly currentMarkup: Set<string>
   private readonly stale: Element[]
   private readonly fresh: Element[]
-  private readonly sheets: NamedSheet[]
+  /** The sheets the new head lists, named or the app's own: they come in adopted. */
+  readonly sheets: NamedSheet[]
 
-  constructor(private readonly incoming: Document) {
-    this.wanted = new Set([...incoming.head.children].map(markupOf))
-    this.present = new Set([...document.head.children].map(markupOf))
+  constructor(
+    private readonly incoming: Document,
+    url: URL,
+  ) {
+    resolveUrls(incoming.head, baseOf(incoming, url))
+    this.incomingMarkup = new Set([...incoming.head.children].map(markupOf))
+    this.currentMarkup = new Set([...document.head.children].map(markupOf))
     this.stale = replaceable(document.head).filter((e) => this.missing(e))
     this.fresh = replaceable(incoming.head).filter((e) => this.missing(e))
     this.sheets = sheetsIn(incoming.head)
@@ -69,7 +79,7 @@ export class HeadMerge {
     return new Promise((resolve) => {
       sheet.addEventListener('load', () => resolve(), { once: true })
       sheet.addEventListener('error', () => resolve(), { once: true })
-      setTimeout(resolve, STYLE_WAIT)
+      setTimeout(resolve, STYLE_WAIT_MS)
       this.place(sheet)
     })
   }
@@ -81,12 +91,35 @@ export class HeadMerge {
   /** Not written the same in the other head: an element of this document is missing from the incoming one, and the reverse. */
   private missing(element: Element): boolean {
     const other =
-      element.ownerDocument === document ? this.wanted : this.present
+      element.ownerDocument === document
+        ? this.incomingMarkup
+        : this.currentMarkup
     return !other.has(markupOf(element))
   }
 }
 
-const STYLE_WAIT = 3000
+/** How long, in ms, a new stylesheet is waited for: one that takes longer is not worth a frozen page. */
+const STYLE_WAIT_MS = 3000
+
+/** Where the new page's relative URLs start: its `<base href>`, else the URL it came from. */
+function baseOf(incoming: Document, url: URL): URL {
+  const base = incoming.querySelector('base[href]')?.getAttribute('href')
+  return base ? new URL(base, url) : url
+}
+
+/** Each `href` and `src` under `head` that this page would read elsewhere than `base` says written whole; one already pointing the same (`/pages/2`, a full URL) stays as written, and so does one that can't be parsed. */
+function resolveUrls(head: HTMLHeadElement, base: URL): void {
+  for (const element of head.querySelectorAll('[href], [src]'))
+    for (const name of URL_ATTRIBUTES) {
+      const value = element.getAttribute(name) ?? ''
+      const meant = parsed(value, base.href)
+      const here = parsed(value, document.baseURI)
+      if (element.hasAttribute(name) && meant && meant.href !== here?.href)
+        element.setAttribute(name, meant.href)
+    }
+}
+
+const URL_ATTRIBUTES = ['href', 'src']
 
 export const TRACK = 'data-bridge-track'
 
@@ -94,13 +127,20 @@ export const TRACK = 'data-bridge-track'
  * How an element is written, but for what changes between answers that
  * name the same thing: `nonce`, minted per answer, and `integrity`, which
  * a build writes and a page rendered live doesn't (a built file's name
- * already changes with its bytes).
+ * already changes with its bytes); and an `href` or `src` written whole,
+ * as this page reads it (one of the new head's that this page would read
+ * elsewhere is written whole already).
  */
 function markupOf(element: Element): string {
-  if (!ANSWER_ATTRIBUTES.some((name) => element.hasAttribute(name)))
-    return element.outerHTML
+  const answered = ANSWER_ATTRIBUTES.some((name) => element.hasAttribute(name))
+  const pointing = URL_ATTRIBUTES.some((name) => element.hasAttribute(name))
+  if (!answered && !pointing) return element.outerHTML
   const copy = element.cloneNode(true) as Element
   for (const name of ANSWER_ATTRIBUTES) copy.removeAttribute(name)
+  for (const name of URL_ATTRIBUTES) {
+    const url = parsed(element.getAttribute(name) ?? '', document.baseURI)
+    if (element.hasAttribute(name) && url) copy.setAttribute(name, url.href)
+  }
   return copy.outerHTML
 }
 

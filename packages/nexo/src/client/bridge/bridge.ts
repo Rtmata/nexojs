@@ -16,7 +16,8 @@ import { Api } from './api'
 import { ResponseCache } from './cache'
 import type { ReturnDirection } from './change'
 import { isPlainNavigation, plainClickOn, type Click } from './click'
-import { BrowserFallback, RETURN } from './fallback'
+import type { BridgeEvent } from './events'
+import { BrowserFallback, RETURN, type Fallback } from './fallback'
 import { isPlainSubmission, submissionOf, wantedFrom } from './forms'
 import { HexTrail } from './hex'
 import { HistoryKeeper, type Restore } from './history'
@@ -24,7 +25,7 @@ import { Inflight } from './inflight'
 import { Lazy } from './lazy'
 import { arrivals as everyArrival, type Arrival } from './lives'
 import { Loader, type Wanted } from './loader'
-import { Navigation, type Session } from './navigation'
+import { Navigation, type Outcome, type Session } from './navigation'
 import { optionsOf, type Options, type VisitOptions } from './options'
 import { WholePage, type LeftPage } from './page'
 import { BySegments } from './segments'
@@ -32,10 +33,11 @@ import { swapperFor, type Swapper } from './swapper'
 import { Prefetch } from './prefetch'
 
 export type { Arrival, VisitOptions }
+export type { BridgeEvent, BridgeEventDetails, EventName } from './events'
 export { STARTED }
 
-/** How long a fetched page stays fresh for prefetch, twins and navigations ahead, unless its `Cache-Control` says otherwise. */
-const CACHE_TTL = 60_000
+/** How long, in ms, a fetched page stays fresh for prefetch, twins and navigations ahead, unless its `Cache-Control` says otherwise. */
+const CACHE_TTL_MS = 60_000
 
 /** The bridge this script started, if it did. */
 let running: Running | undefined
@@ -134,13 +136,13 @@ class Running {
   private listen(): void {
     const options = { signal: this.signal }
     const swapped = (event: Event) =>
-      this.swapped(event as CustomEvent<{ url: URL }>)
+      this.swapped(event as BridgeEvent<'bridge:swapped'>)
     document.addEventListener('bridge:swapped', swapped, options)
     document.addEventListener('click', (event) => this.click(event), options)
     document.addEventListener('submit', (event) => this.submit(event), options)
   }
 
-  private swapped(event: CustomEvent<{ url: URL }>): void {
+  private swapped(event: BridgeEvent<'bridge:swapped'>): void {
     this.scan(event.target as Element, event.detail.url)
   }
 
@@ -177,13 +179,13 @@ class Running {
     void this.navigation(trigger, wanted, swapper, options, fallback).run()
   }
 
-  /** Back/forward: what changed to reach that entry is swapped again (a stale copy will do), nothing recorded; a page kept as it was left (`left`) goes in as it is, with no request; whatever fails rewrites the entry, never adds one. */
+  /** Back/forward: what changed to reach that entry is swapped again (a stale copy will do), nothing recorded; a page kept as it was left (`left`) goes in as it is, with no request; whatever fails rewrites the entry, never adds one. How it ended: the history keeps what the page really shows. */
   private restore(
     url: URL,
     targets: string[],
     direction: ReturnDirection,
     left?: LeftPage,
-  ): Promise<void> {
+  ): Promise<Outcome> {
     const root = document.documentElement
     const options = { ...restoreOptions(root), direction }
     const wanted = { url, method: 'GET', stale: true }
@@ -192,38 +194,33 @@ class Running {
       : new BySegments(targets, options)
     const fallback = new BrowserFallback(root, wanted, RETURN)
     const back = this.navigation(root, wanted, swapper, options, fallback)
-    const done = left
+    return left
       ? back.arrive({ ...left, url, status: 200, whole: true })
       : back.run()
-    return done.then(() => {})
   }
 
   private navigation(
-    ...[trigger, wanted, swapper, options, fallback]: Steps
+    trigger: Element,
+    wanted: Omit<Wanted, 'segments'>,
+    swapper: Swapper,
+    options: Options,
+    fallback: Fallback,
   ): Navigation {
-    return new Navigation(
+    const { session } = this
+    return new Navigation({
       trigger,
       wanted,
       swapper,
       options,
-      this.session,
+      session,
       fallback,
-    )
+    })
   }
 }
 
-/** What one navigation is made of, besides the session. */
-type Steps = [
-  Element,
-  Omit<Wanted, 'segments'>,
-  Swapper,
-  Options,
-  BrowserFallback,
-]
-
 /** The loader, the requests in flight and the history, shared by every navigation; the history lets its kept pages go when the cache is dropped. */
 function sessionFor(restore: Restore, signal: AbortSignal): Session {
-  const cache = new ResponseCache(CACHE_TTL)
+  const cache = new ResponseCache(CACHE_TTL_MS)
   return {
     loader: new Loader(cache),
     inflight: new Inflight(),

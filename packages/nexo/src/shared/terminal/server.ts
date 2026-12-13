@@ -1,4 +1,4 @@
-import { describe } from './client'
+import { describeIssue } from './client'
 import {
   failFor,
   type ArgsOf,
@@ -9,7 +9,7 @@ import {
 } from './contract'
 import { Failure, RESERVED, type ReservedCode } from './errors'
 import { BASE } from './http'
-import { check } from './schema'
+import { check, pathKeys, uncheckedAt, type Issue } from './schema'
 
 /** What each command's handler gets besides its args: its way out, the request's signal, the request. */
 export interface Run<C extends CommandSpec> {
@@ -33,8 +33,9 @@ export interface ServeHooks {
 
 /**
  * The server side: answers `<base>/<name>`, validates the
- * args ALWAYS (an invalid one never reaches the handler), sends declared
- * errors with their status, masks anything else as `internal`.
+ * args ALWAYS (an invalid one never reaches the handler) and the result
+ * before it goes (a key its schema doesn't name is dropped), sends
+ * declared errors with their status, masks anything else as `internal`.
  *
  *   keep({ router }).use(commands.serve({ book: ({ id }, { fail }) => find(id) ?? fail('notFound') }))
  */
@@ -43,7 +44,12 @@ export class CommandServer<T extends Table> implements ServeHooks {
     private readonly table: T,
     private readonly handlers: Handlers<T>,
     private readonly base = BASE,
-  ) {}
+  ) {
+    for (const [name, spec] of Object.entries(table)) {
+      const unchecked = spec.args && uncheckedAt(spec.args, 'args')
+      if (unchecked) throw uncheckedArgs(name, unchecked)
+    }
+  }
 
   /** A property, not a method: keep calls its hooks on their own. */
   readonly onRequest = async ({
@@ -55,7 +61,7 @@ export class CommandServer<T extends Table> implements ServeHooks {
     if (!url.pathname.startsWith(`${this.base}/`)) return undefined
     const name = nameIn(url.pathname.slice(this.base.length + 1))
     return this.answer(name, request, url).catch((error) =>
-      this.unexpected(error),
+      unexpected(name, request, error),
     )
   }
 
@@ -69,23 +75,32 @@ export class CommandServer<T extends Table> implements ServeHooks {
       return reply('unknownCommand', `no command "${name}"`)
     const refusal = refused(spec, request)
     if (refusal) return refusal
-    const args = await argsOf(spec, request, url)
-    if (args instanceof Response) return args
-    return this.run(name, spec, args, request)
+    const valid = await argsOrRefusal(spec, request, url)
+    if (valid instanceof Response) return valid
+    return this.run(name, spec, valid.args, request)
   }
 
+  /** The handler's answer, checked against `result` when there is one: what its schema doesn't name never leaves, and one that doesn't meet it is a bug (`internal`). */
   private async run(
     name: string,
     spec: CommandSpec,
     args: unknown,
     request: Request,
   ): Promise<Response> {
+    let result: unknown
     try {
-      return json(200, (await this.call(name, args, request)) ?? null)
+      result = await this.call(name, args, request)
     } catch (error) {
       if (error instanceof Failure) return declared(spec, error)
       throw error
     }
+    if (!spec.result) return json(200, result ?? null)
+    const checked = check(spec.result, result)
+    if (checked.issues)
+      throw new Error(
+        `the result doesn't meet its schema: ${checked.issues.map(describeIssue).join('; ')}`,
+      )
+    return json(200, checked.value ?? null)
   }
 
   private call(name: string, args: unknown, request: Request): unknown {
@@ -95,12 +110,22 @@ export class CommandServer<T extends Table> implements ServeHooks {
     ) => unknown
     return handler(args, { fail: failFor(), signal: request.signal, request })
   }
+}
 
-  /** A bug: reported here, masked there. */
-  private unexpected(error: unknown): Response {
-    console.error('terminal: a command failed unexpectedly\n', error)
-    return reply('internal', 'internal error')
-  }
+/** A bug: reported here with the command it happened in, masked there. */
+function unexpected(name: string, request: Request, error: unknown): Response {
+  console.error(
+    `terminal: "${name}" (${request.method}) failed unexpectedly\n`,
+    error,
+  )
+  return reply('internal', 'internal error')
+}
+
+/** A server takes args from anyone: `custom()` would hand them to the handler unchecked. */
+function uncheckedArgs(name: string, at: string): Error {
+  return new Error(
+    `terminal: ${name}: ${at} is custom<T>(), which checks nothing, and a server takes args from anyone; give it a schema that checks them (v.object(…), or Valibot, Zod…), or serve that table only through Tauri`,
+  )
 }
 
 /** The command's name from the path; one that isn't valid percent-encoding names nothing. */
@@ -155,42 +180,42 @@ function isCrossSiteNavigation(request: Request): boolean {
 }
 
 /** The args, valid, or the response that says why not. A command with no `args` takes none. */
-async function argsOf(
+async function argsOrRefusal(
   spec: CommandSpec,
   request: Request,
   url: URL,
-): Promise<unknown> {
-  const raw = await rawArgs(request, url)
+): Promise<{ args: unknown } | Response> {
+  const raw = await rawArgsOrRefusal(request, url)
   if (raw instanceof Response) return raw
-  if (!spec.args) return noArgs(raw)
-  const result = check(spec.args, raw)
-  if (!result.issues) return result.value
+  if (!spec.args) return noArgs(raw.args)
+  const result = check(spec.args, raw.args)
+  if (!result.issues) return { args: result.value }
   return reply(
     'invalidArgs',
-    result.issues.map(describe).join('; '),
+    result.issues.map(describeIssue).join('; '),
     result.issues.map(bare), // message and path only: a third-party schema's issue may carry the rejected input (a password)
   )
 }
 
-function bare(issue: { message: string; path?: readonly unknown[] }) {
-  const path = issue.path?.map((p) =>
-    typeof p === 'object' && p !== null
-      ? String((p as { key: unknown }).key)
-      : String(p),
-  )
+function bare(issue: Issue) {
+  const path = pathKeys(issue)
   return path ? { message: issue.message, path } : { message: issue.message }
 }
 
-function noArgs(raw: unknown): unknown {
-  if (raw === null || raw === undefined) return undefined
+function noArgs(raw: unknown): { args: undefined } | Response {
+  if (raw === null || raw === undefined) return { args: undefined }
   return reply('invalidArgs', 'this command takes no args')
 }
 
-async function rawArgs(request: Request, url: URL): Promise<unknown> {
+/** The args as JSON sent them, or the response for JSON that isn't. */
+async function rawArgsOrRefusal(
+  request: Request,
+  url: URL,
+): Promise<{ args: unknown } | Response> {
   try {
     if (request.method === 'GET')
-      return JSON.parse(url.searchParams.get('args') ?? 'null')
-    return await request.json()
+      return { args: JSON.parse(url.searchParams.get('args') ?? 'null') }
+    return { args: await request.json() }
   } catch {
     return reply('invalidArgs', 'the args are not JSON')
   }

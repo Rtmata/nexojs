@@ -1,5 +1,6 @@
 import type { Transport } from './client'
 import { CommandError } from './errors'
+import { isRecord } from './schema'
 
 /** Tauri's `invoke`, given as a value: terminal imports no Tauri package. */
 export type Invoke = (
@@ -9,16 +10,19 @@ export type Invoke = (
 
 /**
  * Commands through Tauri's `invoke`. Rust already checks the types, so
- * a table of `custom<T>()` is enough here. A rejected command's
+ * a table of `custom<T>()` is enough here. Args go as Tauri's named
+ * args, so they are an object (or none). A rejected command's
  * `{ kind, message }` becomes a `CommandError` with `code = kind`.
- * `invoke` can't be cancelled (tauri#8351): aborting stops waiting, the Rust
- * command keeps running.
+ * `invoke` can't be cancelled (tauri#8351): a signal already aborted
+ * invokes nothing; aborting later stops waiting, the Rust command keeps
+ * running.
  */
 export function tauri(options: { invoke: Invoke }): Transport {
   return {
-    send(call, { signal } = {}) {
-      const args = (call.args ?? undefined) as
-        Record<string, unknown> | undefined
+    async send(call, { signal } = {}) {
+      if (signal?.aborted) throw signal.reason
+      const args = call.args ?? undefined
+      if (args !== undefined && !isRecord(args)) throw notNamed(call.name)
       return untilAborted(
         invoked(options.invoke, call.name, args).catch(toCommandError),
         signal,
@@ -27,15 +31,32 @@ export function tauri(options: { invoke: Invoke }): Transport {
   }
 }
 
-/** Archive's `{ kind, message }` keeps its kind as the code; anything else is internal. */
+function notNamed(name: string): CommandError {
+  return new CommandError(
+    'invalidArgs',
+    `terminal: ${name}: Tauri takes args by name, so they must be an object (v.object(…)), not a single value`,
+  )
+}
+
+/** A Rust command's error serialized as `{ kind, message }` keeps its kind as the code; anything else is internal, with its own message when it has one (an `Error`) and itself as the cause. */
 function toCommandError(error: unknown): never {
-  const { kind, message } = (
-    typeof error === 'object' && error !== null ? error : {}
-  ) as { kind?: string; message?: string }
+  const { kind, message } = (isRecord(error) ? error : {}) as {
+    kind?: unknown
+    message?: unknown
+  }
   if (typeof kind === 'string')
-    throw new CommandError(kind, message ?? kind, error)
-  const text = typeof error === 'string' ? error : 'internal error'
-  throw new CommandError('internal', text, error)
+    throw new CommandError(
+      kind,
+      typeof message === 'string' ? message : kind,
+      error,
+    )
+  const text =
+    typeof error === 'string'
+      ? error
+      : error instanceof Error
+        ? error.message
+        : 'internal error'
+  throw new CommandError('internal', text, error, undefined, { cause: error })
 }
 
 /** The promise, unless the signal aborts first: then its reason. */

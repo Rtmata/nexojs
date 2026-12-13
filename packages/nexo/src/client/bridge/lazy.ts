@@ -6,7 +6,7 @@ import type { Wanted } from './loader'
 import { Navigation, type Session } from './navigation'
 import { optionsOf, type Options } from './options'
 import type { Target } from './target'
-import { parsed } from './origin'
+import { parsed, sameOrigin } from './origin'
 import { BySegments } from './segments'
 import { candidates, Watch } from './watch'
 
@@ -33,7 +33,10 @@ function urlOf(element: Element): URL | null {
  * segment that renders itself with its own `src` loads once, not forever.
  * A link is followed only when a click on it would be bridge's: another
  * site, a download, one that opens elsewhere are the browser's. A segment
- * fills itself as its own target, whatever the page's: its scroll stays.
+ * fills itself from this site only: a `data-bridge-src` on another one is
+ * reported and asked nothing, so markup that slipped in (a comment that
+ * kept its `data-*`) can't bring another site's HTML into the page. A
+ * segment fills itself as its own target, whatever the page's: its scroll stays.
  * Nobody asked, so it never gets in the way: a target someone is already
  * waiting on is left alone, the element is asked for again on sight, and
  * the focus never moves.
@@ -62,6 +65,8 @@ export class Lazy {
     if (element instanceof HTMLAnchorElement) return this.followLink(element)
     const url = urlOf(element)
     if (!url) return
+    if (!sameOrigin(url.href, location.origin))
+      return reportError(new Error(otherSite(url)))
     const name = element.getAttribute(SEGMENT_ATTRIBUTE)!
     const target: Target = { kind: 'segments', names: [name] }
     const read = optionsOf(element, target)
@@ -85,10 +90,22 @@ export class Lazy {
   ): void {
     const { session } = this
     if (session.inflight.running(names)) return this.watch.release(element)
-    const quiet = new QuietFallback(element, wanted, () =>
+    const fallback = new QuietFallback(element, wanted, () =>
       this.watch.release(element),
     )
     const swapper = new BySegments(names, options)
-    void new Navigation(element, wanted, swapper, options, session, quiet).run()
+    const trigger = element
+    void new Navigation({
+      trigger,
+      wanted,
+      swapper,
+      options,
+      session,
+      fallback,
+    }).run()
   }
+}
+
+function otherSite(url: URL): string {
+  return `bridge: data-bridge-src="${url.href}" is on another site; a segment loads from this site only: give it a path of this site`
 }

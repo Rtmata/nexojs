@@ -67,7 +67,7 @@ function missing(name: string, where: string): Error {
  * A segment inside another one being swapped comes with it: its new
  * content is already inside the outer one's, so only the outermost go in.
  */
-export function apply(swaps: Swap[]): Element[] {
+export function applySwaps(swaps: Swap[]): Element[] {
   return outermost(placed(swaps)).map(put)
 }
 
@@ -97,11 +97,14 @@ function put({ current, incoming, mode }: Placed): Element {
   return current
 }
 
-/** Persisted elements carried over; then the old segment's life ends and it goes. */
+/** The new segment in beside the old one, the persisted elements carried over, then the old one's life ends and it goes. */
 function replace(current: Element, incoming: Element): Element {
-  carryPersisted(current, incoming)
+  const carry = new PersistedCarry(current, incoming)
+  current.before(incoming)
+  carry.move()
   lives.end(current)
-  current.replaceWith(incoming)
+  current.remove()
+  carry.leaveCopies()
   return incoming
 }
 
@@ -201,14 +204,62 @@ function animationsOf(element: Element): Animation[] {
   return element.getAnimations({ subtree: true })
 }
 
-/** `data-bridge-persist`: the element itself takes its twin's place in what comes in, and the twin its place in what goes — a page kept as it was left has it again when it comes back. */
-export function carryPersisted(current: Element, incoming: Element): void {
-  for (const kept of current.querySelectorAll(`[${PERSIST}][id]`)) {
-    const twin = incoming.querySelector(`[id="${CSS.escape(kept.id)}"]`)
-    if (!twin?.hasAttribute(PERSIST)) continue
-    const spot = new Comment()
-    twin.replaceWith(spot)
-    kept.replaceWith(twin)
-    spot.replaceWith(kept)
+/**
+ * `data-bridge-persist`: the element itself takes the place of its copy in
+ * what comes in, and the copy its place in what goes — a page kept as it
+ * was left has it again when it comes back. In three steps around the
+ * swap: made while what comes in is still out of the document (each copy
+ * gives way to a marker: out of the document, a copy's iframe loads
+ * nothing); `move` once both are in, with `moveBefore`, which keeps the
+ * element's state (an iframe doesn't reload, an animation doesn't
+ * restart, the focus stays) — where the browser has none, it is taken out
+ * and put back, which resets that state; `leaveCopies` once what goes is
+ * out of the document.
+ */
+export class PersistedCarry {
+  private readonly moves: {
+    persisted: Element
+    copy: Element
+    into: Comment
+    from: Comment
+  }[] = []
+
+  constructor(current: Element, incoming: Element) {
+    for (const persisted of current.querySelectorAll(`[${PERSIST}][id]`)) {
+      const selector = `[id="${CSS.escape(persisted.id)}"]`
+      const copy = incoming.querySelector(selector)
+      if (!copy?.hasAttribute(PERSIST)) continue
+      const into = new Comment()
+      copy.replaceWith(into)
+      const from = new Comment()
+      persisted.before(from)
+      this.moves.push({ persisted, copy, into, from })
+    }
   }
+
+  /** Both in the document: each element moved to its copy's place. */
+  move(): void {
+    for (const { persisted, into } of this.moves) {
+      moveTo(into, persisted)
+      into.remove()
+    }
+  }
+
+  /** What went is out of the document: each copy where its element was. */
+  leaveCopies(): void {
+    for (const { copy, from } of this.moves) from.replaceWith(copy)
+  }
+}
+
+/** `node` moved to just before `spot`, keeping its state where the browser can (`moveBefore`, both connected). */
+function moveTo(spot: Node, node: Element): void {
+  const parent = spot.parentNode!
+  if ('moveBefore' in parent && parent.isConnected && node.isConnected)
+    (parent as ParentNode & MovingParent).moveBefore(node, spot)
+  else parent.insertBefore(node, spot)
+}
+
+/** `moveBefore`, which the DOM types don't list yet. */
+interface MovingParent {
+  moveBefore(node: Node, child: Node | null): void
 }

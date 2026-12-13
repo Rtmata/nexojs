@@ -28,14 +28,19 @@ export interface Wanted {
 }
 
 /**
- * Fetches pages, through the cache for GET. Redirects are followed by
- * `fetch` itself; the final URL is what history gets (PRG works: a POST
- * answered with 303 lands on the GET page). A prefetch on its way is
- * remembered, so asking again (another hover, the click itself) joins it
- * instead of fetching twice. Any other method is a change: the whole
- * cache is dropped as it is sent and again once it is over — answered or
- * not, since the server may have taken it anyway — so nothing shown is
- * older than the change, nor anything asked for while it ran.
+ * Fetches pages of this site only, through the cache for GET. Redirects
+ * are followed by `fetch` itself; the final URL is what history gets (PRG
+ * works: a POST answered with 303 lands on the GET page). A redirect to
+ * another site is no answer at all (`mode: 'same-origin'`), even when that
+ * site allows it (CORS): its HTML never comes into the page, and the
+ * fallback takes over as for a request that got no response. A prefetch on
+ * its way is remembered, so asking again (another hover, the click itself)
+ * joins it instead of fetching twice; it goes at low priority, unless a
+ * click is about to use it (`tap`), so it never slows down what the
+ * visitor asked for now. Any other method is a change: the whole cache is
+ * dropped as it is sent and again once it is over — answered or not,
+ * since the server may have taken it anyway — so nothing shown is older
+ * than the change, nor anything asked for while it ran.
  */
 export class Loader {
   private readonly ahead = new Map<string, Promise<Cached>>()
@@ -47,18 +52,22 @@ export class Loader {
   async load(wanted: Wanted, signal: AbortSignal): Promise<Loaded> {
     const key = keyOf(wanted)
     if (wanted.method !== 'GET')
-      return parse(await this.change(key, wanted, signal))
-    const reused = await this.reuse(key, wanted)
-    return reused ?? parse(await this.keep(key, wanted, signal))
+      return parse(await this.sendChange(key, wanted, signal))
+    const reused = await this.reuse(key, wanted, signal)
+    return reused ?? parse(await this.fetchAndStore(key, wanted, signal))
   }
 
-  /** Brings a GET into the cache ahead of time; nothing happens if it's there, on its way, or was declined lately. */
-  prefetch(url: URL, segments: string[]): Promise<void> {
+  /** Brings a GET into the cache ahead of time; nothing happens if it's there, on its way, or was declined lately. `priority`: `low` unless a click is about to use it. */
+  prefetch(
+    url: URL,
+    segments: string[],
+    { priority }: { priority: RequestPriority },
+  ): Promise<void> {
     const key = keyOf({ url, segments })
     if (this.cache.has(key) || this.ahead.has(key) || this.isDeclined(key))
       return Promise.resolve()
     const wanted = { url, method: 'GET', segments }
-    const request = this.keep(key, wanted, NO_ABORT)
+    const request = this.fetchAndStore(key, wanted, NO_ABORT, priority)
     const stored = request.finally(() => this.ahead.delete(key))
     stored.catch(() => this.decline(key)) // a failed prefetch is the joiner's to handle, if any
     this.ahead.set(key, stored)
@@ -79,12 +88,14 @@ export class Loader {
     return false
   }
 
-  /** A fresh entry, one on its way, or — when stale will do — a stale one asked again behind. */
+  /** A fresh entry, one on its way — waited for until `signal` aborts, the prefetch itself goes on — or, when stale will do, a stale one asked again behind. */
   private async reuse(
     key: string,
     wanted: Wanted,
+    signal: AbortSignal,
   ): Promise<Loaded | undefined> {
-    const joined = this.ahead.get(key)?.catch(() => undefined) // a failed prefetch: ask normally
+    const ahead = this.ahead.get(key)?.catch(() => undefined) // a failed prefetch: ask normally
+    const joined = ahead && untilAbortedRejects(ahead, signal)
     const fresh = this.cache.get(key) ?? (await joined)
     if (fresh) return parse(fresh)
     const stale = wanted.stale ? this.cache.getStale(key) : undefined
@@ -123,11 +134,11 @@ export class Loader {
     etag: string,
   ): Promise<Cached | null> {
     const headers = { 'if-none-match': etag }
-    return this.fetch(key, wanted, NO_ABORT, headers).catch(() => null)
+    return this.fetch(key, wanted, NO_ABORT, 'low', headers).catch(() => null)
   }
 
   /** Any non-GET: from the moment it is sent, nothing kept can be trusted, nor a prefetch still on its way; the same once it is over, however it ended. */
-  private async change(
+  private async sendChange(
     key: string,
     wanted: Wanted,
     signal: AbortSignal,
@@ -147,13 +158,14 @@ export class Loader {
   }
 
   /** Fetches and keeps the answer, for as long as it may be kept. */
-  private async keep(
+  private async fetchAndStore(
     key: string,
     wanted: Wanted,
     signal: AbortSignal,
+    priority: RequestPriority = 'auto',
   ): Promise<Cached> {
     const { era } = this.cache
-    const cached = await this.fetch(key, wanted, signal)
+    const cached = await this.fetch(key, wanted, signal, priority)
     if (!this.store(key, cached, era)) this.decline(key)
     return cached
   }
@@ -171,6 +183,7 @@ export class Loader {
     key: string,
     wanted: Wanted,
     signal: AbortSignal,
+    priority: RequestPriority = 'auto',
     headers = {},
   ): Promise<Cached> {
     const response = await fetch(key, {
@@ -178,12 +191,29 @@ export class Loader {
       body: wanted.body,
       headers: { accept: 'text/html', ...keyed(wanted), ...headers },
       signal,
+      priority,
+      mode: 'same-origin',
     })
     return cachedFrom(response, key)
   }
 }
 
 const NO_ABORT = new AbortController().signal
+
+/** The promise, unless `signal` aborts first: then a rejection with its reason, while the work itself goes on for whoever else waits. */
+function untilAbortedRejects<T>(
+  work: Promise<T>,
+  signal: AbortSignal,
+): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason)
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason)
+    signal.addEventListener('abort', abort, { once: true })
+    work
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener('abort', abort))
+  })
+}
 
 /** The `Idempotency-Key` header, when the request has a key. */
 function keyed(wanted: Wanted): Record<string, string> {

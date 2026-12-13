@@ -85,12 +85,12 @@ export function optionsFrom(given: VisitOptions, from: Element): Options {
 
 /** `true` reads as a bare attribute; `null` as the role's own word for none. */
 function asAttribute(value: unknown, role: string): string {
-  if (value === null) return NONE[role] ?? 'null'
+  if (value === null) return NONE_WORDS[role] ?? 'null'
   return value === true ? '' : String(value)
 }
 
 /** How markup says "none" where a script says `null`: a word where the values are words, `_none` where they are segment names (as `target`). */
-const NONE: Record<string, string> = {
+const NONE_WORDS: Record<string, string> = {
   history: 'none',
   fail: '_none',
   busy: '_none',
@@ -125,6 +125,15 @@ function optionsRead(
   }
 }
 
+/** A segment's name, or null for `_none` and for nothing said. */
+function segmentOrNone(value: string | null): string | null {
+  return value === null || value.trim() === '_none' ? null : value
+}
+
+const HISTORY = ['push', 'replace', 'none'] as const
+const SCROLL = ['top', 'keep', 'target'] as const
+const SWAP = ['replace', 'append', 'prepend'] as const
+
 /** The three with a fixed set of values; `top`: the defaults of a whole page. */
 function modesRead(read: Reader, top: boolean, complain: Complain) {
   return {
@@ -139,18 +148,9 @@ function modesRead(read: Reader, top: boolean, complain: Complain) {
 /** The value of one role (`history`, `scroll`…), or null when nothing says. */
 type Reader = (role: string) => string | null
 
-const HISTORY = ['push', 'replace', 'none'] as const
-
 function noneIsNull<V>(value: V | 'none'): V | null {
   return value === 'none' ? null : value
 }
-
-/** A segment's name, or null for `_none` and for nothing said. */
-function segmentOrNone(value: string | null): string | null {
-  return value === null || value.trim() === '_none' ? null : value
-}
-const SCROLL = ['top', 'keep', 'target'] as const
-const SWAP = ['replace', 'append', 'prepend'] as const
 
 function oneOf<V extends string, D>(
   read: Reader,

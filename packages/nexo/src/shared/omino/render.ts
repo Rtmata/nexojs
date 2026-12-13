@@ -20,9 +20,10 @@ export type RenderOptions = ResponseInit & {
   /**
    * Answer with these `<Segment>`s only, no doctype, in this order: what
    * bridge asks for with `?_segment=` (an empty list asks for the whole
-   * page). The whole page is still rendered; a name the page lacks adds
-   * nothing, and a document (an `<html>`) with none of them answers whole,
-   * as bridge takes it.
+   * page), after the page's `<title>`, which bridge gives the tab when the
+   * segments change the page. The whole page is still rendered; a name the
+   * page lacks adds nothing, and a document (an `<html>`) with none of
+   * them answers whole, as bridge takes it.
    */
   only?: readonly string[]
   /**
@@ -75,11 +76,12 @@ export async function render(
 }
 
 /**
- * The whole document with its doctype, or just the segments asked for. A
- * document (an `<html>`) with none of them, as a link in a segment leading
- * to another kind of page, answers whole: it is rendered already, and
- * bridge takes a whole page as it is instead of asking again. A fragment
- * with none of them stays empty: bridge then brings its page another way.
+ * The whole document with its doctype, or just the segments asked for,
+ * after the page's `<title>` when its head has one. A document (an
+ * `<html>`) with none of them, as a link in a segment leading to another
+ * kind of page, answers whole: it is rendered already, and bridge takes a
+ * whole page as it is instead of asking again. A fragment with none of
+ * them stays empty: bridge then brings its page another way.
  */
 async function documentOrSegments(
   tree: Child,
@@ -92,9 +94,17 @@ async function documentOrSegments(
   const renderer = new Renderer(context, { picker, sheets })
   const html = await renderer.page(tree)
   const isWholeDocument = /^<html[\s>]/i.test(html)
-  if (picker && (picker.foundAny() || !isWholeDocument))
-    return renderer.sheets.into(picker.html())
+  if (picker && (picker.foundAny() || !isWholeDocument)) {
+    const title = picker.foundAny() ? titleIn(html) : ''
+    return renderer.sheets.into(title + picker.html())
+  }
   return '<!doctype html>' + renderer.sheets.into(html)
+}
+
+/** The `<title>` of the page's `<head>`, as rendered; '' without one (an `<svg>`'s title in the body isn't the page's). */
+function titleIn(html: string): string {
+  const head = /<head[\s>][\s\S]*?<\/head>/i.exec(html)?.[0] ?? ''
+  return /<title[\s>][\s\S]*?<\/title>/i.exec(head)?.[0] ?? ''
 }
 
 function htmlHeaders(given: HeadersInit | undefined): Headers {

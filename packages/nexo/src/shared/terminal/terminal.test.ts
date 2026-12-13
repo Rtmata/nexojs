@@ -3,7 +3,7 @@ import { keep } from '../../server/keep'
 import { boat } from '../boat'
 import { CommandError, http, isCommandError, tauri, terminal } from './index'
 import * as v from './pieces/validators'
-import { describe as describeIssue } from './client'
+import { describeIssue } from './client'
 import { check } from './schema'
 
 type Book = { id: number; title: string }
@@ -147,7 +147,7 @@ describe('terminal over HTTP', () => {
     const quiet = spyOn(console, 'error').mockImplementation(() => {})
     const strict = terminal({ x: { errors: { notFound: { status: 404 } } } })
     const site = keep({ router: boat() }).use(
-      strict.serve({ x: (_args, { fail }) => fail('toString' as never) }),
+      strict.serve({ x: (_args, { fail }) => fail('toString' as 'notFound') }),
     )
     const fetch = (url: string | URL | Request, init?: RequestInit) =>
       site.fetch(new Request(new URL(String(url), 'http://site.test'), init))
@@ -221,6 +221,18 @@ describe('terminal over HTTP', () => {
         // @ts-expect-error "gone" is not one of book's errors
         book: (_args, { fail }) => fail('gone'),
       })
+      const shaped = terminal({
+        x: {
+          errors: {
+            conflict: { status: 409, data: v.object({ current: v.number() }) },
+          },
+        },
+      })
+      shaped.serve({
+        // @ts-expect-error conflict declares its data: it can't go without it
+        x: (_args, { fail }) => fail('conflict'),
+      })
+      shaped.serve({ x: (_args, { fail }) => fail('conflict', { current: 2 }) })
     }
     expect(typeof never).toBe('function')
   })
@@ -282,6 +294,55 @@ describe('replies that are not the contract (review)', () => {
     ])
   })
 
+  test('a reply cut while its body is read, or a fetch that throws at once, is unreachable too', async () => {
+    const cut = async () =>
+      new Response(
+        new ReadableStream({
+          start: (controller) => controller.error(new TypeError('cut')),
+        }),
+      )
+    const thrown = () => {
+      throw new TypeError('no fetch here')
+    }
+    for (const fetch of [cut, thrown]) {
+      const error = await api
+        .client(http({ fetch }))
+        .exec('book', { id: 1 })
+        .catch((e) => e)
+      expect(isCommandError(error, 'unreachable')).toBe(true)
+    }
+  })
+
+  test("an error body whose code isn't text is internal, its message only when it is text", async () => {
+    const proxy = async () =>
+      Response.json({ code: 502, message: { at: 'edge' } }, { status: 502 })
+    const error = await api
+      .client(http({ fetch: proxy }))
+      .exec('book', { id: 1 })
+      .catch((e) => e)
+    expect([error.code, typeof error.message, error.status]).toEqual([
+      'internal',
+      'string',
+      502,
+    ])
+    expect(error.message).not.toBe('[object Object]')
+  })
+
+  test('an abort for any reason (a timeout, its own) rejects with that reason, as Tauri does', async () => {
+    const never = (_url: string, init: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        init.signal!.addEventListener('abort', () =>
+          reject(init.signal!.reason),
+        )
+      })
+    const controller = new AbortController()
+    const waiting = api
+      .client(http({ fetch: never }))
+      .exec('book', { id: 1 }, { signal: controller.signal })
+    controller.abort('left')
+    await expect(waiting).rejects.toBe('left')
+  })
+
   test('issue paths with { key } segments (Valibot, Zod) read as keys', () => {
     expect(
       describeIssue({ message: 'expected a string', path: [{ key: 'id' }, 0] }),
@@ -289,7 +350,120 @@ describe('replies that are not the contract (review)', () => {
   })
 })
 
+describe('the server checks what it answers', () => {
+  const shaped = terminal({
+    entry: { result: v.object({ id: v.number(), title: v.string() }) },
+  })
+  let row: Record<string, unknown> = {}
+  const site = keep({ router: boat() }).use(
+    shaped.serve({ entry: () => row as never }),
+  )
+  const fetch = (url: string | URL | Request, init?: RequestInit) =>
+    site.fetch(new Request(new URL(String(url), 'http://site.test'), init))
+  const client = shaped.client(http({ fetch }))
+
+  test('a key the result schema does not name never goes out', async () => {
+    row = { id: 1, title: 'Dune', password_hash: 'h' }
+    expect(await client.exec('entry')).toEqual({ id: 1, title: 'Dune' })
+  })
+
+  test("a result that doesn't meet its schema is internal, and the log names the command", async () => {
+    const quiet = spyOn(console, 'error').mockImplementation(() => {})
+    row = { id: 1 }
+    const error = await client.exec('entry').catch((e) => e)
+    expect([error.code, error.status]).toEqual(['internal', 500])
+    expect(String(quiet.mock.calls[0]?.[0])).toContain('entry')
+    quiet.mockRestore()
+  })
+
+  test("a bug's log names the command that failed", async () => {
+    const quiet = spyOn(console, 'error').mockImplementation(() => {})
+    await commands.exec('boom').catch(() => {})
+    expect(String(quiet.mock.calls[0]?.[0])).toContain('"boom"')
+    quiet.mockRestore()
+  })
+
+  test('a table whose args are custom<T>() (checked by nothing) is refused when served', () => {
+    const trusted = terminal({ find: { args: v.custom<{ id: number }>() } })
+    expect(() => trusted.serve({ find: () => null })).toThrow(
+      /terminal: find: args/,
+    )
+  })
+
+  test('a custom<T>() anywhere inside args is refused too, naming where', () => {
+    const nested = terminal({
+      find: {
+        args: v.object({ filter: v.object({ id: v.custom<number>() }) }),
+      },
+    })
+    expect(() => nested.serve({ find: () => null })).toThrow(
+      'terminal: find: args.filter.id is custom<T>()',
+    )
+    const deep = terminal({
+      tag: {
+        args: v.object({ tags: v.optional(v.array(v.custom<string>())) }),
+      },
+    })
+    expect(() => deep.serve({ tag: () => null })).toThrow(
+      'terminal: tag: args.tags[] is custom<T>()',
+    )
+  })
+})
+
+describe('validators keep a list as it was', () => {
+  test('a missing optional item keeps its place in a list', () => {
+    const result = check(v.array(v.optional(v.string())), ['a', undefined, 'b'])
+    const value = (result as { value: unknown[] }).value
+    expect(value.length).toBe(3)
+    expect(1 in value).toBe(true)
+    const tail = check(v.array(v.optional(v.string())), ['a', undefined])
+    expect((tail as { value: unknown[] }).value.length).toBe(2)
+  })
+})
+
 describe('terminal through Tauri', () => {
+  test('a signal already aborted runs nothing', async () => {
+    const invoke = mock(async () => 'done')
+    const controller = new AbortController()
+    controller.abort()
+    const waiting = api
+      .client(tauri({ invoke }))
+      .exec('save', { title: 'x' }, { signal: controller.signal })
+    await expect(waiting).rejects.toBe(controller.signal.reason)
+    expect(invoke).not.toHaveBeenCalled()
+  })
+
+  test("an Error from invoke keeps its message, and is the CommandError's cause", async () => {
+    const missing = new Error('__TAURI_INTERNALS__ is undefined')
+    const error = await api
+      .client(
+        tauri({
+          invoke: () => {
+            throw missing
+          },
+        }),
+      )
+      .exec('book', { id: 1 })
+      .catch((e) => e)
+    expect([error.code, error.message, error.cause]).toEqual([
+      'internal',
+      '__TAURI_INTERNALS__ is undefined',
+      missing,
+    ])
+  })
+
+  test("args that aren't an object are invalidArgs, and nothing is invoked", async () => {
+    const invoke = mock(async () => 'opened')
+    const files = terminal({ open: { args: v.string() } })
+    const error = (await files
+      .client(tauri({ invoke }))
+      .exec('open', '/path')
+      .catch((e: unknown) => e)) as CommandError
+    expect(error.code).toBe('invalidArgs')
+    expect(error.message).toStartWith('terminal: ')
+    expect(invoke).not.toHaveBeenCalled()
+  })
+
   test('a result; { kind, message } becomes the code; aborting stops waiting', async () => {
     const invoke = mock(
       async (command: string, args?: Record<string, unknown>) => {

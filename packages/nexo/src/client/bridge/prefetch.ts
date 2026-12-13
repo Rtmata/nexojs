@@ -9,7 +9,8 @@ import { Watch } from './watch'
 /**
  * Pages brought ahead of a click, by `data-bridge-prefetch`: `tap` (on
  * pointer down), `hover` (pointer over or focus), `viewport`, `eager`.
- * bridge links go into the response cache; links left to the browser get
+ * bridge links go into the response cache, at low priority but for `tap`,
+ * whose click is about to use the page; links left to the browser get
  * Speculation Rules with the matching eagerness, where the browser has them.
  * Only a page a click would use is brought: another site, a download or
  * a link that opens elsewhere are the browser's, prefetched or not.
@@ -24,13 +25,14 @@ import { Watch } from './watch'
 export class Prefetch {
   private readonly watch: Watch
   private readonly rules = new SpeculationRules()
-  private readonly hovers = new Hovers((link) => this.bring(link))
+  private readonly hovers = new Hovers((link) => this.bring(link, 'low'))
 
   constructor(
     private readonly loader: Loader,
     signal: AbortSignal,
   ) {
-    const bring = (link: Element) => this.bring(link as HTMLAnchorElement)
+    const bring = (link: Element) =>
+      this.bring(link as HTMLAnchorElement, 'low')
     this.watch = new Watch('a[href]', 'prefetch', bring, signal)
     this.listen(signal)
     signal.addEventListener('abort', () => this.stop(), { once: true })
@@ -39,13 +41,13 @@ export class Prefetch {
   /** Taps bring at once; hovers and focus after a delay, dropped when they leave first. */
   private listen(signal: AbortSignal): void {
     const capture = { capture: true, signal }
-    const on = (type: string, fn: (event: Event) => void) =>
+    const listenFor = (type: string, fn: (event: Event) => void) =>
       document.addEventListener(type, fn, capture)
-    on('pointerdown', (e) => this.on(e, 'tap'))
-    on('pointerover', (e) => this.on(e, 'hover'))
-    on('focusin', (e) => this.on(e, 'hover'))
-    on('pointerout', (e) => this.off(e))
-    on('focusout', (e) => this.off(e))
+    listenFor('pointerdown', (e) => this.pointed(e, 'tap'))
+    listenFor('pointerover', (e) => this.pointed(e, 'hover'))
+    listenFor('focusin', (e) => this.pointed(e, 'hover'))
+    listenFor('pointerout', (e) => this.left(e))
+    listenFor('focusout', (e) => this.left(e))
   }
 
   /** bridge stopped: no hover waits, and its rules leave the page. */
@@ -59,25 +61,28 @@ export class Prefetch {
     this.rules.scan(root)
   }
 
-  private on(event: Event, when: 'tap' | 'hover'): void {
+  /** A pointer (or the focus) on a link that asks to be brought on `when`: a tap brings it now, a hover after its delay. */
+  private pointed(event: Event, when: 'tap' | 'hover'): void {
     const link = linkOf(event)
     if (!link || inherited(link, 'prefetch') !== when) return
-    if (when === 'tap') this.bring(link)
+    if (when === 'tap') this.bring(link, 'auto')
     else this.hovers.begin(link, delayOf(link))
   }
 
-  private off(event: Event): void {
+  /** The pointer (or the focus) left a link: its hover, if still waiting, is dropped. */
+  private left(event: Event): void {
     const link = linkOf(event)
     if (link) this.hovers.end(link)
   }
 
   /** A bridge link's page, asked for the way a click would: by segments, or whole. The loader decides whether it is worth bringing: not what it has, nor what is on its way, nor what it could not keep lately. */
-  private bring(link: HTMLAnchorElement): void {
+  private bring(link: HTMLAnchorElement, priority: RequestPriority): void {
     if (savingData() || !isPlainNavigation(plainClickOn(link))) return
     const swapper = swapperFor(optionsOf(link))
     const url = parsed(link.href, location.href)
     if (!swapper || !url) return
-    void this.loader.prefetch(url, swapper.segments()).catch(() => {})
+    const segments = swapper.segments()
+    void this.loader.prefetch(url, segments, { priority }).catch(() => {})
   }
 }
 
@@ -168,6 +173,7 @@ class SpeculationRules {
       conservative: new Set<string>(),
       moderate: new Set<string>(),
       eager: new Set<string>(),
+      immediate: new Set<string>(),
     }
   }
 
@@ -213,12 +219,13 @@ class SpeculationRules {
 
 const OWNED = 'data-bridge-rules'
 
+/** Our words as the browser's eagerness: only `immediate` brings a page at once; `eager`, `moderate` and `conservative` wait for a sign from the visitor, the closest `viewport` has. */
 const EAGERNESS: Record<
   string,
-  'conservative' | 'moderate' | 'eager' | undefined
+  'conservative' | 'moderate' | 'eager' | 'immediate' | undefined
 > = {
   tap: 'conservative',
   hover: 'moderate',
   viewport: 'eager',
-  eager: 'eager',
+  eager: 'immediate',
 }

@@ -6,7 +6,7 @@ import {
   type ComponentStyles,
   type PageSheet,
 } from '../../shared/omino/styles'
-import { adopt, cssOf, drop } from '../sheets/named-sheets'
+import { adopt, cssOf, useSheet } from '../sheets/named-sheets'
 
 /**
  * A component's CSS in the browser: once per document. A page the server
@@ -29,37 +29,20 @@ function ensurePageSheet(sheet: PageSheet): void {
   if (known.trim() !== sheet.css.trim()) throw samePageSheet(sheet.name)
 }
 
-/** How many living components use each `whileUsed` sheet this script adopted. */
-const users = new Map<string, number>()
-
 /**
  * A page-wide sheet a component lists, for that component's life. Most
- * stay in once there (glyph's). A `whileUsed` one (`withRules`') that this
- * script adopted leaves the document when its last user's life ends, so a
- * value that changes leaves no sheet behind for each; one the server wrote
- * or bridge brought stays, as markup outside this mount may use it.
+ * stay in once there (glyph's). A `whileUsed` one (`withRules`') counts
+ * the component as a user, in the count bridge shares (`useSheet`), and
+ * leaves the document when its last user — a component, or markup bridge
+ * brought that lists it — is gone, so a value that changes leaves no sheet
+ * behind for each. One the server wrote as `<style>` stays, as markup
+ * outside this mount may use it.
  */
 export function usePageSheet(sheet: PageSheet, signal: AbortSignal): void {
-  const count = users.get(sheet.name)
-  const elsewhere =
-    count === undefined && cssOf(PAGE_SHEET, sheet.name) !== null
-  if (!sheet.whileUsed || elsewhere) return ensurePageSheet(sheet)
+  if (!sheet.whileUsed) return ensurePageSheet(sheet)
   if (signal.aborted) return // a life already over uses nothing
-  if (count === undefined)
-    adopt({ kind: PAGE_SHEET, name: sheet.name, css: sheet.css })
-  users.set(sheet.name, (count ?? 0) + 1)
-  signal.addEventListener('abort', () => release(sheet.name), { once: true })
-}
-
-/** One user fewer; the last one takes the sheet out. */
-function release(name: string): void {
-  const left = users.get(name)! - 1
-  if (left > 0) {
-    users.set(name, left)
-    return
-  }
-  users.delete(name)
-  drop(PAGE_SHEET, name)
+  ensurePageSheet(sheet)
+  useSheet(PAGE_SHEET, sheet.name, { signal, whileUsed: true })
 }
 
 const shared = new Map<string, { sheet: CSSStyleSheet; css: string }>()

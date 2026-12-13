@@ -1,5 +1,5 @@
 import { splitNames } from '../../shared/bridge/segment-url'
-import { NONE as NONE_VALUE, TOP } from '../../shared/bridge/vocabulary'
+import { NONE, TOP } from '../../shared/bridge/vocabulary'
 
 /**
  * What a link should replace, read from `data-bridge-target`:
@@ -14,14 +14,16 @@ export function targetOf(
   attribute: string | null,
   enclosing: string | null,
 ): Target {
-  if (attribute === null) return enclosing ? segments([enclosing]) : NONE
+  if (attribute === null)
+    return enclosing ? segments([enclosing]) : BROWSER_KEEPS
   if (attribute.trim() === TOP) return { kind: 'top' }
-  if (attribute.trim() === NONE_VALUE) return NONE
+  if (attribute.trim() === NONE) return BROWSER_KEEPS
   return segments(splitNames(attribute))
 }
 
-const NONE: Target = { kind: 'none' }
+/** No target: the browser keeps the link. */
+const BROWSER_KEEPS: Target = { kind: 'none' }
 
 function segments(names: string[]): Target {
-  return names.length ? { kind: 'segments', names } : NONE
+  return names.length ? { kind: 'segments', names } : BROWSER_KEEPS
 }

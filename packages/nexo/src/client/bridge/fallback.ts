@@ -1,4 +1,4 @@
-import { announce } from './events'
+import { announce, type BridgeEventDetails } from './events'
 import type { Loaded, Wanted } from './loader'
 import type { Outcome } from './navigation'
 
@@ -139,7 +139,7 @@ export class QuietFallback implements Fallback {
 function failed(
   trigger: Element,
   wanted: Omit<Wanted, 'segments'>,
-  detail: object,
+  detail: Partial<BridgeEventDetails['bridge:fail']>,
 ): boolean {
   const { url, method } = wanted
   return announce(trigger, 'bridge:fail', { url, method, ...detail })

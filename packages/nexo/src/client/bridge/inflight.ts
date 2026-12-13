@@ -1,11 +1,15 @@
 import { TOP } from '../../shared/bridge/vocabulary'
+import { segmentIn } from './attributes'
 import { announce } from './events'
 
 /**
  * Requests in progress, one per target. A new request to a target aborts
  * the one still running there (`bridge:cancel` on its trigger); different
- * targets run side by side. A whole page covers every target: asking for
- * it aborts them all, and asking for any of them aborts it. While
+ * targets run side by side. A segment inside another is the same place:
+ * asking for one aborts what runs on the other, outer or inner, so an
+ * older answer never covers a newer one. A whole page covers every
+ * target: asking for it aborts them all, and asking for any of them
+ * aborts it. While
  * a request runs, its targets carry `aria-busy="true"` and its trigger
  * `data-active`, so the site's CSS can show it.
  */
@@ -17,7 +21,8 @@ export class Inflight {
 
   start(targets: string[], trigger: Element, busy: Element[]): Flight {
     if (targets.includes(TOP)) this.abortAll()
-    for (const name of [...targets, TOP]) this.flights.get(name)?.cancel()
+    for (const [name, flight] of [...this.flights])
+      if (name === TOP || overlaps(targets, name)) flight.cancel()
     const flight = new Flight(trigger, busy, () => this.forget(flight))
     for (const name of targets) {
       this.flights.set(name, flight)
@@ -34,9 +39,11 @@ export class Inflight {
     return names.reduce((n, name) => n + (this.started.get(name) ?? 0), 0)
   }
 
-  /** Something is still running on one of these targets (a whole page covers them all). */
+  /** Something is still running on one of these targets, inside or around one (a whole page covers them all). */
   running(targets: string[]): boolean {
-    return [...targets, TOP].some((name) => this.flights.has(name))
+    return [...this.flights.keys()].some(
+      (name) => name === TOP || overlaps(targets, name),
+    )
   }
 
   /** Every request in flight: a whole page asked for, or bridge stopped. */
@@ -97,6 +104,17 @@ export class Flight {
     announce(this.trigger, 'bridge:cancel', {})
     this.end()
   }
+}
+
+/** Whether the segment `name` is one of `targets`, or inside or around one of them on the page. */
+function overlaps(targets: string[], name: string): boolean {
+  if (targets.includes(name)) return true
+  const other = segmentIn(document, name)
+  if (!other) return false
+  return targets.some((target) => {
+    const own = segmentIn(document, target)
+    return own !== null && (own.contains(other) || other.contains(own))
+  })
 }
 
 /** Set on the link or form while its request runs: a state, so unprefixed (as HTML's own states). */

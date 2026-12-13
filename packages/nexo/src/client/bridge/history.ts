@@ -1,5 +1,6 @@
 import { TOP } from '../../shared/bridge/vocabulary'
 import type { ReturnDirection } from './change'
+import type { Outcome } from './navigation'
 import type { LeftPage } from './page'
 import type { PageKeeper } from './swapper'
 
@@ -34,13 +35,13 @@ export interface Entry {
   index: number
 }
 
-/** `left` given: that page goes back in as it is, with no request. */
+/** `left` given: that page goes back in as it is, with no request. How it ended: only `swapped` changed what the page shows. */
 export type Restore = (
   url: URL,
   targets: string[],
   direction: ReturnDirection,
   left?: LeftPage,
-) => Promise<void>
+) => Promise<Outcome>
 
 /** A page a whole-page swap took out, with the entry it showed and the cache's era then. */
 interface Kept {
@@ -69,7 +70,7 @@ export class HistoryKeeper implements PageKeeper {
   /** The travel under way, if any: the scroll goes back only for the one that is still it. */
   private trip: object | null = null
   /** A URL a scroll marker asked for, waiting for the page to settle; null when the address bar is right as it is. */
-  private retitled: string | null = null
+  private markerUrl: string | null = null
   /** Pages whole-page swaps took out, oldest first. */
   private pages: Kept[] = []
 
@@ -80,9 +81,10 @@ export class HistoryKeeper implements PageKeeper {
     signal: AbortSignal,
   ) {
     history.scrollRestoration = 'manual'
-    this.current = this.shown = this.kept() ?? this.fresh()
+    this.current = this.shown = this.entryFromReload() ?? this.firstEntry()
     this.write('replaceState', this.current)
-    const travel = (event: PopStateEvent) => this.travel(event.state?.bridge)
+    const travel = (event: PopStateEvent) =>
+      this.travel(entryOf(event.state?.bridge))
     addEventListener('popstate', travel, { signal })
     addEventListener('scroll', () => this.settle(), { passive: true, signal })
     signal.addEventListener('abort', () => this.stop(), { once: true })
@@ -119,22 +121,22 @@ export class HistoryKeeper implements PageKeeper {
     this.pages = [...still, { entry, left, era }].slice(-KEPT_PAGES)
   }
 
-  /** The current URL changed by a scroll marker: the entry follows, once the page settles. */
-  retitle(url: URL): void {
-    this.retitled = url.href
+  /** The entry's address rewritten to a scroll marker's URL, once the page settles. */
+  readdress(url: URL): void {
+    this.markerUrl = url.href
     this.settle()
   }
 
-  /** A reload, or a return by a full navigation, finds what bridge wrote when leaving: its scroll goes back. */
-  private kept(): Entry | null {
-    const kept: Entry | undefined = history.state?.bridge
-    if (!kept) return null
-    scrollTo({ top: kept.scrollY, behavior: 'instant' })
-    return { ...indexed(kept), url: location.href }
+  /** A reload, or a return by a full navigation, finds the entry bridge wrote when leaving: its scroll goes back. */
+  private entryFromReload(): Entry | null {
+    const written = entryOf(history.state?.bridge)
+    if (!written) return null
+    scrollTo({ top: written.scrollY, behavior: 'instant' })
+    return { ...written, url: location.href }
   }
 
   /** A first visit starts where the browser put the page: the top, or its `#hash`. */
-  private fresh(): Entry {
+  private firstEntry(): Entry {
     const content = stamp()
     return { url: location.href, targets: [], scrollY, content, index: 0 }
   }
@@ -148,8 +150,8 @@ export class HistoryKeeper implements PageKeeper {
 
   /** The entry rewritten where the page is: a marker's URL if one is waiting, else the address bar as it stands — the page may have changed it itself (a tab, a filter), and that stays. */
   private rememberScroll(y: number): void {
-    const url = this.retitled ?? location.href
-    this.retitled = null
+    const url = this.markerUrl ?? location.href
+    this.markerUrl = null
     this.current = { ...this.current, url, scrollY: y }
     this.write('replaceState', this.current)
   }
@@ -170,27 +172,30 @@ export class HistoryKeeper implements PageKeeper {
    * nothing to bring. A whole page to bring is a kept one when there is
    * one to start from: it goes back in as it was left, then what changed
    * from its entry to the arriving one (another state of that page) is
-   * swapped as usual. An entry without bridge's state is the
-   * browser's own: adopted. The scroll goes back only if no later travel
-   * took over meanwhile.
+   * swapped as usual. An entry without bridge's state (or with something
+   * else under its key) is the browser's own: adopted. What the page shows
+   * changes only with what really went in: a restore that didn't (it
+   * failed, it was cancelled) leaves `shown` as it is, and stops there. The
+   * scroll goes back only if no later travel took over meanwhile.
    */
-  private async travel(written: Entry | undefined): Promise<void> {
-    if (!written) return this.adopt()
-    const arriving = indexed(written)
+  private async travel(arriving: Entry | null): Promise<void> {
+    if (!arriving) return this.adopt()
     const trip = this.depart()
     const url = new URL(arriving.url)
     const direction = arriving.index < this.current.index ? 'back' : 'forward'
     this.current = arriving
     let targets = changedBetween(this.shown, arriving)
+    let outcome: Outcome = 'swapped'
     const kept = targets.includes(TOP) ? this.take(arriving) : undefined
     if (kept) {
-      await this.restore(url, [TOP], direction, kept.left)
+      outcome = await this.restore(url, [TOP], direction, kept.left)
       if (this.trip !== trip) return
-      this.shown = kept.entry
+      if (outcome === 'swapped') this.shown = kept.entry
       targets = changedBetween(kept.entry, arriving)
     }
-    if (targets.length) await this.restore(url, targets, direction)
-    if (this.trip === trip) this.arrived(arriving)
+    if (outcome === 'swapped' && targets.length)
+      outcome = await this.restore(url, targets, direction)
+    if (this.trip === trip) this.arrived(arriving, outcome === 'swapped')
   }
 
   /** The kept page `arriving` is reached from without a whole page (its own entry, or another state of the same page), taken out of the kept ones: it goes back in. None from before a change. */
@@ -203,9 +208,10 @@ export class HistoryKeeper implements PageKeeper {
     return index < 0 ? undefined : this.pages.splice(index, 1)[0]
   }
 
-  /** The travel is still the latest: what it shows is the entry's, its scroll goes back. */
-  private arrived(arriving: Entry): void {
+  /** The travel is over and still the latest: when what it brought went in, the page shows the entry's content and its scroll goes back. */
+  private arrived(arriving: Entry, swapped: boolean): void {
     this.trip = null
+    if (!swapped) return
     this.shown = arriving
     scrollTo({ top: arriving.scrollY, behavior: 'instant' }) // at once, as the browser's own return, whatever the page's scroll-behavior
   }
@@ -239,9 +245,30 @@ function changedBetween(a: Entry, b: Entry): string[] {
   return [...new Set(changed)]
 }
 
-/** Entries written by a script from before indexed entries have no index: the first place, so a return compares numbers. */
-function indexed(entry: Entry): Entry {
-  return { ...entry, index: entry.index ?? 0 }
+/**
+ * What a history entry holds under bridge's key, read at the border: it
+ * outlives reloads and deploys, so it may come from another version of
+ * this script, or from another script altogether. One without a URL, its
+ * targets and its content is not bridge's (null); one from before indexed
+ * entries has no index, and takes the first place, so a return compares
+ * numbers.
+ */
+function entryOf(state: unknown): Entry | null {
+  if (typeof state !== 'object' || state === null) return null
+  const { url, targets, content, scrollY, index } = state as Record<
+    string,
+    unknown
+  >
+  if (typeof url !== 'string' || typeof content !== 'string') return null
+  if (!Array.isArray(targets) || !targets.every((t) => typeof t === 'string'))
+    return null
+  return {
+    url,
+    targets,
+    content,
+    scrollY: typeof scrollY === 'number' ? scrollY : 0,
+    index: typeof index === 'number' ? index : 0,
+  }
 }
 
 /** An id for what the page shows: unlike any other in this tab's history, which is all it has to be. */

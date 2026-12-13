@@ -5,7 +5,9 @@ import {
   adoptedSheets,
   cssOf,
   drop,
+  inUse,
   namedStylesIn,
+  useSheet,
   type NamedSheet,
 } from '../sheets/named-sheets'
 
@@ -32,26 +34,42 @@ export function bringSheets(sheets: readonly NamedSheet[]): void {
 }
 
 /**
+ * The markup bridge brought counts as a user of the page-wide sheets its
+ * response listed, for as long as `signal` (its segment's or body's life)
+ * lives: a component that used one too and ends doesn't take it from that
+ * markup (see `useSheet`, the count omino shares).
+ */
+export function useSheets(
+  sheets: readonly NamedSheet[],
+  signal: AbortSignal,
+): void {
+  for (const sheet of sheets)
+    if (sheet.kind === PAGE_SHEET) useSheet(PAGE_SHEET, sheet.name, { signal })
+}
+
+/**
  * The sheets a head brings: the CSS omino names, then each of the app's
  * own `<style>` — one omino didn't name — as a page-wide sheet keyed by
  * its CSS (`style-…`, the same CSS the same key). So it comes in adopted
  * instead of inserted (a policy would block the element), stays while the
- * next page has it too, and leaves with the page that brought it. The key
- * is worked out each time heads are compared: nothing is written on the
- * app's element.
+ * next page has it too, and leaves with the page that brought it. Its
+ * `media` stays its condition, as an `@media` around its CSS (a sheet
+ * adopted has no attribute to carry it). The key is worked out each time
+ * heads are compared: nothing is written on the app's element.
  */
 export function sheetsIn(head: HTMLHeadElement): NamedSheet[] {
   const own = ownStylesIn(head).map((style): NamedSheet => ({
     kind: PAGE_SHEET,
     name: keyOf(style),
-    css: style.textContent ?? '',
+    css: ownCss(style),
   }))
   return [...namedStylesIn(head), ...own]
 }
 
 /**
  * A whole page arrived: the page-wide sheets it doesn't list go, as the
- * page that brought them did, an app's own `<style>` by its key. A
+ * page that brought them did, an app's own `<style>` by its key — but
+ * never one with a living user (a persisted component's `withRules`). A
  * component's CSS stays: it reaches only that component's markup, and a
  * later page with it finds it there.
  */
@@ -60,7 +78,11 @@ export function dropUnlisted(sheets: readonly NamedSheet[]): void {
     sheets.filter((s) => s.kind === PAGE_SHEET).map((s) => s.name),
   )
   for (const sheet of [...namedStylesIn(document.head), ...adoptedSheets()])
-    if (sheet.kind === PAGE_SHEET && !listed.has(sheet.name))
+    if (
+      sheet.kind === PAGE_SHEET &&
+      !listed.has(sheet.name) &&
+      !inUse(PAGE_SHEET, sheet.name)
+    )
       drop(PAGE_SHEET, sheet.name)
   for (const style of ownStylesIn(document.head))
     if (!listed.has(keyOf(style))) style.remove()
@@ -87,7 +109,14 @@ function ownStylesIn(head: HTMLHeadElement): Element[] {
 
 const OWN_STYLE = `:scope > style:not([${COMPONENT_STYLE}], [${PAGE_SHEET}])`
 
-/** The key an app's own `<style>` is known by: its CSS hashed, the same CSS the same key. */
+/** The key an app's own `<style>` is known by: its CSS (with its condition) hashed, the same CSS the same key. */
 function keyOf(style: Element): string {
-  return nameFromText('style', style.textContent ?? '')
+  return nameFromText('style', ownCss(style))
+}
+
+/** An app's own `<style>` as a sheet holds it: its CSS, inside an `@media` when it has one. */
+function ownCss(style: Element): string {
+  const css = style.textContent ?? ''
+  const media = style.getAttribute('media')?.trim()
+  return media ? `@media ${media} {\n${css}\n}` : css
 }

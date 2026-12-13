@@ -875,6 +875,22 @@ describe('segments', () => {
     ).toBe('')
   })
 
+  test("render(only) carries the page's <title>, first, so a segment's change of page can take it", async () => {
+    const page = (
+      <html>
+        <head>
+          <title>Room 3</title>
+        </head>
+        <body>
+          <Segment name="room">a</Segment>
+        </body>
+      </html>
+    )
+    expect(await renderedHtml(page, { only: ['room'] })).toBe(
+      '<title>Room 3</title><div data-bridge-segment="room">a</div>',
+    )
+  })
+
   test('nested segments: the outer one includes the inner, both can be asked for', async () => {
     const tree = (
       <Segment name="room">

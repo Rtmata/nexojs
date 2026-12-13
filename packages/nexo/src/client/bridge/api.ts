@@ -1,6 +1,6 @@
 import { untilAborted } from '../settle/abort'
 import { BrowserFallback } from './fallback'
-import type { Wanted as Full } from './loader'
+import type { Wanted } from './loader'
 import { Navigation, type Outcome, type Session } from './navigation'
 import { optionsFrom, type VisitOptions } from './options'
 import { swapperFor, type Swapper } from './swapper'
@@ -30,11 +30,21 @@ export class Api {
     ended(await this.navigation(from, wanted, options).run(), wanted.url)
   }
 
-  private navigation(from: Element, wanted: Wanted, options: VisitOptions) {
-    const read = optionsFrom(options, from)
-    const steps = [this.swapper(read), read, this.session] as const
-    const fallback = new BrowserFallback(from, wanted)
-    return new Navigation(from, wanted, ...steps, fallback, options.signal)
+  private navigation(
+    from: Element,
+    wanted: Omit<Wanted, 'segments'>,
+    given: VisitOptions,
+  ): Navigation {
+    const options = optionsFrom(given, from)
+    return new Navigation({
+      trigger: from,
+      wanted,
+      swapper: this.swapper(options),
+      options,
+      session: this.session,
+      fallback: new BrowserFallback(from, wanted),
+      signal: given.signal,
+    })
   }
 
   /** This page again, those segments only: a counter after a change elsewhere. */
@@ -47,14 +57,15 @@ export class Api {
     return this.visit(here, { ...options, target })
   }
 
-  /** The page brought into the cache ahead of a visit, the way a `data-bridge-prefetch` link would. */
-  prefetch(url: string | URL, options: VisitOptions = {}): Promise<void> {
+  /** The page brought into the cache ahead of a visit, the way a `data-bridge-prefetch` link would (at low priority: nothing asked for it yet). A wrong option rejects, as it does for `visit`. */
+  async prefetch(url: string | URL, options: VisitOptions = {}): Promise<void> {
     const read = optionsFrom(options, options.from ?? document.body)
     const segments = this.swapper(read).segments()
-    if (options.signal?.aborted) return Promise.resolve() // asks nothing: no request left to fail unheard
+    if (options.signal?.aborted) return // asks nothing: no request left to fail unheard
     const fetched = this.session.loader.prefetch(
       new URL(url, location.href),
       segments,
+      { priority: 'low' },
     )
     return untilAborted(fetched, options.signal) // the request goes on: a visit may join it
   }
@@ -67,8 +78,6 @@ export class Api {
     )
   }
 }
-
-type Wanted = Omit<Full, 'segments'>
 
 function ended(outcome: Outcome, url: URL): void {
   if (outcome === 'swapped') return

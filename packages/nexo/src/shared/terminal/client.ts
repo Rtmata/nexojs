@@ -1,6 +1,6 @@
 import type { ArgsOf, CodeOf, ResultOf, Table } from './contract'
 import { CommandError, RESERVED } from './errors'
-import { check } from './schema'
+import { check, pathKeys, type Issue } from './schema'
 
 /** What a transport is told: the command's name, its args, whether it only reads. */
 export interface Call {
@@ -53,17 +53,13 @@ function checked(
 ): unknown {
   const result = check(schema, args)
   if (!result.issues) return result.value
-  const message = `terminal: ${name}: ${result.issues.map(describe).join('; ')}`
+  const message = `terminal: ${name}: ${result.issues.map(describeIssue).join('; ')}`
   throw new CommandError('invalidArgs', message, result.issues, 400)
 }
 
-export function describe(issue: {
-  message: string
-  path?: readonly (PropertyKey | { readonly key: PropertyKey })[]
-}): string {
-  const keys = issue.path?.map((p) =>
-    typeof p === 'object' && p !== null ? String(p.key) : String(p),
-  )
+/** An issue as one line: `id.0: expected a string`. */
+export function describeIssue(issue: Issue): string {
+  const keys = pathKeys(issue)
   return keys?.length ? `${keys.join('.')}: ${issue.message}` : issue.message
 }
 

@@ -64,7 +64,39 @@ function fails(message: string, path: PropertyKey[]): Issue[] {
  * Valibot's (`custom<T>()`).
  */
 export function custom<T>(): StandardSchemaV1<T> {
-  return schema((value) => ({ value: value as T }))
+  return Object.assign(
+    schema((value) => ({ value: value as T })),
+    { [UNCHECKED]: true },
+  )
+}
+
+/** What marks `custom()`: a server refuses it for args, which come from anyone. */
+const UNCHECKED = Symbol('terminal: unchecked')
+
+/** The schemas a combinator holds, each with how its place is written in a path (`.key`, `[]`, or nothing). */
+const INSIDE = Symbol('terminal: inside')
+type Inside = readonly (readonly [string, StandardSchemaV1<any>])[]
+
+function holding<S extends StandardSchemaV1<any>>(outer: S, inside: Inside): S {
+  return Object.assign(outer, { [INSIDE]: inside })
+}
+
+/**
+ * Where a `custom()` sits in `s`, written from `at` (`args.filter.id`), or
+ * null when none does. Only this module's combinators are looked into: a
+ * Valibot or Zod schema checks what it holds itself.
+ */
+export function uncheckedAt(
+  s: StandardSchemaV1<any>,
+  at: string,
+): string | null {
+  if (UNCHECKED in s) return at
+  const inside = (s as { [INSIDE]?: Inside })[INSIDE] ?? []
+  for (const [place, child] of inside) {
+    const found = uncheckedAt(child, at + place)
+    if (found) return found
+  }
+  return null
 }
 
 export function string(): StandardSchemaV1<string> {
@@ -104,8 +136,11 @@ export function optional<T>(
   inner: StandardSchemaV1<T>,
 ): StandardSchemaV1<T | undefined> {
   const check: Check<T | undefined> = checkOf(inner)
-  return schema((v, path) =>
-    v === undefined ? { value: undefined } : check(v, path),
+  return holding(
+    schema((v, path) =>
+      v === undefined ? { value: undefined } : check(v, path),
+    ),
+    [['', inner]],
   )
 }
 
@@ -113,18 +148,26 @@ export function nullable<T>(
   inner: StandardSchemaV1<T>,
 ): StandardSchemaV1<T | null> {
   const check: Check<T | null> = checkOf(inner)
-  return schema((v, path) => (v === null ? { value: null } : check(v, path)))
+  return holding(
+    schema((v, path) => (v === null ? { value: null } : check(v, path))),
+    [['', inner]],
+  )
 }
 
 export function array<T>(item: StandardSchemaV1<T>): StandardSchemaV1<T[]> {
   const check = checkOf(item)
-  return schema((v, path) => {
+  const list = schema<T[]>((v, path) => {
     if (!Array.isArray(v)) return fails('expected a list', path)
-    return collect(
-      v.map((x, i) => [i, check(x, [...path, i])]),
-      [] as T[],
-    )
+    const issues: Issue[] = []
+    const items: T[] = []
+    v.forEach((x, i) => {
+      const checked = check(x, [...path, i])
+      if (Array.isArray(checked)) issues.push(...checked)
+      else items.push(checked.value) // a missing optional item keeps its place
+    })
+    return issues.length > 0 ? issues : { value: items }
   })
+  return holding(list, [['[]', item]])
 }
 
 type Shape = Record<string, StandardSchemaV1<any>>
@@ -145,22 +188,26 @@ export function object<S extends Shape>(
   const checks = Object.entries(shape).map(
     ([key, s]) => [key, checkOf(s)] as const,
   )
-  return schema((v, path) => {
+  const outer = schema<ObjectOf<S>>((v, path) => {
     if (!isRecord(v)) return fails('expected an object', path)
     const results = checks.map(
       ([key, check]) => [key, check(v[key], [...path, key])] as const,
     )
     return collect(results, {} as ObjectOf<S>)
   })
+  return holding(
+    outer,
+    Object.entries(shape).map(([key, s]) => [`.${key}`, s] as const),
+  )
 }
 
-function isRecord(v: unknown): v is Record<string, unknown> {
+export function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
 type Checked = { value: unknown } | Issue[]
 
-/** Every part's issues kept; the value rebuilt from what passed (a missing optional stays missing). */
+/** Every key's issues kept; the object rebuilt from what passed (a missing optional key stays missing). */
 function collect<C>(
   results: readonly (readonly [PropertyKey, Checked])[],
   into: C,
@@ -172,6 +219,13 @@ function collect<C>(
       (into as Record<PropertyKey, unknown>)[key] = checked.value
   }
   return issues.length > 0 ? issues : { value: into }
+}
+
+/** An issue's path as plain keys: Standard Schema allows `{ key }` segments (Valibot, Zod). */
+export function pathKeys(issue: Issue): string[] | undefined {
+  return issue.path?.map((p) =>
+    typeof p === 'object' && p !== null ? String(p.key) : String(p),
+  )
 }
 
 /** Validate now, or the issues; async schemas are refused (a command checks before it runs). */

@@ -2,9 +2,9 @@ import { STARTED, TOP } from '../../shared/bridge/vocabulary'
 import { HeadMerge } from './head'
 import type { Loaded } from './loader'
 import { lives } from './lives'
-import { writeAdopted } from './sheets'
+import { useSheets, writeAdopted } from './sheets'
 import type { PageKeeper, Prepared, Swapper } from './swapper'
-import { carryPersisted, Leave } from './swaps'
+import { Leave, PersistedCarry } from './swaps'
 
 /** A page a whole-page swap took out: `<html>`'s attributes and the head, copied into `page`, and its body, the live node itself. */
 export interface LeftPage {
@@ -33,7 +33,7 @@ export class WholePage implements Swapper {
   }
 
   prepare(loaded: Loaded, keeper: PageKeeper): Prepared {
-    const head = new HeadMerge(loaded.page)
+    const head = new HeadMerge(loaded.page, loaded.url)
     const leave = new Leave()
     return {
       outdated: head.trackedChanged(),
@@ -55,15 +55,27 @@ export class WholePage implements Swapper {
   }
 }
 
-/** The new document takes over: root attributes (bridge's own mark stays), head (merged) and body — the response's, or a kept page's own, whose ended lives start anew. */
+/**
+ * The new document takes over: root attributes (bridge's own mark stays);
+ * the old page's life ends first, so what only it used lets go before the
+ * head is merged; the head; then the body — the response's, or a kept
+ * page's own, whose ended lives start anew — in beside the old one, the
+ * persisted elements carried over, the old one out. The new body counts
+ * as a user of the sheets its head lists, for its life.
+ */
 function replace(loaded: Loaded, head: HeadMerge): Element {
   takeRootAttributes(loaded.page.documentElement)
+  const old = document.body
+  lives.end(old)
   head.apply()
   const body = loaded.body ?? document.adoptNode(loaded.page.body)
-  carryPersisted(document.body, body)
-  lives.end(document.body)
-  document.body.replaceWith(body)
+  const carry = new PersistedCarry(old, body)
+  old.before(body)
+  carry.move()
+  old.remove()
+  carry.leaveCopies()
   lives.renew(body)
+  useSheets(head.sheets, lives.of(body))
   return body
 }
 

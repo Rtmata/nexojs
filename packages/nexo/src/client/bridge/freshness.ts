@@ -14,8 +14,13 @@ export function freshnessOf(
   const directives = directivesOf(cacheControl)
   if (directives.has('no-store')) return null
   if (directives.has('no-cache')) return 0
-  const seconds = Number(directives.get('max-age') ?? NaN)
+  const seconds = Number(unquoted(directives.get('max-age')) ?? NaN)
   return Number.isFinite(seconds) ? seconds * 1000 : fallback
+}
+
+/** A value as sent, or in quotes (`max-age="60"`, which RFC 9111 asks caches to accept). */
+function unquoted(value: string | undefined): string | undefined {
+  return value?.replace(/^"(.*)"$/, '$1')
 }
 
 /** `max-age=60, no-store` → Map { 'max-age' → '60', 'no-store' → '' }. */

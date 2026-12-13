@@ -28,7 +28,7 @@ export function transitionSays(value: string | null): TransitionSays {
 
 /**
  * The trigger's word first; if it says nothing, the arriving page's
- * `<html>` (a route declares its own entrance, idea D). Types join.
+ * `<html>` (a route declares its own entrance). Types join.
  */
 export function joined(
   trigger: TransitionSays,
