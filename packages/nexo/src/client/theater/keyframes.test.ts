@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { framesOf, inTurn } from './keyframes'
+import { framesOf, inTurn, splitForReduce } from './keyframes'
 
 describe('framesOf: one property, placed as WAAPI places frames', () => {
   test('by property: spread evenly; a lone value is where to go, at 1', () => {
@@ -62,5 +62,38 @@ describe('inTurn: parts playing one property one after another', () => {
       [1, 2 / 3],
       [2, 1],
     ])
+  })
+})
+
+describe('splitForReduce: what reduced motion takes out', () => {
+  test('the keyframes keep their offsets (where each frame sits is no property)', () => {
+    const byProperty = splitForReduce(
+      { opacity: [0, 1, 1], offset: [0, 0.2, 1] },
+      undefined,
+      true,
+    )
+    expect(byProperty.keyframes).toEqual({
+      opacity: [0, 1, 1],
+      offset: [0, 0.2, 1],
+    })
+    const list = splitForReduce(
+      [{ opacity: 0 }, { opacity: 1, offset: 0.2 }, { opacity: 1 }],
+      undefined,
+      true,
+    )
+    expect(list.keyframes).toEqual([
+      { opacity: 0 },
+      { opacity: 1, offset: 0.2 },
+      { opacity: 1 },
+    ])
+  })
+
+  test("cssOffset, WAAPI's name for CSS offset (moving along a path), is motion and jumps", () => {
+    const split = splitForReduce(
+      { cssOffset: ['path("M0 0 H100") 0%', 'path("M0 0 H100") 100%'] },
+      undefined,
+      true,
+    )
+    expect([...split.jumps.keys()]).toEqual(['cssOffset'])
   })
 })

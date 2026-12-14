@@ -25,7 +25,7 @@ interface ElementTiming extends Pick<
   readonly delay?: number | ((index: number, count: number) => number)
   /** A CSS easing, as WAAPI reads it. `ease` by default (CSS's). */
   readonly easing?: string
-  /** As `animate`'s: `'backwards'` or `'both'` show the first frame during the delay; the end stays whatever it says. */
+  /** As `animate`'s. */
   readonly fill?: Fill
 }
 
@@ -140,7 +140,7 @@ function checkCall(
  */
 class Call implements Playback {
   readonly finished: Promise<Call>
-  /** Seeked to its end: what a seek goes over doesn't run. */
+  /** Seeked to its end (and not back before it): what a seek goes over doesn't run. */
   private seeked = false
 
   constructor(
@@ -186,7 +186,7 @@ class Call implements Playback {
 
   set currentTime(ms: CSSNumberish | null) {
     const end = this.animation.effect?.getComputedTiming().endTime
-    if (Number(ms) >= Number(end)) this.seeked = true
+    this.seeked = Number(ms) >= Number(end) // a seek back before it leaves it to run when the clock passes it
     this.animation.currentTime = ms
   }
 

@@ -18,7 +18,7 @@ const run = (over: Partial<Run>): Run => ({
   length: 100,
   iterations: 1,
   direction: 'normal',
-  rest: 0,
+  repeatDelay: 0,
   ...over,
 })
 
@@ -80,14 +80,14 @@ describe('runClock', () => {
   })
 })
 
-describe('a rest between times through', () => {
-  test("runClock holds each time through's end for the rest, none after the last", () => {
-    const clock = runClock(run({ iterations: 3, rest: 50 }), 400)
+describe('a repeatDelay between times through', () => {
+  test("runClock holds each time through's end for the repeatDelay, none after the last", () => {
+    const clock = runClock(run({ iterations: 3, repeatDelay: 50 }), 400)
     expect(
       [25, 100, 140, 160, 200, 250, 350, 400].map((t) => valueAt(clock, t)),
     ).toEqual([0.25, 1, 1, 0.1, 0.5, 1, 0.5, 1])
     const alternate = runClock(
-      run({ iterations: 2, direction: 'alternate', rest: 50 }),
+      run({ iterations: 2, direction: 'alternate', repeatDelay: 50 }),
       250,
     )
     expect([100, 140, 175, 250].map((t) => valueAt(alternate, t))).toEqual([
@@ -96,25 +96,31 @@ describe('a rest between times through', () => {
   })
 
   test('activeLength: the rests between, none after the last; nothing when a time through takes none', () => {
-    expect(activeLength({ length: 100, iterations: 3, rest: 50 })).toBe(400)
-    expect(activeLength({ length: 100, iterations: 1.5, rest: 50 })).toBe(200)
-    expect(activeLength({ length: 100, iterations: 0, rest: 50 })).toBe(0)
-    expect(activeLength({ length: 0, iterations: 3, rest: 50 })).toBe(0)
-    expect(activeLength({ length: 100, iterations: Infinity, rest: 50 })).toBe(
-      Infinity,
+    expect(activeLength({ length: 100, iterations: 3, repeatDelay: 50 })).toBe(
+      400,
     )
-    expect(activeLength({ length: 100, iterations: Infinity, rest: 0 })).toBe(
-      Infinity,
+    expect(
+      activeLength({ length: 100, iterations: 1.5, repeatDelay: 50 }),
+    ).toBe(200)
+    expect(activeLength({ length: 100, iterations: 0, repeatDelay: 50 })).toBe(
+      0,
     )
+    expect(activeLength({ length: 0, iterations: 3, repeatDelay: 50 })).toBe(0)
+    expect(
+      activeLength({ length: 100, iterations: Infinity, repeatDelay: 50 }),
+    ).toBe(Infinity)
+    expect(
+      activeLength({ length: 100, iterations: Infinity, repeatDelay: 0 }),
+    ).toBe(Infinity)
   })
 
-  test('restingTiming: normal rests at the end of each time through, the last rest left out', () => {
+  test('restingTiming: normal rests at the end of each time through, the last repeatDelay left out', () => {
     const timing = restingTiming(
       [
         { at: 0, value: 0 },
         { at: 100, value: 1 },
       ],
-      { length: 100, rest: 50, iterations: 2, direction: 'normal' },
+      { length: 100, repeatDelay: 50, iterations: 2, direction: 'normal' },
       (f) => f,
     )
     expect(timing).toMatchObject({
@@ -138,7 +144,7 @@ describe('a rest between times through', () => {
         { at: 0, value: 0 },
         { at: 100, value: 1 },
       ],
-      { length: 100, rest: 50, iterations: 1.5, direction: 'alternate' },
+      { length: 100, repeatDelay: 50, iterations: 1.5, direction: 'alternate' },
       (f) => f,
     )
     // 1.5 times through run 150 ms and rest 50: 200 of the 225 WAAPI counts
@@ -163,7 +169,12 @@ describe('a rest between times through', () => {
         { at: 0, value: 0 },
         { at: 100, value: 1 },
       ],
-      { length: 100, rest: 50, iterations: Infinity, direction: 'reverse' },
+      {
+        length: 100,
+        repeatDelay: 50,
+        iterations: Infinity,
+        direction: 'reverse',
+      },
       (f) => f,
     )
     expect(timing).toMatchObject({ iterationStart: 0, endDelay: 0 })
@@ -179,7 +190,7 @@ describe('a rest between times through', () => {
 
 describe('forwardPasses', () => {
   test('each time through that plays forwards reaches a moment once; the ones played backwards never', () => {
-    const three = { start: 50, iterations: 3, rest: 20 }
+    const three = { start: 50, iterations: 3, repeatDelay: 20 }
     expect(forwardPasses(run(three), 30)).toEqual([80, 200, 320])
     const alternate = run({ ...three, direction: 'alternate' })
     expect(forwardPasses(alternate, 30)).toEqual([80, 320])
@@ -198,7 +209,7 @@ describe('forwardPasses', () => {
   })
 
   test('only the passes after `from` and up to `to`, an endless run too', () => {
-    const endless = run({ iterations: Infinity, rest: 50 })
+    const endless = run({ iterations: Infinity, repeatDelay: 50 })
     expect(forwardPasses(endless, 30, 30, 600)).toEqual([180, 330, 480])
     expect(forwardPasses(endless, 30, 600, 700)).toEqual([630])
   })

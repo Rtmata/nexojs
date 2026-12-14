@@ -97,6 +97,19 @@ describe('FrameLoop', () => {
     expect(reported).toHaveLength(1)
   })
 
+  test('a job another job cancels earlier in the same frame does not run', () => {
+    const frames = new ManualFrames()
+    const loop = new FrameLoop(frames)
+    const b = new AbortController()
+    let ranB = false
+    loop.every('update', () => b.abort(), {
+      signal: new AbortController().signal,
+    })
+    loop.every('update', () => (ranB = true), { signal: b.signal })
+    frames.tick(0)
+    expect(ranB).toBe(false)
+  })
+
   test('an aborted signal adds nothing', () => {
     const loop = new FrameLoop(new ManualFrames())
     loop.every('update', () => {}, { signal: AbortSignal.abort() })

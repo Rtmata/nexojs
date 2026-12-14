@@ -419,6 +419,26 @@ for (const [i, [name]] of engines.entries()) {
       expect(await page.evaluate(() => (window as any).log)).toEqual([])
     })
 
+    test('a seek past a call and back before it leaves the call to run when the clock passes it', async () => {
+      const { page, clock } = await clockedPage(browser, '<p id="a">a</p>')
+      await page.evaluate(() => {
+        const w = window as any
+        w.log = []
+        w.run = w.theater.animateElements(
+          document.getElementById('a'),
+          { opacity: [0, 1] },
+          { duration: 400, calls: [[100, () => w.log.push('ran')]] },
+        )
+        w.run.pause()
+        w.run.currentTime = 200
+        w.run.currentTime = 0
+        w.run.play()
+      })
+      await clock.advance(0)
+      await clock.advance(150)
+      expect(await page.evaluate(() => (window as any).log)).toEqual(['ran'])
+    })
+
     test("reduced motion: the calls keep their time; reduce: 'jump' runs them all at once, in order", async () => {
       const { page, clock } = await clockedPage(
         browser,

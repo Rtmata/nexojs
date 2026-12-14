@@ -1,8 +1,11 @@
 import type { InertiaOptions } from '../../shared/theater/inertia'
-import type { AnimateOptions } from '../../shared/theater/options'
+import type {
+  AnimateOptions,
+  ValueAnimateOptions,
+} from '../../shared/theater/options'
 import type { SpringOptions } from '../../shared/theater/spring'
 import { animate } from './animate'
-import { elasticOf, GestureMotion } from './gesture'
+import { borrowTouchAction, elasticOf, GestureMotion } from './gesture'
 import { AnimationGroup } from './group'
 import type { Playback } from './playback'
 import { PointerTrack, type TrackEvents } from '../motion/pointer'
@@ -15,15 +18,16 @@ export interface Bounds {
 export interface DragOptions {
   /** `both` by default. The other way keeps scrolling (`touch-action`). */
   axis?: 'x' | 'y' | 'both'
-  /** Where it may go, in px from where it started; per axis for `both`. */
-  bounds?: Bounds | { x?: Bounds; y?: Bounds }
+  /** Where it may go, in px from where it started: for every axis, or per axis. */
+  bounds?:
+    | (Bounds & { x?: never; y?: never })
+    | { x?: Bounds; y?: Bounds; min?: never; max?: never }
   /** Past a bound it follows at this share of the pointer: 0 stops, 1 is free. 0.35 by default (Motion's). */
   elastic?: number
-  /** After release: inertia by default, or a spring back inside the bounds. */
-  release?: {
-    inertia?: Omit<InertiaOptions, 'velocity' | 'bounds'>
-    spring?: SpringOptions
-  }
+  /** After release: inertia (the default), or a spring back inside the bounds. */
+  release?:
+    | { inertia?: Omit<InertiaOptions, 'velocity' | 'bounds'>; spring?: never }
+    | { spring: SpringOptions; inertia?: never }
   /** Required: its listeners live until it aborts. */
   signal: AbortSignal
 }
@@ -37,6 +41,7 @@ export interface Draggable {
 
 /** A press that hardly moves is a tap, not a drag (Android's touch slop, 8 dp). */
 const SLOP = 8
+/** The spring a `set` moves with when given no options. */
 const SET_SPRING = { duration: 400 }
 /** The way that keeps scrolling, per axis; its keys are the axes `drag` takes. */
 const TOUCH_ACTION = { x: 'pan-y', y: 'pan-x', both: 'none' } as const
@@ -53,15 +58,16 @@ class Axis {
     checkBounds(name, bounds)
   }
 
-  /** Past a bound, the pointer pulls it only part of the way. */
-  constrain(raw: number): number {
+  /** Past a bound, the pointer pulls it only part of the way (`elastic`). */
+  stretched(raw: number): number {
     const { min = -Infinity, max = Infinity } = this.bounds
     if (raw < min) return min - (min - raw) * this.elastic
     if (raw > max) return max + (raw - max) * this.elastic
     return raw
   }
 
-  clamped(): number {
+  /** Its value, inside the bounds. */
+  limited(): number {
     const { min = -Infinity, max = Infinity } = this.bounds
     return Math.min(Math.max(this.value, min), max)
   }
@@ -113,6 +119,10 @@ class Drag implements Draggable, TrackEvents {
   private readonly axes: Axis[]
   private start = { x: 0, y: 0 }
   private tracking = false
+  /** Past the slop: a drag, not a click. */
+  private dragging = false
+  /** The element's own inline user-select, given back when a drag ends. */
+  private ownSelect = { standard: '', webkit: '' }
   private readonly motion: GestureMotion
 
   constructor(
@@ -126,7 +136,7 @@ class Drag implements Draggable, TrackEvents {
       (n) => new Axis(n, boundsFor(n, options.bounds), elastic),
     )
     this.motion = new GestureMotion(options.signal)
-    el.style.touchAction = TOUCH_ACTION[axis]
+    borrowTouchAction(el, TOUCH_ACTION[axis], options.signal)
     this.listen(options.signal)
   }
 
@@ -152,7 +162,7 @@ class Drag implements Draggable, TrackEvents {
   ): Playback {
     this.checkTarget(to)
     this.motion.restart()
-    const signal = this.motion.signal
+    const signal = this.motion.signal(options.signal)
     const moving = this.axes.filter((axis) => to[axis.name] !== undefined)
     const run = (axis: Axis) =>
       this.run(axis, [axis.value, to[axis.name]!], { ...options, signal })
@@ -179,32 +189,53 @@ class Drag implements Draggable, TrackEvents {
     new PointerTrack(event, this, this.options.signal)
   }
 
+  /** Nothing moves until the pointer passes the slop: a press that trembles stays a click. */
   move(track: PointerTrack): void {
-    // marked once it is a drag, past the slop: a plain click never shows it, not even for a frame
-    if (Math.hypot(track.offset.x, track.offset.y) >= SLOP)
-      this.el.setAttribute('data-dragging', '')
+    if (!this.dragging && Math.hypot(track.offset.x, track.offset.y) < SLOP)
+      return
+    if (!this.dragging) this.startDragging()
     for (const axis of this.axes)
-      axis.value = axis.constrain(
+      axis.value = axis.stretched(
         this.start[axis.name] + track.offset[axis.name],
       )
     this.write()
   }
 
+  /**
+   * Marked once it is a drag (a plain click never shows it, not even for a
+   * frame), and the text under the pointer is not selected meanwhile —
+   * `-webkit-user-select` too, which Safari needs.
+   */
+  private startDragging(): void {
+    this.dragging = true
+    this.el.setAttribute('data-dragging', '')
+    const style = this.el.style
+    this.ownSelect = {
+      standard: style.userSelect,
+      webkit: style.webkitUserSelect,
+    }
+    style.webkitUserSelect = style.userSelect = 'none'
+  }
+
   end(track: PointerTrack, released: boolean): void {
+    const dragged = this.dragging
     this.stopTracking()
-    if (Math.hypot(track.offset.x, track.offset.y) >= SLOP)
-      swallowClick(this.el)
+    if (dragged) swallowClick(this.el)
+    // a click flings nothing; it only brings back inside the bounds what a fling it stopped left past them
+    const outside = this.axes.some((axis) => axis.value !== axis.limited())
+    if (!dragged && !outside) return
     this.motion.restart()
-    const signal = this.motion.signal
+    const signal = this.motion.signal()
+    const flung = dragged && released
     for (const axis of this.axes)
-      this.release(axis, released ? track.velocity[axis.name] : 0, signal)
+      this.release(axis, flung ? track.velocity[axis.name] : 0, signal)
   }
 
   /** Inertia from the pointer's speed, or a spring back inside the bounds. */
   private release(axis: Axis, velocity: number, signal: AbortSignal): void {
     const { inertia, spring } = this.options.release ?? {}
     if (spring)
-      return void this.run(axis, [axis.value, axis.clamped()], {
+      return void this.run(axis, [axis.value, axis.limited()], {
         spring,
         signal,
       })
@@ -216,15 +247,22 @@ class Drag implements Draggable, TrackEvents {
   private run(
     axis: Axis,
     keyframes: number[],
-    options: AnimateOptions,
+    options: ValueAnimateOptions,
   ): Playback {
-    const write = (v: number) => ((axis.value = v), this.write())
+    const write = (v: number) => {
+      axis.value = v
+      this.write()
+    }
     return animate(keyframes, write, { ...options, reduce: 'jump' })
   }
 
   private stopTracking(): void {
     this.tracking = false
+    if (!this.dragging) return
+    this.dragging = false
     this.el.removeAttribute('data-dragging')
+    this.el.style.userSelect = this.ownSelect.standard
+    this.el.style.webkitUserSelect = this.ownSelect.webkit
   }
 
   private write(): void {
@@ -241,10 +279,10 @@ function checkPlace(name: string, value: unknown): void {
 
 /** After a real drag, the click it ends with is not a click on what was under it. */
 function swallowClick(el: HTMLElement): void {
-  const swallow = (event: Event) => (
-    event.preventDefault(),
+  const swallow = (event: Event) => {
+    event.preventDefault()
     event.stopPropagation()
-  )
+  }
   el.addEventListener('click', swallow, { capture: true, once: true })
   setTimeout(
     () => el.removeEventListener('click', swallow, { capture: true }),

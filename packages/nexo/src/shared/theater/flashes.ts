@@ -1,6 +1,7 @@
 import {
   countFlashes,
   FLASH_LIMIT,
+  SAFE_AREA_SHARE,
   type ColorSample,
   type FlashCount,
 } from './flash-counter'
@@ -17,11 +18,11 @@ export interface FlashPage {
 export interface MeasuredFlash {
   column: number
   row: number
-  /** The most general flashes a second that more than a quarter of the region makes. */
+  /** The most general flashes a second that more than WCAG's safe area of the region makes. */
   perSecond: number
   /** The same, for red flashes. */
   redPerSecond: number
-  /** More than three a second of either kind, on more than a quarter of the region (WCAG: 25 % of a 10 degree field). */
+  /** More than three a second of either kind, on more than the safe area (WCAG: 25 % of a 10 degree field). */
   fails: boolean
 }
 
@@ -161,8 +162,8 @@ async function frame(
  * — images, video and canvas included — captured on the test clock and
  * fed to WCAG 2.3.1's counter cell by cell, and judged region by region
  * (a 3 × 3 grid, each a ninth of the screen: a 10 degree field). A region
- * fails when more than a quarter of it flashes more than three times a
- * second. A flash smaller than a cell is averaged with what surrounds it,
+ * fails when more than WCAG's safe area (a quarter of it) flashes more than
+ * three times a second. A flash smaller than a cell is averaged with what surrounds it,
  * so the predicted source is the finer check for small elements.
  *
  *   const report = await flashes(page, { seconds: 3, clock })
@@ -204,9 +205,10 @@ async function recorded(
 }
 
 /**
- * A region's verdict from its cells' counts: the rate more than a quarter
- * of its cells reach, of each kind — the combined flashing area WCAG
- * allows is 25 % of a 10 degree field.
+ * A region's verdict from its cells' counts: the rate that more cells than
+ * WCAG's safe area holds reach, of each kind — the combined flashing area
+ * WCAG allows is 25 % of a 10 degree field, the same share the predicted
+ * source judges by.
  */
 function verdict(counts: FlashCount[], region: number): MeasuredFlash {
   const [column, row] = [region % GRID, Math.floor(region / GRID)]
@@ -214,10 +216,11 @@ function verdict(counts: FlashCount[], region: number): MeasuredFlash {
     const [x, y] = [cell % SIDE, Math.floor(cell / SIDE)]
     return Math.floor(x / CELLS) === column && Math.floor(y / CELLS) === row
   })
-  const overAQuarter = (rates: number[]) =>
-    rates.toSorted((a, b) => b - a)[Math.floor(rates.length / 4)]!
-  const perSecond = overAQuarter(cells.map((c) => c.perSecond))
-  const redPerSecond = overAQuarter(cells.map((c) => c.redPerSecond))
+  const safeCells = Math.floor(SAFE_AREA_SHARE * SIDE * SIDE) // the cells the safe area holds, whole
+  const overSafeArea = (rates: number[]) =>
+    rates.toSorted((a, b) => b - a)[safeCells]!
+  const perSecond = overSafeArea(cells.map((c) => c.perSecond))
+  const redPerSecond = overSafeArea(cells.map((c) => c.redPerSecond))
   const fails = perSecond > FLASH_LIMIT || redPerSecond > FLASH_LIMIT
   return { column, row, perSecond, redPerSecond, fails }
 }

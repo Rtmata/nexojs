@@ -1,5 +1,5 @@
 /**
- * theater: motion for Nexo (Phase 6). Every piece has its own path
+ * theater: motion for Nexo. Every piece has its own path
  * (`@nexoamigos/nexo/theater/speed`); this index only lists them.
  * There is no `theater()`: nothing to start, only pieces.
  * `flashes` and `test-clock` are left out: they run in a Playwright test,

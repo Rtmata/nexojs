@@ -1,35 +1,38 @@
 import { frames } from './frame'
 import { reducedMotion } from '../motion/reduce'
-import { pageScroller } from './scroll'
+import { givesOverflowToPage, MOVED_PX, pageScroller } from './scroll'
 
 export interface SmoothWheelOptions {
   /** Turns it off. Required: nothing else ever ends it. */
   signal: AbortSignal
-  /** Wheel events over what this says yes to scroll natively (a modal, a map). */
-  prevent?: (node: Element) => boolean
-  /** How long the glide takes to close most of the gap, in ms. 120 by default. */
+  /** True for what the wheel should scroll natively, left to the browser with no smoothing (a modal, a map). */
+  keepNative?: (node: Element) => boolean
+  /** How long the glide takes to close most of the gap, in ms. `SMOOTHING_MS` (120) by default. */
   smoothing?: number
 }
 
 /** Close enough to stop gliding. */
 const REST_PX = 0.5
-/** Further from where the glide put it: something else scrolled the page. */
-const MOVED_PX = 1
+/** How long the glide takes to close most of the gap, by default. */
+const SMOOTHING_MS = 120
+/** A wheel line, in px, as browsers count one. */
+const LINE_PX = 16
 
 /**
  * The page's wheel, smoothed (Lenis's model): only the vertical
  * wheel — touch, keys, scrollbars and anchors stay native, and so does
  * the page's own scroll (sticky, find-in-page); when one of them moves
  * the page, the glide lets go and starts again from there. Off unless
- * you turn it on; under reduced motion it does nothing. Sideways wheels
- * (shift too), wheels over a nested scroller, with ctrl (a zoom), over
- * what `prevent` names, or with no room left that way scroll natively.
+ * you turn it on; while the visitor asks for reduced motion the wheel
+ * stays native (asked at each wheel: the preference can change with the
+ * page open). Sideways wheels (shift too), wheels over a nested scroller,
+ * with ctrl (a zoom), over what `keepNative` names, or with no room left
+ * that way scroll natively.
  *
- *   smoothWheel({ signal, prevent: (node) => node.closest('dialog') !== null })
+ *   smoothWheel({ signal, keepNative: (node) => node.closest('dialog') !== null })
  */
 export function smoothWheel(options: SmoothWheelOptions): void {
   checkSmoothing(options.smoothing)
-  if (reducedMotion()) return
   new Glide(options)
 }
 
@@ -65,11 +68,12 @@ class Glide {
     this.glide()
   }
 
-  /** Sideways, a zoom, a nested scroller, or what the page asked to keep native. */
+  /** Reduced motion, sideways, a zoom, a nested scroller, or what the page asked to keep native. */
   private native(event: WheelEvent): boolean {
     const target = event.target instanceof Element ? event.target : null
-    if (event.ctrlKey || !target || !vertical(event)) return true
-    if (this.options.prevent?.(target)) return true
+    if (reducedMotion() || event.ctrlKey || !target || !vertical(event))
+      return true
+    if (this.options.keepNative?.(target)) return true
     return nestedScroller(target, this.page)
   }
 
@@ -104,7 +108,8 @@ class Glide {
     if (this.movedOnItsOwn()) return this.rest()
     const gap = this.target - this.current
     const arrived = Math.abs(gap) <= REST_PX
-    const share = 1 - Math.exp(-delta / (this.options.smoothing ?? 120))
+    const smoothing = this.options.smoothing ?? SMOOTHING_MS
+    const share = 1 - Math.exp(-delta / smoothing)
     this.current += arrived ? gap : gap * share
     // `instant`: a page with `scroll-behavior: smooth` would start its own glide on every write
     this.page.scrollTo({ top: this.current, behavior: 'instant' })
@@ -124,15 +129,22 @@ function vertical(event: WheelEvent): boolean {
 
 /** The wheel's distance in px (lines and pages too). */
 function pixels(event: WheelEvent): number {
-  if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) return event.deltaY * 16
+  if (event.deltaMode === WheelEvent.DOM_DELTA_LINE)
+    return event.deltaY * LINE_PX
   if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE)
     return event.deltaY * innerHeight
   return event.deltaY
 }
 
-/** An ancestor below the page that scrolls vertically (whether or not it has room left that way): it keeps the wheel. */
+/**
+ * An ancestor below the page that scrolls vertically (whether or not it
+ * has room left that way): it keeps the wheel. The body whose overflow
+ * goes to the page's viewport (`overflow-x: hidden` makes its overflow-y
+ * `auto`) doesn't scroll itself: the page does.
+ */
 function nestedScroller(el: Element, page: Element): boolean {
   for (let at: Element | null = el; at && at !== page; at = at.parentElement) {
+    if (givesOverflowToPage(at)) continue
     const { overflowY } = getComputedStyle(at)
     if (/(auto|scroll)/.test(overflowY) && at.scrollHeight > at.clientHeight)
       return true

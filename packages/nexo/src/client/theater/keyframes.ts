@@ -60,12 +60,17 @@ function finalsOf(
   return new Map(finals)
 }
 
-function without(
+/** The keyframes without the properties `dropped` says; `offset`, `easing` and `composite` always stay (they are no properties). */
+export function without(
   keyframes: Keyframes,
   dropped: (p: string) => boolean,
 ): Keyframes {
   const keep = (frame: object) =>
-    Object.fromEntries(Object.entries(frame).filter(([key]) => !dropped(key)))
+    Object.fromEntries(
+      Object.entries(frame).filter(
+        ([key]) => NOT_PROPERTIES.has(key) || !dropped(key),
+      ),
+    )
   return Array.isArray(keyframes) ? keyframes.map(keep) : keep(keyframes)
 }
 

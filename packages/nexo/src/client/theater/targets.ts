@@ -17,5 +17,16 @@ export function listOf(targets: Targets): Element[] {
       'theater: animate takes an element, a list of elements, or numbers and a function (no selector strings: use querySelectorAll)',
     )
   }
-  return [...targets]
+  const list = [...targets]
+  list.forEach(checkElement)
+  return list
+}
+
+/** Each item a list gives must be an element: said here, with where it is, before anything starts. */
+function checkElement(item: unknown, index: number): void {
+  if (item instanceof Element) return
+  const what = item === null ? 'null' : typeof item
+  throw new TypeError(
+    `theater: animate takes elements; item ${index} of the list is ${what}`,
+  )
 }

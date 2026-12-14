@@ -1,4 +1,4 @@
-/** What drag and pinch share: how far past a limit they follow, and their one motion at a time. */
+/** What drag and pinch share: how far past a limit they follow, their one motion at a time, and the touch-action they borrow. */
 
 /** Past a limit it follows at this share of the pointer (Motion's). */
 const ELASTIC = 0.35
@@ -27,8 +27,31 @@ export class GestureMotion {
     this.motion = new AbortController()
   }
 
-  /** The running motion's signal, which the gesture's own signal ends too. */
-  get signal(): AbortSignal {
-    return AbortSignal.any([this.gesture, this.motion.signal])
+  /** The running motion's signal, which the gesture's own signal ends too, and `own` (a `set`'s caller's) when given. */
+  signal(own?: AbortSignal): AbortSignal {
+    const signals = [this.gesture, this.motion.signal]
+    return AbortSignal.any(own ? [...signals, own] : signals)
   }
+}
+
+/**
+ * Sets the element's inline `touch-action` for as long as the gesture
+ * lives, and gives back the one it had when its signal aborts. An aborted
+ * signal takes nothing.
+ */
+export function borrowTouchAction(
+  el: HTMLElement,
+  touchAction: string,
+  signal: AbortSignal,
+): void {
+  if (signal.aborted) return
+  const own = el.style.touchAction
+  el.style.touchAction = touchAction
+  signal.addEventListener(
+    'abort',
+    () => {
+      el.style.touchAction = own
+    },
+    { once: true },
+  )
 }

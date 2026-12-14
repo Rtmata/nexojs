@@ -1,7 +1,10 @@
 /** `animate` in Chrome, on the test clock: elements on WAAPI, values on the frame loop. */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { chromium, type Browser, type Page } from 'playwright'
+import { animate, type SequenceItem } from './animate'
+import type { AnimationGroup } from './group'
 import { bundle, chrome, clockedPage } from './page.fixture'
+import type { Playback } from './playback'
 
 let browser: Browser
 // Launched outside any hook or test: when a test times out,
@@ -377,3 +380,40 @@ describe.skipIf(!chrome)('animate in Chrome', () => {
     expect(state).toBe('finished')
   })
 })
+
+/** Never called: the compiler checks which options go with which target. */
+export function optionsByTarget(el: Element): void {
+  const write = (v: number) => v
+  animate([0, 1], write, { inertia: { velocity: 100 } })
+  animate(el, { opacity: [0, 1] }, { composite: 'add', fill: 'both' })
+  animate([[el, { opacity: [0, 1] }, { composite: 'add', with: 'previous' }]])
+  animate([[[0, 1], write, { inertia: { velocity: 100 }, at: 0 }]])
+  animate([[[[el, { opacity: [0, 1] }]], { iterations: 2, delay: 100 }]])
+  // @ts-expect-error — composite is for elements: a value has nothing under it
+  animate([0, 1], write, { composite: 'add' })
+  // @ts-expect-error — inertia flings a value; an element gets it with drag
+  animate(el, { opacity: [0, 1] }, { inertia: { velocity: 100 } })
+  // @ts-expect-error — nor in an element's segment
+  animate([[el, { opacity: [0, 1] }, { inertia: { velocity: 100 } }]])
+  // @ts-expect-error — nor composite in a value's segment
+  animate([[[0, 1], write, { composite: 'add' }]])
+  // @ts-expect-error — a nested sequence takes its place and how it repeats, not a curve
+  animate([[[[el, { opacity: [0, 1] }]], { duration: 300 }]])
+}
+
+/** Never called: arrays kept as constants are taken as they are (nothing changes them). */
+export function readonlyArrays(el: Element): void {
+  const steps = [0, 100] as const
+  animate(steps, (n: number) => n)
+  const list: readonly number[] = [0, 1]
+  animate(list, (n: number) => n)
+  const story: readonly SequenceItem[] = [[el, { opacity: [0, 1] }], 'end']
+  animate(story)
+  animate([[list, (n: number) => n]])
+}
+
+/** Never called: a group's members are the ones it was made with. */
+export function membersFixed(group: AnimationGroup, other: Playback): void {
+  // @ts-expect-error — one added later would not be waited for by `finished`
+  group.members.push(other)
+}

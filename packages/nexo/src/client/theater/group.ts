@@ -12,7 +12,7 @@ import type { Playback } from './playback'
 export class AnimationGroup implements Playback {
   readonly finished: Promise<AnimationGroup>
 
-  constructor(readonly members: Playback[]) {
+  constructor(readonly members: readonly Playback[]) {
     const all = Promise.all(members.map((member) => member.finished))
     this.finished = all.then(() => this)
     this.finished.catch(() => {})

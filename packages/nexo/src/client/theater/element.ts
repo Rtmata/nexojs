@@ -16,7 +16,7 @@ import { speedOf } from '../motion/speed'
  * WAAPI timing from theater's options: time divided
  * by the element's speed; a CSS easing passed as it is (the browser reads
  * it exactly); a function or a spring sampled into `linear()`, and so is
- * any easing with a rest between times through, which WAAPI has not.
+ * any easing with a rest between iterations, which WAAPI has not.
  */
 function timingOf(
   options: ElementAnimateOptions,
@@ -29,8 +29,8 @@ function timingOf(
     composite: compositeOf(options),
     fill: runningFill(options.fill),
   }
-  const rest = repeatDelayOf(options) / speed
-  if (rest === 0) return { ...base, ...curveTiming(options, speed) }
+  const repeatDelay = repeatDelayOf(options) / speed
+  if (repeatDelay === 0) return { ...base, ...curveTiming(options, speed) }
   const curve = curveOf(options, speed)
   const once = [
     { at: 0, value: 0 },
@@ -42,7 +42,7 @@ function timingOf(
     ...base,
     ...restingTiming(
       once,
-      { length: curve.duration, rest, iterations, direction },
+      { length: curve.duration, repeatDelay, iterations, direction },
       progress,
     ),
   }
@@ -51,12 +51,17 @@ function timingOf(
 /** WAAPI's fill values; `'auto'` is left out: on an animation it means `'none'`. */
 export type Fill = 'none' | 'backwards' | 'forwards' | 'both'
 
-/** `animate`'s options for elements: those of any target, plus `fill`. */
+/** `animate`'s options for elements: those of any target, plus `composite` and `fill`. */
 export interface ElementAnimateOptions extends AnimateOptions {
   /**
-   * WAAPI's. Whatever it says the end stays (what you see stays), so it
+   * WAAPI's: how it combines with what is under it — `'replace'` (the
+   * default), `'add'` (on top: FLIP over a drag), `'accumulate'`.
+   */
+  composite?: CompositeOperation
+  /**
+   * WAAPI's. The end always stays (what you see stays); `fill` only
    * decides the delay: `'backwards'` or `'both'` show the first frame
-   * while the element waits; `'forwards'` (the default) or `'none'`, its
+   * while the element waits, `'forwards'` (the default) or `'none'` its
    * own style.
    */
   fill?: Fill
@@ -76,7 +81,7 @@ export function runningFill(fill: Fill = 'forwards'): FillMode {
 
 const FILLS: readonly unknown[] = ['none', 'backwards', 'forwards', 'both']
 
-function compositeOf(options: AnimateOptions): CompositeOperation {
+function compositeOf(options: ElementAnimateOptions): CompositeOperation {
   return options.composite ?? 'replace'
 }
 
@@ -222,7 +227,7 @@ export function animateElement(
 export function runningKeyframes(
   el: Element,
   keyframes: Keyframes,
-  options: AnimateOptions,
+  options: ElementAnimateOptions,
 ): Keyframes {
   const split = splitForReduce(keyframes, options.reduce, reducedMotion())
   jump(el, split.jumps, options)
@@ -239,7 +244,7 @@ export function runningKeyframes(
 function jump(
   el: Element,
   jumps: Map<string, string>,
-  options: AnimateOptions,
+  options: ElementAnimateOptions,
 ): void {
   const composite = compositeOf(options)
   if (composite === 'replace') return applyJumps(el, jumps)

@@ -6,7 +6,11 @@ import type { Reduce } from './reduce'
 import { SpringCurve, type SpringOptions } from './spring'
 import type { StaggerDelay } from './stagger'
 
-/** How an animation runs: WAAPI's timing, plus theater's own. */
+/**
+ * How an animation runs, whatever it moves: WAAPI's timing, plus theater's
+ * own. A value adds `inertia` (`ValueAnimateOptions`), an element
+ * `composite` and `fill` (`ElementAnimateOptions`).
+ */
 export interface AnimateOptions {
   /** In ms, before speed. 300 by default (Motion's). */
   duration?: number
@@ -19,8 +23,6 @@ export interface AnimateOptions {
   easing?: string | Easing
   /** A spring instead of an easing: its duration is computed. */
   spring?: SpringOptions
-  /** A fling, for values; elements get it with `drag`. */
-  inertia?: InertiaOptions
   /** How many times; `Infinity` loops. 1 by default. */
   iterations?: number
   /**
@@ -31,16 +33,16 @@ export interface AnimateOptions {
   repeatDelay?: number
   /** WAAPI's: `normal`, `reverse`, `alternate`, `alternate-reverse`. */
   direction?: PlaybackDirection
-  /**
-   * WAAPI's: how it combines with what is under it — `'replace'` (the
-   * default), `'add'` (on top: FLIP over a drag), `'accumulate'`.
-   * Elements only: a value has nothing under it.
-   */
-  composite?: CompositeOperation
   /** Reduced motion: `false` essential, `'jump'` all jumps. */
   reduce?: Reduce
   /** Aborting stops it where it is. */
   signal?: AbortSignal
+}
+
+/** A value's options: those of any target, plus a fling. */
+export interface ValueAnimateOptions extends AnimateOptions {
+  /** A fling from the first keyframe instead of a curve; elements get it with `drag`. */
+  inertia?: InertiaOptions
 }
 
 const DEFAULT_DURATION = 300

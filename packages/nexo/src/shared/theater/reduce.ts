@@ -60,8 +60,14 @@ export function movesThings(property: string, values: unknown[]): boolean {
   return BLURRING.has(name) && values.some((v) => String(v).includes('blur('))
 }
 
-/** A WAAPI (camelCase) property name as CSS writes it; a custom property as it is. */
+/**
+ * A WAAPI (camelCase) property name as CSS writes it; a custom property as
+ * it is. WAAPI writes CSS `offset` as `cssOffset` and `float` as
+ * `cssFloat`, as their own `offset` key is the frame's place.
+ */
 export function cssName(property: string): string {
   if (property.startsWith('--')) return property
+  if (property === 'cssOffset' || property === 'cssFloat')
+    return property.slice(3).toLowerCase()
   return property.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
 }

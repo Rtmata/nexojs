@@ -27,10 +27,10 @@ function thresholdOf(amount: InViewOptions['amount'] = 'some'): number {
 
 /**
  * One element's visits: each time it comes in, a new signal; when it
- * leaves (or everything stops), that signal aborts.
+ * leaves (or everything stops), that signal aborts. Exported for its test
+ * only: no piece lists it.
  */
 export class Visits {
-  // exported for its test only: no piece lists it
   private visit: AbortController | null = null
   /** With `once`, the one visit already began: a later entry in the same batch starts none. */
   private spent = false
@@ -126,7 +126,9 @@ class Watch {
     return new IntersectionObserver(seen, { root, rootMargin, threshold })
   }
 
+  /** A batch already handed over when a visit stopped everything opens nothing more. */
   private seen(entry: IntersectionObserverEntry): void {
+    if (this.options.signal.aborted) return
     this.visits.get(entry.target)!.seen(entry)
   }
 

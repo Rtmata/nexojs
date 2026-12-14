@@ -107,15 +107,9 @@ describe.skipIf(!chrome)('flashes in Chrome', () => {
     expect(found.perSecond).toBe(1) // black, white, black, white: one flash
   })
 
-  test('predicted: currentcolor is the text colour; a value that is no colour is reported, the background used', async () => {
+  test('predicted: currentcolor is the text colour; a custom property never set leaves the background transparent, as the browser does', async () => {
     const page = await pageWith(browser, code, '<div id="b"></div>')
     const found = await page.evaluate(() => {
-      const reported: string[] = []
-      const onError = (e: ErrorEvent) => (
-        reported.push(e.error?.message ?? e.message),
-        e.preventDefault()
-      )
-      window.addEventListener('error', onError)
       const b = document.getElementById('b')!
       b.style.cssText = 'width: 900px; height: 900px; color: #fff'
       const blink = (color: string) =>
@@ -129,16 +123,11 @@ describe.skipIf(!chrome)('flashes in Chrome', () => {
         )
       blink('currentcolor')
       blink('var(--nowhere)')
-      const counts = (window as any).theater
+      return (window as any).theater
         .predictFlashes()
         .map((f: any) => f.perSecond)
-      window.removeEventListener('error', onError)
-      return { counts, reported }
     })
-    expect(found.counts).toEqual([5, 5])
-    expect(found.reported).toEqual([
-      "theater: predictFlashes: var(--nowhere) is not a colour; the element's background is used",
-    ])
+    expect(found).toEqual([5, 5]) // white text colour, and the white page through it
   })
 
   test('measured: the real frames of a big blinking block fail; a still page passes', async () => {
@@ -150,6 +139,15 @@ describe.skipIf(!chrome)('flashes in Chrome', () => {
       (await flashes(calm.page, { seconds: 1, clock: calm.clock })).failures,
     ).toEqual([])
   }, 120_000) // a screenshot per frame: the faithful source is the slow one
+
+  test("measured: a block of exactly a quarter of a 10 degree field blinking fails (more than WCAG's safe area)", async () => {
+    // 16 of a region's 64 cells: 4 × 4 cells of 1280 / 24 × 720 / 24 px
+    const block =
+      '<style>body { margin: 0; background: #fff } @keyframes blink { 50% { background: #fff } } #b { width: 213px; height: 120px; background: #000; animation: blink 200ms steps(1) infinite }</style><div id="b"></div>'
+    const { page, clock } = await clockedPage(browser, code, block)
+    const report = await flashes(page, { seconds: 1, clock })
+    expect(report.failures.map((f) => [f.column, f.row])).toEqual([[0, 0]])
+  }, 120_000)
 
   test('measured: a region is averaged in linear light (fine black and white stripes are not sRGB 127)', async () => {
     const stripes =

@@ -69,6 +69,34 @@ describe.skipIf(!chrome)('scroll in Chrome', () => {
       expect(await opacity(page)).toBeCloseTo(0.25, 1)
     })
 
+    test(`parallax: the layer's own translate is not read back as where it is (${name})`, async () => {
+      const page = await pageWith(browser, code, PAGE, before)
+      await page.evaluate(() =>
+        (window as any).theater.parallax(document.getElementById('s'), {
+          signal: new AbortController().signal,
+          depth: 1,
+        }),
+      )
+      const translate = () =>
+        page.evaluate(
+          () => getComputedStyle(document.getElementById('s')!).translate,
+        )
+      const seen: string[] = []
+      for (const y of [780, 1010, 1240, 1240, 1470, 1240]) {
+        await scrolledTo(page, y)
+        seen.push(await translate())
+      }
+      // cover runs from 780 to 1700: −50vh to 50vh of a 720 px viewport
+      expect(seen).toEqual([
+        '0px -360px',
+        '0px -180px',
+        '0px',
+        '0px',
+        '0px 180px',
+        '0px',
+      ])
+    })
+
     test(`a range: entry runs while the subject comes in (${name})`, async () => {
       const page = await pageWith(browser, code, PAGE, before)
       await page.evaluate(() => {

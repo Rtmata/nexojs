@@ -26,21 +26,22 @@ export interface Run {
   iterations: number
   direction: PlaybackDirection
   /** Held between one iteration and the next, in ms (gsap's `repeatDelay`). */
-  rest: number
+  repeatDelay: number
 }
 
 /**
- * How long `iterations` times through of `length` ms last, with `rest` ms
- * between each two (none after the last). A time through of no length
+ * How long `iterations` iterations of `length` ms last, with `repeatDelay` ms
+ * between each two (none after the last). An iteration of no length
  * has nothing to rest from: 0, as WAAPI's 0 × Infinity is.
  */
 export function activeLength({
   length,
   iterations,
-  rest,
-}: Pick<Run, 'length' | 'iterations' | 'rest'>): number {
+  repeatDelay,
+}: Pick<Run, 'length' | 'iterations' | 'repeatDelay'>): number {
   if (length === 0 || iterations === 0) return 0
-  const rests = rest === 0 ? 0 : rest * (Math.ceil(iterations) - 1) // 0 × Infinity is no number
+  const rests =
+    repeatDelay === 0 ? 0 : repeatDelay * (Math.ceil(iterations) - 1) // 0 × Infinity is no number
   return length * iterations + rests
 }
 
@@ -61,7 +62,7 @@ export function steady(length: number): Clock {
  *   // 0 until 100, up to 1 at 300, back to 0 at 500, 0 until 600
  */
 export function runClock(run: Run, span: number): Clock {
-  const { start, length, iterations, direction, rest } = run
+  const { start, length, iterations, direction, repeatDelay } = run
   if (!Number.isFinite(iterations)) {
     throw new RangeError(
       'theater: an endless segment has no end for a sequence to place',
@@ -76,7 +77,7 @@ export function runClock(run: Run, span: number): Clock {
   if (length > 0) {
     const count = Math.ceil(iterations)
     for (let k = 0; k < count; k++) {
-      const from = start + k * (length + rest)
+      const from = start + k * (length + repeatDelay)
       const within = Math.min(k + 1, iterations) - k
       const ended = directed(direction, k, within)
       points.push(
@@ -84,7 +85,8 @@ export function runClock(run: Run, span: number): Clock {
         { at: from + within * length, value: ended },
       )
       // the rest holds where it ended, until the next one starts
-      if (k < count - 1) points.push({ at: from + length + rest, value: ended })
+      if (k < count - 1)
+        points.push({ at: from + length + repeatDelay, value: ended })
     }
   }
   const last = lastProgress(direction, iterations)
@@ -117,7 +119,10 @@ function directed(
 }
 
 /** Whether iteration `index` plays backwards, as WAAPI's directed progress says. */
-function backwards(direction: PlaybackDirection, index: number): boolean {
+export function backwards(
+  direction: PlaybackDirection,
+  index: number,
+): boolean {
   const odd = index % 2 === 1
   return (
     direction === 'reverse' ||
@@ -134,8 +139,8 @@ function backwards(direction: PlaybackDirection, index: number): boolean {
  * A run of no length passes once, as it takes no time
  * (`activeLength`). What a sequence's function segments run on.
  *
- *   forwardPasses({ start: 0, length: 100, iterations: 3, direction: 'alternate', rest: 0 }, 40)
- *   // [40, 240]: the second time through plays backwards
+ *   forwardPasses({ start: 0, length: 100, iterations: 3, direction: 'alternate', repeatDelay: 0 }, 40)
+ *   // [40, 240]: the second iteration plays backwards
  */
 export function forwardPasses(
   run: Run,
@@ -143,8 +148,8 @@ export function forwardPasses(
   from = -Infinity,
   to = Infinity,
 ): number[] {
-  const { start, length, iterations, direction, rest } = run
-  const cycle = length + rest
+  const { start, length, iterations, direction, repeatDelay } = run
+  const cycle = length + repeatDelay
   const started = Math.ceil(iterations) // a part-iteration is one started too
   const count = length === 0 ? Math.min(1, started) : started
   // the iterations from the one `from` falls in to the one `to` falls in
@@ -303,16 +308,16 @@ export function roundedProgress(value: number): number {
 }
 
 /**
- * WAAPI timing that plays `clock` (one time through, `length` ms) with
- * `rest` ms between times through, as gsap's `repeatDelay`: WAAPI has no
- * rest, so every iteration is made `rest` longer and its easing holds
- * where the time through ended. Played backwards (`reverse`), the hold
+ * WAAPI timing that plays `clock` (one iteration, `length` ms) with
+ * `repeatDelay` ms between iterations, as gsap's `repeatDelay`: WAAPI has no
+ * rest, so every iteration is made `repeatDelay` longer and its easing holds
+ * where the iteration ended. Played backwards (`reverse`), the hold
  * goes first in the clock, to come last in time. With `alternate` half
  * of it goes at each end, so the two halves meet at each turn and rest
  * there whole; the first half is skipped (`iterationStart`). The rest
- * after the last time through is left out with a negative `endDelay`.
+ * after the last iteration is left out with a negative `endDelay`.
  *
- *   restingTiming(runClock(run, 300), { length: 300, rest: 1000, iterations: Infinity, direction: 'alternate' }, (f) => f)
+ *   restingTiming(runClock(run, 300), { length: 300, repeatDelay: 1000, iterations: Infinity, direction: 'alternate' }, (f) => f)
  */
 export function restingTiming(
   clock: Clock,
@@ -325,23 +330,27 @@ export function restingTiming(
   endDelay: number
 } {
   const { length, iterations, direction } = timing
-  const rest = length === 0 ? 0 : timing.rest // nothing to rest from, as `activeLength`
-  const cycle = length + rest
+  const repeatDelay = length === 0 ? 0 : timing.repeatDelay // nothing to rest from, as `activeLength`
+  const cycle = length + repeatDelay
   const alternates =
     direction === 'alternate' || direction === 'alternate-reverse'
-  const before = alternates ? rest / 2 : direction === 'reverse' ? rest : 0
+  const before = alternates
+    ? repeatDelay / 2
+    : direction === 'reverse'
+      ? repeatDelay
+      : 0
   const points: ClockPoint[] = [
     { at: 0, value: valueAt(clock, 0) },
     ...clock.map((p) => ({ at: p.at + before, value: p.value })),
     { at: cycle, value: valueAt(clock, length, 'left') },
   ]
   const endDelay = Number.isFinite(iterations)
-    ? activeLength({ length, iterations, rest }) - cycle * iterations
+    ? activeLength({ length, iterations, repeatDelay }) - cycle * iterations
     : 0
   return {
     duration: cycle,
     easing: cssOf(deduplicated(points), cycle, progress),
-    iterationStart: alternates && rest > 0 ? before / cycle : 0,
+    iterationStart: alternates && repeatDelay > 0 ? before / cycle : 0,
     endDelay,
   }
 }

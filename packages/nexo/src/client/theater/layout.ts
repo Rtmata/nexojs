@@ -23,12 +23,21 @@ export function measure(elements: Iterable<Element>): Measured {
   }
 }
 
-/** The offset and scale that put an element's box back where it was. */
-function inverseOf(first: DOMRect, last: DOMRect): Keyframe[] | null {
-  const dx = first.x + first.width / 2 - (last.x + last.width / 2)
-  const dy = first.y + first.height / 2 - (last.y + last.height / 2)
+/**
+ * The offset and scale that put an element's box back where it was. The
+ * scale grows from the element's `transform-origin` (`origin`, in px from
+ * its box's corner), so the offset makes up for where that point is: a
+ * box scaled from its corner keeps its corner in place.
+ */
+function inverseOf(
+  first: DOMRect,
+  last: DOMRect,
+  origin: { x: number; y: number },
+): Keyframe[] | null {
   const sx = last.width ? first.width / last.width : 1
   const sy = last.height ? first.height / last.height : 1
+  const dx = first.x - last.x - origin.x * (1 - sx)
+  const dy = first.y - last.y - origin.y * (1 - sy)
   if (dx === 0 && dy === 0 && sx === 1 && sy === 1) return null
   return [
     { translate: `${dx}px ${dy}px`, scale: `${sx} ${sy}` },
@@ -60,15 +69,23 @@ export function flip(before: Measured, options: AnimateOptions = {}): Playback {
   if (reducedMotion() && options.reduce !== false) return new AnimationGroup([]) // it only moves, to where it already is
   const animations = [...before.boxes].flatMap(([el, first]) => {
     const keyframes = el.isConnected
-      ? inverseOf(first, el.getBoundingClientRect())
+      ? inverseOf(first, el.getBoundingClientRect(), originOf(el))
       : null
     return keyframes ? [flipOne(el, keyframes, options)] : []
   })
   return new AnimationGroup(animations)
 }
 
+/** Where an element's `transform-origin` is, in px from its box's corner (computed, so always px). */
+function originOf(el: Element): { x: number; y: number } {
+  const [x = 0, y = 0] = getComputedStyle(el)
+    .transformOrigin.split(' ')
+    .map(Number.parseFloat)
+  return { x, y }
+}
+
 /**
- * Added on top of what is under it (decided 2026-11-10): a drag's inline
+ * Added on top of what is under it: a drag's inline
  * `translate` goes on moving during the FLIP, and at the end nothing is
  * written inline (it ends at no offset).
  */

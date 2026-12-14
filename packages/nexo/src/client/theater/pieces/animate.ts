@@ -2,14 +2,18 @@
 export { animate } from '../animate'
 export type {
   AnimateOptions,
+  CallSegmentOptions,
   ElementAnimateOptions,
+  ElementSegmentOptions,
   Fill,
   Keyframes,
   Segment,
-  SegmentOptions,
   SequenceItem,
   SequenceOptions,
+  SequenceSegmentOptions,
   Targets,
+  ValueAnimateOptions,
+  ValueSegmentOptions,
 } from '../animate'
 export type { Playback, ValueTarget } from '../playback'
 export type { Sequence } from '../sequence'

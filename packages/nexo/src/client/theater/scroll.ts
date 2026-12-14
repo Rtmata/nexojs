@@ -10,6 +10,9 @@ import { AnimationGroup } from './group'
 import type { Playback } from './playback'
 import { ValueAnimation } from './value'
 
+/** Further than this from where a glide last put the page: something else scrolled it. */
+export const MOVED_PX = 1
+
 /** Which way the scroll goes: CSS's logical names, or plain x / y. */
 export type ScrollAxis = 'block' | 'inline' | 'x' | 'y'
 
@@ -19,7 +22,7 @@ export type ScrollAxis = 'block' | 'inline' | 'x' | 'y'
  * that element crossing its scroller.
  */
 export interface ScrollOptions {
-  /** The scroller. The page's by default; for a view, the subject's nearest. */
+  /** The scroller of a scroll timeline: the page's by default. A view (`subject`) always follows its subject's nearest, so it takes none. */
   source?: Element
   /** An element whose crossing of the scroller is the timeline. */
   subject?: Element
@@ -61,7 +64,7 @@ function isScrollContainer(el: Element): boolean {
 }
 
 /** `<body>`'s overflow goes to the page's viewport while `<html>` keeps its own visible. */
-function givesOverflowToPage(el: Element): boolean {
+export function givesOverflowToPage(el: Element): boolean {
   if (el !== document.body) return false
   const { overflowX, overflowY } = getComputedStyle(document.documentElement)
   return overflowX === 'visible' && overflowY === 'visible'
@@ -69,23 +72,23 @@ function givesOverflowToPage(el: Element): boolean {
 
 /** One scroll direction's measures (pattern: strategy, vertical or horizontal). */
 export class Direction {
-  constructor(private readonly down: boolean) {}
+  constructor(private readonly vertical: boolean) {}
 
   scrolled(el: Element): number {
-    return this.down ? el.scrollTop : el.scrollLeft
+    return this.vertical ? el.scrollTop : el.scrollLeft
   }
 
   size(el: Element): number {
-    return this.down ? el.scrollHeight : el.scrollWidth
+    return this.vertical ? el.scrollHeight : el.scrollWidth
   }
 
   viewport(el: Element): number {
-    return this.down ? el.clientHeight : el.clientWidth
+    return this.vertical ? el.clientHeight : el.clientWidth
   }
 
   /** Where a box starts and how long it is, along this direction. */
   span(box: DOMRect): [number, number] {
-    return this.down ? [box.top, box.height] : [box.left, box.width]
+    return this.vertical ? [box.top, box.height] : [box.left, box.width]
   }
 
   /** Where `el` starts in `scroller`'s content; the page's scroller counts from the page's top. */
@@ -94,6 +97,40 @@ export class Direction {
     const page = scroller === document.scrollingElement
     const origin = page ? 0 : this.span(scroller.getBoundingClientRect())[0]
     return start - origin + this.scrolled(scroller)
+  }
+
+  /**
+   * Where `el`'s layout box starts in `scroller`'s content, and its size:
+   * transforms left out, as a view timeline measures its subject — a layer
+   * that a scroll moves by `translate` must not read its own move back.
+   * From the offsets (offsetTop and each offset parent's border up to the
+   * page), which neither transforms nor scrolling change. An SVG element
+   * has no offsets: its box as drawn, transforms in.
+   */
+  layoutIn(el: Element, scroller: Element): [number, number] {
+    if (!(el instanceof HTMLElement && scroller instanceof HTMLElement))
+      return [
+        this.startIn(el, scroller),
+        this.span(el.getBoundingClientRect())[1],
+      ]
+    const size = this.vertical ? el.offsetHeight : el.offsetWidth
+    if (scroller === document.scrollingElement)
+      return [this.pageStart(el), size]
+    const border = this.vertical ? scroller.clientTop : scroller.clientLeft
+    return [this.pageStart(el) - this.pageStart(scroller) - border, size]
+  }
+
+  /** Where `el`'s border box starts in the page, by its offsets: each offset parent's own offset and border added. */
+  private pageStart(el: HTMLElement): number {
+    let start = 0
+    for (let at: HTMLElement | null = el; at;) {
+      start += this.vertical ? at.offsetTop : at.offsetLeft
+      const parent = at.offsetParent as HTMLElement | null
+      if (!parent || parent === document.body) break // the body's children count from the page itself
+      start += this.vertical ? parent.clientTop : parent.clientLeft
+      at = parent
+    }
+    return start
   }
 }
 
@@ -111,8 +148,9 @@ class Gauge {
   constructor(options: ScrollOptions) {
     const { subject } = options
     this.subject = subject
-    this.source =
-      options.source ?? (subject ? scrollerOf(subject) : pageScroller())
+    this.source = subject
+      ? scrollerOf(subject)
+      : (options.source ?? pageScroller())
     this.direction = new Direction(vertical(options.axis))
     this.from = rangePoint(options.rangeStart ?? 'cover 0%')
     this.to = rangePoint(options.rangeEnd ?? 'cover 100%')
@@ -131,10 +169,9 @@ class Gauge {
     return viewProgress(scrolled, view, this.from, this.to)
   }
 
-  /** The subject's start in the scroller's content, and its size. */
+  /** The subject's start in the scroller's content, and its size, as laid out (its own transforms left out). */
   private subjectOf(subject: Element) {
-    const [, size] = this.direction.span(subject.getBoundingClientRect())
-    const start = this.direction.startIn(subject, this.source)
+    const [start, size] = this.direction.layoutIn(subject, this.source)
     return { subjectStart: start, subjectSize: size }
   }
 }
@@ -173,18 +210,27 @@ function linkNative(animation: Animation, options: ScrollOptions): boolean {
 }
 
 /** A group's members, or the one animation. */
-function membersOf(target: Playback): Playback[] {
+function membersOf(target: Playback): readonly Playback[] {
   return target instanceof AnimationGroup ? target.members : [target]
 }
 
-/** Moves a paused animation to a progress of its whole length. */
-function seeker(member: Playback): (progress: number) => void {
+/** Where a member ends: an element's animation, or a value's. Anything else runs on time, not on a position. */
+function endOf(member: Playback): number {
+  if (member instanceof ValueAnimation) return member.end
+  if (member instanceof Animation)
+    return Number(member.effect?.getComputedTiming().endTime ?? 0)
+  throw new TypeError(
+    "theater: scroll: a sequence's functions (and animateElements' calls) run on time, not on a scroll position; link the parts without them, and run a function from scroll((p) => …)",
+  )
+}
+
+/** Pauses the member and returns how to move it to a progress of its whole length. */
+function pausedSeeker(member: Playback): (progress: number) => void {
+  const end = endOf(member)
   member.pause()
-  const end =
-    member instanceof ValueAnimation
-      ? member.end
-      : Number((member as Animation).effect?.getComputedTiming().endTime ?? 0)
-  return (progress) => (member.currentTime = progress * end)
+  return (progress) => {
+    member.currentTime = progress * end
+  }
 }
 
 /** The members the browser can't drive, as functions of progress. */
@@ -193,16 +239,17 @@ function seekersOf(
   options: ScrollOptions,
 ): ((p: number) => void)[] {
   const members = membersOf(target)
+  for (const member of members) endOf(member) // each is one scroll can drive: said before any is linked
   for (const member of members)
     if (member instanceof Animation) linkToScroll(member)
   const left = members.filter(
     (m) => !(m instanceof Animation && linkNative(m, options)),
   )
-  return left.map(seeker)
+  return left.map(pausedSeeker)
 }
 
 /** Follows the scroll: reads it in a frame's read phase, writes in render. */
-class Follower {
+class ScrollFollower {
   constructor(
     private readonly seekers: ((p: number) => void)[],
     private readonly gauge: Gauge,
@@ -257,16 +304,30 @@ export function scroll(
   target: Playback | ((progress: number) => void),
   options: ScrollOptions,
 ): void {
-  if (typeof target === 'function') return follow([target], options)
+  checkTimeline(options)
+  if (typeof target === 'function') return followScroll([target], options)
   const seekers = seekersOf(target, options)
   unlinkOnAbort(target, options.signal)
-  if (seekers.length > 0) follow(seekers, options)
+  if (seekers.length > 0) followScroll(seekers, options)
+}
+
+/**
+ * A view's scroller is its subject's nearest (the browser's `ViewTimeline`
+ * takes no other), so a `source` beside a `subject` would be followed only
+ * where there are no timelines: the same code moving differently by
+ * browser. Refused instead.
+ */
+function checkTimeline(options: ScrollOptions): void {
+  if (!options.subject || !options.source) return
+  throw new TypeError(
+    "theater: scroll: a view follows its subject's nearest scroller, so subject and source can't go together; give the subject only, or a source without a subject",
+  )
 }
 
 /** The scroll read on the page's frames and handed to `seekers`. */
-function follow(
+function followScroll(
   seekers: ((p: number) => void)[],
   options: ScrollOptions,
 ): void {
-  new Follower(seekers, new Gauge(options), options.signal).listen()
+  new ScrollFollower(seekers, new Gauge(options), options.signal).listen()
 }

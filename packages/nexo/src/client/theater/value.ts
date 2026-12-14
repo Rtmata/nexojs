@@ -7,8 +7,9 @@ import {
   iterationsOf,
   repeatDelayOf,
   type AnimateOptions,
+  type ValueAnimateOptions,
 } from '../../shared/theater/options'
-import { activeLength } from '../../shared/theater/part-clock'
+import { activeLength, backwards } from '../../shared/theater/part-clock'
 import { frames } from './frame'
 import { abortError, deferred, isValueTarget, type Playback } from './playback'
 import { reducedMotion } from '../motion/reduce'
@@ -29,7 +30,7 @@ export interface Track {
  */
 export class KeyframeTrack implements Track {
   constructor(
-    private readonly keyframes: number[],
+    private readonly keyframes: readonly number[],
     private readonly curve: Curve,
   ) {}
 
@@ -58,12 +59,12 @@ export class KeyframeTrack implements Track {
   }
 }
 
-/** WAAPI's timing, for values, and gsap's rest between times through. */
+/** WAAPI's timing, for values, and gsap's rest between iterations. */
 export interface ValueTiming {
   delay: number
   iterations: number
   direction: PlaybackDirection
-  /** Held between one time through and the next, in ms. */
+  /** Held between one iteration and the next, in ms. */
   repeatDelay: number
 }
 
@@ -126,7 +127,7 @@ export class ValueAnimation implements Playback {
     return activeLength({
       length: this.track.duration,
       iterations,
-      rest: repeatDelay,
+      repeatDelay,
     })
   }
 
@@ -163,7 +164,7 @@ export class ValueAnimation implements Playback {
   /** Back to the start value; an animation already idle (cancelled, or its signal ended) stays where it is. */
   cancel(): void {
     if (this.state === 'idle') return
-    this.stop()
+    this.abortHere()
     this.write(this.track.valueAt(0))
   }
 
@@ -223,7 +224,7 @@ export class ValueAnimation implements Playback {
     this.renew()
     this.state = 'paused'
     this.listen()
-    this.halt()
+    this.stopTicking()
   }
 
   private holdHere(): void {
@@ -233,12 +234,12 @@ export class ValueAnimation implements Playback {
 
   private complete(): void {
     this.state = 'finished'
-    this.retire()
+    this.detach()
     this.done.resolve(this)
   }
 
-  /** Stops where it is: the signal's abort. */
-  private stop(): void {
+  /** Stops where it is, as the signal's abort does (cancel then writes the start). */
+  private abortHere(): void {
     if (this.state === 'idle') return
     this.fail(abortError())
   }
@@ -246,7 +247,7 @@ export class ValueAnimation implements Playback {
   /** Back to idle; as WAAPI's cancel, `finished` rejects and a new one waits for the next play. */
   private fail(reason: unknown): void {
     this.state = 'idle'
-    this.retire()
+    this.detach()
     this.done.reject(reason)
     this.done = deferred()
   }
@@ -256,8 +257,9 @@ export class ValueAnimation implements Playback {
     if (this.state === 'finished') this.done = deferred()
   }
 
-  private retire(): void {
-    this.halt()
+  /** Stops ticking and stops listening to the signal: nothing of it is left running. */
+  private detach(): void {
+    this.stopTicking()
     this.unlisten()
   }
 
@@ -266,7 +268,7 @@ export class ValueAnimation implements Playback {
     if (!this.signal || this.listening) return
     this.listening = new AbortController()
     const options = { once: true, signal: this.listening.signal }
-    this.signal.addEventListener('abort', () => this.stop(), options)
+    this.signal.addEventListener('abort', () => this.abortHere(), options)
   }
 
   private unlisten(): void {
@@ -281,7 +283,7 @@ export class ValueAnimation implements Playback {
    * together on a slow page. It starts counting now, not a frame ago.
    */
   private loop(): void {
-    this.halt()
+    this.stopTicking()
     this.ticking = new AbortController()
     const loop = frames()
     this.ticked = loop.now()
@@ -289,7 +291,7 @@ export class ValueAnimation implements Playback {
     loop.every('update', tick, { signal: this.ticking.signal })
   }
 
-  private halt(): void {
+  private stopTicking(): void {
     this.ticking?.abort()
     this.ticking = null
   }
@@ -303,9 +305,10 @@ export class ValueAnimation implements Playback {
     this.update()
   }
 
-  /** Writes where it is; at the end it plays toward, it is finished. */
+  /** Writes where it is; at the end it plays toward, it is finished. A write that aborted the signal ended it there. */
   private update(): void {
     this.render()
+    if (this.state === 'idle') return
     const past = this.playbackRate < 0 ? this.time <= 0 : this.time >= this.end
     if (past) this.complete()
   }
@@ -331,7 +334,7 @@ export class ValueAnimation implements Playback {
 
   private backwardsAt(local: number): boolean {
     if (this.track.duration === 0) return false
-    return this.backwards(this.iterationOf(local))
+    return backwards(this.timing.direction, this.iterationOf(local))
   }
 
   /** The time inside the current iteration, direction applied; resting after one, its end. */
@@ -342,7 +345,9 @@ export class ValueAnimation implements Playback {
     const iteration = this.iterationOf(local)
     const cycle = duration + this.timing.repeatDelay
     const within = Math.min(clamped - iteration * cycle, duration)
-    return this.backwards(iteration) ? duration - within : within
+    return backwards(this.timing.direction, iteration)
+      ? duration - within
+      : within
   }
 
   /**
@@ -360,14 +365,6 @@ export class ValueAnimation implements Playback {
     const passed = Math.floor(Math.min(local, this.activeDuration) / cycle)
     return Math.max(Math.min(passed, Math.ceil(iterations) - 1), 0)
   }
-
-  private backwards(iteration: number): boolean {
-    const { direction } = this.timing
-    const odd = iteration % 2 === 1
-    if (direction === 'reverse') return true
-    if (direction === 'alternate') return odd
-    return direction === 'alternate-reverse' && !odd
-  }
 }
 
 function invalidState(message: string): DOMException {
@@ -381,7 +378,7 @@ function invalidState(message: string): DOMException {
 export function isValueCall(
   first: unknown,
   second: unknown,
-): first is number[] {
+): first is readonly number[] {
   const numbers =
     Array.isArray(first) && first.every((v) => typeof v === 'number')
   return numbers && isValueTarget(second)
@@ -395,8 +392,8 @@ export function isValueCall(
  *   valueTrack([0, 1200], { duration: 800 }, pageSpeed())
  */
 export function valueTrack(
-  keyframes: number[],
-  options: AnimateOptions,
+  keyframes: readonly number[],
+  options: ValueAnimateOptions,
   speed: number,
 ): Track {
   checkKeyframes(keyframes, options)
@@ -406,15 +403,19 @@ export function valueTrack(
   return atSpeedTrack(new InertiaPath(keyframes[0]!, options.inertia), speed)
 }
 
-function checkKeyframes(keyframes: number[], options: AnimateOptions): void {
+function checkKeyframes(
+  keyframes: readonly number[],
+  options: ValueAnimateOptions,
+): void {
   if (keyframes.length >= (options.inertia ? 1 : 2)) return
   throw new RangeError(
     'theater: animating a value needs at least two keyframes (or inertia and a start)',
   )
 }
 
-function checkNoComposite(options: AnimateOptions): void {
-  if (options.composite === undefined) return
+/** The types keep composite off a value; this says so to JavaScript. */
+function checkNoComposite(options: ValueAnimateOptions): void {
+  if (!('composite' in options) || options.composite === undefined) return
   throw new TypeError(
     'theater: composite is for elements; a value has nothing under it to add to',
   )
@@ -445,7 +446,8 @@ export function startValue(
   const timing = valueTiming(options, speed)
   if (jumps) timing.iterations = 1 // as an element's: a jump is one 0 ms run, so even an endless one ends
   const animation = new ValueAnimation(track, write, timing, options.signal)
-  if (jumps) animation.finish()
+  // an aborted signal stops it before it writes anything, jump or not (play says so)
+  if (jumps && !options.signal?.aborted) animation.finish()
   else animation.play()
   return animation
 }

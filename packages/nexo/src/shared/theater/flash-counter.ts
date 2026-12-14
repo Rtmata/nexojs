@@ -127,8 +127,8 @@ class Transitions {
   }
 }
 
-/** The most flashes of one kind in any one-second window. */
-function mostPerSecond(samples: ColorSample[], kind: Kind): number {
+/** When each transition of one kind happened, in ms, in order. */
+function transitionTimes(samples: ColorSample[], kind: Kind): number[] {
   const [first, ...rest] = samples
   if (!first)
     throw new RangeError(
@@ -136,15 +136,48 @@ function mostPerSecond(samples: ColorSample[], kind: Kind): number {
     )
   const transitions = new Transitions(first, kind)
   for (const sample of rest) transitions.add(sample)
-  let most = 0
-  for (const start of transitions.found) {
-    const inWindow = transitions.found.filter(
-      (t) => t.t >= start.t && t.t < start.t + 1000,
-    )
-    // they alternate up and down, so each two in a row are a flash
-    most = Math.max(most, Math.floor(inWindow.length / 2))
+  return transitions.found.map((transition) => transition.t)
+}
+
+/** When each kind's transitions happened, in ms, in order. */
+export interface FlashTimes {
+  general: number[]
+  red: number[]
+}
+
+/** Every transition of both kinds, each kind apart, as WCAG defines them apart. */
+export function flashTimes(samples: ColorSample[]): FlashTimes {
+  return {
+    general: transitionTimes(samples, 'general'),
+    red: transitionTimes(samples, 'red'),
   }
-  return most
+}
+
+/** The first index of `times` (in order) at `ms` or later. */
+function firstFrom(times: number[], ms: number): number {
+  let [low, high] = [0, times.length]
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (times[middle]! < ms) low = middle + 1
+    else high = middle
+  }
+  return low
+}
+
+/**
+ * The flashes in the second from `start`: transitions alternate up and
+ * down, so each two in it are a flash.
+ *
+ *   flashesInSecond([0, 100, 200, 300], 0) // 2
+ */
+export function flashesInSecond(times: number[], start: number): number {
+  const inside = firstFrom(times, start + 1000) - firstFrom(times, start)
+  return Math.floor(inside / 2)
+}
+
+/** The most flashes in any one-second window: one starting at each transition is enough to find it. */
+function mostPerSecond(times: number[]): number {
+  return Math.max(0, ...times.map((start) => flashesInSecond(times, start)))
 }
 
 /** WCAG 2.3.1: more flashes than this in any one second fails. */
@@ -158,6 +191,14 @@ export interface FlashCount {
   redPerSecond: number
 }
 
+/** The most flashes of each kind in any one-second window, from their transitions' times. */
+export function countTimes(times: FlashTimes): FlashCount {
+  return {
+    perSecond: mostPerSecond(times.general),
+    redPerSecond: mostPerSecond(times.red),
+  }
+}
+
 /**
  * The most flashes in any one-second window: a flash is a pair of
  * opposing transitions (WCAG 2.2), general and red counted apart, as WCAG
@@ -167,11 +208,15 @@ export interface FlashCount {
  *   countFlashes(samples).perSecond // 5 → fails
  */
 export function countFlashes(samples: ColorSample[]): FlashCount {
-  return {
-    perSecond: mostPerSecond(samples, 'general'),
-    redPerSecond: mostPerSecond(samples, 'red'),
-  }
+  return countTimes(flashTimes(samples))
 }
 
-/** The area WCAG lets flash: a 341 × 256 rectangle at 1024 × 768 (Note 1), as a share of the viewport. */
-export const SAFE_AREA_SHARE = (341 * 256) / (1024 * 768)
+/** WCAG's 10 degree field: a 341 × 256 rectangle at 1024 × 768 (Note 1), as a share of the viewport each way. */
+export const FIELD = { width: 341 / 1024, height: 256 / 768 }
+
+/**
+ * The area WCAG lets flash: 25 % of a 10 degree field (0.006 steradians,
+ * its general flash threshold), as a share of the viewport. Flashes more
+ * often than three a second must cover no more than this in any one field.
+ */
+export const SAFE_AREA_SHARE = 0.25 * FIELD.width * FIELD.height

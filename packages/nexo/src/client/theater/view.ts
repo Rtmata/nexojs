@@ -66,7 +66,12 @@ function giveTiming(options: AnimateOptions): void {
   }
 }
 
-/** Every element the page names for a View Transition, by name. */
+/**
+ * Every element the page names for a View Transition, by name: every
+ * element's computed style is read, since a stylesheet may name any of
+ * them. Measured at 3 to 8 ms a pass over 6 000 elements in the three
+ * engines, twice a change, and only where there are no View Transitions.
+ */
 function named(): Map<string, Element> {
   const found = new Map<string, Element>()
   for (const el of document.querySelectorAll('*')) {
@@ -133,8 +138,9 @@ function movedByName(
  * ones with the same `view-transition-name` before and after. theater
  * gives it its curve and the page's speed. Where there are no View
  * Transitions, the named elements FLIP instead. Under reduced
- * motion the change just happens (shared elements move). Pass a
- * transition already started (bridge's) to shape it.
+ * motion the change just happens (shared elements move), a transition
+ * already started included. Pass a transition already started (bridge's)
+ * to shape it.
  *
  *   await animateView(() => showDetail(game), { spring: { duration: 500, bounce: 0.15 } })
  */
@@ -142,8 +148,12 @@ export async function animateView(
   change: ViewChange,
   options: AnimateOptions = {},
 ): Promise<void> {
-  if (typeof change !== 'function') return shape(change, options)
-  if (reducedMotion() && options.reduce !== false) return void (await change())
+  const reduced = reducedMotion() && options.reduce !== false
+  if (typeof change !== 'function') {
+    if (reduced) change.skipTransition() // started elsewhere: the change still happens, without motion
+    return shape(change, options)
+  }
+  if (reduced) return void (await change())
   if (!document.startViewTransition) return flipByName(change, options)
   return shape(
     document.startViewTransition(change as () => Promise<void>),

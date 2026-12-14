@@ -71,7 +71,10 @@ class ValueTween implements Tween<number> {
     const velocity = this.running?.velocity ?? 0
     const options = this.trips.next({ ...this.options, ...override })
     const timed = withVelocity(options, velocity, next - this.current)
-    const write = (value: number) => ((this.current = value), this.write(value))
+    const write = (value: number) => {
+      this.current = value
+      this.write(value)
+    }
     this.running = animate([this.current, next], write, timed)
     return this.running
   }
@@ -152,7 +155,9 @@ function tripOf(
 ): Trip {
   const [curve, delay] = [curveOf(options, speed), delayOf(options) / speed]
   const trip = { animation, curve, delay, span, over: false }
-  const end = () => (trip.over = true)
+  const end = () => {
+    trip.over = true
+  }
   animation.finished.then(end, end)
   return trip
 }
@@ -167,7 +172,8 @@ function keyframesOf(from: Styles, next: Styles): Keyframes {
 }
 
 /** A plain number with an optional unit: `1.05`, `120px`, `45deg`. */
-const SINGLE = /^\s*(-?[\d.]+(?:e-?\d+)?)([a-z%]*)\s*$/i
+const NUMBER_WITH_UNIT =
+  /^\s*(?<number>-?[\d.]+(?:e-?\d+)?)(?<unit>[a-z%]*)\s*$/i
 
 /**
  * The span of the first property whose start and end are single numbers
@@ -176,9 +182,9 @@ const SINGLE = /^\s*(-?[\d.]+(?:e-?\d+)?)([a-z%]*)\s*$/i
  */
 function firstSpan(from: Styles, next: Styles): number | null {
   for (const property of Object.keys(next)) {
-    const a = SINGLE.exec(String(from[property]))
-    const b = SINGLE.exec(String(next[property]))
-    if (a && b && a[2] === b[2]) return Number(b[1]) - Number(a[1])
+    const a = NUMBER_WITH_UNIT.exec(String(from[property]))?.groups
+    const b = NUMBER_WITH_UNIT.exec(String(next[property]))?.groups
+    if (a && b && a.unit === b.unit) return Number(b.number) - Number(a.number)
   }
   return null
 }
@@ -217,5 +223,5 @@ export function tween(
     target as ValueTarget<number>,
     initial as number,
     options,
-  ) // not an element: a value's
+  )
 }

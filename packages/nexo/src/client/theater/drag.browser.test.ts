@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { chromium, type Browser, type Page } from 'playwright'
 import type { TestClock } from '../../shared/theater/test-clock'
+import { drag } from './drag'
 import { bundle, chrome, clockedPage } from './page.fixture'
 
 let browser: Browser
@@ -220,3 +221,15 @@ describe.skipIf(!chrome)('drag in Chrome', () => {
     )
   })
 })
+
+/** Never called: the compiler checks the shapes drag's options take. */
+export function dragShapes(el: HTMLElement, signal: AbortSignal): void {
+  drag(el, { release: { inertia: { power: 0.5 } }, signal })
+  drag(el, { release: { spring: { bounce: 0.2 } }, signal })
+  drag(el, { bounds: { min: 0, max: 10 }, signal })
+  drag(el, { bounds: { x: { min: 0 }, y: { max: 10 } }, signal })
+  // @ts-expect-error — after release: inertia or a spring, not both
+  drag(el, { release: { inertia: {}, spring: { bounce: 0.2 } }, signal })
+  // @ts-expect-error — bounds for every axis or per axis, not both
+  drag(el, { bounds: { min: 0, x: { max: 10 } }, signal })
+}

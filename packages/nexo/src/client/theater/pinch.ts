@@ -5,11 +5,11 @@ import type {
 } from '../../shared/theater/spring'
 import { recentOf, velocityOf, type Sample } from '../motion/velocity'
 import { animate } from './animate'
-import { elasticOf, GestureMotion } from './gesture'
+import { borrowTouchAction, elasticOf, GestureMotion } from './gesture'
 import type { Playback } from './playback'
 
 export interface PinchOptions {
-  /** How far it zooms: 1 to 4 by default. */
+  /** How far it zooms: `SCALE_LIMITS` (1 to 4) by default. */
   scale?: { min?: number; max?: number }
   /** Two fingers turn it too. */
   rotate?: boolean
@@ -29,16 +29,29 @@ export interface Pinchable {
   set(scale: number, options?: AnimateOptions): Playback
 }
 
-const RELEASE = { duration: 300, bounce: 0.3 }
+/** The zoom's spring: a `set` given no options, and the release back inside the limits (a perceptual one fills in from it). */
+const SPRING = { duration: 300, bounce: 0.3 }
+/** How far it zooms when the options say nothing. */
+const SCALE_LIMITS = { min: 1, max: 4 }
 /** Chrome and Firefox send a trackpad pinch as a ctrl + wheel: this much zoom per wheel unit. */
 const WHEEL_ZOOM = 0.01
 
 type Point = { x: number; y: number }
 
-type Listen = (
-  target: EventTarget,
-  name: string,
-  run: (e: any) => void,
+/** Safari's gesture events, which the DOM's types don't list: `scale` relative to the gesture's start. */
+type GestureEvent = Event & { scale: number }
+
+/** The events pinch listens to, by name: the DOM's, and Safari's gesture events. */
+interface PinchEvents extends HTMLElementEventMap {
+  gesturestart: GestureEvent
+  gesturechange: GestureEvent
+  gestureend: GestureEvent
+}
+
+type Listen = <K extends keyof PinchEvents>(
+  target: HTMLElement | Document,
+  name: K,
+  run: (e: PinchEvents[K]) => void,
   passive?: boolean,
 ) => void
 
@@ -87,9 +100,9 @@ export function pinch(el: HTMLElement, options: PinchOptions): Pinchable {
 }
 
 class Pinch implements Pinchable {
-  scale = 1
-  private rotation = 0
-  private offset = { x: 0, y: 0 }
+  scale: number
+  private rotation: number
+  private offset: Point
   private readonly pointers = new Map<number, Point>()
   private start: Start | null = null
   private samples: Sample[] = []
@@ -103,14 +116,27 @@ class Pinch implements Pinchable {
     checkScale(options.scale)
     this.elastic = elasticOf(options.elastic, 'pinch')
     this.motion = new GestureMotion(options.signal)
-    el.style.touchAction = options.pan ? 'none' : 'pan-x pan-y'
+    // it starts from what the element shows: its own scale, rotation and offset where pinch moves them
+    const shown = getComputedStyle(el)
+    this.scale = Number.parseFloat(shown.scale) || 1 // `none` is 1
+    this.rotation = (options.rotate && Number.parseFloat(shown.rotate)) || 0
+    const [x = 0, y = 0] = shown.translate.split(' ').map(Number.parseFloat)
+    this.offset = options.pan ? { x: x || 0, y: y || 0 } : { x: 0, y: 0 }
+    borrowTouchAction(el, options.pan ? 'none' : 'pan-x pan-y', options.signal)
     this.listen(options.signal)
   }
 
-  set(scale: number, options: AnimateOptions = { spring: RELEASE }): Playback {
+  set(scale: number, options: AnimateOptions = { spring: SPRING }): Playback {
+    if (!Number.isFinite(scale))
+      throw new RangeError(
+        `theater: pinch's set takes a finite scale, got ${scale}`,
+      )
     this.motion.restart()
-    const signal = this.motion.signal
-    const write = (v: number) => ((this.scale = v), this.write())
+    const signal = this.motion.signal(options.signal)
+    const write = (v: number) => {
+      this.scale = v
+      this.write()
+    }
     return animate([this.scale, this.limited(scale)], write, {
       ...options,
       signal,
@@ -120,28 +146,23 @@ class Pinch implements Pinchable {
 
   private listen(signal: AbortSignal): void {
     const on: Listen = (target, name, run, passive = true) =>
-      target.addEventListener(name, run, { signal, passive })
-    on(this.el, 'pointerdown', (e: PointerEvent) => this.down(e))
-    on(document, 'pointermove', (e: PointerEvent) => this.moved(e))
-    on(document, 'pointerup', (e: PointerEvent) => this.up(e))
-    on(document, 'pointercancel', (e: PointerEvent) => this.up(e))
+      target.addEventListener(name, run as EventListener, { signal, passive })
+    on(this.el, 'pointerdown', (e) => this.down(e))
+    on(document, 'pointermove', (e) => this.moved(e))
+    on(document, 'pointerup', (e) => this.up(e))
+    on(document, 'pointercancel', (e) => this.up(e))
     // A finger whose `pointerup` never reached the document (stopped on the
     // way) would stay in the set: the end of its implicit capture says so too.
-    on(this.el, 'lostpointercapture', (e: PointerEvent) => this.up(e))
+    on(this.el, 'lostpointercapture', (e) => this.up(e))
     this.listenTrackpad(on)
   }
 
   /** Trackpads: Chrome / Firefox as ctrl + wheel, Safari (and iOS) with its gesture events (not passive: they zoom the page otherwise). */
   private listenTrackpad(on: Listen): void {
-    on(this.el, 'wheel', (e: WheelEvent) => this.wheel(e), false)
-    on(this.el, 'gesturestart', (e: Event) => this.gestureStart(e), false)
-    on(
-      this.el,
-      'gesturechange',
-      (e: Event & { scale: number }) => this.gestureChange(e),
-      false,
-    )
-    on(this.el, 'gestureend', (e: Event) => this.gestureEnd(e), false)
+    on(this.el, 'wheel', (e) => this.wheel(e), false)
+    on(this.el, 'gesturestart', (e) => this.gestureStart(e), false)
+    on(this.el, 'gesturechange', (e) => this.gestureChange(e), false)
+    on(this.el, 'gestureend', (e) => this.gestureEnd(e), false)
   }
 
   /** The first two fingers pinch; a third is left out, so it can't break the pair. */
@@ -175,12 +196,18 @@ class Pinch implements Pinchable {
     if (this.start?.by === 'pointers') this.follow(this.start, event.timeStamp)
   }
 
-  /** Scale by the distance, turn by the angle, move by the middle — from where the pinch began. */
+  /**
+   * Scale by the distance, turn by the angle, move by the middle — from
+   * where the pinch began. Two fingers that came down on one point have no
+   * distance to scale by: the pinch begins again once they part.
+   */
   private follow(start: Start, time: number): void {
     const now = this.span()
+    if (start.span.distance === 0) return this.begin('pointers', now)
     const zoom = now.distance / start.span.distance
     this.scale = this.stretched(start.scale * zoom)
     this.turnAndMove(start, now)
+    // the scale rides on x: velocityOf measures one axis of pointer samples
     const sample = { t: time, x: this.scale, y: 0 }
     this.samples = recentOf([...this.samples, sample])
     this.write()
@@ -204,10 +231,10 @@ class Pinch implements Pinchable {
     const target = this.limited(this.scale)
     const span = target - this.scale
     if (span === 0) return
-    // RELEASE fills in a perceptual spring; a physical one comes whole (with RELEASE's duration it would be both forms)
+    // SPRING fills in a perceptual spring; a physical one comes whole (with SPRING's duration it would be both forms)
     const own = this.options.release?.spring ?? {}
     const base: SpringOptions =
-      'stiffness' in own ? own : { ...RELEASE, ...(own as PerceptualSpring) }
+      'stiffness' in own ? own : { ...SPRING, ...(own as PerceptualSpring) }
     const spring = { ...base, velocity: velocity / span }
     this.set(target, { spring })
   }
@@ -226,25 +253,26 @@ class Pinch implements Pinchable {
    * a trackpad's only source; on iOS, used only while two pointers aren't
    * already pinching. Prevented either way: they zoom the page otherwise.
    */
-  private gestureStart(event: Event): void {
+  private gestureStart(event: GestureEvent): void {
     event.preventDefault()
     if (this.start?.by !== 'pointers') this.begin('gesture', GESTURE_SPAN)
   }
 
-  private gestureChange(event: Event & { scale: number }): void {
+  private gestureChange(event: GestureEvent): void {
     event.preventDefault()
     if (this.start?.by !== 'gesture') return
     this.scale = this.limited(this.start.scale * event.scale)
     this.write()
   }
 
-  private gestureEnd(event: Event): void {
+  private gestureEnd(event: GestureEvent): void {
     event.preventDefault()
     if (this.start?.by === 'gesture') this.start = null
   }
 
   private limited(scale: number): number {
-    const { min = 1, max = 4 } = this.options.scale ?? {}
+    const { min = SCALE_LIMITS.min, max = SCALE_LIMITS.max } =
+      this.options.scale ?? {}
     return Math.min(Math.max(scale, min), max)
   }
 
@@ -254,11 +282,13 @@ class Pinch implements Pinchable {
     return limit + (scale - limit) * this.elastic
   }
 
+  /** Only what it moves: the scale always, rotate and translate when asked (else they stay the page's, or a drag's). */
   private write(): void {
     const style = this.el.style
     style.scale = String(this.scale)
-    style.rotate = `${this.rotation}deg`
-    style.translate = `${this.offset.x}px ${this.offset.y}px`
+    if (this.options.rotate) style.rotate = `${this.rotation}deg`
+    if (this.options.pan)
+      style.translate = `${this.offset.x}px ${this.offset.y}px`
   }
 }
 
@@ -269,7 +299,7 @@ function moved(offset: Point, from: Point, to: Point): Point {
 
 /** A minimum above the maximum would lock the zoom in silence: said at once, as drag's bounds. */
 function checkScale(scale: PinchOptions['scale'] = {}): void {
-  const { min = 1, max = 4 } = scale
+  const { min = SCALE_LIMITS.min, max = SCALE_LIMITS.max } = scale
   if (min <= max) return
   throw new RangeError(
     `theater: pinch's scale needs numbers with min ≤ max, got ${min} and ${max}`,

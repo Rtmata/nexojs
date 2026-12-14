@@ -1,6 +1,7 @@
 /**
- * The three moments of a frame, in order: read the page (sizes,
- * positions), compute, then write. Reads before writes, so a frame never
+ * The four moments of a frame, in order: `read` the page (sizes,
+ * positions), `update` (compute), `render` (write), and `after`. Reads
+ * before writes, so a frame never
  * makes the browser lay the page out twice (Motion's frameloop does the
  * same, with more steps). `after` comes last, once all of theater has
  * written: it is `afterAnimations`' own, for whoever draws what theater
@@ -69,7 +70,10 @@ export class FrameLoop {
   /** Runs `job` once, in `phase` of the next frame. */
   next(phase: Phase, job: Job): void {
     const once = new AbortController()
-    const run: Job = (time) => (once.abort(), job(time))
+    const run: Job = (time) => {
+      once.abort()
+      job(time)
+    }
     this.every(phase, run, { signal: once.signal })
   }
 
@@ -102,7 +106,9 @@ export class FrameLoop {
   }
 
   private run(phase: Phase, time: FrameTime): void {
-    for (const job of [...this.jobs.get(phase)!]) {
+    const jobs = this.jobs.get(phase)!
+    for (const job of [...jobs]) {
+      if (!jobs.has(job)) continue // cancelled by a job before it in this frame: a replaced animation must not write again
       try {
         job(time)
       } catch (error) {
