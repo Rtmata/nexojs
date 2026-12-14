@@ -1,6 +1,9 @@
 import type { AnimateOptions } from '../../shared/theater/options'
-import type { SpringOptions } from '../../shared/theater/spring'
-import { recentOf, speed, type Sample } from '../motion/velocity'
+import type {
+  PerceptualSpring,
+  SpringOptions,
+} from '../../shared/theater/spring'
+import { recentOf, velocityOf, type Sample } from '../motion/velocity'
 import { animate } from './animate'
 import { elasticOf, GestureMotion } from './gesture'
 import type { Playback } from './playback'
@@ -193,7 +196,7 @@ class Pinch implements Pinchable {
     const pinching = this.start?.by === 'pointers'
     if (!this.pointers.delete(event.pointerId) || !pinching) return
     this.start = null
-    this.release(speed(this.samples, 'x'))
+    this.release(velocityOf(this.samples, 'x'))
   }
 
   /** Back inside the limits with a spring, starting at the zoom's speed. */
@@ -201,11 +204,11 @@ class Pinch implements Pinchable {
     const target = this.limited(this.scale)
     const span = target - this.scale
     if (span === 0) return
-    const spring = {
-      ...RELEASE,
-      ...this.options.release?.spring,
-      velocity: velocity / span,
-    }
+    // RELEASE fills in a perceptual spring; a physical one comes whole (with RELEASE's duration it would be both forms)
+    const own = this.options.release?.spring ?? {}
+    const base: SpringOptions =
+      'stiffness' in own ? own : { ...RELEASE, ...(own as PerceptualSpring) }
+    const spring = { ...base, velocity: velocity / span }
     this.set(target, { spring })
   }
 

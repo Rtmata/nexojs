@@ -10,7 +10,7 @@ import { toCss } from './easing/to-css'
 export interface Curve {
   /** How long it runs, in ms (a spring: until it rests). */
   readonly duration: number
-  /** Progress at `ms` after the start; past `duration` it is 1. */
+  /** Progress at `ms` after the start; past `duration`, its end (1, unless an easing ends elsewhere). */
   at(ms: number): number
   /** Progress per second at `ms`, so a new target can keep the motion. */
   velocityAt(ms: number): number
@@ -34,9 +34,9 @@ export class EasedCurve implements Curve {
     readonly duration: number,
   ) {}
 
-  /** Before the start it is at the start: even a duration of 0 has one. */
+  /** Before the start it is at the start: even a duration of 0 has one. After the end, its easing's end, as WAAPI. */
   at(ms: number): number {
-    if (ms >= this.duration) return 1
+    if (ms >= this.duration) return this.easing(1)
     if (ms <= 0) return this.easing(0)
     return this.easing(ms / this.duration)
   }

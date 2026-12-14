@@ -258,7 +258,11 @@ class ElementsPart implements Part {
     this.iterations = iterationsIn(options)
     this.direction = directionOf(options)
     this.rest = repeatDelayOf(options) / speed
-    const run = activeLength(this.curve.duration, this.iterations, this.rest)
+    const run = activeLength({
+      length: this.curve.duration,
+      iterations: this.iterations,
+      rest: this.rest,
+    })
     // The last one to end; an empty list takes no time.
     this.length = Math.max(0, ...this.offsets.map((at) => at + run))
   }
@@ -308,7 +312,11 @@ class ValuePart implements Part {
     this.iterations = iterationsIn(options)
     this.direction = directionOf(options)
     this.rest = repeatDelayOf(options) / speed
-    this.length = activeLength(this.track.duration, this.iterations, this.rest)
+    this.length = activeLength({
+      length: this.track.duration,
+      iterations: this.iterations,
+      rest: this.rest,
+    })
   }
 
   create(
@@ -539,7 +547,11 @@ class SequencePart implements Part {
     this.iterations = iterationsIn(options)
     this.direction = directionOf(options)
     this.rest = repeatDelayOf(options) / speed
-    this.length = activeLength(end, this.iterations, this.rest)
+    this.length = activeLength({
+      length: end,
+      iterations: this.iterations,
+      rest: this.rest,
+    })
   }
 
   create(
@@ -632,8 +644,7 @@ export class Sequence extends AnimationGroup {
     // Until every part settles: `finished` rejects as soon as one part is
     // cancelled, and an abort after that must still settle the others.
     const settled = Promise.allSettled(members.map((m) => m.finished))
-    if (signal?.aborted) retire()
-    else onAbortUntil(signal, retire, settled)
+    onAbortUntil(signal, retire, settled)
   }
 
   private retire(): void {
@@ -802,9 +813,9 @@ function placeOf(
   whole: Whole,
   progress: (fraction: number) => number,
 ): Place {
-  const { length, rest, iterations, direction } = whole
+  const { iterations, direction } = whole
   return {
-    ...restingTiming(clock, length, rest, iterations, direction, progress),
+    ...restingTiming(clock, whole, progress),
     iterations,
     direction,
     delay: whole.delay,

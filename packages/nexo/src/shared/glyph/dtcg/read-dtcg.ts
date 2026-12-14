@@ -105,6 +105,10 @@ class DtcgReader {
    * modifier's light context gives the light side, its dark context the dark.
    */
   private resolver(json: Json): void {
+    if (json.version !== undefined && !RESOLVER_VERSIONS.has(json.version))
+      this.mistakes.add(
+        `version ${JSON.stringify(json.version)}: glyph reads the resolver of DTCG 2025.10 ("2025.10", or the older "2025-10-01")`,
+      )
     const order = json.resolutionOrder
     if (!Array.isArray(order) || order.length === 0) {
       this.mistakes.add(
@@ -381,18 +385,44 @@ class DtcgReader {
         : this.mistakes.add(`${w}: a number token holds a JSON number`),
   }
 
-  /** DTCG's colour object as CSS: its hex when given and opaque, else its space's own function. */
+  /**
+   * DTCG's colour object as CSS: its space and components, which the hex
+   * only stands in for (an oklch's hex is a clipped sRGB one). The hex is
+   * read where glyph doesn't know the space, or where it is the same sRGB
+   * colour to the byte, written as the file wrote it.
+   */
   private color(value: unknown, where: string): unknown {
     const { colorSpace, components } = isJson(value) ? value : {}
     const { alpha, hex } = value as Json
+    const validHex = typeof hex === 'string' && HEX.test(hex) ? hex : undefined
+    const known = COLOR_SPACES.has(colorSpace as string)
+    if (!known && validHex) {
+      if (alpha === undefined || alpha === 1) return validHex
+      if (typeof alpha === 'number' && alpha >= 0 && alpha <= 1)
+        return (
+          validHex +
+          Math.round(alpha * 255)
+            .toString(16)
+            .padStart(2, '0')
+        )
+      return this.mistakes.add(
+        `${where}: a colour's alpha is a number from 0 to 1`,
+      )
+    }
     const problem = colorProblem(colorSpace, components, alpha)
     if (problem) return this.mistakes.add(`${where}: ${problem}`)
     const alphaSuffix =
       alpha !== undefined && alpha !== 1 ? ` / ${alpha as number}` : ''
-    if (typeof hex === 'string' && HEX.test(hex) && !alphaSuffix) return hex
     const parts = (components as unknown[]).map((x) =>
       x === 'none' ? 'none' : round(Number(x)),
     )
+    if (validHex && !alphaSuffix && colorSpace === 'srgb') {
+      const bytes = parts.map((x) => (x === 'none' ? 0 : Math.round(x * 255)))
+      const fromHex = [1, 3, 5].map((i) =>
+        parseInt(validHex.slice(i, i + 2), 16),
+      )
+      if (bytes.every((b, i) => b === fromHex[i])) return validHex
+    }
     return colorText(colorSpace as string, parts, alphaSuffix)
   }
 
@@ -495,6 +525,9 @@ function colorProblem(
 
 /** A missing shadow length: DTCG makes blur and spread optional; glyph also reads a missing offset as zero. */
 const ZERO = { value: 0, unit: 'px' }
+
+/** The resolver's version: 2025.10's own, and the date earlier drafts wrote. */
+const RESOLVER_VERSIONS = new Set<unknown>(['2025.10', '2025-10-01'])
 
 /** DTCG's 6-digit hex, the one form it allows. */
 const HEX = /^#[0-9a-f]{6}$/i

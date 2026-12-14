@@ -19,11 +19,15 @@ function nameOf(animation: Animation): string | undefined {
 
 /**
  * Waits for an element's animations — CSS and WAAPI — to end: all
- * of them, or the one `name`d. A cancelled animation counts as ended. An
- * endless one is not waited for (a spinner is no exit), unless it is the
- * one `name`d: then it is let go after 4 s; a finite one after
- * the longest left plus 500 ms. With nothing to wait for (reduced
- * motion removed it) it resolves at once.
+ * of them, or the one `name`d. A cancelled animation counts as ended, and
+ * the wait follows each one's real pace (a reversed or slowed one takes
+ * longer). The one `name`d is waited for until it really ends, however
+ * long, plus 500 ms in case the page paused it; if it is endless it is let
+ * go after 4 s. Unnamed, an endless one is not waited for (a spinner is no
+ * exit), and the finite ones are let go after the longest left plus
+ * 500 ms but never after more than 4 s, so a long decoration never holds
+ * an exit or a navigation. With nothing to wait for (reduced motion
+ * removed it) it resolves at once.
  *
  *   await finished(page, { name: 'page-turn', signal })
  */
@@ -32,9 +36,10 @@ export function finished(
   options: FinishedOptions = {},
 ): Promise<void> {
   const all = el.getAnimations({ subtree: options.subtree ?? false })
-  const animations = options.name
+  const named = Boolean(options.name)
+  const animations = named
     ? all.filter((a) => nameOf(a) === options.name)
     : ending(all)
-  const done = settled(animations) ?? Promise.resolve()
+  const done = settled(animations, { capped: !named }) ?? Promise.resolve()
   return untilAborted(done, options.signal)
 }

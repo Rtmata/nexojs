@@ -47,6 +47,12 @@ describe('ranges of a view timeline', () => {
   test('a point without a percentage says what one looks like', () => {
     expect(() => rangePoint('entry')).toThrow('like "entry 0%"')
   })
+
+  test('a percentage that is no number, or anything after it, says what one looks like', () => {
+    for (const text of ['cover 5o%', 'entry abc%', '%', 'entry 0% junk']) {
+      expect(() => rangePoint(text)).toThrow('like "entry 0%"')
+    }
+  })
 })
 
 test('scrollProgress: how far the scroller is scrolled', () => {

@@ -147,7 +147,7 @@ describe.skipIf(!chrome)('testClock in Chrome', () => {
     const { clock } = await clockedPage(browser, code, '<p id="a">a</p>')
     for (const ms of [-16, NaN])
       await expect(clock.advance(ms)).rejects.toThrow(
-        'theater: advance needs ms ≥ 0',
+        'theater: advance needs a finite number of ms, 0 or more',
       )
   })
 

@@ -22,6 +22,8 @@ export interface ViewGeometry {
 }
 
 const NAMES = new Set<RangeName>(['cover', 'contain', 'entry', 'exit'])
+/** A number and `%`, as CSS writes a percentage. */
+const PERCENT = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?%$/i
 
 /**
  * Reads `'entry 25%'`, `'cover 0%'` or `'50%'` (cover).
@@ -29,12 +31,14 @@ const NAMES = new Set<RangeName>(['cover', 'contain', 'entry', 'exit'])
  *   rangePoint('entry 25%') // { name: 'entry', fraction: 0.25 }
  */
 export function rangePoint(text: string): RangePoint {
-  const [first, second] = text.trim().split(/\s+/)
-  const named = NAMES.has(first as RangeName)
-  const percent = named ? second : first
-  const name = (named ? first : 'cover') as RangeName
-  if (percent?.endsWith('%'))
-    return { name, fraction: Number(percent.slice(0, -1)) / 100 }
+  const words = text.trim().split(/\s+/)
+  const named = NAMES.has(words[0] as RangeName)
+  const [percent, ...rest] = named ? words.slice(1) : words
+  const name = (named ? words[0] : 'cover') as RangeName
+  const fraction = PERCENT.test(percent ?? '')
+    ? Number(percent!.slice(0, -1)) / 100
+    : NaN
+  if (Number.isFinite(fraction) && rest.length === 0) return { name, fraction }
   throw new SyntaxError(
     `theater: a range point is a name and a percentage, like "entry 0%" or "cover 50%", got "${text}"`,
   )

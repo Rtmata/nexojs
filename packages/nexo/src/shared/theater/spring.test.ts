@@ -40,6 +40,9 @@ describe('physicsOf (perceptual → physical, SwiftUI model)', () => {
       damping: 12,
       mass: 1,
     })
+    expect(physicsOf({ stiffness: 180, damping: 12, mass: undefined })).toEqual(
+      { stiffness: 180, damping: 12, mass: 1 },
+    )
   })
 
   test('out-of-range settings say what is allowed', () => {
@@ -180,4 +183,16 @@ describe('EasedCurve', () => {
     expect(curve.at(500)).toBe(1)
     expect(curve.velocityAt(0)).toBeCloseTo(7.5, 2) // cubicOut'(0) = 3, over 0.4 s
   })
+
+  test('past its duration it is where its easing ends, as WAAPI: a pulse ends where it began', () => {
+    const pulse = new EasedCurve(fromCss('linear(0, 1, 0)'), 400)
+    expect(pulse.at(400)).toBe(0)
+    expect(pulse.at(500)).toBe(0)
+  })
 })
+
+// Type checks, never run: the two forms of a spring don't mix.
+export function typeChecks(): void {
+  // @ts-expect-error — duration and bounce are the perceptual form; stiffness and damping the physical one
+  physicsOf({ duration: 400, bounce: 0.3, stiffness: 300, damping: 20 })
+}

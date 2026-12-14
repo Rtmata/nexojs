@@ -6,50 +6,44 @@
 export type Reduce = false | 'jump'
 
 /**
- * The properties whose change is "motion" by WCAG 2.3.3: they change an
- * element's perceived size, shape or position. Color and opacity are not
- * motion; blur is (the errata dropped it from the exceptions), so filters
- * count only when they blur.
+ * The properties whose change is "motion" by WCAG 2.3.3: an element that
+ * "moves into place or changes size", so whatever changes its perceived
+ * size, shape or position — where it sits, how big it or its text is,
+ * the room around it, where its background sits, the geometry of an SVG
+ * shape. Color and opacity are not motion; blur is (the errata dropped it
+ * from the exceptions), so filters count only when they blur.
  */
 const MOVING = new Set([
-  'transform',
-  'translate',
-  'scale',
-  'rotate',
-  'perspective',
-  'offset-path',
-  'offset-distance',
-  'offset-position',
-  'offset-rotate',
-  'top',
-  'right',
-  'bottom',
-  'left',
-  'inset',
-  'width',
-  'height',
-  'min-width',
-  'min-height',
-  'max-width',
-  'max-height',
-  'inline-size',
-  'block-size',
-  'flex-basis',
-  'margin',
-  'padding',
-  'border-radius',
-  'clip-path',
-  'object-position',
-  'background-position',
-  'background-size',
-  'mask-position',
+  // where it sits, and how it turns or bends
+  ...['transform', 'translate', 'scale', 'rotate', 'zoom'],
+  ...['transform-origin', 'perspective', 'perspective-origin'],
+  ...['top', 'right', 'bottom', 'left', 'inset'],
+  // its size, and its text's
+  ...['width', 'height', 'min-width', 'min-height', 'max-width', 'max-height'],
+  ...['inline-size', 'block-size', 'aspect-ratio'],
+  ...['font-size', 'line-height', 'letter-spacing', 'word-spacing'],
+  // the room it takes in a layout
+  ...['margin', 'padding', 'gap', 'row-gap', 'column-gap'],
+  ...['flex', 'flex-basis', 'flex-grow', 'flex-shrink'],
+  ...['grid-template', 'grid-template-columns', 'grid-template-rows'],
+  // its shape and its edges
+  ...['border-radius', 'clip-path', 'outline-width', 'outline-offset'],
+  ...['stroke-width'],
+  // what is drawn inside it, and where
+  ...['object-position', 'background-position', 'background-size'],
+  ...['mask-position', 'mask-size'],
+  // an SVG shape's geometry
+  ...['d', 'r', 'rx', 'ry', 'cx', 'cy', 'x', 'y'],
 ])
 /**
- * The longhands of the shorthands above: `margin-top`, `padding-inline-start`,
+ * The longhands and the families: `margin-top`, `padding-inline-start`,
  * `inset-block-end` (and `inset-block` itself), `border-top-left-radius`,
- * `border-start-end-radius`… A camelCase name reaches here as kebab-case.
+ * `border-start-end-radius`, `border-width` and `border-top-width`,
+ * `background-position-x`, `mask-position-y`, and every `offset-*` (motion
+ * along a path). A camelCase name reaches here as kebab-case.
  */
-const SIDES = /^(margin|padding|inset)-|^border-[a-z]+-[a-z]+-radius$/
+const SIDES =
+  /^(margin|padding|inset)-|^border-[a-z]+-[a-z]+-radius$|^border(-[a-z]+)*-width$|^(background|mask)-position-[xy]$|^offset(-|$)/
 const BLURRING = new Set(['filter', 'backdrop-filter'])
 
 /**

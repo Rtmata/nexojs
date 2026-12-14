@@ -278,7 +278,7 @@ function fitsLayer(lengths: string[], colors: string[]): boolean {
 /** The resolver document: the token file as its set, light and dark as a `colorScheme` modifier. */
 function resolverOf(tokens: Json, contexts: Json): Json {
   return {
-    version: '2025-10-01',
+    version: '2025.10', // the Resolver Module of DTCG 2025.10
     sets: { tokens: { sources: [tokens] } },
     modifiers: { colorScheme: { contexts, default: 'light' } },
     resolutionOrder: [

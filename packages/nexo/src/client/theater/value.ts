@@ -123,7 +123,11 @@ export class ValueAnimation implements Playback {
   /** Every iteration's time and the rests between; 0 when one lasts 0, as WAAPI's, even endless (0 × Infinity is no number). */
   private get activeDuration(): number {
     const { iterations, repeatDelay } = this.timing
-    return activeLength(this.track.duration, iterations, repeatDelay)
+    return activeLength({
+      length: this.track.duration,
+      iterations,
+      rest: repeatDelay,
+    })
   }
 
   play(): void {

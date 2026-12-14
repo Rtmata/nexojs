@@ -34,11 +34,11 @@ export interface Run {
  * between each two (none after the last). A time through of no length
  * has nothing to rest from: 0, as WAAPI's 0 × Infinity is.
  */
-export function activeLength(
-  length: number,
-  iterations: number,
-  rest: number,
-): number {
+export function activeLength({
+  length,
+  iterations,
+  rest,
+}: Pick<Run, 'length' | 'iterations' | 'rest'>): number {
   if (length === 0 || iterations === 0) return 0
   const rests = rest === 0 ? 0 : rest * (Math.ceil(iterations) - 1) // 0 × Infinity is no number
   return length * iterations + rests
@@ -67,7 +67,7 @@ export function runClock(run: Run, span: number): Clock {
       'theater: an endless segment has no end for a sequence to place',
     )
   }
-  const end = start + activeLength(length, iterations, rest)
+  const end = start + activeLength(run)
   const first = directed(direction, 0, 0)
   const points: ClockPoint[] = [
     { at: 0, value: first },
@@ -202,14 +202,6 @@ function along(a: ClockPoint, b: ClockPoint, t: number): number {
   return a.value + ((b.value - a.value) * (t - a.at)) / (b.at - a.at)
 }
 
-/** How fast the value moves at `t`, per ms (0 at a jump or a hold). */
-export function slopeAt(clock: Clock, t: number): number {
-  const i = clock.findLastIndex((p) => p.at <= t)
-  if (i === -1 || i === clock.length - 1) return 0
-  const [a, b] = [clock[i]!, clock[i + 1]!]
-  return (b.value - a.value) / (b.at - a.at)
-}
-
 /**
  * `inner` read at the times `outer` gives: the clock of a part inside a
  * nested sequence, in the moments of the sequence that holds it all.
@@ -238,10 +230,9 @@ export function compose(outer: Clock, inner: Clock): Clock {
     const end = up ? leftAt(inner, b.value) : rightAt(inner, b.value)
     points.push({ at: b.at, value: end })
   }
-  if (points.length === 0) {
-    const last = outer[outer.length - 1]!
-    return [{ at: last.at, value: rightAt(inner, last.value) }]
-  }
+  // where it ends: the later point wins at the very end too, so a jump there is kept
+  const last = outer[outer.length - 1]!
+  points.push({ at: last.at, value: rightAt(inner, last.value) })
   return deduplicated(points)
 }
 
@@ -281,7 +272,12 @@ export function cssOf(
   }
   for (let i = 0; i < clock.length - 1; i++) {
     const [a, b] = [clock[i]!, clock[i + 1]!]
-    if (a.at === b.at) continue
+    if (a.at === b.at) {
+      // a jump: both its sides at one input, the one at the very end too
+      add(a.at, a.value)
+      add(b.at, b.value)
+      continue
+    }
     const count =
       a.value === b.value
         ? 1
@@ -316,14 +312,11 @@ export function roundedProgress(value: number): number {
  * there whole; the first half is skipped (`iterationStart`). The rest
  * after the last time through is left out with a negative `endDelay`.
  *
- *   restingTiming(runClock(run, 300), 300, 1000, Infinity, 'alternate', (f) => f)
+ *   restingTiming(runClock(run, 300), { length: 300, rest: 1000, iterations: Infinity, direction: 'alternate' }, (f) => f)
  */
 export function restingTiming(
   clock: Clock,
-  length: number,
-  rest: number,
-  iterations: number,
-  direction: PlaybackDirection,
+  timing: Omit<Run, 'start'>,
   progress: (fraction: number) => number,
 ): {
   duration: number
@@ -331,7 +324,8 @@ export function restingTiming(
   iterationStart: number
   endDelay: number
 } {
-  if (length === 0) rest = 0 // nothing to rest from, as `activeLength`
+  const { length, iterations, direction } = timing
+  const rest = length === 0 ? 0 : timing.rest // nothing to rest from, as `activeLength`
   const cycle = length + rest
   const alternates =
     direction === 'alternate' || direction === 'alternate-reverse'
@@ -342,7 +336,7 @@ export function restingTiming(
     { at: cycle, value: valueAt(clock, length, 'left') },
   ]
   const endDelay = Number.isFinite(iterations)
-    ? activeLength(length, iterations, rest) - cycle * iterations
+    ? activeLength({ length, iterations, rest }) - cycle * iterations
     : 0
   return {
     duration: cycle,

@@ -42,10 +42,7 @@ function timingOf(
     ...base,
     ...restingTiming(
       once,
-      curve.duration,
-      rest,
-      iterations,
-      direction,
+      { length: curve.duration, rest, iterations, direction },
       progress,
     ),
   }
@@ -105,7 +102,6 @@ export function keepWhatIsSeen(
   signal?: AbortSignal,
 ): void {
   const retire = () => settle(animation)
-  if (signal?.aborted) return retire()
   const ended = animation.finished.then(
     () => settleAtEnd(animation),
     () => {},

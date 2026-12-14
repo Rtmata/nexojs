@@ -19,7 +19,7 @@ export interface AnimateOptions {
   easing?: string | Easing
   /** A spring instead of an easing: its duration is computed. */
   spring?: SpringOptions
-  /** A fling: values only for now; elements get it with `drag`. */
+  /** A fling, for values; elements get it with `drag`. */
   inertia?: InertiaOptions
   /** How many times; `Infinity` loops. 1 by default. */
   iterations?: number
@@ -53,6 +53,11 @@ export const DEFAULT_EASING = 'ease'
 export function curveOf(options: AnimateOptions, speed: number): Curve {
   if (options.spring && options.easing !== undefined) {
     throw new TypeError('theater: give either easing or spring, not both')
+  }
+  if (options.spring && options.duration !== undefined) {
+    throw new TypeError(
+      "theater: give a spring's duration inside it, spring: { duration }, not beside it",
+    )
   }
   if (options.spring) return atSpeed(new SpringCurve(options.spring), speed)
   const duration = durationOf(options) / speed

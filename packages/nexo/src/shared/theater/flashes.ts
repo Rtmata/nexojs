@@ -1,19 +1,27 @@
-import { countFlashes, FLASH_LIMIT, type ColorSample } from './flash-counter'
+import {
+  countFlashes,
+  FLASH_LIMIT,
+  type ColorSample,
+  type FlashCount,
+} from './flash-counter'
 import type { TestClock } from './test-clock'
 
 /** What the measured source needs from a Playwright page. */
 export interface FlashPage {
   screenshot(): Promise<Uint8Array>
-  evaluate<R, A>(fn: (arg: A) => R, arg: A): Promise<R>
+  /** A function and its argument, or an expression: Playwright's own `evaluate`, which runs outside the page's CSP. */
+  evaluate<R, A>(fn: string | ((arg: A) => R), arg?: A): Promise<R>
 }
 
 /** One region of the screen and what the counter found there. */
 export interface MeasuredFlash {
   column: number
   row: number
+  /** The most general flashes a second that more than a quarter of the region makes. */
   perSecond: number
-  red: boolean
-  /** More than three a second: a region is a ninth of the screen, the safe area (WCAG Note 1). */
+  /** The same, for red flashes. */
+  redPerSecond: number
+  /** More than three a second of either kind, on more than a quarter of the region (WCAG: 25 % of a 10 degree field). */
   fails: boolean
 }
 
@@ -22,14 +30,24 @@ export interface FlashReport {
   failures: MeasuredFlash[]
 }
 
-/** 3 × 3: each region is a ninth of the screen, exactly WCAG's 341 × 256 at 1024 × 768. */
+/** 3 × 3: each region is a ninth of the screen, exactly WCAG's 341 × 256 (its 10 degree field) at 1024 × 768. */
 const GRID = 3
+/**
+ * Each region is counted in 8 × 8 cells: a pattern whose halves flash in
+ * opposition (a checkerboard inverting) keeps the region's average, but
+ * not each cell's. A finer pattern than a cell is averaged, as the eye
+ * does (WCAG exempts fine, balanced patterns).
+ */
+const CELLS = 8
+/** The cells across the screen, each way. */
+const SIDE = GRID * CELLS
 const FRAME_MS = 16
 
 /**
  * The page's half: decodes a screenshot with the browser itself and
- * averages each region's colour. Sent to the page as its own source, so
- * it may use nothing outside itself.
+ * averages each cell's colour, `side` × `side` of them, row by row.
+ * Sent to the page as its own source, so it may use nothing outside
+ * itself.
  */
 class PageTiles {
   /** Each sRGB channel value in linear light, the way the eye adds light. */
@@ -40,7 +58,7 @@ class PageTiles {
 
   async read(
     png: string,
-    grid: number,
+    side: number,
   ): Promise<{ r: number; g: number; b: number }[]> {
     const blob = await (await fetch(`data:image/png;base64,${png}`)).blob()
     const bitmap = await createImageBitmap(blob)
@@ -53,13 +71,13 @@ class PageTiles {
       bitmap.width,
       bitmap.height,
     )
-    return Array.from({ length: grid * grid }, (_, i) =>
-      this.average(data, width, height, grid, i),
+    return Array.from({ length: side * side }, (_, i) =>
+      this.average(data, width, height, side, i),
     )
   }
 
   /**
-   * The average colour of region `i`, every other pixel each way. Averaged
+   * The average colour of cell `i`, every other pixel each way. Averaged
    * in linear light, then encoded back: half black, half white is the grey
    * of luminance 0.5 the eye sees, not sRGB 127 (luminance 0.21).
    */
@@ -108,6 +126,17 @@ class PageTiles {
 
 const INSTALL = `window.theaterTiles = new (${PageTiles})()`
 
+/** Runs in the page: the cells' colours, once `INSTALL` put the reader there. */
+function readTiles([png, side]: readonly [string, number]) {
+  const tiles = (window as unknown as { theaterTiles?: PageTiles }).theaterTiles
+  if (!tiles) {
+    throw new Error(
+      'theater: flashes lost its reader in the page: the page navigated while it measured; measure once the page has loaded',
+    )
+  }
+  return tiles.read(png, side)
+}
+
 /** Bytes as base64, in chunks (a spread of a whole screenshot would overflow the stack). */
 function base64Of(bytes: Uint8Array): string {
   let text = ''
@@ -117,26 +146,24 @@ function base64Of(bytes: Uint8Array): string {
   return btoa(text)
 }
 
-/** One frame: the clock moves on, the screen is captured and read region by region. */
+/** One frame: the clock moves on, the screen is captured and read cell by cell. */
 async function frame(
   page: FlashPage,
   clock: TestClock,
 ): Promise<Omit<ColorSample, 't'>[]> {
   await clock.advance(FRAME_MS)
   const png = base64Of(await page.screenshot())
-  return page.evaluate(
-    ([png, grid]) => (window as any).theaterTiles.read(png, grid),
-    [png, GRID] as const,
-  )
+  return page.evaluate(readTiles, [png, SIDE] as const)
 }
 
 /**
  * The measured source of the flash checker: the page's real frames
  * — images, video and canvas included — captured on the test clock and
- * fed to WCAG 2.3.1's counter, region by region (a 3 × 3 grid, each a
- * ninth of the screen: the safe area). A flash smaller than a region is
- * averaged with what surrounds it, so the predicted source is the finer
- * check for small elements.
+ * fed to WCAG 2.3.1's counter cell by cell, and judged region by region
+ * (a 3 × 3 grid, each a ninth of the screen: a 10 degree field). A region
+ * fails when more than a quarter of it flashes more than three times a
+ * second. A flash smaller than a cell is averaged with what surrounds it,
+ * so the predicted source is the finer check for small elements.
  *
  *   const report = await flashes(page, { seconds: 3, clock })
  *   expect(report.failures).toEqual([])
@@ -145,20 +172,28 @@ export async function flashes(
   page: FlashPage,
   options: { seconds?: number; clock: TestClock },
 ): Promise<FlashReport> {
-  await page.evaluate((code) => (0, eval)(code), INSTALL)
-  const frames = Math.round(((options.seconds ?? 3) * 1000) / FRAME_MS)
+  const seconds = options.seconds ?? 3
+  if (!(seconds > 0 && Number.isFinite(seconds)))
+    throw new RangeError(
+      `theater: flashes needs seconds above 0 and finite, got ${seconds}`,
+    )
+  await page.evaluate(INSTALL) // an expression Playwright runs itself: no eval in the page, which its CSP may forbid
+  const frames = Math.round((seconds * 1000) / FRAME_MS)
   const series = await recorded(page, options.clock, frames)
-  const regions = series.map((samples, tile) => verdict(samples, tile))
+  const counts = series.map(countFlashes)
+  const regions = Array.from({ length: GRID * GRID }, (_, region) =>
+    verdict(counts, region),
+  )
   return { regions, failures: regions.filter((region) => region.fails) }
 }
 
-/** Each region's colour, frame by frame. */
+/** Each cell's colour, frame by frame. */
 async function recorded(
   page: FlashPage,
   clock: TestClock,
   frames: number,
 ): Promise<ColorSample[][]> {
-  const series: ColorSample[][] = Array.from({ length: GRID * GRID }, () => [])
+  const series: ColorSample[][] = Array.from({ length: SIDE * SIDE }, () => [])
   for (let i = 0; i < frames; i++) {
     const tiles = await frame(page, clock)
     tiles.forEach((color, tile) =>
@@ -168,13 +203,21 @@ async function recorded(
   return series
 }
 
-function verdict(samples: ColorSample[], tile: number): MeasuredFlash {
-  const { perSecond, red } = countFlashes(samples)
-  return {
-    column: tile % GRID,
-    row: Math.floor(tile / GRID),
-    perSecond,
-    red,
-    fails: perSecond > FLASH_LIMIT,
-  }
+/**
+ * A region's verdict from its cells' counts: the rate more than a quarter
+ * of its cells reach, of each kind — the combined flashing area WCAG
+ * allows is 25 % of a 10 degree field.
+ */
+function verdict(counts: FlashCount[], region: number): MeasuredFlash {
+  const [column, row] = [region % GRID, Math.floor(region / GRID)]
+  const cells = counts.filter((_, cell) => {
+    const [x, y] = [cell % SIDE, Math.floor(cell / SIDE)]
+    return Math.floor(x / CELLS) === column && Math.floor(y / CELLS) === row
+  })
+  const overAQuarter = (rates: number[]) =>
+    rates.toSorted((a, b) => b - a)[Math.floor(rates.length / 4)]!
+  const perSecond = overAQuarter(cells.map((c) => c.perSecond))
+  const redPerSecond = overAQuarter(cells.map((c) => c.redPerSecond))
+  const fails = perSecond > FLASH_LIMIT || redPerSecond > FLASH_LIMIT
+  return { column, row, perSecond, redPerSecond, fails }
 }

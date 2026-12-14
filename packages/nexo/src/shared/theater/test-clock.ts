@@ -9,7 +9,8 @@ export interface ClockPage {
     runFor(ms: number): Promise<void>
   }
   addInitScript(script: { content: string }): Promise<unknown>
-  evaluate<R, A>(fn: (arg: A) => R, arg: A): Promise<R>
+  /** A function and its argument, or an expression: Playwright's own `evaluate`, which runs outside the page's CSP. */
+  evaluate<R, A>(fn: string | ((arg: A) => R), arg?: A): Promise<R>
 }
 
 /** One 60 Hz frame: how finely `advance` steps. */
@@ -35,6 +36,8 @@ class PageClock {
   /** What the page last asked of an animation, when it paused or played it itself. */
   private readonly intents = new WeakMap<Animation, 'paused' | 'playing'>()
   private readonly times = new WeakMap<Animation, number>()
+  /** When the page made an animation (the page's `performance.now()`), until its first step. */
+  private readonly made = new WeakMap<Animation, number>()
   private readonly pause = Animation.prototype.pause
   private readonly play = Animation.prototype.play
   private readonly finish = Animation.prototype.finish
@@ -71,6 +74,7 @@ class PageClock {
     ) {
       const animation = animate.apply(this, args)
       clock.hold(animation)
+      clock.made.set(animation, performance.now())
       return animation
     }
   }
@@ -177,10 +181,19 @@ class PageClock {
     this.times.set(animation, Number(animation.currentTime ?? 0))
   }
 
-  /** Every element animation (WAAPI and CSS) `ms` on. */
+  /**
+   * Every element animation (WAAPI and CSS) `ms` on. One a timer made
+   * partway through this step moves only from then on: the page's
+   * clock already stands at the step's end.
+   */
   seek(ms: number): void {
-    for (const animation of document.getAnimations())
-      if (this.isOnClock(animation)) this.step(animation, ms)
+    const now = performance.now()
+    for (const animation of document.getAnimations()) {
+      if (!this.isOnClock(animation)) continue
+      const made = this.made.get(animation)
+      this.made.delete(animation)
+      this.step(animation, made === undefined ? ms : Math.min(ms, now - made))
+    }
   }
 
   /**
@@ -275,8 +288,10 @@ class TestClock {
    * stands — one it sees for the first time, at its start.
    */
   async advance(ms: number): Promise<void> {
-    if (!(ms >= 0))
-      throw new RangeError(`theater: advance needs ms ≥ 0, got ${ms}`)
+    if (!(ms >= 0 && Number.isFinite(ms)))
+      throw new RangeError(
+        `theater: advance needs a finite number of ms, 0 or more, got ${ms}`,
+      )
     let left = ms
     do {
       const step = Math.min(left, FRAME_MS)
@@ -318,6 +333,6 @@ export async function testClock(page: ClockPage): Promise<TestClock> {
   await page.clock.install({ time: now - INSTALLED_BEFORE_PAUSE_MS })
   await page.clock.pauseAt(now)
   await page.addInitScript({ content: INSTALL })
-  await page.evaluate((code) => (0, eval)(code), INSTALL)
+  await page.evaluate(INSTALL) // an expression Playwright runs itself: no eval in the page, which its CSP may forbid
   return new TestClock(page)
 }

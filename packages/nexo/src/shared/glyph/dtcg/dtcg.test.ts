@@ -97,7 +97,7 @@ describe('writeDtcg', () => {
     const { tokens: json, resolver } = writeDtcg(palette, tokens)
     expect((json.color as any).text.$value.hex).toBe('#222222')
     expect(resolver).toMatchObject({
-      version: '2025-10-01',
+      version: '2025.10',
       modifiers: {
         colorScheme: {
           default: 'light',
@@ -325,7 +325,11 @@ describe("readDtcg keeps a file's text inside its CSS, and its mistakes named", 
 describe('readDtcg follows the resolver: later items override earlier ones, in each context', () => {
   const hex = (h: string) => ({
     $type: 'color',
-    $value: { colorSpace: 'srgb', components: [0, 0, 0], hex: h },
+    $value: {
+      colorSpace: 'srgb',
+      components: [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255),
+      hex: h,
+    },
   })
 
   test('a set after the modifier wins in light and dark; a dark token whose light comes later is no mistake', () => {
@@ -396,6 +400,19 @@ describe('readDtcg follows the resolver: later items override earlier ones, in e
     )
   })
 
+  test("a resolver's version is 2025.10, or the older 2025-10-01; another is a mistake", () => {
+    const resolver = (version: string) => ({
+      version,
+      sets: { brand: { sources: [{ color: { a: hex('#123456') } }] } },
+      resolutionOrder: [{ $ref: '#/sets/brand' }],
+    })
+    for (const version of ['2025.10', '2025-10-01'])
+      expect(readDtcg(resolver(version)).css).toContain('--color-a: #123456;')
+    expect(() => readDtcg(resolver('2024.1'))).toThrow(
+      'glyph: readDtcg: version "2024.1": glyph reads the resolver of DTCG 2025.10 ("2025.10", or the older "2025-10-01")',
+    )
+  })
+
   test('a resolutionOrder that lists nothing is a mistake', () => {
     expect(() => readDtcg({ resolutionOrder: 'x' })).toThrow(
       'glyph: readDtcg: resolutionOrder lists the sets and modifiers to read, in order',
@@ -438,6 +455,42 @@ describe('readDtcg says what it drops', () => {
     ).toThrow(
       "glyph: readDtcg: color.a: a colour's alpha is a number from 0 to 1; color.b: a colour's alpha is a number from 0 to 1",
     )
+  })
+
+  test("a colour reads from its space and components; its hex only where glyph doesn't know the space", () => {
+    const color = (value: object) => ({ $value: value })
+    const read = readDtcg({
+      color: {
+        $type: 'color',
+        // Figma's: a wide oklch with its clipped hex beside it
+        wide: color({
+          colorSpace: 'oklch',
+          components: [0.7, 0.3, 145],
+          hex: '#00c000',
+        }),
+        // a hex that says another colour than the components
+        off: color({
+          colorSpace: 'srgb',
+          components: [1, 0, 0],
+          hex: '#0000ff',
+        }),
+        // the same colour: the hex is written as it is
+        same: color({
+          colorSpace: 'srgb',
+          components: [1, 0, 0],
+          hex: '#ff0000',
+        }),
+        unknown: color({
+          colorSpace: 'cmyk-ish',
+          components: [0, 0, 0],
+          hex: '#123456',
+        }),
+      },
+    })
+    expect(read.css).toContain('--color-wide: oklch(0.7 0.3 145);')
+    expect(read.css).toContain('--color-off: rgb(255 0 0);')
+    expect(read.css).toContain('--color-same: #ff0000;')
+    expect(read.css).toContain('--color-unknown: #123456;')
   })
 
   test('a group named as an object key (constructor) is read', () => {

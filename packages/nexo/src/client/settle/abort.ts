@@ -4,9 +4,9 @@
  */
 
 /**
- * Runs `onAbort` if `signal` aborts before `until` settles. The listener
- * goes either way: a long-lived signal (a page's, a mount's) must not keep
- * every ended wait or animation alive.
+ * Runs `onAbort` if `signal` aborts before `until` settles, at once if
+ * it already has. The listener goes either way: a long-lived signal (a
+ * page's, a mount's) must not keep every ended wait or animation alive.
  */
 export function onAbortUntil(
   signal: AbortSignal | undefined,
@@ -14,6 +14,7 @@ export function onAbortUntil(
   until: Promise<unknown>,
 ): void {
   if (!signal) return
+  if (signal.aborted) return onAbort()
   const listening = new AbortController()
   const options = { once: true, signal: listening.signal }
   signal.addEventListener('abort', onAbort, options)
@@ -26,7 +27,6 @@ export function untilAborted(
   work: Promise<void>,
   signal?: AbortSignal,
 ): Promise<void> {
-  if (signal?.aborted) return Promise.resolve()
   const aborted = new Promise<void>((stop) =>
     onAbortUntil(signal, () => stop(), work),
   )

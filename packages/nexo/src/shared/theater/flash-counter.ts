@@ -61,26 +61,32 @@ function changeBetween(a: ColorSample, b: ColorSample): Change {
   }
 }
 
-/** One counted transition: when, whether it is red, and which way (up or down in luminance). */
+/** The two kinds WCAG counts apart: a general flash and a red flash. */
+type Kind = keyof Change
+
+/** One counted transition: when, and which way (up or down in luminance). */
 interface Transition {
   t: number
-  red: boolean
   up: boolean
 }
 
 /**
- * Finds transitions between turning points. A change is measured from
- * the real turning point — the darkest colour since the last transition
- * down, the brightest since the last one up — so a wave whose samples
- * never sit on its peaks still counts. Changes on in the same direction
- * are the same transition (a gradual ramp is one change, not many).
+ * Finds the transitions of one kind between turning points. A change is
+ * measured from the real turning point — the darkest colour since the last
+ * transition down, the brightest since the last one up — so a wave whose
+ * samples never sit on its peaks still counts. Changes on in the same
+ * direction are the same transition (a gradual ramp is one change, not
+ * many), so the transitions found always alternate up and down.
  */
 class Transitions {
   readonly found: Transition[] = []
   private darkest: ColorSample
   private brightest: ColorSample
 
-  constructor(first: ColorSample) {
+  constructor(
+    first: ColorSample,
+    private readonly kind: Kind,
+  ) {
     this.darkest = this.brightest = first
   }
 
@@ -98,9 +104,10 @@ class Transitions {
 
   /** The transition `sample` ends, if any: up from the darkest unless the last went up, else down from the brightest. */
   private transitionTo(sample: ColorSample): Transition | null {
-    const last = this.found.at(-1)?.up
-    const up = last === true ? null : this.between(this.darkest, sample, true)
-    if (up || last === false) return up
+    const lastWentUp = this.found.at(-1)?.up // undefined: none yet
+    const up =
+      lastWentUp === true ? null : this.between(this.darkest, sample, true)
+    if (up || lastWentUp === false) return up
     return this.between(this.brightest, sample, false)
   }
 
@@ -109,9 +116,8 @@ class Transitions {
     sample: ColorSample,
     up: boolean,
   ): Transition | null {
-    const change = changeBetween(turn, sample)
-    if (!change.general && !change.red) return null
-    return { t: sample.t, red: change.red, up }
+    if (!changeBetween(turn, sample)[this.kind]) return null
+    return { t: sample.t, up }
   }
 
   /** The sample that ends a transition is where the next one is measured from. */
@@ -121,49 +127,50 @@ class Transitions {
   }
 }
 
-function transitionsOf(samples: ColorSample[]): Transition[] {
-  const transitions = new Transitions(samples[0]!)
-  for (const sample of samples.slice(1)) transitions.add(sample)
-  return transitions.found
+/** The most flashes of one kind in any one-second window. */
+function mostPerSecond(samples: ColorSample[], kind: Kind): number {
+  const [first, ...rest] = samples
+  if (!first)
+    throw new RangeError(
+      'theater: countFlashes needs at least one sample; measure for longer than 0 s',
+    )
+  const transitions = new Transitions(first, kind)
+  for (const sample of rest) transitions.add(sample)
+  let most = 0
+  for (const start of transitions.found) {
+    const inWindow = transitions.found.filter(
+      (t) => t.t >= start.t && t.t < start.t + 1000,
+    )
+    // they alternate up and down, so each two in a row are a flash
+    most = Math.max(most, Math.floor(inWindow.length / 2))
+  }
+  return most
 }
 
 /** WCAG 2.3.1: more flashes than this in any one second fails. */
 export const FLASH_LIMIT = 3
 
-/** What the counter says about one region. */
+/** What the counter says about one region: general and red flashes, counted apart. */
 export interface FlashCount {
-  /** The most flashes in any one-second window. */
+  /** The most general flashes in any one-second window. */
   perSecond: number
-  /** Any red flash among them. */
-  red: boolean
+  /** The most red flashes in any one-second window. */
+  redPerSecond: number
 }
 
 /**
  * The most flashes in any one-second window: a flash is a pair of
- * opposing transitions (WCAG 2.2). More than three fails 2.3.1 unless the
- * area is small enough.
+ * opposing transitions (WCAG 2.2), general and red counted apart, as WCAG
+ * defines them. More than three of either fails 2.3.1 unless the area is
+ * small enough.
  *
  *   countFlashes(samples).perSecond // 5 → fails
  */
 export function countFlashes(samples: ColorSample[]): FlashCount {
-  const transitions = transitionsOf(samples)
-  let most = 0
-  for (const first of transitions) {
-    const inWindow = transitions.filter(
-      (t) => t.t >= first.t && t.t < first.t + 1000,
-    )
-    most = Math.max(most, pairs(inWindow))
+  return {
+    perSecond: mostPerSecond(samples, 'general'),
+    redPerSecond: mostPerSecond(samples, 'red'),
   }
-  return { perSecond: most, red: transitions.some((t) => t.red) }
-}
-
-/** Opposing transitions taken two by two. */
-function pairs(transitions: Transition[]): number {
-  let count = 0
-  for (let i = 1; i < transitions.length; i++) {
-    if (transitions[i]!.up !== transitions[i - 1]!.up) (count++, i++)
-  }
-  return count
 }
 
 /** The area WCAG lets flash: a 341 × 256 rectangle at 1024 × 768 (Note 1), as a share of the viewport. */

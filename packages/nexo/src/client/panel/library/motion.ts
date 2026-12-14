@@ -4,14 +4,14 @@
  * written once) and speaking text.
  */
 import { finished } from '../../motion/finished'
-import { FIXED_WAIT } from '../../settle/settle'
+import { FIXED_WAIT_MS } from '../../settle/settle'
 import { hideVisually } from './visually-hidden'
 
 /** At most this long for a promise that never ends (omino's fallback wait). */
 export function atMost<T>(promise: Promise<T>): Promise<T | void> {
   let timer: ReturnType<typeof setTimeout>
   const cap = new Promise<void>(
-    (done) => (timer = setTimeout(done, FIXED_WAIT)),
+    (done) => (timer = setTimeout(done, FIXED_WAIT_MS)),
   )
   return Promise.race([promise, cap]).finally(() => clearTimeout(timer))
 }

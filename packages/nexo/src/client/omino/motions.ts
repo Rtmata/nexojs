@@ -4,7 +4,7 @@ import {
   ENTERING,
   EXITING,
   fallbackFor,
-  FIXED_WAIT,
+  FIXED_WAIT_MS,
   markLeaving,
 } from '../settle/settle'
 import { elementsIn } from './row-moves'
@@ -80,7 +80,7 @@ export class Motions {
     signal: AbortSignal,
   ): Promise<unknown> | undefined {
     const fn = this.authorMotions[kind].get(el)
-    if (fn) return this.atMost(el, FIXED_WAIT, this.run(fn, el, signal))
+    if (fn) return this.atMost(el, FIXED_WAIT_MS, this.run(fn, el, signal))
     const animations = ending(el.getAnimations({ subtree: true })) // a spinner is no exit
     if (animations.length === 0) return undefined
     return this.atMost(el, fallbackFor(animations), allFinished(animations))

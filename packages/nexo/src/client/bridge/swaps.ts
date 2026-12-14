@@ -1,4 +1,4 @@
-import { ending, FIXED_WAIT, settled, UndoableLeave } from '../settle/settle'
+import { ending, FIXED_WAIT_MS, settled, UndoableLeave } from '../settle/settle'
 import { SEGMENT_ATTRIBUTE } from '../../shared/markup/vocabulary'
 import { segmentIn } from './attributes'
 import { announce } from './events'
@@ -171,7 +171,7 @@ export class Leave {
     for (const element of elements)
       announce(element, 'bridge:leave', { waitUntil })
     if (live) waits.push(this.exits(elements))
-    const atMost = new Promise((done) => setTimeout(done, FIXED_WAIT)) // exits that never finish
+    const atMost = new Promise((done) => setTimeout(done, FIXED_WAIT_MS)) // exits that never finish
     await Promise.race([Promise.all(waits), atMost])
   }
 

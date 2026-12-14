@@ -42,31 +42,41 @@ const DEFAULTS: Defaults = {
   restSpeed: 2,
 }
 
-/** The decay: the target minus a gap that shrinks by e every `timeConstant`. */
+/** The decay: the target minus a gap that shrinks by e every time constant. */
 class Decay {
   constructor(
     readonly target: number,
     private readonly gap: number,
-    readonly seconds: number,
+    readonly timeConstantSeconds: number,
   ) {}
 
-  valueAt(t: number): number {
-    return this.target - this.gap * Math.exp(-t / this.seconds)
+  valueAt(seconds: number): number {
+    const shrink = Math.exp(-seconds / this.timeConstantSeconds)
+    return this.target - this.gap * shrink
   }
 
-  velocityAt(t: number): number {
-    return (this.gap / this.seconds) * Math.exp(-t / this.seconds)
+  velocityAt(seconds: number): number {
+    const shrink = Math.exp(-seconds / this.timeConstantSeconds)
+    return (this.gap / this.timeConstantSeconds) * shrink
   }
 
-  /** When it crosses `edge` on its way to a target past it. */
+  /** When it crosses `edge` on its way to a target past it, in seconds. */
   crossing(edge: number): number {
-    return -this.seconds * Math.log((this.target - edge) / this.gap)
+    const left = (this.target - edge) / this.gap
+    return -this.timeConstantSeconds * Math.log(left)
   }
 
-  /** When the gap left is under `delta`. */
-  restsAfter(delta: number): number {
+  /** When, in seconds, the gap left is under `delta` and its speed under `speed`. */
+  restsAfter(delta: number, speed: number): number {
     const gap = Math.abs(this.gap)
-    return gap <= delta ? 0 : this.seconds * Math.log(gap / delta)
+    const close =
+      gap <= delta ? 0 : this.timeConstantSeconds * Math.log(gap / delta)
+    const startSpeed = gap / this.timeConstantSeconds
+    const slow =
+      startSpeed <= speed
+        ? 0
+        : this.timeConstantSeconds * Math.log(startSpeed / speed)
+    return Math.max(close, slow)
   }
 }
 
@@ -98,62 +108,65 @@ export class InertiaPath {
     readonly from: number,
     options: InertiaOptions,
   ) {
-    this.options = { ...DEFAULTS, ...options }
-    this.decay = this.decayOf()
-    this.bounce = this.bounceOf()
+    // each option or its default: one given as undefined takes the default too
+    this.options = {
+      ...options,
+      power: options.power ?? DEFAULTS.power,
+      timeConstant: options.timeConstant ?? DEFAULTS.timeConstant,
+      edge: options.edge ?? DEFAULTS.edge,
+      restDelta: options.restDelta ?? DEFAULTS.restDelta,
+      restSpeed: options.restSpeed ?? DEFAULTS.restSpeed,
+    }
+    const velocity = finite('velocity', options.velocity ?? 0)
+    const power = finite('power', this.options.power)
+    const delta = positive('restDelta', this.options.restDelta)
+    const speed = positive('restSpeed', this.options.restSpeed)
+
+    // the decay: from the release speed toward a target, which snap may move
+    {
+      const seconds = checkedTimeConstant(this.options.timeConstant) / 1000
+      const target = snapped(from + power * velocity * seconds, options.snap)
+      this.decay = new Decay(target, target - from, seconds)
+    }
+
+    // the edge spring, if any: at once when released outside the bounds, else where the decay crosses an edge
+    const releasedPast = this.outside(from)
+    const crossed = this.outside(this.decay.target)
+    if (releasedPast !== null) {
+      const release = { offset: from - releasedPast, velocity }
+      this.bounce = this.springFrom(0, releasedPast, release)
+    } else if (crossed !== null) {
+      const start = this.decay.crossing(crossed)
+      const release = { offset: 0, velocity: this.decay.velocityAt(start) }
+      this.bounce = this.springFrom(start, crossed, release)
+    } else this.bounce = null
     this.to = this.bounce?.edge ?? this.decay.target
-    this.duration = this.restTime()
+
+    // when it rests: close enough to the end and slow enough
+    this.duration = this.bounce
+      ? this.bounce.start * 1000 +
+        restTime(this.bounce.oscillator, { delta, speed })
+      : Math.ceil(this.decay.restsAfter(delta, speed) * 1000)
   }
 
   valueAt(ms: number): number {
     if (ms >= this.duration) return this.to // exactly where it rests: on the snap point, on the edge
-    const t = Math.max(ms, 0) / 1000
-    if (this.bounce && t >= this.bounce.start) {
-      return (
-        this.bounce.edge + this.bounce.oscillator.offset(t - this.bounce.start)
-      )
+    const seconds = Math.max(ms, 0) / 1000
+    if (this.bounce && seconds >= this.bounce.start) {
+      const offset = this.bounce.oscillator.offset(seconds - this.bounce.start)
+      return this.bounce.edge + offset
     }
-    return this.decay.valueAt(t)
+    return this.decay.valueAt(seconds)
   }
 
   /** Units per second: what a new target starts with. */
   velocityAt(ms: number): number {
     if (ms >= this.duration) return 0
-    const t = Math.max(ms, 0) / 1000
-    if (this.bounce && t >= this.bounce.start) {
-      return this.bounce.oscillator.speed(t - this.bounce.start)
+    const seconds = Math.max(ms, 0) / 1000
+    if (this.bounce && seconds >= this.bounce.start) {
+      return this.bounce.oscillator.velocity(seconds - this.bounce.start)
     }
-    return this.decay.velocityAt(t)
-  }
-
-  private decayOf(): Decay {
-    const { velocity = 0, power, timeConstant } = this.options
-    const seconds = checkedTimeConstant(timeConstant) / 1000
-    const target = snapped(
-      this.from + power * velocity * seconds,
-      this.options.snap,
-    )
-    return new Decay(target, target - this.from, seconds)
-  }
-
-  /** Released outside the bounds: straight to the edge spring, at the release speed. */
-  private bounceOf(): Bounce | null {
-    const edge = this.outside(this.from)
-    if (edge === null) return this.bounceAtCrossing()
-    const velocity = this.options.velocity ?? 0
-    return this.springFrom(0, edge, { offset: this.from - edge, velocity })
-  }
-
-  /**
-   * Released inside (or on an edge, crossing at 0 s): the decay hands its
-   * own speed to the edge spring where it crosses.
-   */
-  private bounceAtCrossing(): Bounce | null {
-    const edge = this.outside(this.decay.target)
-    if (edge === null) return null
-    const start = this.decay.crossing(edge)
-    const velocity = this.decay.velocityAt(start)
-    return this.springFrom(start, edge, { offset: 0, velocity })
+    return this.decay.velocityAt(seconds)
   }
 
   /** The edge `value` is past, or null when it's inside. */
@@ -171,15 +184,22 @@ export class InertiaPath {
       oscillator: oscillatorOf(physicsOf(this.options.edge), release),
     }
   }
+}
 
-  private restTime(): number {
-    const { restDelta: delta, restSpeed: speed } = this.options
-    if (!this.bounce) return Math.ceil(this.decay.restsAfter(delta) * 1000)
-    return (
-      this.bounce.start * 1000 +
-      restTime(this.bounce.oscillator, { delta, speed })
-    )
-  }
+/** NaN or Infinity would make a path that never ends, silently. */
+function finite(name: string, value: number): number {
+  if (Number.isFinite(value)) return value
+  throw new RangeError(
+    `theater: inertia's ${name} must be a finite number, got ${value}`,
+  )
+}
+
+/** 0 would never be reached (the gap and speed only shrink toward it). */
+function positive(name: string, value: number): number {
+  if (value > 0 && Number.isFinite(value)) return value
+  throw new RangeError(
+    `theater: inertia's ${name} must be a finite number above 0, got ${value}`,
+  )
 }
 
 /** A negative one would grow the gap instead of closing it; 0 divides by zero. */
@@ -193,10 +213,16 @@ function checkedTimeConstant(ms: number): number {
 /** Where `value` stops once `snap` has its say. */
 function snapped(value: number, snap: InertiaOptions['snap']): number {
   if (snap === undefined) return value
-  if (typeof snap === 'function') return snap(value)
-  if (snap.length === 0)
+  if (typeof snap !== 'function' && snap.length === 0)
     throw new RangeError('theater: inertia snap needs at least one point')
-  return snap.reduce((best, point) =>
-    Math.abs(point - value) < Math.abs(best - value) ? point : best,
+  const target =
+    typeof snap === 'function'
+      ? snap(value)
+      : snap.reduce((best, point) =>
+          Math.abs(point - value) < Math.abs(best - value) ? point : best,
+        )
+  if (Number.isFinite(target)) return target
+  throw new RangeError(
+    `theater: inertia's snap must give a finite number, got ${target}`,
   )
 }

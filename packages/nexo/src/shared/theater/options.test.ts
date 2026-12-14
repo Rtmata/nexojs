@@ -43,3 +43,9 @@ test('a repeatDelay is a finite number of ms, 0 or more; none by default', () =>
   expect(repeatDelayOf({})).toBe(0)
   expect(repeatDelayOf({ repeatDelay: 250 })).toBe(250)
 })
+
+test('a spring with a duration beside it says where the duration goes', () => {
+  expect(() => curveOf({ spring: { bounce: 0.3 }, duration: 600 }, 1)).toThrow(
+    "theater: give a spring's duration inside it, spring: { duration }, not beside it",
+  )
+})

@@ -9,7 +9,7 @@
  */
 export type Easing = (progress: number) => number
 
-/** Holds still: the progress in time is the progress in value. */
+/** Steady: the progress in time is the progress in value. */
 export const linear: Easing = (t) => t
 
 /** The mirror of an "in" easing: fast first, slow last. */

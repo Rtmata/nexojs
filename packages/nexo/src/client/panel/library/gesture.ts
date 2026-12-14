@@ -2,7 +2,6 @@ import { panel } from '../panel'
 import { boolean, number, oneOf } from '../params'
 import { emit } from './hold'
 import { Marks } from './marks'
-import { speed } from '../../motion/velocity'
 import { PointerTrack } from '../../motion/pointer'
 
 /**

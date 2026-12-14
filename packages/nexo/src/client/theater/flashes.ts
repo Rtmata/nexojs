@@ -9,12 +9,13 @@ import {
 /** What the predicted source says about one animated element. */
 export interface PredictedFlash {
   element: Element
-  /** The most flashes in any second. */
+  /** The most general flashes in any second. */
   perSecond: number
-  red: boolean
+  /** The most red flashes in any second. */
+  redPerSecond: number
   /** Its share of the viewport. */
   area: number
-  /** More than three a second, on more than the safe area (WCAG 2.3.1). */
+  /** More than three a second of either kind, on more than the safe area (WCAG 2.3.1). */
   fails: boolean
 }
 
@@ -178,7 +179,9 @@ function predict(
   const backdrop = new Backdrop(reader, getComputedStyle(element), page)
   const counted = countFlashes(samplesOf(effect, backdrop))
   const area = shareOf(element)
-  const fails = counted.perSecond > FLASH_LIMIT && area > SAFE_AREA_SHARE
+  const often =
+    counted.perSecond > FLASH_LIMIT || counted.redPerSecond > FLASH_LIMIT
+  const fails = often && area > SAFE_AREA_SHARE
   return { element, ...counted, area, fails }
 }
 

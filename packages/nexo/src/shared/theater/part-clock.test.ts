@@ -8,7 +8,6 @@ import {
   restingTiming,
   runClock,
   scaled,
-  slopeAt,
   steady,
   valueAt,
   type Run,
@@ -97,12 +96,16 @@ describe('a rest between times through', () => {
   })
 
   test('activeLength: the rests between, none after the last; nothing when a time through takes none', () => {
-    expect(activeLength(100, 3, 50)).toBe(400)
-    expect(activeLength(100, 1.5, 50)).toBe(200)
-    expect(activeLength(100, 0, 50)).toBe(0)
-    expect(activeLength(0, 3, 50)).toBe(0)
-    expect(activeLength(100, Infinity, 50)).toBe(Infinity)
-    expect(activeLength(100, Infinity, 0)).toBe(Infinity)
+    expect(activeLength({ length: 100, iterations: 3, rest: 50 })).toBe(400)
+    expect(activeLength({ length: 100, iterations: 1.5, rest: 50 })).toBe(200)
+    expect(activeLength({ length: 100, iterations: 0, rest: 50 })).toBe(0)
+    expect(activeLength({ length: 0, iterations: 3, rest: 50 })).toBe(0)
+    expect(activeLength({ length: 100, iterations: Infinity, rest: 50 })).toBe(
+      Infinity,
+    )
+    expect(activeLength({ length: 100, iterations: Infinity, rest: 0 })).toBe(
+      Infinity,
+    )
   })
 
   test('restingTiming: normal rests at the end of each time through, the last rest left out', () => {
@@ -111,10 +114,7 @@ describe('a rest between times through', () => {
         { at: 0, value: 0 },
         { at: 100, value: 1 },
       ],
-      100,
-      50,
-      2,
-      'normal',
+      { length: 100, rest: 50, iterations: 2, direction: 'normal' },
       (f) => f,
     )
     expect(timing).toMatchObject({
@@ -138,10 +138,7 @@ describe('a rest between times through', () => {
         { at: 0, value: 0 },
         { at: 100, value: 1 },
       ],
-      100,
-      50,
-      1.5,
-      'alternate',
+      { length: 100, rest: 50, iterations: 1.5, direction: 'alternate' },
       (f) => f,
     )
     // 1.5 times through run 150 ms and rest 50: 200 of the 225 WAAPI counts
@@ -166,10 +163,7 @@ describe('a rest between times through', () => {
         { at: 0, value: 0 },
         { at: 100, value: 1 },
       ],
-      100,
-      50,
-      Infinity,
-      'reverse',
+      { length: 100, rest: 50, iterations: Infinity, direction: 'reverse' },
       (f) => f,
     )
     expect(timing).toMatchObject({ iterationStart: 0, endDelay: 0 })
@@ -246,17 +240,15 @@ describe('compose', () => {
     ).toEqual([0, 0, 0.5, 1, 0.5, 0, 0])
   })
 
-  test('the speed of a part read through a nested sequence', () => {
-    const nested = scaled(
-      runClock(
-        run({ length: 100, iterations: 2, direction: 'alternate' }),
-        200,
-      ),
-      100,
-    )
-    const clock = compose(nested, runClock(run({ length: 100 }), 100))
-    expect(slopeAt(clock, 50)).toBe(0.01)
-    expect(slopeAt(clock, 150)).toBe(-0.01)
+  test('a jump at the very end of the inner clock is kept', () => {
+    const inner = [
+      { at: 0, value: 0 },
+      { at: 100, value: 1 },
+      { at: 100, value: 0 },
+    ]
+    const clock = compose(steady(100), inner)
+    expect(valueAt(clock, 100, 'left')).toBe(1)
+    expect(valueAt(clock, 100)).toBe(0)
   })
 
   test('a sequence of no length reads the end', () => {
@@ -277,6 +269,15 @@ describe('cssOf', () => {
   test('each value goes through the part own easing', () => {
     const clock = runClock(run({ length: 10 }), 10)
     expect(cssOf(clock, 10, (f) => f * f)).toBe('linear(0 0%, 1 100%)')
+  })
+
+  test('a jump at the very end is kept: the browser ends where valueAt does', () => {
+    const clock = [
+      { at: 0, value: 0 },
+      { at: 100, value: 0 },
+      { at: 100, value: 1 },
+    ]
+    expect(cssOf(clock, 100, (f) => f)).toBe('linear(0 0%, 0 100%, 1 100%)')
   })
 
   test('a sequence of no length is its end', () => {

@@ -38,3 +38,27 @@ test('a filter is motion only when it blurs (the errata)', () => {
   expect(movesThings('filter', ['blur(0)', 'blur(4px)'])).toBe(true)
   expect(movesThings('filter', ['grayscale(0)', 'grayscale(1)'])).toBe(false)
 })
+
+test('a change of size or of where a background sits is motion too (WCAG 2.3.3: moves into place or changes size)', () => {
+  for (const property of [
+    'backgroundPositionX',
+    'background-position-y',
+    'maskPositionX',
+    'mask-position-y',
+    'offsetAnchor',
+    'fontSize',
+    'gap',
+    'rowGap',
+    'flexGrow',
+    'gridTemplateRows',
+    'borderWidth',
+    'borderTopWidth',
+    'zoom',
+    'transformOrigin',
+    'r',
+    'cx',
+    'd',
+  ]) {
+    expect([property, movesThings(property, [])]).toEqual([property, true])
+  }
+})

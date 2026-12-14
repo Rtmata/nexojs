@@ -1,4 +1,4 @@
-import { recentOf, speed, type Sample } from './velocity'
+import { recentOf, velocityOf, type Sample } from './velocity'
 
 /** What a track tells: each move, and its end (released, or cancelled by the browser). */
 export interface TrackEvents {
@@ -13,7 +13,7 @@ function sample(event: PointerEvent): Sample {
 /**
  * One pointer followed from its press: where it was pressed, so its
  * offset, and its last 100 ms of samples, so its real speed (least
- * squares, `speed`). It is followed on the document, not captured: a
+ * squares, `velocityOf`). It is followed on the document, not captured: a
  * capture would take the click from the links and buttons inside.
  * `pointercancel` (the browser took the pointer to scroll) ends it
  * unreleased.
@@ -34,11 +34,13 @@ export class PointerTrack {
   }
 
   private listen(pointer: number, signal: AbortSignal): void {
-    const own = (e: PointerEvent) => e.pointerId === pointer
-    const on = (name: string, run: (e: PointerEvent) => void) =>
+    const on = (
+      name: 'pointermove' | 'pointerup' | 'pointercancel',
+      run: (e: PointerEvent) => void,
+    ) =>
       document.addEventListener(
         name,
-        (e) => own(e as PointerEvent) && run(e as PointerEvent),
+        (e) => e.pointerId === pointer && run(e),
         { signal },
       )
     on('pointermove', (e) => this.moved(e))
@@ -54,13 +56,18 @@ export class PointerTrack {
 
   /** Now, in px/s. */
   get velocity(): { x: number; y: number } {
-    return { x: speed(this.samples, 'x'), y: speed(this.samples, 'y') }
+    return {
+      x: velocityOf(this.samples, 'x'),
+      y: velocityOf(this.samples, 'y'),
+    }
   }
 
   private moved(event: PointerEvent): void {
-    // Optional call: where the browser has no coalesced events, each
-    // move is one sample — fewer points for `speed`, not a wrong one.
-    this.add(event.getCoalescedEvents?.() ?? [event])
+    // Where the browser has no coalesced events (an insecure page), or
+    // gives none (a page's own `new PointerEvent`), each move is one
+    // sample — fewer points for `velocityOf`, not a wrong one.
+    const coalesced = event.getCoalescedEvents?.()
+    this.add(coalesced?.length ? coalesced : [event])
     this.events.move(this)
   }
 

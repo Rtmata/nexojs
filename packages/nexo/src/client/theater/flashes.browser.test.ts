@@ -158,4 +158,12 @@ describe.skipIf(!chrome)('flashes in Chrome', () => {
     const report = await flashes(page, { seconds: 1, clock })
     expect(report.failures.length).toBe(9)
   }, 120_000)
+
+  test('measured: a checkerboard that inverts five times a second fails, though each region keeps its average', async () => {
+    const board =
+      '<style>body { margin: 0 } @keyframes invert { 50% { filter: invert(1) } } #b { width: 2000px; height: 2000px; background: repeating-conic-gradient(#000 0 25%, #fff 0 50%) 0 0 / 160px 160px; animation: invert 200ms steps(1) infinite }</style><div id="b"></div>'
+    const { page, clock } = await clockedPage(browser, code, board)
+    const report = await flashes(page, { seconds: 1, clock })
+    expect(report.failures.length).toBe(9)
+  }, 120_000)
 })

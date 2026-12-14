@@ -18,5 +18,6 @@ export const bounceOut: Easing = (t) => {
   if (t < 2.5 / WIDTH) return FALL * (t - 2.25 / WIDTH) ** 2 + 0.9375
   return FALL * (t - 2.625 / WIDTH) ** 2 + 0.984375
 }
+// the mirror works both ways: mirrored, an out is its in
 export const bounceIn: Easing = out(bounceOut)
 export const bounceInOut: Easing = inOut(bounceIn)

@@ -7,6 +7,10 @@ export interface PerceptualSpring {
   duration?: number
   /** -1 < bounce < 1: 0 doesn't overshoot, more overshoots more. */
   bounce?: number
+  // the physical form's: mixing the two forms is a type error, not one silently dropped
+  stiffness?: never
+  damping?: never
+  mass?: never
 }
 
 /** The physical oscillator, as Figma or Motion write it. */
@@ -15,6 +19,9 @@ export interface PhysicalSpring {
   damping: number
   /** 1 by default. */
   mass?: number
+  // the perceptual form's: mixing the two forms is a type error, not one silently dropped
+  duration?: never
+  bounce?: never
 }
 
 /** Either form, plus where it starts and when it counts as resting. */
@@ -48,19 +55,30 @@ export interface Physics {
  * The perceptual form translated to the physical one by SwiftUI's model,
  * mass 1 (WWDC23 "Animate with springs"; Flutter's `withDurationAndBounce`
  * and Motion agree): stiffness = (2π / duration)², damping ratio = 1 −
- * bounce (or 1 / (1 + bounce) below 0), damping = 2 · ratio · √stiffness.
+ * bounce (or 1 / (1 + bounce) below 0), damping = 2 · dampingRatio · √stiffness.
  */
 export function physicsOf(options: SpringOptions): Physics {
-  if ('stiffness' in options) return physical(options)
+  if (isPhysical(options)) return physical(options)
   const seconds = checkedDuration(options.duration ?? DEFAULT_DURATION) / 1000
   const bounce = checkedBounce(options.bounce ?? DEFAULT_BOUNCE)
   const stiffness = ((2 * Math.PI) / seconds) ** 2
-  const ratio = bounce < 0 ? 1 / (1 + bounce) : 1 - bounce
-  return { stiffness, damping: 2 * ratio * Math.sqrt(stiffness), mass: 1 }
+  const dampingRatio = bounce < 0 ? 1 / (1 + bounce) : 1 - bounce
+  return {
+    stiffness,
+    damping: 2 * dampingRatio * Math.sqrt(stiffness),
+    mass: 1,
+  }
+}
+
+/** Written by stiffness: the physical form (the perceptual one has none). */
+function isPhysical(
+  options: SpringOptions,
+): options is SpringOptions & PhysicalSpring {
+  return options.stiffness !== undefined
 }
 
 function physical(options: PhysicalSpring): Physics {
-  const physics = { mass: 1, ...options }
+  const physics = { ...options, mass: options.mass ?? 1 }
   const valid =
     physics.stiffness > 0 && physics.damping >= 0 && physics.mass > 0
   if (valid) return physics
@@ -95,7 +113,7 @@ export interface Oscillator {
   /** Distance from rest at `t` seconds after the release. */
   offset(t: number): number
   /** Its derivative, per second. */
-  speed(t: number): number
+  velocity(t: number): number
   /** The farthest from rest it gets from `t` on: where it may count as resting. */
   reach(t: number): number
 }
@@ -108,11 +126,12 @@ class Underdamped implements Oscillator {
 
   constructor(
     private readonly decay: number,
-    natural: number,
-    ratio: number,
+    naturalFrequency: number,
+    dampingRatio: number,
     release: Release,
   ) {
-    this.frequency = natural * Math.sqrt(1 - ratio * ratio)
+    this.frequency =
+      naturalFrequency * Math.sqrt(1 - dampingRatio * dampingRatio)
     this.cosine = release.offset
     this.sine = (release.velocity + decay * release.offset) / this.frequency
   }
@@ -121,7 +140,7 @@ class Underdamped implements Oscillator {
     return Math.exp(-this.decay * t) * this.wave(this.frequency * t)
   }
 
-  speed(t: number): number {
+  velocity(t: number): number {
     const angle = this.frequency * t
     const turn = this.sine * Math.cos(angle) - this.cosine * Math.sin(angle)
     const inside = this.frequency * turn - this.decay * this.wave(angle)
@@ -144,25 +163,28 @@ class Critical implements Oscillator {
   private readonly slope: number
 
   constructor(
-    private readonly natural: number,
+    private readonly naturalFrequency: number,
     release: Release,
   ) {
     this.start = release.offset
-    this.slope = release.velocity + natural * release.offset
+    this.slope = release.velocity + naturalFrequency * release.offset
   }
 
   offset(t: number): number {
-    return Math.exp(-this.natural * t) * (this.start + this.slope * t)
+    return Math.exp(-this.naturalFrequency * t) * (this.start + this.slope * t)
   }
 
-  speed(t: number): number {
+  velocity(t: number): number {
     const line = this.start + this.slope * t
-    return Math.exp(-this.natural * t) * (this.slope - this.natural * line)
+    return (
+      Math.exp(-this.naturalFrequency * t) *
+      (this.slope - this.naturalFrequency * line)
+    )
   }
 
   /** At most one turning point: past it, it only comes closer. */
   reach(t: number): number {
-    const turn = 1 / this.natural - this.start / this.slope // ±Infinity or NaN when it has none
+    const turn = 1 / this.naturalFrequency - this.start / this.slope // ±Infinity or NaN when it has none
     return farthest(this, t, turn)
   }
 }
@@ -174,10 +196,14 @@ class Overdamped implements Oscillator {
   private readonly fastPart: number
   private readonly slowPart: number
 
-  constructor(natural: number, ratio: number, release: Release) {
-    const spread = natural * Math.sqrt(ratio * ratio - 1)
-    this.slow = -ratio * natural + spread
-    this.fast = -ratio * natural - spread
+  constructor(
+    naturalFrequency: number,
+    dampingRatio: number,
+    release: Release,
+  ) {
+    const spread = naturalFrequency * Math.sqrt(dampingRatio * dampingRatio - 1)
+    this.slow = -dampingRatio * naturalFrequency + spread
+    this.fast = -dampingRatio * naturalFrequency - spread
     const pull = release.velocity - this.slow * release.offset
     this.fastPart = pull / (this.fast - this.slow)
     this.slowPart = release.offset - this.fastPart
@@ -188,7 +214,7 @@ class Overdamped implements Oscillator {
     return slow + this.fastPart * Math.exp(this.fast * t)
   }
 
-  speed(t: number): number {
+  velocity(t: number): number {
     const slow = this.slowPart * this.slow * Math.exp(this.slow * t)
     return slow + this.fastPart * this.fast * Math.exp(this.fast * t)
   }
@@ -220,13 +246,19 @@ const CRITICAL_BAND = 1e-6
  * of m·x'' = −k·x − c·x', one per damping regime.
  */
 export function oscillatorOf(physics: Physics, release: Release): Oscillator {
-  const natural = Math.sqrt(physics.stiffness / physics.mass)
-  const ratio =
+  const naturalFrequency = Math.sqrt(physics.stiffness / physics.mass)
+  const dampingRatio =
     physics.damping / (2 * Math.sqrt(physics.stiffness * physics.mass))
-  if (Math.abs(ratio - 1) < CRITICAL_BAND) return new Critical(natural, release)
-  if (ratio < 1)
-    return new Underdamped(ratio * natural, natural, ratio, release)
-  return new Overdamped(natural, ratio, release)
+  if (Math.abs(dampingRatio - 1) < CRITICAL_BAND)
+    return new Critical(naturalFrequency, release)
+  if (dampingRatio < 1)
+    return new Underdamped(
+      dampingRatio * naturalFrequency,
+      naturalFrequency,
+      dampingRatio,
+      release,
+    )
+  return new Overdamped(naturalFrequency, dampingRatio, release)
 }
 
 /**
@@ -260,7 +292,7 @@ export class SpringCurve implements Curve {
 
   velocityAt(ms: number): number {
     if (ms >= this.duration) return 0
-    return this.oscillator.speed(Math.max(ms, 0) / 1000)
+    return this.oscillator.velocity(Math.max(ms, 0) / 1000)
   }
 
   toCss(): string {
@@ -290,5 +322,5 @@ export function restTime(oscillator: Oscillator, rest: Rest): number {
 
 function rests(oscillator: Oscillator, t: number, rest: Rest): boolean {
   const close = oscillator.reach(t) < rest.delta
-  return close && Math.abs(oscillator.speed(t)) < rest.speed
+  return close && Math.abs(oscillator.velocity(t)) < rest.speed
 }

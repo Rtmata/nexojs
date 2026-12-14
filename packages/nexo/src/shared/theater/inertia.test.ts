@@ -97,6 +97,45 @@ describe('InertiaPath', () => {
     }
   })
 
+  test('a velocity, power, snap or restDelta that makes no finite path says which', () => {
+    expect(() => new InertiaPath(0, { velocity: NaN })).toThrow(
+      "theater: inertia's velocity must be a finite number, got NaN",
+    )
+    expect(() => new InertiaPath(0, { velocity: 1, power: NaN })).toThrow(
+      "theater: inertia's power must be a finite number, got NaN",
+    )
+    expect(
+      () => new InertiaPath(0, { velocity: 1, snap: () => Infinity }),
+    ).toThrow("theater: inertia's snap must give a finite number, got Infinity")
+    expect(() => new InertiaPath(0, { velocity: 1, snap: [NaN] })).toThrow(
+      "theater: inertia's snap must give a finite number, got NaN",
+    )
+    expect(() => new InertiaPath(0, { velocity: 1, restDelta: 0 })).toThrow(
+      "theater: inertia's restDelta must be a finite number above 0, got 0",
+    )
+  })
+
+  test('an option given as undefined takes its default', () => {
+    const path = new InertiaPath(0, {
+      velocity: 1000,
+      power: undefined,
+      timeConstant: undefined,
+      restDelta: undefined,
+      restSpeed: undefined,
+      edge: undefined,
+    })
+    expect(path.to).toBeCloseTo(0.8 * 1000 * 0.7, 6)
+  })
+
+  test('without bounds it rests only once slower than restSpeed too', () => {
+    const path = new InertiaPath(0, {
+      velocity: 3000,
+      timeConstant: 100,
+      restSpeed: 0.01,
+    })
+    expect(Math.abs(path.velocityAt(path.duration - 1))).toBeLessThan(0.02)
+  })
+
   test('no velocity inside the bounds: already resting', () => {
     expect(new InertiaPath(10, {}).duration).toBe(0)
   })

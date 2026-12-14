@@ -7,7 +7,8 @@ const BISECTION_STEPS = 30
 
 /**
  * One axis of a cubic Bézier from (0, 0) to (1, 1) with control points
- * `a` and `b` on that axis, in polynomial form: ((A·t + B)·t + C)·t.
+ * `p1` and `p2` on that axis, kept in polynomial form: `a`, `b` and `c`
+ * are the coefficients of ((a·t + b)·t + c)·t, not control points.
  */
 class BezierAxis {
   private readonly c: number

@@ -81,8 +81,27 @@ describe('WCAG 2.3.1 counter', () => {
     const red = { r: 255, g: 0, b: 0 }
     const grey = { r: 127, g: 127, b: 127 } // luminance close to the red's
     const count = countFlashes(blinking(5, red, grey))
-    expect(count.red).toBe(true)
-    expect(count.perSecond).toBeGreaterThan(3)
+    expect(count.redPerSecond).toBe(5)
+    expect(count.perSecond).toBe(0) // no general flash: the luminance barely moves
+  })
+
+  test('one change from black to red is no red flash: a flash is two opposing transitions', () => {
+    const red = { r: 255, g: 0, b: 0 }
+    const once = [BLACK, red].map((c, i) => ({ t: i * 100, ...c }))
+    expect(countFlashes(once)).toEqual({ perSecond: 0, redPerSecond: 0 })
+  })
+
+  test('a general transition and a red one are not paired into a flash', () => {
+    const grey = { r: 127, g: 127, b: 127 }
+    const red = { r: 255, g: 0, b: 0 }
+    const series = [WHITE, grey, red].map((c, i) => ({ t: i * 100, ...c }))
+    expect(countFlashes(series)).toEqual({ perSecond: 0, redPerSecond: 0 })
+  })
+
+  test('no samples is a mistake, not a pass', () => {
+    expect(() => countFlashes([])).toThrow(
+      'theater: countFlashes needs at least one sample',
+    )
   })
 
   test('a smooth wave is measured from its real peaks and troughs, whatever its phase', () => {
@@ -96,7 +115,7 @@ describe('WCAG 2.3.1 counter', () => {
   test('black and saturated red is a general and a red transition at once', () => {
     const red = { r: 255, g: 0, b: 0 }
     const count = countFlashes(blinking(10, BLACK, red))
-    expect(count.red).toBe(true)
+    expect(count.redPerSecond).toBe(10)
     expect(count.perSecond).toBe(10)
   })
 
