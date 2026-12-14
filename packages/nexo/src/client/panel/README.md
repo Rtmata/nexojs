@@ -1,6 +1,6 @@
 # panel
 
-Behaviors for markup that is already on the page: a panel is a plain function of `(el, { signal })` with typed params read from `data-*` attributes, and markup names it with `data-panel`. Imports no other module.
+Behaviors for markup that is already on the page: a panel is a plain function of `(el, { signal })` with typed params read from `data-*` attributes, and markup names it with `data-panel`. The core (`panel`, `registry`, `attach`, `observe`, the parsers) imports nothing outside `panel/`, and `core.test.ts` checks it. The built-in panels also use the client's shared `motion/` and `settle/` internals (reduced motion, page speed, pointer tracking, waiting for animations), so those come along in a bundle that uses them.
 
 ## At a glance
 
@@ -37,8 +37,8 @@ attach(document.body, panels, { signal })
 `panel({ params, events, connect })` returns a function with the same shape as omino's `ref`, so one panel works on server markup and in JSX:
 
 - **`params`:** a schema of parsers. Each param is read from `data-<panel>-<key>` (`autoPlay` → `data-gallery-auto-play`).
-- **`events`:** a map from `'<type> <selector>'` to a handler `(event, ctx, matched)`. One listener per event type sits on the panel's own element and matches the selector from the event's target, so children added later are heard too. A key without a selector (`'keydown'`) listens on the element itself. A key names the event that is listened to, as written. An event that doesn't bubble (`focus`, `toggle`, `mouseenter`…) can be heard on the panel's element itself, but not with a selector, since it never reaches the element from below: such a key throws where the panel is written, saying the fix (`focusin` for `focus`, or a listener in `connect`). A handler that throws is reported, and the next one still runs.
-- **`connect(el, params, { signal })`:** free code when it connects. What it returns is `ctx` for the handlers. Everything it adds should end with `signal`. `el` is an `Element`, since a panel may sit on SVG too: where you need an `HTMLElement`, check it (`if (!(el instanceof HTMLElement)) throw …`).
+- **`events`:** a map from `'<type> <selector>'` to a handler `(event, ctx, matched)`. One listener per event type sits on the panel's own element and matches the selector from the event's target, so children added later are heard too. A key without a selector (`'keydown'`) listens on the element itself. A key names the event that is listened to, as written. Only the first space ends the event type: the rest is the selector exactly as written, so `'click [data-label="a  b"]'` keeps its two spaces. In the browser, a selector it can't read (`'click ..next'`) throws where the panel is written, naming the key. An event that doesn't bubble (`focus`, `toggle`, `command`, `mouseenter`…) can be heard on the panel's element itself, but not with a selector, since it never reaches the element from below: such a key throws where the panel is written, saying the fix (`focusin` for `focus`, or a listener in `connect`). A handler that throws is reported, and the next one still runs.
+- **`connect(el, params, { signal })`:** free code when it connects. What it returns is `ctx` for the handlers, and only it makes one: a panel that declares a `ctx` type without `connect` is a compile error. Everything it adds should end with `signal`. `el` is an `Element`, since a panel may sit on SVG too: where you need an `HTMLElement`, check it (`if (!(el instanceof HTMLElement)) throw …`).
 - **Write `connect` before `events`.** TypeScript reads the options in order: a handler written before a `connect` that takes parameters gets `ctx` typed as `void`.
 - **A piece's panel lives in its own file** (`gallery.panel.ts`), apart from the piece's recipe and markup. The browser's bundle imports only that file, so it carries no glyph: a panel alone measured 2.5 KB, and the same panel in the file of a recipe 9.2 KB, since a bundler keeps a recipe made at the top of a file even when nothing uses it. Nexo's factories (`panel`, `registry`, `recipe`, `defineTokens`, `defineTheme`, …) are marked `/* @__NO_SIDE_EFFECTS__ */`, so Rollup, Rolldown and Vite drop such an unused call; Bun's bundler doesn't read that mark yet, and its own file is what works everywhere.
 
@@ -46,7 +46,7 @@ Three ways to connect it:
 
 - `gallery(el, { signal })` uses the params' defaults.
 - `gallery.with({ start: 2 })` passes already-typed values, with no parsing: `ref={gallery.with({ start: 2 })}`.
-- `gallery.fromMarkup(el, 'gallery', { signal })` reads `data-gallery-*`. This is what `attach` uses.
+- From markup, `data-gallery-*` is read when `attach` connects it; that way is `attach`'s, not on the panel.
 
 ## Params
 
@@ -57,21 +57,21 @@ params: {
   start: param.number(0),
   loop: param.boolean(),               // presence is true; only "false" turns it off
   label: param.string('Gallery'),
-  shots: param.json<string[]>([], 'array'),
+  shots: param.json([], isStrings),     // isStrings: (value: unknown) => value is string[]
   mode: param.oneOf(['fade', 'slide'], 'fade'),
 }
 ```
 
-- A missing attribute gives the fallback.
+- A missing attribute gives the fallback. `json`'s check is what makes the value its type: JSON the check refuses is reported like any wrong value (`panel: gallery.shots: expected JSON that isStrings accepts, got "[1]"`). Each read gets its own copy of `json`'s fallback, so two panels never share one array.
 - A wrong one is reported (`panel: gallery.start: expected a number, got "two"`) and the fallback stands, so the panel still works. Markup reports; code throws.
 - Params are read once, when the panel connects. For a live value, pass a signal.
 - Each parser writes too: `registry(…).markup` uses it to write server markup that reads back the same.
 
 ## registry, attach and observe
 
-- `registry({ gallery, tabs })` gives the names markup uses, once. Its `markup({ gallery: { start: 2 } })` (one panel or several: `{ gallery: {…}, tabs: {} }`) returns the attributes as JSX takes them, typed by each panel's schema. `attach` and `observe` take a `registry()`, the one way to name panels for markup.
-- `attach(root, registry, { signal })` connects every `data-panel` in `root`, `root` included. `data-panel="gallery tabs"` names several. Each connection gets a child of `signal`. An element already connected to a panel isn't connected again while that connection lives. A panel that throws (the wrong element, a name the registry doesn't have) is reported and skipped: the rest of the page connects.
-- `observe(root, registry, { signal })` is opt-in, for DOM that changes outside bridge. It attaches what is added and ends what is removed, after the fact, so removed elements get no exits. bridge's segment lifetimes stay the main path.
+- `registry({ gallery, tabs })` gives the names markup uses, once. Its `markup({ gallery: { start: 2 } })` (one panel or several: `{ gallery: {…}, tabs: {} }`) returns the attributes as JSX takes them, typed by each panel's schema. A panel or a value given as `undefined` is not given, so it isn't written. `attach` and `observe` take a `registry()`, the one way to name panels for markup.
+- `attach(root, registry, { signal })` connects every `data-panel` in `root`, `root` included. `data-panel="gallery tabs"` names several. Each connection gets a child of `signal`. An element already connected to a panel isn't connected again while that connection lives, also when a panel's own `connect` calls `attach` on its element. A panel that throws (the wrong element, a name the registry doesn't have) is reported and skipped: the rest of the page connects.
+- `observe(root, registry, { signal })` is opt-in, for DOM that changes outside bridge. It attaches what is added and ends what is removed only after it is gone, so a panel gets no exit step (no leave animation). A removed element's panels end even if its `data-panel` was taken off after it connected. If a panel's `connect` ends `signal` while `observe` attaches, no observer is left running. bridge's segment lifetimes stay the main path.
 
 ## Why it works this way
 

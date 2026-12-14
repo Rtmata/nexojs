@@ -40,36 +40,40 @@ export function string(fallback = ''): Param<string> {
   return { parse: (text) => text ?? fallback, write: (value) => value }
 }
 
-/** Arrays and objects, as JSON in the attribute; `shape` says what the JSON must be (`'array'`, `'object'`). */
-export function json<T>(fallback: T, shape?: 'array' | 'object'): Param<T> {
-  const expected = shape
-    ? `JSON (${shape === 'array' ? 'an array' : 'an object'})`
-    : 'JSON'
-  return param(
+/**
+ * Arrays and objects, as JSON in the attribute. `check` is what makes the
+ * value a `T`: JSON it refuses is reported like any wrong value. Each read
+ * gets its own copy of `fallback`, so two panels never share one object.
+ *
+ *   const isStrings = (value: unknown): value is string[] =>
+ *     Array.isArray(value) && value.every((item) => typeof item === 'string')
+ *   params: { shots: param.json([], isStrings) }
+ */
+export function json<T>(
+  fallback: T,
+  check: (value: unknown) => value is T,
+): Param<T> {
+  const parser = param(
     fallback,
-    expected,
+    `JSON that ${check.name || 'its check'} accepts`,
     (value) => JSON.stringify(value),
-    (text) => parseJson<T>(text, shape),
+    (text) => {
+      try {
+        const value: unknown = JSON.parse(text)
+        return check(value) ? { value } : undefined
+      } catch {
+        return undefined
+      }
+    },
   )
-}
-
-function parseJson<T>(
-  text: string,
-  shape?: 'array' | 'object',
-): { value: T } | undefined {
-  try {
-    const value = JSON.parse(text) as T
-    return isShape(value, shape) ? { value } : undefined
-  } catch {
-    return undefined
+  return {
+    ...parser,
+    // param() gives back `fallback` itself when the attribute is missing or wrong: a copy instead
+    parse: (text, where) => {
+      const value = parser.parse(text, where)
+      return value === fallback ? structuredClone(fallback) : value
+    },
   }
-}
-
-function isShape(value: unknown, shape?: 'array' | 'object'): boolean {
-  if (shape === 'array') return Array.isArray(value)
-  if (shape === 'object')
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
-  return true
 }
 
 /** One of a fixed list of words. */

@@ -9,27 +9,35 @@ export type EventHandler<C> = (
 
 type Schema = Record<string, Param<unknown>>
 
-export interface PanelOptions<S extends Schema, C> {
+/** Free code when the panel connects; what it returns is `ctx` for the handlers. */
+type Connect<S extends Schema, C> = (
+  el: Element,
+  params: ParamsOf<S>,
+  run: { signal: AbortSignal },
+) => C
+
+/**
+ * A panel's options. Only `connect` makes a `ctx`, so a panel that declares
+ * one (a `C` other than `void`) must have `connect`: no handler gets a `ctx`
+ * nobody made.
+ */
+export type PanelOptions<S extends Schema, C> = {
   /** Typed params, read from `data-<panel>-<key>`. */
   params?: S
   /** `'click .next': (e, ctx) => …` — declarative, so it can be inspected. */
   events?: Record<string, EventHandler<C>>
-  /** Free code when it connects; what it returns is `ctx` for the handlers. */
-  connect?(el: Element, params: ParamsOf<S>, run: { signal: AbortSignal }): C
-}
+} & ([C] extends [void]
+  ? { connect?: Connect<S, C> }
+  : { connect: Connect<S, C> })
 
 /** What a panel is: the same shape as `ref`, plus its typed form. */
-export interface Panel<S extends Schema, C> {
+export interface Panel<S extends Schema> {
   /** Connect with the params' defaults. */
   (el: Element, run: { signal: AbortSignal }): void
   /** Already-typed params, no parsing: `ref={gallery.with({ start: 2 })}`. */
   with(
     params: Partial<ParamsOf<S>>,
   ): (el: Element, run: { signal: AbortSignal }) => void
-  /** Types only: the params' schema, for `registry().markup`. */
-  readonly schema?: S
-  /** Types only: what `connect` returns. */
-  readonly ctx?: C
 }
 
 /** What `attach` and `registry` need of a panel, kept out of its public shape. */
@@ -62,53 +70,33 @@ export function insideOf(found: unknown): PanelInside | undefined {
 /* @__NO_SIDE_EFFECTS__ */
 export function panel<S extends Schema = {}, C = void>(
   options: PanelOptions<S, C>,
-): Panel<S, C> {
-  const definition = new Definition(options)
-  const connect = (el: Element, run: { signal: AbortSignal }) =>
-    definition.connect(el, definition.defaults(), run.signal)
-  insides.set(connect, definition.inside())
-  return Object.assign(connect, {
-    with: (given: Partial<ParamsOf<S>>) => definition.withParams(given),
+): Panel<S> {
+  const schema = (options.params ?? {}) as S
+  const connect: Connect<S, C> | undefined = options.connect
+  // Read once, where the panel is written: a key that can't work throws here
+  const events = byType(options.events ?? {})
+
+  // Three ways its params come: the defaults, given in code, or read from markup
+  const withDefaults = (el: Element, { signal }: { signal: AbortSignal }) =>
+    connectPanel(connect, events, el, readDefaults(schema), signal)
+  insides.set(withDefaults, {
+    fromMarkup: (el, name, { signal }) =>
+      connectPanel(connect, events, el, readParams(schema, name, el), signal),
+    params: schema,
   })
-}
-
-/** A panel's options and the three ways its params come: defaults, given, markup. */
-class Definition<S extends Schema, C> {
-  private readonly schema: S
-  /** Read once, where the panel is written: a key that can't work throws there. */
-  private readonly events: Map<string, Entry<C>[]>
-
-  constructor(private readonly options: PanelOptions<S, C>) {
-    this.schema = (options.params ?? {}) as S
-    this.events = byType(options.events ?? {})
-  }
-
-  connect(el: Element, params: ParamsOf<S>, signal: AbortSignal): void {
-    new Connection(this.options, this.events, el, params, signal)
-  }
-
-  /** What `attach` and `registry` read: params from markup, and the schema. */
-  inside(): PanelInside {
-    return {
-      fromMarkup: (el, name, run) =>
-        this.connect(el, this.read(name, el), run.signal),
-      params: this.schema,
-    }
-  }
-
-  defaults(): ParamsOf<S> {
-    return readDefaults(this.schema)
-  }
-
-  read(name: string, el: Element): ParamsOf<S> {
-    return readParams(this.schema, name, el)
-  }
-
-  /** Given params over the defaults; an `undefined` value is "not given". */
-  withParams(given: Partial<ParamsOf<S>>) {
-    return (el: Element, { signal }: { signal: AbortSignal }) =>
-      this.connect(el, { ...this.defaults(), ...defined(given) }, signal)
-  }
+  return Object.assign(withDefaults, {
+    // an `undefined` value is "not given": the default stands
+    with:
+      (given: Partial<ParamsOf<S>>) =>
+      (el: Element, { signal }: { signal: AbortSignal }) =>
+        connectPanel(
+          connect,
+          events,
+          el,
+          { ...readDefaults(schema), ...defined(given) },
+          signal,
+        ),
+  })
 }
 
 export function defined<T extends object>(values: T): Partial<T> {
@@ -129,9 +117,9 @@ function readDefaults<S extends Schema>(schema: S): ParamsOf<S> {
  * Events that don't bubble. On the panel's element itself they are heard
  * as any other; with a selector they would never reach it from below, so
  * that key is a mistake. The list is only for saying so: nothing is
- * rewritten or listened to in another phase.
+ * rewritten or listened to in another phase. It isn't every such event:
+ * one missing here passes and its handler is never called, so add it.
  */
-const TWIN: Record<string, string> = { focus: 'focusin', blur: 'focusout' }
 const NON_BUBBLING = new Set([
   'focus',
   'blur',
@@ -145,6 +133,7 @@ const NON_BUBBLING = new Set([
   'invalid',
   'toggle',
   'beforetoggle',
+  'command',
   'scrollend',
   'loadend',
   'progress',
@@ -174,76 +163,85 @@ const NON_BUBBLING = new Set([
   'canplaythrough',
 ])
 
-/** `'click .next'` → type and selector. */
+/** The bubbling event to suggest instead, when there is one. */
+const BUBBLING_TWIN: Record<string, string> = {
+  focus: 'focusin',
+  blur: 'focusout',
+}
+
+/** One handler of an event type: its selector (`''` = the panel's element) and the handler. */
 type Entry<C> = { selector: string; handler: EventHandler<C> }
 
 /** One panel on one element: `connect` runs, then one listener per event type on `el`. */
-class Connection<S extends Schema, C> {
-  private readonly ctx: C
-
-  constructor(
-    options: PanelOptions<S, C>,
-    events: Map<string, Entry<C>[]>,
-    private readonly el: Element,
-    params: ParamsOf<S>,
-    private readonly signal: AbortSignal,
-  ) {
-    this.ctx = undefined as C
-    if (signal.aborted) return // over before it began: nothing to connect, nothing to end later
-    this.ctx = options.connect
-      ? options.connect(el, params, { signal })
-      : (undefined as C)
-    for (const [type, entries] of events) this.listen(type, entries)
-  }
-
-  /** One listener for the type, as written; each entry matches its own selector (no selector: `el` itself). */
-  private listen(type: string, entries: Entry<C>[]): void {
+function connectPanel<S extends Schema, C>(
+  connect: Connect<S, C> | undefined,
+  events: Map<string, Entry<C>[]>,
+  el: Element,
+  params: ParamsOf<S>,
+  signal: AbortSignal,
+): void {
+  if (signal.aborted) return // over before it began: nothing to connect, nothing to end later
+  const ctx = connect?.(el, params, { signal }) as C // no connect only when C is void: PanelOptions says so
+  for (const [type, entries] of events) {
     const listener = (event: Event) => {
-      for (const entry of entries) this.dispatchSafely(event, entry)
+      for (const { selector, handler } of entries) {
+        // One handler's error never silences the next entry for the same event
+        try {
+          // Delegation: the closest match from the target, never past `el`; no selector is `el` itself
+          const matched = selector
+            ? closestInside(event.target, selector, el)
+            : el
+          if (matched) handler(event, ctx, matched)
+        } catch (error) {
+          reportError(error)
+        }
+      }
     }
-    this.el.addEventListener(type, listener, { signal: this.signal })
-  }
-
-  /** One handler's error never silences the next entry for the same event. */
-  private dispatchSafely(event: Event, entry: Entry<C>): void {
-    try {
-      this.dispatch(event, entry)
-    } catch (error) {
-      reportError(error)
-    }
-  }
-
-  /** Delegation: the closest match from the target, never past `el`. */
-  private dispatch(event: Event, entry: Entry<C>): void {
-    const matched = entry.selector
-      ? closestInside(event.target, entry.selector, this.el)
-      : this.el
-    if (matched) entry.handler(event, this.ctx, matched)
+    el.addEventListener(type, listener, { signal })
   }
 }
 
+/** `'click .next'` → `click` and `.next`: only the first space ends the type, the selector stays as written. */
 function byType<C>(
   events: Record<string, EventHandler<C>>,
 ): Map<string, Entry<C>[]> {
   const types = new Map<string, Entry<C>[]>()
   for (const [key, handler] of Object.entries(events)) {
-    const [type, ...rest] = key.trim().split(/\s+/)
-    const selector = rest.join(' ')
-    if (selector && NON_BUBBLING.has(type!)) throw unheard(key, type!)
-    const entries = types.get(type!) ?? []
-    types.set(type!, [...entries, { selector, handler }])
+    const written = key.trim()
+    const space = written.search(/\s/)
+    const type = space === -1 ? written : written.slice(0, space)
+    const selector = space === -1 ? '' : written.slice(space).trim()
+    if (selector && NON_BUBBLING.has(type)) throw unheard(written, type)
+    if (selector && unreadable(selector))
+      throw new Error(
+        `panel: '${written}': "${selector}" isn't a CSS selector the browser can read; fix it`,
+      )
+    const entries = types.get(type) ?? []
+    types.set(type, [...entries, { selector, handler }])
   }
   return types
 }
 
+/** In the browser, a selector its engine can't read. Without a document (the server) it isn't checked. */
+function unreadable(selector: string): boolean {
+  const document = globalThis.document
+  if (!document) return false
+  try {
+    document.createDocumentFragment().querySelector(selector)
+    return false
+  } catch {
+    return true
+  }
+}
+
 /** A key whose event can't bubble up to the panel's element from its selector. */
 function unheard(key: string, type: string): Error {
-  const twin = TWIN[type]
+  const twin = BUBBLING_TWIN[type]
   const fix = twin
-    ? `write '${key.trim().replace(type, twin)}'`
+    ? `write '${key.replace(type, twin)}'`
     : 'listen to it in connect, on the element itself'
   return new Error(
-    `panel: '${key.trim()}': ${type} doesn't bubble, so a selector can't catch it from below; ${fix}`,
+    `panel: '${key}': ${type} doesn't bubble, so a selector can't catch it from below; ${fix}`,
   )
 }
 

@@ -58,6 +58,7 @@ for (const [name, engine] of engines) {
       expect(await play('unheardKeys')).toEqual([
         "panel: 'focus input': focus doesn't bubble, so a selector can't catch it from below; write 'focusin input'",
         "panel: 'toggle details': toggle doesn't bubble, so a selector can't catch it from below; listen to it in connect, on the element itself",
+        "panel: 'command .step': command doesn't bubble, so a selector can't catch it from below; listen to it in connect, on the element itself",
         'ok',
       ])
     })
@@ -103,6 +104,33 @@ for (const [name, engine] of engines) {
         'first broke',
         'second ran',
       ])
+    })
+
+    test('a panel whose data-panel was taken off still ends when its container is removed', async () => {
+      expect(await play('removedAfterUnnamed')).toEqual([
+        'connect 0 false 0',
+        'ended',
+      ])
+    })
+
+    test('a connect that attaches its own element again connects it once', async () => {
+      expect(await play('reentrant')).toEqual(['connects 1'])
+    })
+
+    test('observe whose signal ends while it attaches leaves no observer behind', async () => {
+      expect(await play('observeEndedWhileAttaching')).toEqual([
+        'connect 0 false 0',
+      ])
+    })
+
+    test("a selector the browser can't read throws where the panel is written, naming the key", async () => {
+      expect(await play('malformedSelector')).toBe(
+        "panel: 'click ..next': \"..next\" isn't a CSS selector the browser can read; fix it",
+      )
+    })
+
+    test('spaces inside a selector stay as written', async () => {
+      expect(await play('spacedSelector')).toEqual(['a  b'])
     })
 
     test("a connect that throws ends what it added, and the page's other panels connect", async () => {

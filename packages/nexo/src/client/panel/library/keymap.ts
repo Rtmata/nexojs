@@ -15,10 +15,20 @@ import { typing } from './typing'
  *   <html data-panel="keymap" data-keymap-keys='{"ctrl+k":"search","j":"next"}'>
  */
 export const keymap = panel({
-  params: { keys: json<Record<string, string>>({}, 'object') },
+  params: { keys: json({}, isKeyMap) },
   connect: (_el, { keys }) => normalize(keys),
   events: { keydown: (e, keys, el) => press(e as KeyboardEvent, keys, el) },
 })
+
+/** A JSON object of keys to action names. */
+function isKeyMap(value: unknown): value is Record<string, string> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.values(value).every((action) => typeof action === 'string')
+  )
+}
 
 function press(
   event: KeyboardEvent,

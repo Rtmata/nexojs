@@ -5,7 +5,7 @@ import { PANEL_ATTRIBUTE } from './vocabulary'
 export { PANEL_ATTRIBUTE }
 
 /** Panels by the name markup uses (`data-panel="gallery tabs"`): what a `registry()` holds. */
-type Registry = Record<string, Panel<any, any>>
+type PanelsByName = Record<string, Panel<any>>
 
 /** Who is connected, so `attach` is idempotent per element and `observe` can end them. */
 const connected = new WeakMap<Element, Map<string, AbortController>>()
@@ -43,15 +43,18 @@ function namesOf(el: Element): string[] {
 function connectOnce(
   el: Element,
   name: string,
-  registry: Registry,
+  panels: PanelsByName,
   signal: AbortSignal,
 ): void {
   const live = connected.get(el) ?? new Map<string, AbortController>()
   if (live.get(name)?.signal.aborted === false) return
   const controller = childOf(signal)
   if (controller.signal.aborted) return // the owner is gone already: connecting would never end
-  if (!tryConnect(el, name, registry, controller)) return
-  connected.set(el, live.set(name, controller))
+  // Registered before it runs, so an attach from inside its own connect finds it connected
+  live.set(name, controller)
+  connected.set(el, live)
+  const ok = tryConnect(el, name, panels, controller)
+  if (!ok && live.get(name) === controller) live.delete(name)
 }
 
 /**
@@ -62,12 +65,12 @@ function connectOnce(
 function tryConnect(
   el: Element,
   name: string,
-  registry: Registry,
+  panels: PanelsByName,
   controller: AbortController,
 ): boolean {
   try {
     const run = { signal: controller.signal }
-    panelNamed(registry, name, el).fromMarkup(el, name, run)
+    panelNamed(panels, name, el).fromMarkup(el, name, run)
     return true
   } catch (error) {
     controller.abort(error)
@@ -77,11 +80,11 @@ function tryConnect(
 }
 
 function panelNamed(
-  registry: Registry,
+  panels: PanelsByName,
   name: string,
   el: Element,
 ): PanelInside {
-  const inside = insideOf(registry[name])
+  const inside = insideOf(panels[name])
   if (inside) return inside
   throw new Error(
     `panel: <${el.localName} data-panel="${name}"> names no panel in the registry`,
@@ -98,9 +101,13 @@ function childOf(signal: AbortSignal): AbortController {
   return controller
 }
 
-/** For `observe`: the panels of a removed element (and inside it) end. */
+/**
+ * For `observe`: the panels of a removed element (and inside it) end. Every
+ * element is looked at, not only those still named in `data-panel`: one
+ * whose attribute was taken off after it connected is still connected.
+ */
 export function detach(root: Element): void {
-  for (const el of [root, ...root.querySelectorAll(`[${PANEL_ATTRIBUTE}]`)])
+  for (const el of [root, ...root.querySelectorAll('*')])
     for (const controller of connected.get(el)?.values() ?? [])
       controller.abort()
 }

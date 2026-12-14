@@ -22,7 +22,7 @@ import { animationsDone, atMost } from './motion'
  */
 export const sequence = panel({
   params: {
-    phases: json<string[]>(['out', 'in'], 'array'),
+    phases: json(['out', 'in'], isPhases),
     command: string('--start'),
     on: string(''),
   },
@@ -31,6 +31,13 @@ export const sequence = panel({
     new Sequence(el, params, signal)
   },
 })
+
+/** A JSON array of phase names. */
+function isPhases(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) && value.every((phase) => typeof phase === 'string')
+  )
+}
 
 class Sequence {
   private readonly marks = new Marks()

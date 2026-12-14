@@ -2,13 +2,15 @@ import { defined, insideOf, type Panel } from './panel'
 import { attributeOf, type Param, type ParamsOf } from './params'
 import { PANEL_ATTRIBUTE } from './vocabulary'
 
-type AnyPanel = Panel<any, any>
+type AnyPanel = Panel<any>
 
 /** A panel's params, from its schema. */
-export type PanelParams<P> = P extends Panel<infer S, any> ? ParamsOf<S> : never
+export type PanelParams<P> = P extends Panel<infer S> ? ParamsOf<S> : never
 
 /** Attributes for an element, as JSX takes them. */
 export type Markup = Record<string, string | true>
+
+type Schema = Record<string, Param<unknown>>
 
 /**
  * The names markup uses, given once: `attach(root, panels, …)` reads
@@ -20,36 +22,25 @@ export type Markup = Record<string, string | true>
 export class PanelRegistry<R extends Record<string, AnyPanel>> {
   constructor(readonly panels: R) {}
 
-  /** The attributes for one panel or several: `markup({ gallery: { start: 2 }, tabs: {} })`. */
+  /**
+   * The attributes for one panel or several: `markup({ gallery: { start: 2 }, tabs: {} })`.
+   * A panel (or a value) given as `undefined` is not given: it isn't written.
+   */
   markup(panels: { [K in keyof R]?: Partial<PanelParams<R[K]>> }): Markup {
-    const entries = Object.entries(panels as Record<string, object | undefined>)
+    const given = Object.entries(defined(panels)) as [string, object][]
     const attributes: Markup = {
-      [PANEL_ATTRIBUTE]: entries.map(([name]) => name).join(' '),
+      [PANEL_ATTRIBUTE]: given.map(([name]) => name).join(' '),
     }
-    for (const [name, given] of entries)
-      Object.assign(attributes, this.params(name, given ?? {}))
+    for (const [name, values] of given) {
+      // Each value as `data-<name>-<key>`, written by its own parser
+      const schema = (insideOf(this.panels[name])?.params ?? {}) as Schema
+      for (const [key, value] of Object.entries(defined(values))) {
+        const text = schema[key]?.write(value) // null (or no parser) leaves it out
+        if (text != null) attributes[attributeOf(name, key)] = text
+      }
+    }
     return attributes
   }
-
-  /** Each value given, written by its own parser as `data-<name>-<key>`. */
-  private params(name: string, values: object): Markup {
-    const schema = (insideOf(this.panels[name])?.params ?? {}) as Schema
-    const attributes: Markup = {}
-    for (const [key, value] of Object.entries(defined(values)))
-      write(attributes, attributeOf(name, key), schema[key]?.write(value))
-    return attributes
-  }
-}
-
-type Schema = Record<string, Param<unknown>>
-
-/** `null` (or no parser) leaves it out. */
-function write(
-  attributes: Markup,
-  name: string,
-  text: string | true | null | undefined,
-) {
-  if (text !== null && text !== undefined) attributes[name] = text
 }
 
 /* @__NO_SIDE_EFFECTS__ */

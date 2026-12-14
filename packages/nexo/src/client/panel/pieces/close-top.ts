@@ -1,2 +1,2 @@
-/** The `close-top` panel: its own import path. */
+/** `requestCloseTop`: closes the topmost dialog or popover. A function, not a panel: don't register it. */
 export { requestCloseTop } from '../library/close-top'

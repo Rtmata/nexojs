@@ -3,11 +3,14 @@ import { render } from '../../shared/omino/render'
 import { attach, panel, registry } from './index'
 import * as param from './pieces/params'
 
+const isStrings = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string')
+
 const gallery = panel({
   params: {
     start: param.number(0),
     loop: param.boolean(),
-    shots: param.json<string[]>([]),
+    shots: param.json([], isStrings),
     side: param.oneOf(['left', 'right'], 'left'),
   },
 })
@@ -81,6 +84,30 @@ describe('values that are not given', () => {
     expect(panels.markup({ gallery: { start: undefined } })).toEqual({
       'data-panel': 'gallery',
     })
+  })
+})
+
+describe('panels that are not given', () => {
+  test('a panel whose value is undefined is not named', () => {
+    expect(panels.markup({ gallery: {}, tabs: undefined })).toEqual({
+      'data-panel': 'gallery',
+    })
+  })
+})
+
+describe('panel types', () => {
+  test('a ctx needs the connect that makes it; no type-only fields (never run)', () => {
+    const check = () => {
+      // @ts-expect-error a declared ctx without connect: nothing would make it
+      panel<{}, { count: number }>({
+        events: { click: (_e, ctx) => ctx.count++ },
+      })
+      // @ts-expect-error schema was a type-only field, always undefined at runtime
+      gallery.schema
+      // @ts-expect-error ctx was a type-only field, always undefined at runtime
+      gallery.ctx
+    }
+    expect(typeof check).toBe('function')
   })
 })
 
