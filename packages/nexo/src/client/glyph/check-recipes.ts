@@ -17,10 +17,9 @@ export function checkRecipes({
 }: {
   readonly signal: AbortSignal
 }): void {
-  const warned = new Set<string>()
+  // onNeededSheet tells each sheet once, so each warns at most once.
   const check = (sheet: string) => {
-    if (signal.aborted || warned.has(sheet) || onPage(sheet)) return
-    warned.add(sheet)
+    if (signal.aborted || onPage(sheet)) return
     console.warn(unlisted(sheet))
   }
   onNeededSheet((sheet) => queueMicrotask(() => check(sheet)), signal)

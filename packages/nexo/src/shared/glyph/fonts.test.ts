@@ -127,4 +127,30 @@ describe('defineFonts', () => {
         }),
       ).toThrow(`weight ${JSON.stringify(weight)} is a number such as 400`)
   })
+
+  test('a style or a display outside its words throws', () => {
+    expect(() =>
+      defineFonts({
+        body: {
+          family: 'A',
+          files: [{ src: '/f', style: 'slanted' as never }],
+          fallback: 'serif',
+        },
+      }),
+    ).toThrow(
+      'glyph: defineFonts body: style "slanted" is normal, italic or oblique',
+    )
+    expect(() =>
+      defineFonts({
+        body: {
+          family: 'A',
+          files: [{ src: '/f' }],
+          fallback: 'serif',
+          display: 'fast' as never,
+        },
+      }),
+    ).toThrow(
+      'glyph: defineFonts body: display "fast" is auto, block, swap, fallback or optional',
+    )
+  })
 })

@@ -1,6 +1,7 @@
 import { cssString } from '../../shared/glyph/css-string'
 import type { Font, FontMetrics } from '../../shared/glyph/fonts'
 import { round } from '../../shared/glyph/grammar/numbers'
+import { faceDescriptors, notLoaded } from './load-font'
 
 /** A name no page uses, so the font measured is this file and nothing the page already has. */
 const PROBE = 'glyph measure probe'
@@ -23,29 +24,40 @@ export async function measureFont(
   font: Font,
   { local = font.metrics?.local }: { readonly local?: string } = {},
 ): Promise<FontMetrics> {
-  const against = required(font, local)
-  const face = probeFace(font)
-  document.fonts.add(await face.load())
+  const deviceFont = deviceFontOf(font, local)
+  const context = document.createElement('canvas').getContext('2d')
+  if (!context)
+    throw new Error(
+      `glyph: measureFont ${JSON.stringify(font.family)}: this browser gives no 2D canvas to measure with; measure in another browser`,
+    )
+  const file = font.files[0]!
+  const face = new FontFace(
+    PROBE,
+    `url("${cssString(file.src)}")`,
+    faceDescriptors(file),
+  )
   try {
-    return logged(font, measured(against))
+    await face.load()
+  } catch (cause) {
+    throw new Error(
+      `glyph: measureFont ${JSON.stringify(font.family)}: ${notLoaded(file.src, 0, cause)}`,
+      { cause },
+    )
+  }
+  document.fonts.add(face)
+  try {
+    return logged(font, measured(deviceFont, context))
   } finally {
     document.fonts.delete(face)
   }
 }
 
 /** The device font to measure against, or an error that says how to name one. */
-function required(font: Font, local: string | undefined): string {
+function deviceFontOf(font: Font, local: string | undefined): string {
   if (local) return local
   throw new Error(
     `glyph: measureFont ${font.family}: say which device font it falls back to: { local: 'Arial' }`,
   )
-}
-
-/** The font's first file under a name no page uses. */
-function probeFace(font: Font): FontFace {
-  const { src, ...descriptors } = font.files[0]!
-  const url = `url("${cssString(src)}")`
-  return new FontFace(PROBE, url, descriptors as FontFaceDescriptors)
 }
 
 /** The line to copy, printed; the same numbers returned. */
@@ -57,9 +69,12 @@ function logged(font: Font, metrics: FontMetrics): FontMetrics {
 }
 
 /** size-adjust = the font's width over the device font's; the overrides are relative to the adjusted size (Chrome's formula). */
-function measured(local: string): FontMetrics {
-  const own = textAt100(PROBE)
-  const sizeAdjust = own.width / textAt100(local).width
+function measured(
+  local: string,
+  context: CanvasRenderingContext2D,
+): FontMetrics {
+  const own = textAt100(context, PROBE)
+  const sizeAdjust = own.width / textAt100(context, local).width
   const ratio = (px: number) => round(px / 100 / sizeAdjust)
   return {
     local,
@@ -70,8 +85,10 @@ function measured(local: string): FontMetrics {
 }
 
 /** The sample text in `family` at 100px, measured by a canvas. */
-function textAt100(family: string): TextMetrics {
-  const context = document.createElement('canvas').getContext('2d')!
+function textAt100(
+  context: CanvasRenderingContext2D,
+  family: string,
+): TextMetrics {
   context.font = `100px "${cssString(family)}"`
   return context.measureText(SAMPLE)
 }

@@ -29,7 +29,7 @@ export interface FontDefinition {
   readonly family: string
   readonly files: readonly FontFile[]
   /** `font-display`; `swap` when left out. */
-  readonly display?: 'auto' | 'block' | 'swap' | 'fallback' | 'optional'
+  readonly display?: FontDisplayWord
   /** What shows before and without it, CSS's own words: `sans-serif`, `Georgia, serif`. */
   readonly fallback: string
   readonly metrics?: FontMetrics
@@ -142,7 +142,7 @@ export function faceRule(
   family: string,
   file: Omit<FontFile, 'src'>,
   url: string,
-  display: string,
+  display: FontDisplayWord,
 ): string {
   const format = FORMATS[extensionOf(url)]
   const lines = [
@@ -229,7 +229,7 @@ function checkDefinition(key: string, definition: FontDefinition): void {
   const fail = (problem: string): never => {
     throw new Error(`glyph: defineFonts ${key}: ${problem}`)
   }
-  const { family, files, fallback, metrics } = definition
+  const { family, files, fallback, metrics, display } = definition
   if (key === 'name' || key === 'css')
     fail(
       "a font can't be called name or css: the fonts keep them for their sheet",
@@ -241,18 +241,48 @@ function checkDefinition(key: string, definition: FontDefinition): void {
   if (badFile) fail(badFile)
   if (!isText(fallback) || ENDS_DECLARATION.test(fallback))
     fail('fallback is what shows without the font, such as "sans-serif"')
+  const badDisplay = displayProblem(display)
+  if (badDisplay) fail(badDisplay)
   const badMetrics = metrics === undefined ? undefined : metricsProblem(metrics)
   if (badMetrics) fail(badMetrics)
 }
 
 function fileProblem(file: FontFile): string | undefined {
-  const { src, weight } = file
+  const { src } = file
   if (typeof src !== 'string' || src === '' || /[\n\r]/.test(src))
     return `${JSON.stringify(src)} can't be a file's src`
+  return faceProblem(file)
+}
+
+/**
+ * What is wrong with a file's weight or style, if anything: both go into
+ * the `@font-face` as they are, so only CSS's own words pass. `loadFont`
+ * checks a person's files with it.
+ */
+export function faceProblem({
+  weight,
+  style,
+}: Omit<FontFile, 'src'>): string | undefined {
   if (weight !== undefined && !isWeight(String(weight)))
     return `weight ${JSON.stringify(weight)} is a number such as 400, a range such as "100 900", normal or bold; each number from 1 to 1000`
+  if (style !== undefined && !STYLES.includes(style))
+    return `style ${JSON.stringify(style)} is normal, italic or oblique`
   return undefined
 }
+
+/** What is wrong with a `display`, if anything: it goes into the `@font-face` as it is. */
+export function displayProblem(display: unknown): string | undefined {
+  if (display === undefined || DISPLAYS.includes(display as never))
+    return undefined
+  return `display ${JSON.stringify(display)} is auto, block, swap, fallback or optional`
+}
+
+const STYLES: readonly unknown[] = ['normal', 'italic', 'oblique']
+
+const DISPLAYS = ['auto', 'block', 'swap', 'fallback', 'optional'] as const
+
+/** `font-display`'s words. */
+export type FontDisplayWord = (typeof DISPLAYS)[number]
 
 function isWeight(text: string): boolean {
   if (!WEIGHT.test(text)) return false

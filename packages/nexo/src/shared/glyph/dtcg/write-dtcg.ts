@@ -1,8 +1,10 @@
 import { readColor } from '../color/read'
+import { oklabToOklch, rgbToOklab, type Rgb } from '../color/spaces'
 import { splitTop } from '../grammar/split'
 import { dimensionOf, isLength, numberOf, round } from '../grammar/numbers'
 import type { TokenGroup } from '../token-group'
 import { referenceName } from '../reference'
+import type { Sheet } from '../sheet'
 import { DEFINITION, type Defined } from '../token-set'
 import { isLightDark } from '../token-group'
 import type { TokenType } from '../typed'
@@ -26,42 +28,68 @@ export interface DtcgOutput {
  * glyph's tokens as DTCG 2025.10 JSON, for Figma, Style Dictionary
  * and others: each group a top-level group with its `$type`, references as
  * `{group.token}`. Several token objects go in one file, so references
- * between them (a palette) stay references. A value DTCG has no form for
+ * between them (a palette) stay references. Objects that share a group
+ * (a palette's `color` and the meanings' `color`) write one DTCG group; the
+ * same token from two of them is a mistake. A colour outside sRGB keeps its
+ * own space (`oklch`, `oklab`), never clipped. A value DTCG has no form for
  * (`1em`, `steps()`, a colour glyph can't read) is a mistake: all of them
  * are thrown in one message.
  *
  *   const { tokens: json, resolver } = writeDtcg(palette, tokens)
  */
 export function writeDtcg(...sources: readonly Defined<unknown>[]): DtcgOutput {
-  const groups = sources.flatMap((source) => [...source[DEFINITION].groups])
-  const writer = new DtcgWriter(groups)
+  const writer = new DtcgWriter(sources)
   const files = writer.files()
   writer.mistakes.throwIfAny()
   return files
 }
 
+/** One group of the file: the glyph groups of that name, from every object given. */
+interface FileGroup {
+  readonly type: TokenType
+  readonly parts: TokenGroup[]
+}
+
 class DtcgWriter {
   readonly mistakes = new Mistakes('writeDtcg')
+  /** Each group name once, its parts in the order the objects were given. */
+  private readonly groups = new Map<string, FileGroup>()
   /** `color-primary` → its path and type: every property a reference may name. */
-  private readonly targets: Map<string, { path: string; type: TokenType }>
+  private readonly targets = new Map<
+    string,
+    { path: string; type: TokenType }
+  >()
 
-  constructor(private readonly groups: readonly TokenGroup[]) {
-    this.targets = new Map(
-      groups.flatMap((g) =>
-        g
-          .tokenNames()
-          .map((t) => [
-            `${g.name}-${t}`,
-            { path: `${g.name}.${t}`, type: g.type },
-          ]),
-      ),
-    )
+  constructor(sources: readonly Defined<unknown>[]) {
+    // Who gave each token, so the same token from two objects names both.
+    const givenBy = new Map<string, number>()
+    for (const [index, source] of sources.entries()) {
+      for (const g of source[DEFINITION].groups) {
+        const known = this.groups.get(g.name)
+        if (known && known.type !== g.type)
+          this.mistakes.add(
+            `${g.name}: the objects given hold it as ${known.type} and ${g.type}; a DTCG group has one $type`,
+          )
+        if (known) known.parts.push(g)
+        else this.groups.set(g.name, { type: g.type, parts: [g] })
+        for (const t of g.tokenNames()) {
+          const path = `${g.name}.${t}`
+          const earlier = givenBy.get(path)
+          if (earlier !== undefined)
+            this.mistakes.add(
+              `${path}: token objects ${earlier + 1} and ${index + 1} given (${nameOf(sources[earlier]!)}, ${nameOf(source)}) both define it; keep it in one`,
+            )
+          givenBy.set(path, index)
+          this.targets.set(`${g.name}-${t}`, { path, type: g.type })
+        }
+      }
+    }
   }
 
   files(): DtcgOutput {
-    const tokens = this.document('light')
-    const dual = this.groups.some((g) => g.hasLightDark())
-    if (!dual) return { tokens }
+    const tokens = this.lightTokens()
+    const parts = [...this.groups.values()].flatMap((g) => g.parts)
+    if (!parts.some((g) => g.hasLightDark())) return { tokens }
     const contexts = {
       light: [this.dualOnly('light')],
       dark: [this.dualOnly('dark')],
@@ -69,28 +97,45 @@ class DtcgWriter {
     return { tokens, resolver: resolverOf(tokens, contexts) }
   }
 
-  /** Every group, its tokens with the scheme's side of each `{ light, dark }`. */
-  private document(scheme: 'light' | 'dark'): Json {
+  /** Every group, a `{ light, dark }` colour by its light value (the resolver holds the dark one). */
+  private lightTokens(): Json {
     return Object.fromEntries(
-      this.groups.map((g) => [
-        g.name,
-        { $type: DTCG_TYPE[g.type], ...this.tokensOf(g, scheme, () => true) },
+      [...this.groups].map(([name, { type, parts }]) => [
+        name,
+        {
+          $type: DTCG_TYPE[type],
+          ...this.tokensOfAll(parts, 'light', () => true),
+        },
       ]),
     )
   }
 
   /** Only the `{ light, dark }` colours, for a resolver context. */
   private dualOnly(scheme: 'light' | 'dark'): Json {
-    const groups = this.groups.filter((g) => g.hasLightDark())
+    const dual = [...this.groups].filter(([, { parts }]) =>
+      parts.some((g) => g.hasLightDark()),
+    )
     return Object.fromEntries(
-      groups.map((g) => [
-        g.name,
+      dual.map(([name, { parts }]) => [
+        name,
         {
           $type: 'color',
-          ...this.tokensOf(g, scheme, (t) => isLightDark(g.valueOf(t))),
+          ...this.tokensOfAll(parts, scheme, (g, t) =>
+            isLightDark(g.valueOf(t)),
+          ),
         },
       ]),
     )
+  }
+
+  /** The tokens of every part of one file group, together. */
+  private tokensOfAll(
+    parts: readonly TokenGroup[],
+    scheme: 'light' | 'dark',
+    keep: (g: TokenGroup, token: string) => boolean,
+  ): Json {
+    const each = parts.map((g) => this.tokensOf(g, scheme, (t) => keep(g, t)))
+    return Object.assign({}, ...each) as Json
   }
 
   private tokensOf(
@@ -110,8 +155,8 @@ class DtcgWriter {
   }
 
   private value(type: TokenType, value: unknown, where: string): unknown {
-    if (typeof value === 'string' && this.isReference(value))
-      return this.reference(value, where)
+    const name = typeof value === 'string' ? referenceName(value) : undefined
+    if (name !== undefined) return this.reference(name, value as string, where)
     return this.writers[type](value, where)
   }
 
@@ -129,22 +174,25 @@ class DtcgWriter {
     number: (v) => v,
   }
 
-  private isReference(text: string): boolean {
-    return referenceName(text) !== undefined
-  }
-
-  private reference(text: string, where: string): string | undefined {
-    const target = this.targets.get(propertyOf(text))
+  /** `name` is the property `text` (`var(--name)`) points to. */
+  private reference(
+    name: string,
+    text: string,
+    where: string,
+  ): string | undefined {
+    const target = this.targets.get(name)
     if (target) return `{${target.path}}`
     return this.mistakes.add(
       `${where}: ${text} points to a token none of these define; pass its token object too`,
     )
   }
 
-  /** sRGB components, alpha when not opaque, and the 6-digit hex DTCG asks for. */
+  /** sRGB components and the 6-digit hex, or a colour outside sRGB in its own space; alpha when not opaque. */
   private color(value: unknown, where: string): unknown {
     try {
-      return srgbColor(String(value))
+      const text = String(value)
+      const rgb = readColor(text)
+      return inSrgb(rgb) ? srgbColor(rgb) : wideColor(text, rgb)
     } catch {
       return this.mistakes.add(
         `${where}: ${JSON.stringify(value)} is a colour glyph can't read, so it has no DTCG form`,
@@ -163,12 +211,10 @@ class DtcgWriter {
   }
 
   private weight(value: unknown, where: string): unknown {
-    if (typeof value === 'number') return value
-    return (
-      weightNumber(String(value)) ??
-      this.mistakes.add(
-        `${where}: ${JSON.stringify(value)} has no DTCG form; write a number from 1 to 1000`,
-      )
+    const n = typeof value === 'number' ? value : weightNumber(String(value))
+    if (n !== undefined && n >= 1 && n <= 1000) return n
+    return this.mistakes.add(
+      `${where}: ${JSON.stringify(value)} has no DTCG form; write a number from 1 to 1000`,
     )
   }
 
@@ -182,9 +228,9 @@ class DtcgWriter {
 
   /** Each layer as DTCG's shadow object; a reference stays one, slot by slot. */
   private shadow(text: string, where: string): unknown {
-    const layers = (splitTop(text, ',') ?? []).map((layer) =>
-      this.layer(layer, where),
-    )
+    const split = splitTop(text, ',')
+    if (split === undefined) return this.notALayer(text, where)
+    const layers = split.map((layer) => this.layer(layer, where))
     if (layers.includes(undefined)) return undefined
     return layers.length === 1 ? layers[0] : layers
   }
@@ -217,8 +263,8 @@ class DtcgWriter {
 
   /** A length, or a reference to a dimension token; anything else in a layer is its colour. */
   private isLength(part: string): boolean {
-    if (this.isReference(part))
-      return this.targets.get(propertyOf(part))?.type === 'dimension'
+    const name = referenceName(part)
+    if (name !== undefined) return this.targets.get(name)?.type === 'dimension'
     const found = dimensionOf(part)
     return found !== undefined && isLength(found)
   }
@@ -242,15 +288,46 @@ function resolverOf(tokens: Json, contexts: Json): Json {
   }
 }
 
-/** A colour glyph reads as DTCG's sRGB object: components clipped to 0–1, alpha when not opaque, the 6-digit hex. */
-function srgbColor(text: string): Json {
-  const { red, green, blue, alpha } = readColor(text)
+/** Whether sRGB shows the colour: each channel within 0–1, give or take rounding. */
+function inSrgb({ red, green, blue }: Rgb): boolean {
+  return [red, green, blue].every((c) => round(c) >= 0 && round(c) <= 1)
+}
+
+/** A colour sRGB shows, as DTCG's sRGB object: components, alpha when not opaque, the 6-digit hex. */
+function srgbColor({ red, green, blue, alpha }: Rgb): Json {
   const components = [red, green, blue].map((c) =>
     round(Math.min(1, Math.max(0, c))),
   )
   const hex = `#${components.map(hexByte).join('')}`
-  const opacity = alpha === 1 ? {} : { alpha: round(alpha) }
-  return { colorSpace: 'srgb', components, ...opacity, hex }
+  return { colorSpace: 'srgb', components, ...opacityOf(alpha), hex }
+}
+
+/**
+ * A colour outside sRGB in the space it was written in: `oklab` for an
+ * `oklab()` or a mix in oklab, else `oklch`, where glyph computes wide
+ * colours. No hex: a 6-digit hex would be another, clipped colour.
+ */
+function wideColor(text: string, rgb: Rgb): Json {
+  const lab = rgbToOklab(rgb)
+  const source = text.trim().toLowerCase()
+  const oklab =
+    source.startsWith('oklab(') || /^color-mix\(\s*in\s+oklab\b/.test(source)
+  if (oklab) {
+    const components = [lab.lightness, lab.a, lab.b].map(round)
+    return { colorSpace: 'oklab', components, ...opacityOf(rgb.alpha) }
+  }
+  const { lightness, chroma, hue } = oklabToOklch(lab)
+  const components = [
+    round(lightness),
+    round(chroma),
+    hue === null ? 'none' : Math.round(hue * 100) / 100,
+  ]
+  return { colorSpace: 'oklch', components, ...opacityOf(rgb.alpha) }
+}
+
+/** DTCG's alpha, only when not opaque. */
+function opacityOf(alpha: number): Json {
+  return alpha === 1 ? {} : { alpha: round(alpha) }
 }
 
 function hexByte(channel: number): string {
@@ -278,9 +355,10 @@ function curveOf(text: string): number[] | undefined {
 /** DTCG's zero: it wants a unit even then. */
 const ZERO = { value: 0, unit: 'px' }
 
-/** `var(--color-primary)` → `color-primary`. */
-function propertyOf(reference: string): string {
-  return referenceName(reference) ?? ''
+/** How a mistake names a token object: its sheet name (`glyph.tokens(color)`). */
+function nameOf(source: Defined<unknown>): string {
+  const { name } = source as Partial<Sheet>
+  return typeof name === 'string' ? name : 'a token object'
 }
 
 /** A font-family list as DTCG's array of names, quotes taken off. */

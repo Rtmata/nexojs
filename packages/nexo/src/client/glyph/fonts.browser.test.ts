@@ -14,6 +14,12 @@ import {
   type Page,
 } from 'playwright'
 import { defineFonts } from '../../shared/glyph/fonts'
+import type { Sheet } from './pieces/load-font'
+import type { Sheet as AdoptedSheet } from './pieces/adopt-theme'
+
+/** The pieces name the sheet they give and take, so a caller can too. */
+const sheetTypes: [Sheet, AdoptedSheet] | undefined = undefined
+void sheetTypes
 
 const engines: [string, BrowserType][] = [
   ['chromium', chromium],
@@ -147,7 +153,7 @@ for (const [name, engine] of engines) {
       })
     })
 
-    test('loadFont: bytes that are not a font reject, saying what the browser reads', async () => {
+    test('loadFont: bytes that are not a font reject, saying what the browser reads and what it said', async () => {
       const message = await page.evaluate(async () => {
         const g = (window as any).glyph
         try {
@@ -159,8 +165,76 @@ for (const [name, engine] of engines) {
           return (error as Error).message
         }
       })
-      expect(message).toBe(
-        'glyph: loadFont "Bad": a file isn\'t a font the browser can read; it reads WOFF2, WOFF, TTF and OTF',
+      expect(message).toStartWith(
+        'glyph: loadFont "Bad": the browser could not load file 1, given as bytes (it said ',
+      )
+      expect(message).toEndWith(
+        '); it must be WOFF2, WOFF, TTF or OTF, and a CSP font-src must allow blob:',
+      )
+    })
+
+    test('loadFont: a URL that gives no font rejects naming the URL, not only the format', async () => {
+      const message = await page.evaluate(async () => {
+        const g = (window as any).glyph
+        try {
+          await g.loadFont(
+            { family: 'Lost', files: [{ src: '/fonts/nowhere.ttf' }] },
+            { signal: new AbortController().signal },
+          )
+        } catch (error) {
+          return (error as Error).message
+        }
+      })
+      expect(message).toStartWith(
+        'glyph: loadFont "Lost": the browser could not load "/fonts/nowhere.ttf" (it said ',
+      )
+      expect(message).toEndWith(
+        '); check that the URL answers with the file (no 404, CORS and a CSP font-src allow it) and that it is WOFF2, WOFF, TTF or OTF',
+      )
+    })
+
+    test("loadFont checks a person's weight, style and display before any CSS is written", async () => {
+      const messages = await page.evaluate(async () => {
+        const g = (window as any).glyph
+        const fonts = [
+          { weight: '400; } body { display:none } @font-face { x:' },
+          { style: '</style><img onerror=alert(1)>' },
+        ].map((file) => ({ family: 'Evil', files: [{ src: '/x', ...file }] }))
+        fonts.push({
+          family: 'Evil',
+          files: [{ src: '/x' }],
+          display: 'x;}',
+        } as never)
+        const tried = fonts.map(async (font) => {
+          try {
+            await g.loadFont(font, { signal: new AbortController().signal })
+          } catch (error) {
+            return (error as Error).message
+          }
+        })
+        return Promise.all(tried)
+      })
+      expect(messages).toEqual([
+        'glyph: loadFont "Evil": weight "400; } body { display:none } @font-face { x:" is a number such as 400, a range such as "100 900", normal or bold; each number from 1 to 1000',
+        'glyph: loadFont "Evil": style "</style><img onerror=alert(1)>" is normal, italic or oblique',
+        'glyph: loadFont "Evil": display "x;}" is auto, block, swap, fallback or optional',
+      ])
+    })
+
+    test('measureFont: a file the browser could not load names it', async () => {
+      const message = await page.evaluate(async () => {
+        const g = (window as any).glyph
+        try {
+          await g.measureFont(
+            { family: 'Gone', stack: '', files: [{ src: '/fonts/gone.ttf' }] },
+            { local: 'Arial' },
+          )
+        } catch (error) {
+          return (error as Error).message
+        }
+      })
+      expect(message).toStartWith(
+        'glyph: measureFont "Gone": the browser could not load "/fonts/gone.ttf" (it said ',
       )
     })
 

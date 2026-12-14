@@ -12,13 +12,15 @@ export type DtcgTokens = Tokens<Record<string, Record<string, unknown>>>
 /** One token found in the file: where, the types it says or inherits, and its value as written. */
 interface Found {
   readonly path: string[]
-  readonly own?: string
+  readonly ownType?: string
   readonly inherited?: string
   readonly value: unknown
 }
 
 /** A token ready for its glyph group. */
 interface Placed {
+  /** Where the file has it: `color.blue.500`. */
+  readonly where: string
   readonly name: string
   readonly value: unknown
   readonly type: TokenType
@@ -38,12 +40,16 @@ const GENERIC_FAMILIES = new Set([
 
 /**
  * DTCG 2025.10 JSON as glyph's tokens: a token file, or a resolver
- * whose modifier has `light` and `dark` contexts — those colours become
- * `{ light, dark }`. A top-level group is a glyph group; deeper levels join
- * with `-` (`color.blue.500` → `--color-blue-500`). References, `{a.b}` or
- * a `$ref` to a whole token, stay references. What glyph has no form for
- * (`$extends`, a `$ref` to part of a value, a gradient, a file a resolver
- * points to) is a mistake: all of them are thrown in one message.
+ * whose one modifier has only `light` and `dark` contexts — colours that
+ * differ become `{ light, dark }`. A resolver is read as its
+ * `resolutionOrder` says, a later set or context overriding an earlier one
+ * in both schemes; a source may point to a set. A top-level group is a
+ * glyph group; deeper levels join with `-` (`color.blue.500` →
+ * `--color-blue-500`), and two paths that join to one name are a mistake.
+ * References, `{a.b}` or a `$ref` to a whole token, stay references. What
+ * glyph has no form for (`$extends`, a `$ref` to part of a value, a
+ * gradient, a file a resolver points to, a second modifier or another
+ * context) is a mistake: all of them are thrown in one message.
  *
  *   const tokens = readDtcg(JSON.parse(await Bun.file('tokens.json').text()))
  */
@@ -56,102 +62,134 @@ export function readDtcg(json: unknown): DtcgTokens {
 
 class DtcgReader {
   readonly mistakes = new Mistakes('readDtcg')
-  private found = new Map<string, Found>()
+  /** Every token found, with its light value: a token file's only side, a resolver's light one. */
+  private readonly found = new Map<string, Found>()
+  /** A resolver's dark side: what its sets and the modifier's dark context give, by path. */
+  private readonly dark = new Map<string, Found>()
+  private modifierRead = false
 
   /** The file's tokens grouped as glyph wants them, ready for `defineTokens`. */
   groups(json: unknown): Record<string, unknown> {
-    if (!isJson(json))
-      return this.mistakes.add('the file is not a JSON object') ?? {}
-    const byGroup = this.byGroup(this.read(json))
-    const groups = [...byGroup].map(([name, tokens]) => [
+    if (!isJson(json)) {
+      this.mistakes.add('the file is not a JSON object')
+      return {}
+    }
+    this.readTokens(json)
+    const groups = [...this.byGroup()].map(([name, tokens]) => [
       name,
       this.group(name, tokens),
     ])
     return Object.fromEntries(groups)
   }
 
-  /** Every token found, in `found`; a resolver also gives each colour's dark side. */
-  private read(json: Json): Map<string, unknown> | undefined {
+  /** Fills `found`, and `dark` too when the file is a resolver. */
+  private readTokens(json: Json): void {
     if ('resolutionOrder' in json) return this.resolver(json)
-    this.walk(json, [], undefined)
-    return undefined
+    this.walk(json, [], undefined, [this.found])
   }
 
   /** The tokens glyph can hold, by their top-level group. */
-  private byGroup(dark: Map<string, unknown> | undefined) {
+  private byGroup() {
     const byGroup = new Map<string, Placed[]>()
     for (const token of this.found.values()) {
-      const placed = this.placed(token, dark)
+      const placed = this.placed(token)
       const group = token.path[0]!
       if (placed) byGroup.set(group, [...(byGroup.get(group) ?? []), placed])
     }
     return byGroup
   }
 
-  /** A resolver: its sets in order; a light/dark modifier gives each colour its dark side. */
-  private resolver(json: Json): Map<string, unknown> | undefined {
-    const order = Array.isArray(json.resolutionOrder)
-      ? json.resolutionOrder
-      : []
-    let dark: Map<string, unknown> | undefined
-    for (const item of order) dark = this.step(json, item) ?? dark
-    return dark
+  /**
+   * A resolver, as DTCG's Resolver Module orders it: each item in turn,
+   * a later one overriding an earlier one. A set gives both sides; the
+   * modifier's light context gives the light side, its dark context the dark.
+   */
+  private resolver(json: Json): void {
+    const order = json.resolutionOrder
+    if (!Array.isArray(order) || order.length === 0) {
+      this.mistakes.add(
+        'resolutionOrder lists the sets and modifiers to read, in order',
+      )
+      return
+    }
+    for (const item of order) this.step(json, item)
+    this.checkLightToo()
   }
 
-  /** One item of the order: a set's sources walked, or a modifier's dark side returned. */
-  private step(json: Json, item: unknown): Map<string, unknown> | undefined {
+  /** One item of the order: a set's sources walked into both sides, or the modifier read. */
+  private step(json: Json, item: unknown): void {
     const target = pointed(json, item)
-    if (isJson(target) && Array.isArray(target.sources)) {
-      for (const source of target.sources) this.source(json, source)
-      return undefined
-    }
+    if (isJson(target) && Array.isArray(target.sources))
+      return this.source(json, item, [this.found, this.dark], new Set())
     if (isJson(target) && isJson(target.contexts))
       return this.modifier(json, target.contexts)
-    return this.mistakes.add(
+    this.mistakes.add(
       `resolutionOrder: ${JSON.stringify(item)} is neither a set nor a modifier glyph can read`,
     )
   }
 
-  /** Light read as the tokens' values; dark read apart, kept by path. */
-  private modifier(
-    json: Json,
-    contexts: Json,
-  ): Map<string, unknown> | undefined {
-    const { light, dark } = contexts
-    if (!Array.isArray(light) || !Array.isArray(dark))
-      return this.mistakes.add(
-        `a modifier with contexts ${Object.keys(contexts).join(', ')}: glyph reads one with light and dark`,
+  /** The one modifier glyph holds: its light context into the light side, its dark into the dark. */
+  private modifier(json: Json, contexts: Json): void {
+    if (this.modifierRead) {
+      this.mistakes.add(
+        'a second modifier: glyph reads one, with light and dark',
       )
-    for (const source of light) this.source(json, source)
-    const darkValues = this.darkSide(json, dark)
-    this.checkLightToo(darkValues)
-    return darkValues
+      return
+    }
+    this.modifierRead = true
+    const { light, dark } = contexts
+    const names = Object.keys(contexts)
+    if (!Array.isArray(light) || !Array.isArray(dark) || names.length !== 2) {
+      this.mistakes.add(
+        `a modifier with contexts ${names.join(', ')}: glyph reads one with only light and dark`,
+      )
+      return
+    }
+    for (const source of light)
+      this.source(json, source, [this.found], new Set())
+    for (const source of dark) this.source(json, source, [this.dark], new Set())
   }
 
-  /** Every token the dark context has, the light one (now `found`) has too. */
-  private checkLightToo(darkValues: Map<string, unknown>): void {
-    for (const path of darkValues.keys())
+  /** Every token the dark side has, the light one has too. */
+  private checkLightToo(): void {
+    for (const path of this.dark.keys())
       if (!this.found.has(path))
         this.mistakes.add(
           `${path}: only the dark context has it; glyph needs a light value too`,
         )
   }
 
-  /** The dark context read over a copy of what's found, kept apart by path; `found` stays the light one. */
-  private darkSide(json: Json, sources: unknown[]): Map<string, unknown> {
-    const withLight = this.found
-    this.found = new Map(withLight)
-    for (const source of sources) this.source(json, source)
-    const values = new Map([...this.found].map(([path, t]) => [path, t.value]))
-    this.found = withLight
-    return values
-  }
-
-  /** Inline tokens, or a pointer within the resolver; another file can't be read from here. */
-  private source(json: Json, source: unknown): void {
+  /**
+   * Inline tokens, or a pointer within the resolver: to tokens, or to a
+   * set, whose sources are read in its place. `sets` holds the sets on
+   * the way here, so a set that points back to itself stops.
+   */
+  private source(
+    json: Json,
+    source: unknown,
+    into: readonly Map<string, Found>[],
+    sets: Set<unknown>,
+  ): void {
     const target = pointed(json, source)
+    if (isJson(target) && Array.isArray(target.sources)) {
+      if (sets.has(target)) {
+        this.mistakes.add(
+          `${JSON.stringify(source)}: the set points back to itself`,
+        )
+        return
+      }
+      sets.add(target)
+      for (const s of target.sources) this.source(json, s, into, sets)
+      return
+    }
+    if (isJson(target) && isJson(target.contexts)) {
+      this.mistakes.add(
+        `${JSON.stringify(source)}: a source can't point to a modifier; only resolutionOrder may`,
+      )
+      return
+    }
     if (isJson(target) && !('$ref' in target))
-      return this.walk(target, [], undefined)
+      return this.walk(target, [], undefined, into)
     this.mistakes.add(
       `${JSON.stringify(source)}: glyph reads a resolver's sources inline or within it, not other files; put the tokens inline`,
     )
@@ -162,15 +200,17 @@ class DtcgReader {
     node: Json,
     path: string[],
     inherited: string | undefined,
+    into: readonly Map<string, Found>[],
   ): void {
-    const own = typeof node.$type === 'string' ? node.$type : undefined
+    const ownType = typeof node.$type === 'string' ? node.$type : undefined
     if ('$value' in node) {
       const value = node.$value
-      this.found.set(path.join('.'), { path, own, inherited, value })
+      const token = { path, ownType, inherited, value }
+      for (const side of into) side.set(path.join('.'), token)
       return
     }
     if ('$extends' in node) this.extendsNotRead(path)
-    this.walkChildren(node, path, own ?? inherited)
+    this.walkChildren(node, path, ownType ?? inherited, into)
   }
 
   private extendsNotRead(path: string[]): void {
@@ -183,29 +223,30 @@ class DtcgReader {
     node: Json,
     path: string[],
     type: string | undefined,
+    into: readonly Map<string, Found>[],
   ): void {
     for (const [key, child] of Object.entries(node)) {
       if (key.startsWith('$') && key !== '$root') continue
       const next = key === '$root' ? path : [...path, key] // $root is its group's own token
-      if (isJson(child)) this.walk(child, next, type)
+      if (isJson(child)) this.walk(child, next, type, into)
+      else
+        this.mistakes.add(`${next.join('.')}: a token is an object with $value`)
     }
   }
 
   /** The token as glyph holds it, or a mistake that says why it can't be. */
-  private placed(
-    token: Found,
-    dark: Map<string, unknown> | undefined,
-  ): Placed | undefined {
+  private placed(token: Found): Placed | undefined {
     const where = token.path.join('.')
     const name = this.nameOf(token.path, where)
     if (name === undefined) return undefined
     const dtcgType = this.typeOf(token, new Set())
-    const type = own(GLYPH_TYPE, dtcgType)
+    const type = ownEntry(GLYPH_TYPE, dtcgType)
     if (!type)
       return this.mistakes.add(
         `${where}: glyph has no ${dtcgType ?? 'untyped'} tokens`,
       )
-    return { name, type, value: this.bothSides(type, token, dark?.get(where)) }
+    const darkValue = this.dark.get(where)?.value
+    return { where, name, type, value: this.bothSides(type, token, darkValue) }
   }
 
   /** The token's name in its group: the path after the group, joined with `-`. */
@@ -223,18 +264,22 @@ class DtcgReader {
   }
 
   /** The value read; when the dark context differs, `{ light, dark }`. */
-  private bothSides(type: TokenType, token: Found, other: unknown): unknown {
+  private bothSides(
+    type: TokenType,
+    token: Found,
+    darkValue: unknown,
+  ): unknown {
     const where = token.path.join('.')
     const light = this.value(type, token.value, where)
     const same =
-      other === undefined ||
-      JSON.stringify(other) === JSON.stringify(token.value)
-    return same ? light : this.dual(type, light, other, where)
+      darkValue === undefined ||
+      JSON.stringify(darkValue) === JSON.stringify(token.value)
+    return same ? light : this.dual(type, light, darkValue, where)
   }
 
   /** Its own `$type`, else the type of the token it points to (DTCG §5.2.2), else its group's. */
   private typeOf(token: Found, seen: Set<Found>): string | undefined {
-    if (token.own) return token.own
+    if (token.ownType) return token.ownType
     const path = referencePath(token.value)
     const target = path === undefined ? undefined : this.found.get(path)
     if (target && !seen.has(target)) return this.typeOf(target, seen.add(token))
@@ -258,13 +303,33 @@ class DtcgReader {
   private group(name: string, tokens: Placed[]): unknown {
     const type = this.oneType(name, tokens)
     if (type === undefined) return undefined
+    if (this.sameName(tokens)) return undefined
     const values = Object.fromEntries(tokens.map((t) => [t.name, t.value]))
-    const known = (GROUP_TYPES as Record<string, TokenType>)[name]
+    const known = ownEntry(GROUP_TYPES as Record<string, TokenType>, name)
     if (known === undefined) return typed(type, values as never) // a file's names: TS can't know them
     if (known === type) return values
     return this.mistakes.add(
       `${name}: in glyph the group ${name} holds ${known} tokens, the file gives ${type}`,
     )
+  }
+
+  /** Whether two paths give one name (`blue-500`, `blue.500`): each such pair is a mistake. */
+  private sameName(tokens: Placed[]): boolean {
+    const first = new Map<string, Placed>()
+    let clash = false
+    for (const token of tokens) {
+      const earlier = first.get(token.name)
+      if (!earlier) {
+        first.set(token.name, token)
+        continue
+      }
+      clash = true
+      const property = `--${token.where.split('.')[0]}-${token.name}`
+      this.mistakes.add(
+        `${earlier.where} and ${token.where} are both ${property}; rename one`,
+      )
+    }
+    return clash
   }
 
   private oneType(name: string, tokens: Placed[]): TokenType | undefined {
@@ -306,7 +371,9 @@ class DtcgReader {
     fontWeight: (v, w) => this.weight(v, w),
     shadow: (v, w) => this.shadow(v, w),
     duration: (v, w) =>
-      this.measure(v, w, ['ms', 's'], (n, u) => (u === 's' ? n * 1000 : n)),
+      this.measure(v, w, ['ms', 's'], (n, u) =>
+        u === 's' ? round(n * 1000) : n,
+      ),
     easing: (v, w) => this.curve(v, w),
     number: (v, w) =>
       typeof v === 'number'
@@ -317,15 +384,16 @@ class DtcgReader {
   /** DTCG's colour object as CSS: its hex when given and opaque, else its space's own function. */
   private color(value: unknown, where: string): unknown {
     const { colorSpace, components } = isJson(value) ? value : {}
-    const problem = colorProblem(colorSpace, components)
-    if (problem) return this.mistakes.add(`${where}: ${problem}`)
     const { alpha, hex } = value as Json
-    const over = typeof alpha === 'number' && alpha !== 1 ? ` / ${alpha}` : ''
-    if (typeof hex === 'string' && HEX.test(hex) && !over) return hex
-    const c = (components as unknown[]).map((x) =>
+    const problem = colorProblem(colorSpace, components, alpha)
+    if (problem) return this.mistakes.add(`${where}: ${problem}`)
+    const alphaSuffix =
+      alpha !== undefined && alpha !== 1 ? ` / ${alpha as number}` : ''
+    if (typeof hex === 'string' && HEX.test(hex) && !alphaSuffix) return hex
+    const parts = (components as unknown[]).map((x) =>
       x === 'none' ? 'none' : round(Number(x)),
     )
-    return colorText(colorSpace as string, c, over)
+    return colorText(colorSpace as string, parts, alphaSuffix)
   }
 
   private measure(
@@ -360,7 +428,7 @@ class DtcgReader {
   private weight(value: unknown, where: string): unknown {
     if (typeof value === 'number' && value >= 1 && value <= 1000) return value
     return (
-      own(WEIGHT_WORDS, String(value)) ??
+      ownEntry(WEIGHT_WORDS, String(value)) ??
       this.mistakes.add(
         `${where}: ${JSON.stringify(value)} is not a DTCG font weight`,
       )
@@ -404,10 +472,11 @@ class DtcgReader {
   }
 }
 
-/** What is wrong with a colour object's space and components, if anything; checked in this order. */
+/** What is wrong with a colour object's space, components and alpha, if anything; checked in this order. */
 function colorProblem(
   colorSpace: unknown,
   components: unknown,
+  alpha: unknown,
 ): string | undefined {
   const shaped =
     typeof colorSpace === 'string' &&
@@ -418,10 +487,13 @@ function colorProblem(
     return "a colour's components are numbers or none; a $ref inside a value isn't read by glyph"
   if (!COLOR_SPACES.has(colorSpace))
     return `${JSON.stringify(colorSpace)} is not one of DTCG's colour spaces`
+  const isAlpha = typeof alpha === 'number' && alpha >= 0 && alpha <= 1
+  if (alpha !== undefined && !isAlpha)
+    return "a colour's alpha is a number from 0 to 1"
   return undefined
 }
 
-/** DTCG's blur and spread are optional: a missing one is zero. */
+/** A missing shadow length: DTCG makes blur and spread optional; glyph also reads a missing offset as zero. */
 const ZERO = { value: 0, unit: 'px' }
 
 /** DTCG's 6-digit hex, the one form it allows. */
@@ -434,23 +506,31 @@ const COLOR_SPACES = new Set([
 ])
 
 /** A CSS function of its own for these spaces; the rest go through `color()`. */
-const OWN_FUNCTION = new Set(['lab', 'lch', 'oklab', 'oklch'])
+const SPACES_WITH_FUNCTION = new Set(['lab', 'lch', 'oklab', 'oklch'])
 
 /** The colour as CSS: rgb() for sRGB, percentages where hsl and hwb take them, else the space's function. */
-function colorText(space: string, c: unknown[], alpha: string): string {
+function colorText(
+  space: string,
+  components: unknown[],
+  alphaSuffix: string,
+): string {
   const percent = (x: unknown) => (x === 'none' ? x : `${x}%`)
+  const [first, second, third] = components
   if (space === 'srgb') {
-    const bytes = c.map((x) => (x === 'none' ? x : round(Number(x) * 255)))
-    return `rgb(${bytes.join(' ')}${alpha})`
+    const bytes = components.map((x) =>
+      x === 'none' ? x : round(Number(x) * 255),
+    )
+    return `rgb(${bytes.join(' ')}${alphaSuffix})`
   }
   if (space === 'hsl' || space === 'hwb')
-    return `${space}(${c[0]} ${percent(c[1])} ${percent(c[2])}${alpha})`
-  if (OWN_FUNCTION.has(space)) return `${space}(${c.join(' ')}${alpha})`
-  return `color(${space} ${c.join(' ')}${alpha})`
+    return `${space}(${first} ${percent(second)} ${percent(third)}${alphaSuffix})`
+  if (SPACES_WITH_FUNCTION.has(space))
+    return `${space}(${components.join(' ')}${alphaSuffix})`
+  return `color(${space} ${components.join(' ')}${alphaSuffix})`
 }
 
 /** A table's own entry, never one its prototype lends (`constructor`). */
-function own<T>(
+function ownEntry<T>(
   table: Record<string, T>,
   key: string | undefined,
 ): T | undefined {

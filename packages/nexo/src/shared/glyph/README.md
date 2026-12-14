@@ -159,7 +159,8 @@ const tokens = defineTokens({ font: { body: fonts.body.stack } }) // '"Inter", "
 - `fonts` is the sheet of `@font-face` rules. With `metrics`, it adds a fallback face from a font on the device, sized to match, so the page doesn't move when the font arrives, and `stack` names it (`"Inter", "Inter fallback", sans-serif`). Without `metrics` there is no such face: `stack` is the font and your `fallback` (`"Inter", sans-serif`).
 - `preloadFont(fonts.body)` gives the `<link rel="preload">` HTML for the head (in omino: `raw(…)`), for one file: the one that draws 400 normal, what body text shows; `preloadFont(fonts.body, { weight: 700, style: 'italic' })` for another face. A file without a weight draws any, a range the weights inside it; no file that draws the face asked throws. Only one, since every preload competes with the page's first image and CSS: the faces shown lower load when the text asks for them.
 - `measureFont(fonts.body)` (development, in the browser) prints the `metrics` line to copy.
-- `loadFont({ family, files: [{ src }] }, { signal })` loads a font a person brings (a URL or its bytes) and gives its `@font-face` text for an iframe. In a worker it adds the font to the worker's own fonts (`self.fonts`), where text drawn on an `OffscreenCanvas` finds it.
+- `loadFont({ family, files: [{ src }] }, { signal })` loads a font a person brings (a URL or its bytes) and gives its `@font-face` text for an iframe. In a worker it adds the font to the worker's own fonts (`self.fonts`), where text drawn on an `OffscreenCanvas` finds it. The person's `weight`, `style` and `display` pass `defineFonts`' checks first, since they go into that CSS as they are. A file that doesn't load rejects naming it and quoting the browser: browsers give the same error for a missing file and a file that isn't a font, so the message says what to check for each. The `Sheet` type it gives can be imported from its piece.
+- `defineFonts` takes `style` as `normal`, `italic` or `oblique` and `display` as `auto`, `block`, `swap`, `fallback` or `optional`; anything else throws.
 
 ## Reset, base and the cascade
 
@@ -171,6 +172,11 @@ const tokens = defineTokens({ font: { body: fonts.body.stack } }) // '"Inter", "
 ## DTCG
 
 `writeDtcg(palette, tokens)` gives `{ tokens, resolver? }` as DTCG 2025.10 JSON, for Figma, Style Dictionary and other tools; `{ light, dark }` colours also go into a resolver. `readDtcg(json)` reads such a file back into tokens. What one side can't express (`1em`, `steps()`, `$extends`, a gradient) is an error that names it.
+
+- Token objects that share a group, a palette's `color` and the meanings' `color`, write one DTCG group, so a reference between them always finds its token. The same token in two of the objects is an error naming both.
+- A colour sRGB shows is written in `srgb` with its 6-digit `hex`. A colour outside sRGB (a vivid `oklch()`) keeps its own space, `oklch` or `oklab`, without a `hex`: a hex would be another, clipped colour. `readDtcg` reads either back.
+- Weights are numbers from 1 to 1000; a shadow is two to four lengths and a colour per layer.
+- `readDtcg` reads a resolver in its `resolutionOrder`: each set or context overrides what came before, in light and in dark, so a set after the modifier wins in both. A source may point to a set. glyph holds one modifier, with only `light` and `dark` contexts; another modifier, another context, an empty order, a value that isn't an object in a group, two paths that make one name (`blue-500` and `blue.500`) and an alpha outside 0–1 are errors.
 
 ## Why it works this way
 

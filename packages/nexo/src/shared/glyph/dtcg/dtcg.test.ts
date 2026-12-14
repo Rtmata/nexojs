@@ -4,6 +4,11 @@ import { defineTokens } from '../tokens'
 import { typed } from '../typed'
 import { readDtcg } from './read-dtcg'
 import { writeDtcg } from './write-dtcg'
+import type { Defined } from '../pieces/write-dtcg'
+
+/** The piece names the type writeDtcg takes, so a caller can too. */
+const sources: readonly Defined<unknown>[] = []
+void sources
 
 const palette = defineTokens({ blue: typed('color', { 700: '#1d4ed8' }) })
 const tokens = defineTokens(
@@ -122,6 +127,59 @@ describe('writeDtcg', () => {
     expect(() => writeDtcg(odd)).toThrow(
       'glyph: writeDtcg: space.m: "1em" has no DTCG form; DTCG dimensions are px or rem; easing.step: "steps(4)" has no DTCG form; DTCG easings are cubic-bezier curves; color.mix: "currentColor" is a colour glyph can\'t read, so it has no DTCG form; color.lost: var(--nowhere) points to a token none of these define; pass its token object too',
     )
+  })
+
+  test('token objects that share a group are one DTCG group; the same token from two is a mistake', () => {
+    const pal = defineTokens({ color: { blue: '#1d4ed8' } })
+    const mean = defineTokens(
+      {
+        color: {
+          primary: pal.color.blue,
+          text: { light: '#222222', dark: '#eeeeee' },
+        },
+      },
+      { refersTo: [pal] },
+    )
+    const { tokens: json, resolver } = writeDtcg(pal, mean)
+    expect(json.color).toMatchObject({
+      $type: 'color',
+      blue: { $value: { hex: '#1d4ed8' } },
+      primary: { $value: '{color.blue}' },
+    })
+    expect(readDtcg(resolver).css).toContain('--color-blue: #1d4ed8;')
+    const again = defineTokens({ color: { blue: '#000000' } })
+    expect(() => writeDtcg(pal, again)).toThrow(
+      'glyph: writeDtcg: color.blue: token objects 1 and 2 given (glyph.tokens(color), glyph.tokens(color)) both define it; keep it in one',
+    )
+    const colours = defineTokens({ brand: typed('color', { a: '#000000' }) })
+    const numbers = defineTokens({ brand: typed('number', { b: 1 }) })
+    expect(() => writeDtcg(colours, numbers)).toThrow(
+      'glyph: writeDtcg: brand: the objects given hold it as color and number; a DTCG group has one $type',
+    )
+  })
+
+  test('a weight outside 1 to 1000 is a mistake', () => {
+    const heavy = defineTokens({ weight: { a: 5000, b: '0' } })
+    expect(() => writeDtcg(heavy)).toThrow(
+      'glyph: writeDtcg: weight.a: 5000 has no DTCG form; write a number from 1 to 1000; weight.b: "0" has no DTCG form; write a number from 1 to 1000',
+    )
+  })
+
+  test('a shadow whose brackets never close is a mistake, not an empty shadow', () => {
+    const open = defineTokens({ shadow: { a: '0 0 4px rgb(0 0 0' } })
+    expect(() => writeDtcg(open)).toThrow(
+      'glyph: writeDtcg: shadow.a: "0 0 4px rgb(0 0 0" has no DTCG form; a shadow layer is two to four lengths and a colour',
+    )
+  })
+
+  test('a colour outside sRGB is written in its own space and reads back the same', () => {
+    const wide = defineTokens({ color: { vivid: 'oklch(0.7 0.3 150)' } })
+    const { tokens: json } = writeDtcg(wide)
+    expect((json.color as any).vivid.$value).toEqual({
+      colorSpace: 'oklch',
+      components: [0.7, 0.3, 150],
+    })
+    expect(readDtcg(json).css).toContain('--color-vivid: oklch(0.7 0.3 150);')
   })
 })
 
@@ -261,5 +319,138 @@ describe("readDtcg keeps a file's text inside its CSS, and its mistakes named", 
     expect(readDtcg({ color: { a: color(['none', 50, 50]) } }).css).toContain(
       '--color-a: hsl(none 50% 50%);',
     )
+  })
+})
+
+describe('readDtcg follows the resolver: later items override earlier ones, in each context', () => {
+  const hex = (h: string) => ({
+    $type: 'color',
+    $value: { colorSpace: 'srgb', components: [0, 0, 0], hex: h },
+  })
+
+  test('a set after the modifier wins in light and dark; a dark token whose light comes later is no mistake', () => {
+    const read = readDtcg({
+      sets: {
+        brand: {
+          sources: [{ color: { bg: hex('#ffffff'), fg: hex('#111111') } }],
+        },
+      },
+      modifiers: {
+        scheme: {
+          contexts: {
+            light: [],
+            dark: [{ color: { bg: hex('#000000'), fg: hex('#eeeeee') } }],
+          },
+        },
+      },
+      resolutionOrder: [
+        { $ref: '#/modifiers/scheme' },
+        { $ref: '#/sets/brand' },
+      ],
+    })
+    expect(read.css).toContain('--color-bg: #ffffff;')
+    expect(read.css).toContain('--color-fg: #111111;')
+  })
+
+  test('a source that points to a set reads its sources; to a modifier, or round to itself, is a mistake', () => {
+    const read = readDtcg({
+      sets: { brand: { sources: [{ color: { a: hex('#123456') } }] } },
+      resolutionOrder: [
+        {
+          type: 'modifier',
+          name: 'scheme',
+          contexts: { light: [{ $ref: '#/sets/brand' }], dark: [] },
+        },
+      ],
+    })
+    expect(read.css).toContain('--color-a: #123456;')
+    expect(() =>
+      readDtcg({
+        sets: { loop: { sources: [{ $ref: '#/sets/loop' }] } },
+        modifiers: { m: { contexts: { light: [], dark: [] } } },
+        resolutionOrder: [
+          { $ref: '#/sets/loop' },
+          { type: 'set', name: 'x', sources: [{ $ref: '#/modifiers/m' }] },
+        ],
+      }),
+    ).toThrow(
+      'glyph: readDtcg: {"$ref":"#/sets/loop"}: the set points back to itself; {"$ref":"#/modifiers/m"}: a source can\'t point to a modifier; only resolutionOrder may',
+    )
+  })
+
+  test('a modifier glyph cannot hold: other contexts, or a second one, is a mistake', () => {
+    const scheme = (contexts: object) => ({
+      type: 'modifier',
+      name: 'm',
+      contexts,
+    })
+    expect(() =>
+      readDtcg({
+        resolutionOrder: [
+          scheme({ light: [], dark: [], 'high-contrast': [] }),
+          scheme({ light: [], dark: [] }),
+        ],
+      }),
+    ).toThrow(
+      'glyph: readDtcg: a modifier with contexts light, dark, high-contrast: glyph reads one with only light and dark; a second modifier: glyph reads one, with light and dark',
+    )
+  })
+
+  test('a resolutionOrder that lists nothing is a mistake', () => {
+    expect(() => readDtcg({ resolutionOrder: 'x' })).toThrow(
+      'glyph: readDtcg: resolutionOrder lists the sets and modifiers to read, in order',
+    )
+    expect(() => readDtcg({ resolutionOrder: [] })).toThrow(
+      'resolutionOrder lists the sets and modifiers to read, in order',
+    )
+  })
+})
+
+describe('readDtcg says what it drops', () => {
+  test('a child that is no object is a mistake', () => {
+    expect(() => readDtcg({ color: { red: '#ff0000', list: [] } })).toThrow(
+      'glyph: readDtcg: color.red: a token is an object with $value; color.list: a token is an object with $value',
+    )
+  })
+
+  test('two paths that give one name are a mistake', () => {
+    const blue = { $value: { colorSpace: 'srgb', components: [0, 0, 1] } }
+    expect(() =>
+      readDtcg({
+        color: { $type: 'color', 'blue-500': blue, blue: { 500: blue } },
+      }),
+    ).toThrow(
+      'glyph: readDtcg: color.blue-500 and color.blue.500 are both --color-blue-500; rename one',
+    )
+  })
+
+  test('an alpha that is no number from 0 to 1 is a mistake', () => {
+    const color = (alpha: unknown) => ({
+      $value: {
+        colorSpace: 'srgb',
+        components: [1, 0, 0],
+        alpha,
+        hex: '#ff0000',
+      },
+    })
+    expect(() =>
+      readDtcg({ color: { $type: 'color', a: color('0.5'), b: color(2) } }),
+    ).toThrow(
+      "glyph: readDtcg: color.a: a colour's alpha is a number from 0 to 1; color.b: a colour's alpha is a number from 0 to 1",
+    )
+  })
+
+  test('a group named as an object key (constructor) is read', () => {
+    const read = readDtcg({
+      constructor: { $type: 'number', a: { $value: 1 } },
+    })
+    expect(read.css).toContain('--constructor-a: 1;')
+  })
+
+  test('seconds become whole milliseconds', () => {
+    const read = readDtcg({
+      anim: { $type: 'duration', x: { $value: { value: 1.005, unit: 's' } } },
+    })
+    expect(read.css).toContain('--anim-x: 1005ms;')
   })
 })

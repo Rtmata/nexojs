@@ -52,6 +52,7 @@ export class Mistakes {
 
   constructor(private readonly where: string) {}
 
+  /** Records the mistake and gives undefined, so a reader can return it where a value was due: "no value, mistake noted". */
   add(line: string): undefined {
     this.lines.add(line)
     return undefined
