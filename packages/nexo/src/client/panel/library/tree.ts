@@ -1,8 +1,16 @@
-import { panel } from '../panel'
+import { emit, panel } from '../panel'
 import { Expansion, Nested } from './expand'
-import { emit } from './hold'
 import { Marks } from './marks'
 import { Typeahead } from './typeahead'
+
+declare global {
+  interface GlobalEventHandlersEventMap {
+    /** A parent opened or closed. */
+    'tree:toggle': CustomEvent<{ id: string; expanded: boolean }>
+    /** An item selected: its `data-value`, else its own label. */
+    'tree:select': CustomEvent<{ id: string; value: string }>
+  }
+}
 
 /**
  * Tree (WAI-ARIA APG Tree View) on plain nested lists: without JS
@@ -21,9 +29,12 @@ import { Typeahead } from './typeahead'
  * items, → opens or goes to the first child, ← closes or goes to the
  * parent, Home / End, `*` opens every sibling, typeahead. Enter on a link
  * follows it (the platform's click); on another item, Enter, Space or a
- * click selects it (`aria-selected`, one at a time) and a click on a
- * parent's own text toggles it. `tree:toggle` carries `{ id, expanded }`,
- * `tree:select` `{ id, value }` (`data-value`, else the text).
+ * click selects it (`aria-selected`, one at a time). A click on a
+ * parent's own line toggles it, a link too (it also follows its href), so
+ * a pointer reaches every child. An item's label is its own content
+ * without its group (`<span>Part I</span>` counts). `tree:toggle` carries
+ * `{ id, expanded }`, `tree:select` `{ id, value }` (`data-value`, else
+ * the label).
  */
 export const tree = panel({
   connect: (el, _params, { signal }) => new Tree(el as HTMLElement, signal),
@@ -100,10 +111,52 @@ class Tree {
   private key(event: KeyboardEvent): void {
     const item = this.itemAround(event.target as Element)
     if (!item || event.altKey || event.ctrlKey || event.metaKey) return
-    if (new TreeKey(this, item, event.key).run()) event.preventDefault()
+    if (this.actOn(item, event.key)) event.preventDefault()
   }
 
-  /** A click on an item: a parent's own text toggles it; anything else selects (links navigate on their own). */
+  /** One key on one item (APG Tree View); says whether it was the tree's. */
+  private actOn(item: HTMLElement, key: string): boolean {
+    const visible = this.expansion.visible()
+
+    // ↑ ↓: the visible item before or after
+    if (key === 'ArrowDown' || key === 'ArrowUp') {
+      const by = key === 'ArrowDown' ? 1 : -1
+      return this.go(visible[visible.indexOf(item) + by])
+    }
+
+    // →: a closed parent opens; an open one hands focus to its first child; a leaf does nothing
+    if (key === 'ArrowRight') {
+      if (!this.expansion.isParent(item)) return false
+      return this.setOpen(item, true) || this.go(this.nodes.children(item)[0])
+    }
+
+    // ←: an open parent closes; anything else goes up to its parent
+    if (key === 'ArrowLeft')
+      return this.setOpen(item, false) || this.go(this.nodes.parent(item))
+
+    // Home / End
+    if (key === 'Home') return this.go(visible[0])
+    if (key === 'End') return this.go(visible.at(-1))
+
+    // *: every sibling opens (the parent's children, or the root items)
+    if (key === '*') {
+      const parent = this.nodes.parent(item)
+      const siblings = parent
+        ? this.nodes.children(parent)
+        : this.nodes.all().filter((i) => !this.nodes.parent(i))
+      for (const sibling of siblings) this.setOpen(sibling, true)
+      return true
+    }
+
+    // Enter / Space select; on a link, Enter is the link's
+    if (key === 'Enter' || key === ' ')
+      return item instanceof HTMLAnchorElement ? false : this.select(item)
+
+    // Typeahead
+    return this.go(this.typeahead.find(key, visible, item))
+  }
+
+  /** A click on an item: a parent's own line toggles it; anything else selects (links navigate on their own). */
   private clicked(event: MouseEvent): void {
     const item = this.itemAround(event.target as Element)
     if (!item) return
@@ -111,52 +164,20 @@ class Tree {
     else if (!(item instanceof HTMLAnchorElement)) this.select(item)
   }
 
-  /** A click on a parent item's own text (not inside its group) opens or closes it. */
+  /** A click on a parent item's own line (not inside its group) opens or closes it, a link's too. */
   private togglesByClick(item: HTMLElement, target: Element): boolean {
-    const ownText = target.closest('li') === item.closest('li')
-    return (
-      ownText && item instanceof HTMLLIElement && this.expansion.isParent(item)
-    )
+    const ownLine = target.closest('li') === item.closest('li')
+    return ownLine && this.expansion.isParent(item)
   }
 
-  // ---- for TreeKey
-
-  go(item: HTMLElement | undefined): boolean {
+  private go(item: HTMLElement | undefined): boolean {
     if (!item) return false
     this.settle(item)
     item.focus()
     return true
   }
 
-  visible(): HTMLElement[] {
-    return this.expansion.visible()
-  }
-
-  isParent(item: HTMLElement): boolean {
-    return this.expansion.isParent(item)
-  }
-
-  isOpen(item: HTMLElement): boolean {
-    return this.expansion.isOpen(item)
-  }
-
-  firstChild(item: HTMLElement): HTMLElement | undefined {
-    return this.nodes.children(item)[0]
-  }
-
-  parentOf(item: HTMLElement): HTMLElement | undefined {
-    return this.nodes.parent(item)
-  }
-
-  /** Siblings: the parent's children, or the root items. */
-  siblingsOf(item: HTMLElement): HTMLElement[] {
-    const parent = this.nodes.parent(item)
-    return parent
-      ? this.nodes.children(parent)
-      : this.nodes.all().filter((i) => !this.nodes.parent(i))
-  }
-
-  setOpen(item: HTMLElement, open: boolean): boolean {
+  private setOpen(item: HTMLElement, open: boolean): boolean {
     const changed = open
       ? this.expansion.open(item)
       : this.expansion.close(item)
@@ -164,12 +185,12 @@ class Tree {
     return changed
   }
 
-  toggle(item: HTMLElement): boolean {
-    return this.setOpen(item, !this.isOpen(item))
+  private toggle(item: HTMLElement): boolean {
+    return this.setOpen(item, !this.expansion.isOpen(item))
   }
 
   /** Single selection: this item and no other; `tree:select` when it changed. */
-  select(item: HTMLElement): boolean {
+  private select(item: HTMLElement): boolean {
     if (isSelected(item)) return true
     for (const other of this.nodes.all())
       this.marks.set(other, 'aria-selected', String(other === item))
@@ -177,61 +198,6 @@ class Tree {
       item.getAttribute('data-value') ??
       (ownText(item) || item.textContent!.trim())
     emit(this.root, 'tree:select', { id: item.id, value })
-    return true
-  }
-
-  find(key: string, from: HTMLElement): HTMLElement | undefined {
-    return this.typeahead.find(key, this.visible(), from)
-  }
-}
-
-/** One key on one item (APG Tree View). */
-class TreeKey {
-  constructor(
-    private readonly tree: Tree,
-    private readonly item: HTMLElement,
-    private readonly key: string,
-  ) {}
-
-  run(): boolean {
-    const { key, item, tree } = this
-    if (key === 'ArrowDown' || key === 'ArrowUp')
-      return this.step(key === 'ArrowDown' ? 1 : -1)
-    if (key === 'ArrowRight') return this.deeper()
-    if (key === 'ArrowLeft')
-      return tree.setOpen(item, false) || tree.go(tree.parentOf(item))
-    if (key === 'Home' || key === 'End')
-      return tree.go(key === 'Home' ? tree.visible()[0] : tree.visible().at(-1))
-    return this.other()
-  }
-
-  private other(): boolean {
-    const { key, item, tree } = this
-    if (key === '*') return this.openSiblings()
-    if (
-      (key === 'Enter' || key === ' ') &&
-      !(item instanceof HTMLAnchorElement)
-    )
-      return tree.select(item)
-    if (key === 'Enter' || key === ' ') return false
-    return tree.go(tree.find(key, item))
-  }
-
-  private step(by: number): boolean {
-    const items = this.tree.visible()
-    return this.tree.go(items[items.indexOf(this.item) + by])
-  }
-
-  /** → : a closed parent opens; an open one hands focus to its first child; a leaf does nothing. */
-  private deeper(): boolean {
-    const { item, tree } = this
-    if (!tree.isParent(item)) return false
-    return tree.setOpen(item, true) || tree.go(tree.firstChild(item))
-  }
-
-  private openSiblings(): boolean {
-    for (const sibling of this.tree.siblingsOf(this.item))
-      this.tree.setOpen(sibling, true)
     return true
   }
 }
@@ -249,12 +215,15 @@ function ownLabel(item: Element): string {
   return ownText(item as HTMLElement).toLowerCase()
 }
 
-/** An item's own label: its text nodes, not its group's. */
+/** An item's own label: all it holds but its group (`<span>Part I</span>`, `<em>Ys</em> II`), whitespace collapsed. */
 function ownText(item: HTMLElement): string {
   return [...item.childNodes]
-    .filter((n) => n.nodeType === Node.TEXT_NODE)
-    .map((n) => n.textContent!.trim())
-    .join(' ')
+    .filter(
+      (n) => !(n instanceof HTMLUListElement || n instanceof HTMLOListElement),
+    )
+    .map((n) => n.textContent)
+    .join('')
+    .replace(/\s+/g, ' ')
     .trim()
 }
 

@@ -1,6 +1,6 @@
 # panel
 
-Behaviors for markup that is already on the page: a panel is a plain function of `(el, { signal })` with typed params read from `data-*` attributes, and markup names it with `data-panel`. The core (`panel`, `registry`, `attach`, `observe`, the parsers) imports nothing outside `panel/`, and `core.test.ts` checks it. The built-in panels also use the client's shared `motion/` and `settle/` internals (reduced motion, page speed, pointer tracking, waiting for animations), so those come along in a bundle that uses them.
+Behaviors for markup that is already on the page: a panel is a plain function of `(el, { signal })` with typed params read from `data-*` attributes, and markup names it with `data-panel`. The core (`panel`, `emit`, `registry`, `attach`, `observe`, the parsers) imports nothing outside `panel/`, and `core.test.ts` checks it. The built-in panels also use the client's shared `motion/` and `settle/` internals (reduced motion, page speed, pointer tracking, waiting for animations), so those come along in a bundle that uses them.
 
 ## At a glance
 
@@ -29,7 +29,7 @@ attach(document.body, panels, { signal })
 
 ## Setup
 
-- `@nexoamigos/nexo/panel` holds the core (`panel`, `registry`, `attach`, `observe`) and the built-in panels of the [library](library/README.md). The parsers live in `@nexoamigos/nexo/panel/params`, meant for a namespace import (`import * as param`), so `number` never collides with another module's.
+- `@nexoamigos/nexo/panel` holds the core (`panel`, `emit`, `registry`, `attach`, `observe`) and the built-in panels of the [library](library/README.md). The parsers live in `@nexoamigos/nexo/panel/params`, meant for a namespace import (`import * as param`), so `number` never collides with another module's.
 - Nothing connects at import. Call `attach` for the page, and for each part of the page that arrives later. With bridge: `arrivals((segment, run) => attach(segment, panels, run), { signal })`.
 
 ## panel
@@ -37,7 +37,23 @@ attach(document.body, panels, { signal })
 `panel({ params, events, connect })` returns a function with the same shape as omino's `ref`, so one panel works on server markup and in JSX:
 
 - **`params`:** a schema of parsers. Each param is read from `data-<panel>-<key>` (`autoPlay` → `data-gallery-auto-play`).
-- **`events`:** a map from `'<type> <selector>'` to a handler `(event, ctx, matched)`. One listener per event type sits on the panel's own element and matches the selector from the event's target, so children added later are heard too. A key without a selector (`'keydown'`) listens on the element itself. A key names the event that is listened to, as written. Only the first space ends the event type: the rest is the selector exactly as written, so `'click [data-label="a  b"]'` keeps its two spaces. In the browser, a selector it can't read (`'click ..next'`) throws where the panel is written, naming the key. An event that doesn't bubble (`focus`, `toggle`, `command`, `mouseenter`…) can be heard on the panel's element itself, but not with a selector, since it never reaches the element from below: such a key throws where the panel is written, saying the fix (`focusin` for `focus`, or a listener in `connect`). A handler that throws is reported, and the next one still runs.
+- **`events`:** a map from `'<type> <selector>'` to a handler `(event, ctx, matched)`. The `event` is typed by the name in its key, looked up in the platform's map of events (`keydown` gets a `KeyboardEvent`, `toggle` a `ToggleEvent`, a built-in panel's `toast:dismiss` its `CustomEvent`); a name no map knows gets `Event`. One listener per event type sits on the panel's own element and matches the selector from the event's target, so children added later are heard too. A key without a selector (`'keydown'`) listens on the element itself. A key names the event that is listened to, as written. Only the first space ends the event type: the rest is the selector exactly as written, so `'click [data-label="a  b"]'` keeps its two spaces. In the browser, a selector it can't read (`'click ..next'`) throws where the panel is written, naming the key. An event that doesn't bubble (`focus`, `toggle`, `command`, `mouseenter`…) can be heard on the panel's element itself, but not with a selector, since it never reaches the element from below: such a key throws where the panel is written, saying the fix (`focusin` for `focus`, or a listener in `connect`). A handler that throws is reported, and the next one still runs.
+- **`emit(el, name, detail)`:** a panel's own event, `<panel>:<verb>`, bubbling from `el` with its facts in `detail`. Declare it next to the panel, and listeners get it typed while `emit` refuses a name nobody declared or a detail of another shape:
+
+  ```ts
+  import { emit, panel } from '@nexoamigos/nexo/panel/core'
+
+  declare global {
+    interface GlobalEventHandlersEventMap {
+      'gallery:change': CustomEvent<{ index: number }>
+    }
+  }
+
+  emit(el, 'gallery:change', { index: 2 })
+  ```
+
+  An event with nothing to say is declared `CustomEvent<null>` and sent with `null`. Declaring an event is a type, so a page that imports a panel's file gets its events typed in every listener.
+
 - **`connect(el, params, { signal })`:** free code when it connects. What it returns is `ctx` for the handlers, and only it makes one: a panel that declares a `ctx` type without `connect` is a compile error. Everything it adds should end with `signal`. `el` is an `Element`, since a panel may sit on SVG too: where you need an `HTMLElement`, check it (`if (!(el instanceof HTMLElement)) throw …`).
 - **Write `connect` before `events`.** TypeScript reads the options in order: a handler written before a `connect` that takes parameters gets `ctx` typed as `void`.
 - **A piece's panel lives in its own file** (`gallery.panel.ts`), apart from the piece's recipe and markup. The browser's bundle imports only that file, so it carries no glyph: a panel alone measured 2.5 KB, and the same panel in the file of a recipe 9.2 KB, since a bundler keeps a recipe made at the top of a file even when nothing uses it. Nexo's factories (`panel`, `registry`, `recipe`, `defineTokens`, `defineTheme`, …) are marked `/* @__NO_SIDE_EFFECTS__ */`, so Rollup, Rolldown and Vite drop such an unused call; Bun's bundler doesn't read that mark yet, and its own file is what works everywhere.

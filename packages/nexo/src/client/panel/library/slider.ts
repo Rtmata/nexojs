@@ -57,12 +57,12 @@ class Slider {
   /** Thumbs don't cross: one stops at its neighbour. */
   private keepOrder(thumb: HTMLInputElement): void {
     const at = this.thumbs.indexOf(thumb)
-    const before = this.thumbs[at - 1]
-    const after = this.thumbs[at + 1]
-    if (before && thumb.valueAsNumber < before.valueAsNumber)
-      thumb.value = before.value
-    if (after && thumb.valueAsNumber > after.valueAsNumber)
-      thumb.value = after.value
+    const lower = this.thumbs[at - 1]
+    const upper = this.thumbs[at + 1]
+    if (lower && thumb.valueAsNumber < lower.valueAsNumber)
+      thumb.value = lower.value
+    if (upper && thumb.valueAsNumber > upper.valueAsNumber)
+      thumb.value = upper.value
   }
 
   private paint(thumb: HTMLInputElement): void {
@@ -86,10 +86,10 @@ class Slider {
 
   /** The end thumbs keep the native bounds: nothing written there. */
   private bound(thumb: HTMLInputElement, i: number): void {
-    const before = this.thumbs[i - 1]
-    const after = this.thumbs[i + 1]
-    if (before) this.marks.set(thumb, 'aria-valuemin', before.value)
-    if (after) this.marks.set(thumb, 'aria-valuemax', after.value)
+    const lower = this.thumbs[i - 1]
+    const upper = this.thumbs[i + 1]
+    if (lower) this.marks.set(thumb, 'aria-valuemin', lower.value)
+    if (upper) this.marks.set(thumb, 'aria-valuemax', upper.value)
   }
 }
 
@@ -110,5 +110,3 @@ function fraction(thumb: HTMLInputElement): number {
   const max = Number(thumb.max || 100)
   return max === min ? 0 : (thumb.valueAsNumber - min) / (max - min)
 }
-
-/** After the reset has applied (a task later), unless the panel ended meanwhile. */

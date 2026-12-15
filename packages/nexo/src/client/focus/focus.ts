@@ -78,8 +78,27 @@ function lend(element: HTMLElement): void {
   element.addEventListener('blur', giveBack, { once: true })
 }
 
-const FOCUSABLE =
-  'a[href], button, input, select, textarea, summary, [contenteditable]'
+/**
+ * What takes focus without a tabindex: tabbable's candidates, as panel's
+ * library lists them (`panel/library/focusable.ts`; modules don't import
+ * each other, so each keeps the same list).
+ */
+const FOCUSABLE = [
+  'input:not([type=hidden])',
+  'select',
+  'textarea',
+  'a[href]',
+  'area[href]',
+  'button',
+  '[tabindex]',
+  'audio[controls]',
+  'video[controls]',
+  '[contenteditable=""]',
+  '[contenteditable="true" i]',
+  '[contenteditable="plaintext-only" i]',
+  'details > summary:first-of-type',
+  'details:not(:has(> summary))',
+].join(', ')
 
 function focusable(element: HTMLElement): boolean {
   return element.matches(FOCUSABLE)

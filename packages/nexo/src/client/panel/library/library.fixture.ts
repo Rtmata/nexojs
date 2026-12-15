@@ -11,11 +11,9 @@ import {
   splitter,
   tree,
   grid,
-  hasSwitch,
   switchControl,
   toast,
   toastRegion,
-  hasInterest,
   tooltip,
   menu,
   combobox,
@@ -44,6 +42,8 @@ import {
   pinchPanel,
   soundPanel,
 } from '../index'
+import { hasSwitch } from './switch'
+import { hasInterest } from './tooltip'
 
 /** What a fake trigger was asked to sound, in order: the cues' values. */
 const sounded: string[] = []
@@ -167,6 +167,22 @@ export function feedState() {
   }
 }
 
+/** How many attribute writes follow a change of `selector`'s text (the panels' observers included). */
+export async function attributeWritesAfter(
+  selector: string,
+  text: string,
+): Promise<number> {
+  let writes = 0
+  const counter = new MutationObserver((records) => {
+    writes += records.length
+  })
+  counter.observe(document.body, { attributes: true, subtree: true })
+  document.querySelector(selector)!.textContent = text
+  await new Promise((done) => setTimeout(done, 0))
+  counter.disconnect()
+  return writes
+}
+
 /** What bridge's append swap does: more articles at the end. */
 export async function moreArticles(): Promise<void> {
   const shelf = document.querySelector('[data-panel=feed]')!
@@ -224,29 +240,31 @@ export function record(): void {
 /** The platform's interest events don't bubble: heard in the capture phase. */
 const NOT_BUBBLING = new Set(['interest', 'loseinterest'])
 
+/** What each recorded event says after its name, by its name; none for the rest. */
+const SAYS: Record<string, (e: any) => string | undefined> = {
+  'press-hold:press': (e) => e.detail.pointerType,
+  'gesture:swipe': (e) => e.detail.direction,
+  'keymap:action': (e) => e.detail.action,
+  'activity:change': (e) => e.detail.state,
+  'sequence:phase': (e) => e.detail.phase,
+  'listbox:change': (e) => e.detail.values.join(','),
+  'combobox:change': (e) => e.detail.text,
+  'menu:select': (e) =>
+    e.detail.checked === undefined
+      ? e.detail.value
+      : `${e.detail.value}=${e.detail.checked}`,
+  'toast:dismiss': (e) => `${e.detail.text} ${e.detail.reason}`,
+  'accordion:toggle': (e) => `${e.detail.id}=${e.detail.open}`,
+  'grid:toggle': (e) => `${e.detail.id}=${e.detail.expanded}`,
+  'tree:toggle': (e) => `${e.detail.id}=${e.detail.expanded}`,
+  'tree:select': (e) => e.detail.value,
+  'carousel:change': (e) => String(e.detail.index),
+  'splitter:resize': (e) => `${e.detail.size}px ${e.detail.value}%`,
+  change: (e) => e.target.value,
+}
+
 function describeEvent(e: Event): string {
-  const detail = (e as CustomEvent).detail ?? {}
-  const extra =
-    detail.pointerType ??
-    detail.direction ??
-    detail.action ??
-    detail.state ??
-    detail.phase ??
-    detail.values?.join(',') ??
-    (detail.reason ? `${detail.text} ${detail.reason}` : undefined) ??
-    (detail.open !== undefined ? `${detail.id}=${detail.open}` : undefined) ??
-    (detail.index !== undefined ? String(detail.index) : undefined) ??
-    (detail.size !== undefined
-      ? `${detail.size}px ${detail.value}%`
-      : undefined) ??
-    (detail.expanded !== undefined
-      ? `${detail.id}=${detail.expanded}`
-      : undefined) ??
-    detail.text ??
-    (detail.checked === undefined
-      ? detail.value
-      : `${detail.value}=${detail.checked}`) ??
-    (e.target as HTMLSelectElement).value
+  const extra = SAYS[e.type]?.(e)
   return extra ? `${e.type} ${extra}` : e.type
 }
 
@@ -543,13 +561,13 @@ export function carouselState() {
     ...document.querySelectorAll<HTMLElement>('[data-carousel-slides] > *'),
   ]
   const toggle = document.querySelector('[data-carousel-toggle]')
+  const status = document.querySelector('[data-panel~=carousel] [role=status]')
   return {
     current: slides.findIndex((s) => s.hasAttribute('data-current')),
     labels: slides.map((s) => s.getAttribute('aria-label')),
     toggle: toggle?.getAttribute('aria-label') ?? null,
-    live: document
-      .querySelector('[data-panel~=carousel]')!
-      .getAttribute('aria-live'),
+    live: status?.getAttribute('aria-live') ?? null,
+    status: status?.textContent ?? null,
     scrollLeft: document.querySelector('[data-carousel-slides]')!.scrollLeft,
   }
 }
@@ -600,17 +618,19 @@ function canonical(node: Node): string {
 export function clicksInside(selector: string): boolean {
   let clicked = false
   const target = document.querySelector<HTMLElement>(selector)!
-  target.addEventListener('click', () => (clicked = true), { once: true })
-  return (((window as any).__clickCheck = () => clicked), true)
+  target.addEventListener(
+    'click',
+    () => {
+      clicked = true
+    },
+    { once: true },
+  )
+  ;(window as any).__clickCheck = () => clicked
+  return true
 }
 
 export function wasClicked(): boolean {
   return (window as any).__clickCheck()
-}
-
-/** The panels of the current scenario end now, as a navigation would end them. */
-export function endPanels(): void {
-  current.abort()
 }
 
 /** A select changed by other hands (the app sets a value and fires change, as the platform asks). */
@@ -635,7 +655,7 @@ export function focusedId(): string | null {
   return document.activeElement?.id ?? null
 }
 
-/** Review round 4: attach with a signal already aborted must connect nothing. */
+/** attach with a signal already aborted connects nothing. */
 export function attachAborted(html: string): { connected: boolean } {
   document.body.innerHTML = html
   const controller = new AbortController()

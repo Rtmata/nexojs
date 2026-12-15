@@ -1,10 +1,17 @@
 import { EXITING } from '../../settle/settle'
-import { panel } from '../panel'
+import { emit, panel } from '../panel'
 import { number, string } from '../params'
-import { emit } from './hold'
+import { topModal } from './close-top'
+import { INTERACTIVE } from './focusable'
 import { Marks } from './marks'
 import { animationsDone } from './motion'
-import { topModal } from './close-top'
+
+declare global {
+  interface GlobalEventHandlersEventMap {
+    /** A message gone: its own text, and whether it was closed or timed out. */
+    'toast:dismiss': CustomEvent<{ text: string; reason: 'close' | 'timeout' }>
+  }
+}
 
 /**
  * Toast: a messages region that exists from the first render
@@ -19,9 +26,14 @@ import { topModal } from './close-top'
  * gives each one a close button (`data-toast-dismiss`, named by the `close`
  * param). With `duration`, a message without controls of its own leaves
  * by itself, paused while hovered or focused and while the window isn't
- * (Radix). `key` (F8) moves focus to the region in use (`toastRegion()`).
- * Placing it is CSS (`position: fixed`); never `display: none` it.
- * `toast:dismiss` carries `{ text, reason }` (`close` or `timeout`).
+ * (Radix). `key` (F8) moves focus to the region in use (`toastRegion()`);
+ * closing the last message from there brings focus back where the key
+ * found it. Where the platform has `ariaNotify`, a new message is
+ * announced by its own text alone (the region reads its close button's
+ * name too), so the region is `aria-live="off"` meanwhile; elsewhere the
+ * region announces it. Placing it is CSS (`position: fixed`); never
+ * `display: none` it. `toast:dismiss` carries `{ text, reason }` (`close`
+ * or `timeout`).
  */
 export const toast = panel({
   params: { duration: number(0), close: string('Close'), key: string('F8') },
@@ -42,20 +54,29 @@ export function toastRegion(): HTMLElement | null {
   return regions.find((r) => !r.closest('dialog')) ?? null
 }
 
-const CONTROLS = 'a[href], button, input, select, textarea, [tabindex]'
-
 interface Params {
   duration: number
   close: string
   key: string
 }
 
+/** `ariaNotify` (Chrome 136, Firefox 157; not in TypeScript's DOM types yet). */
+type Notifying = HTMLElement & {
+  ariaNotify(text: string, options: { priority: 'normal' | 'high' }): void
+}
+
 class Toasts {
   private readonly marks = new Marks()
-  private readonly timers = new Map<Element, Countdown>()
-  private readonly made: HTMLElement[] = []
+  /** Each timed message's countdown. */
+  private readonly countdowns = new Map<Element, Countdown>()
+  /** Each message's close button, made by the panel. */
+  private readonly closeButtons = new Map<Element, HTMLElement>()
   private paused = { pointer: false, focus: false, window: false }
   private readonly leaving = new Set<Element>()
+  /** Where focus was when the key brought it to the region. */
+  private focusBeforeKey?: HTMLElement
+  /** New messages are announced with `ariaNotify`, the region quiet. */
+  private readonly notifies = 'ariaNotify' in Element.prototype
 
   constructor(
     private readonly el: HTMLElement,
@@ -67,73 +88,93 @@ class Toasts {
         `panel: toast: data-panel="toast" goes on a <div> or <section>, not <${el.localName}>: ARIA lets no list be a log or an alert`,
       )
     this.marks.default(el, 'role', 'log')
+    if (this.notifies) this.marks.set(el, 'aria-live', 'off')
     this.paused.window = !document.hasFocus()
     for (const message of el.children) this.arrived(message as HTMLElement)
-    this.observe(signal)
-    this.listen(signal)
-    signal.addEventListener('abort', () => this.end(), { once: true })
-  }
 
-  private observe(signal: AbortSignal): void {
-    const observer = new MutationObserver((records) =>
-      records.forEach((record) => this.changed(record)),
-    )
-    observer.observe(this.el, { childList: true })
+    // Messages that come and go
+    const observer = new MutationObserver((records) => {
+      for (const record of records) this.changed(record)
+    })
+    observer.observe(el, { childList: true })
     signal.addEventListener('abort', () => observer.disconnect(), {
       once: true,
     })
-  }
 
-  private listen(signal: AbortSignal): void {
+    // Pauses: hovered, focused, or the window not; the key works from anywhere (Radix)
     const on = { signal }
-    const el = this.el
     el.addEventListener('click', (e) => this.clicked(e), on)
-    el.addEventListener('pointerenter', () => this.pause('pointer', true), on)
-    el.addEventListener('pointerleave', () => this.pause('pointer', false), on)
-    el.addEventListener('focusin', () => this.pause('focus', true), on)
+    el.addEventListener(
+      'pointerenter',
+      () => this.setPaused('pointer', true),
+      on,
+    )
+    el.addEventListener(
+      'pointerleave',
+      () => this.setPaused('pointer', false),
+      on,
+    )
+    el.addEventListener('focusin', () => this.setPaused('focus', true), on)
     el.addEventListener('focusout', (e) => this.left(e), on)
-    this.listenPage(signal)
-  }
-
-  /** The window losing focus pauses too (Radix); the key works from anywhere. */
-  private listenPage(signal: AbortSignal): void {
-    const on = { signal }
-    addEventListener('blur', () => this.pause('window', true), on)
-    addEventListener('focus', () => this.pause('window', false), on)
+    addEventListener('blur', () => this.setPaused('window', true), on)
+    addEventListener('focus', () => this.setPaused('window', false), on)
     document.addEventListener('keydown', (e) => this.key(e), on)
+
+    signal.addEventListener('abort', () => this.end(), { once: true })
   }
 
-  /** A new message: its close button, and its countdown when it has no controls of its own. */
+  /** A message: its close button, and its countdown when it has no controls of its own. */
   private arrived(message: HTMLElement): void {
-    const timed = this.params.duration > 0 && !message.querySelector(CONTROLS)
-    message.append(this.closeButton())
+    const timed =
+      this.params.duration > 0 && !message.querySelector(INTERACTIVE)
+    message.append(this.closeButton(message))
     if (!timed) return
     const countdown = new Countdown(this.params.duration, () =>
       this.dismiss(message, 'timeout'),
     )
-    this.timers.set(message, countdown)
+    this.countdowns.set(message, countdown)
     if (!this.isPaused()) countdown.run()
   }
 
+  /** New ones arrive and are announced; gone ones are forgotten. */
   private changed(record: MutationRecord): void {
-    for (const node of record.addedNodes)
-      if (node instanceof HTMLElement) this.arrived(node)
+    for (const node of record.addedNodes) {
+      if (!(node instanceof HTMLElement)) continue
+      this.arrived(node)
+      if (this.notifies) this.notify(node)
+    }
     for (const node of record.removedNodes) this.forget(node)
   }
 
-  /** A message taken away by the app or by bridge: its countdown ends with it, no timeout is told. */
-  private forget(node: Node): void {
-    this.timers.get(node as HTMLElement)?.stop()
-    this.timers.delete(node as HTMLElement)
+  /** Its own text only, as urgent as the region: `alert` interrupts. */
+  private notify(message: HTMLElement): void {
+    const urgent = this.el.getAttribute('role') === 'alert'
+    const priority = urgent ? 'high' : 'normal'
+    ;(this.el as Notifying).ariaNotify(messageText(message), { priority })
   }
 
-  private closeButton(): HTMLButtonElement {
+  /**
+   * A message taken away (by the app, bridge, or its own dismissal): no
+   * timeout is told, and nothing of it is kept, the close button the panel
+   * gave it included. If it comes back, it arrives as a new one.
+   */
+  private forget(node: Node): void {
+    if (!(node instanceof Element)) return
+    this.countdowns.get(node)?.stop()
+    this.countdowns.delete(node)
+    this.closeButtons.get(node)?.remove()
+    this.closeButtons.delete(node)
+    this.leaving.delete(node)
+    this.marks.restore(node)
+  }
+
+  private closeButton(message: HTMLElement): HTMLButtonElement {
     const button = document.createElement('button')
     button.type = 'button'
     button.textContent = '×'
     button.setAttribute('aria-label', this.params.close)
     button.setAttribute('data-toast-dismiss', '')
-    this.made.push(button)
+    this.closeButtons.set(message, button)
     return button
   }
 
@@ -150,8 +191,8 @@ class Toasts {
   ): Promise<void> {
     if (this.leaving.has(message)) return
     this.leaving.add(message)
-    this.timers.get(message)?.stop()
-    this.timers.delete(message)
+    this.countdowns.get(message)?.stop()
+    this.countdowns.delete(message)
     if (message.contains(document.activeElement)) this.keepFocus(message)
     this.marks.toggle(message, EXITING, true) // the one leaving mark, as omino and bridge
     await animationsDone(message)
@@ -161,29 +202,36 @@ class Toasts {
   /** Unless the panel ended meanwhile: removed and announced. */
   private gone(message: HTMLElement, reason: 'close' | 'timeout'): void {
     if (this.signal.aborted) return
-    const text = textOf(message)
+    const text = messageText(message)
     message.remove()
     emit(this.el, 'toast:dismiss', { text, reason })
   }
 
-  /** Focus moves to the next message's close button, else the previous one's, else the region. */
+  /**
+   * Focus moves to the next message's close button, else the previous
+   * one's; with no message left, back where the key found it, else the
+   * region.
+   */
   private keepFocus(message: HTMLElement): void {
     const near = message.nextElementSibling ?? message.previousElementSibling
     const button = near?.querySelector<HTMLElement>('[data-toast-dismiss]')
     if (button) return button.focus()
+    if (this.focusBeforeKey?.isConnected) return this.focusBeforeKey.focus()
     this.marks.default(this.el, 'tabindex', '-1')
     this.el.focus()
   }
 
   private left(event: FocusEvent): void {
     if (!this.el.contains(event.relatedTarget as Node | null))
-      this.pause('focus', false)
+      this.setPaused('focus', false)
   }
 
-  private pause(why: keyof Toasts['paused'], on: boolean): void {
-    this.paused[why] = on
-    for (const countdown of this.timers.values())
-      this.isPaused() ? countdown.hold() : countdown.run()
+  private setPaused(why: keyof Toasts['paused'], isPaused: boolean): void {
+    this.paused[why] = isPaused
+    for (const countdown of this.countdowns.values()) {
+      if (this.isPaused()) countdown.pause()
+      else countdown.run()
+    }
   }
 
   private isPaused(): boolean {
@@ -194,22 +242,28 @@ class Toasts {
   private key(event: KeyboardEvent): void {
     if (event.key !== this.params.key || toastRegion() !== this.el) return
     event.preventDefault()
+    const from = document.activeElement
+    if (from instanceof HTMLElement && !this.el.contains(from))
+      this.focusBeforeKey = from
     this.marks.default(this.el, 'tabindex', '-1')
     this.el.focus()
   }
 
   /** A close button holding focus leaves: focus goes to the region, not to <body>. */
   private end(): void {
-    for (const countdown of this.timers.values()) countdown.stop()
-    const focused = this.made.some((b) => b.contains(document.activeElement))
-    for (const button of this.made) button.remove()
-    // Directly, not through marks: restoring it would drop the focus just moved here
-    if (focused) ((this.el.tabIndex = -1), this.el.focus())
+    for (const countdown of this.countdowns.values()) countdown.stop()
+    const buttons = [...this.closeButtons.values()]
+    const focused = buttons.some((b) => b.contains(document.activeElement))
+    for (const button of buttons) button.remove()
     this.marks.restore()
+    // After restoring, and directly, not through marks: a tabindex marks took back would drop this focus
+    if (!focused) return
+    this.el.tabIndex = -1
+    this.el.focus()
   }
 }
 
-/** A timeout that can wait: what's left is kept while it holds. */
+/** A timeout that can wait: what's left is kept while it is paused. */
 class Countdown {
   private left: number
   private started = 0
@@ -228,7 +282,7 @@ class Countdown {
     this.timer = setTimeout(this.done, this.left)
   }
 
-  hold(): void {
+  pause(): void {
     if (this.timer === undefined) return
     this.stop()
     this.left -= performance.now() - this.started
@@ -241,7 +295,7 @@ class Countdown {
 }
 
 /** The message's own text, without its close button's. */
-function textOf(message: HTMLElement): string {
+function messageText(message: HTMLElement): string {
   const copy = message.cloneNode(true) as HTMLElement
   copy.querySelector('[data-toast-dismiss]')?.remove()
   return (copy.textContent ?? '').trim()

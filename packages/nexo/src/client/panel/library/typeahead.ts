@@ -1,5 +1,5 @@
 /** How long typed characters keep building one search (APG: "in quick succession"). */
-const QUIET = 500
+const QUIET_MS = 500
 
 /**
  * APG typeahead, shared by listbox, combobox's popup, menu and tree: a
@@ -15,7 +15,7 @@ export class Typeahead {
 
   constructor(
     signal?: AbortSignal,
-    private readonly labelOf: (item: Element) => string = textOf,
+    private readonly labelOf: (item: Element) => string = lowerLabel,
   ) {
     signal?.addEventListener('abort', () => clearTimeout(this.timer), {
       once: true,
@@ -43,11 +43,13 @@ export class Typeahead {
   private remember(key: string): void {
     clearTimeout(this.timer)
     this.typed += key.toLowerCase()
-    this.timer = setTimeout(() => (this.typed = ''), QUIET)
+    this.timer = setTimeout(() => {
+      this.typed = ''
+    }, QUIET_MS)
   }
 }
 
 /** An element's text as a label: whitespace collapsed, lower case. */
-export function textOf(item: Element): string {
+function lowerLabel(item: Element): string {
   return (item.textContent ?? '').replace(/\s+/g, ' ').trim().toLowerCase()
 }

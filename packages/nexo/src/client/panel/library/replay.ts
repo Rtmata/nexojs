@@ -2,7 +2,7 @@ import { panel } from '../panel'
 import { string } from '../params'
 
 /**
- * Replay (Archive, instead of re-creating the node): the element's
+ * Replay (instead of re-creating the node): the element's
  * animations, and its subtree's, start over each time the `on` event
  * reaches it (`data-replay-on="click"`). A server-rendered animation
  * already plays on its own when the page arrives, so nothing replays on

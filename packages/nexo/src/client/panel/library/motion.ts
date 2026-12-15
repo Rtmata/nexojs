@@ -50,7 +50,11 @@ function spokenCopy(nodes: ChildNode[]): HTMLElement {
 
 function once(fn: () => void): () => void {
   let done = false
-  return () => done || ((done = true), fn())
+  return () => {
+    if (done) return
+    done = true
+    fn()
+  }
 }
 
 /** The user-perceived characters of a text (graphemes), so no emoji is split while it types. */

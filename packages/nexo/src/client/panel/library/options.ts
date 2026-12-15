@@ -38,7 +38,7 @@ export class Options {
 
   activate(option: HTMLElement | undefined): void {
     if (!option) return
-    if (!option.id) this.marks.set(option, 'id', uniqueId('option-1'))
+    if (!option.id) this.marks.set(option, 'id', uniqueId('option'))
     this.marks.set(this.controller, 'aria-activedescendant', option.id)
     for (const o of this.all())
       this.marks.toggle(o, 'data-active', o === option)
@@ -50,7 +50,8 @@ export class Options {
     const items = this.enabled()
     if (by === -Infinity) return items[0]
     if (by === Infinity) return items.at(-1)
-    const at = items.indexOf(this.active!)
+    const from = this.active
+    const at = from ? items.indexOf(from) : -1
     if (at < 0) return by > 0 ? items[0] : items.at(-1)
     return items[Math.min(items.length - 1, Math.max(0, at + by))]
   }

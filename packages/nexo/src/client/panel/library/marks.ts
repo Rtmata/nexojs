@@ -49,13 +49,31 @@ export class Marks {
     originalOf(el, name).holders.add(this)
   }
 
-  /** Every attribute this panel touched goes back once no other panel holds it; `style` last. */
-  restore(): void {
+  /**
+   * Every attribute this panel touched goes back once no other panel holds
+   * it; `style` last; and the panel forgets the element. Given `within`
+   * (an element taken out of the panel), only it and what the panel
+   * touched inside it.
+   */
+  restore(within?: Element): void {
     for (const [el, names] of this.touched) {
+      if (within && !within.contains(el)) continue
       for (const name of names) if (name !== 'style') this.release(el, name)
       if (names.has('style')) this.release(el, 'style')
+      this.touched.delete(el)
     }
-    this.touched.clear()
+  }
+
+  /**
+   * What a MutationObserver saw taken out of `root`, and not put back
+   * inside it: as the server sent it, and forgotten, so content replaced
+   * all session long (suggestions as the visitor types) isn't kept. A node
+   * that comes back is prepared again from clean.
+   */
+  restoreRemoved(records: MutationRecord[], root: Element): void {
+    for (const record of records)
+      for (const node of record.removedNodes)
+        if (node instanceof Element && !root.contains(node)) this.restore(node)
   }
 
   private release(el: Element, name: string): void {

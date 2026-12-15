@@ -1,12 +1,22 @@
-import { panel } from '../panel'
+import { emit, panel } from '../panel'
 import { json, string } from '../params'
-import { emit } from './hold'
 import { Marks } from './marks'
 import { bridgeCommands } from './commands'
 import { animationsDone, atMost } from './motion'
 
+declare global {
+  interface GlobalEventHandlersEventMap {
+    /** A phase starting; hand `waitUntil` a promise and the next phase waits for it too (4 s at most). */
+    'sequence:phase': CustomEvent<{
+      phase: string
+      waitUntil: (promise: Promise<unknown>) => void
+    }>
+    'sequence:done': CustomEvent<null>
+  }
+}
+
 /**
- * Sequence (Archive's phased sequence, e.g. a page turn: out → step → in).
+ * Sequence (a phased sequence, e.g. a page turn: out → step → in).
  * When its command arrives (the platform's Invoker Commands: a button with
  * `command="--start"`, the name in `data-sequence-command`) — or the event
  * named in `data-sequence-on` — `data-phase` takes each phase
@@ -60,23 +70,24 @@ class Sequence {
     if (this.running) return
     this.running = true
     try {
-      for (const phase of this.params.phases)
-        if (await this.enter(phase)) return
+      for (const phase of this.params.phases) {
+        await this.enter(phase)
+        if (this.signal.aborted) return
+      }
       this.marks.toggle(this.el, 'data-phase', false)
-      emit(this.el, 'sequence:done')
+      emit(this.el, 'sequence:done', null)
     } finally {
       this.running = false
     }
   }
 
-  /** One phase: announced, then waited for (animations and `waitUntil`, 4 s at most). Says whether the panel ended meanwhile. */
-  private async enter(phase: string): Promise<boolean> {
+  /** One phase: announced, then waited for (animations and `waitUntil`, 4 s at most). */
+  private async enter(phase: string): Promise<void> {
     const waits: Promise<unknown>[] = []
     this.marks.set(this.el, 'data-phase', phase)
     const waitUntil = (p: Promise<unknown>) =>
       void waits.push(atMost(p.catch(reportError)))
     emit(this.el, 'sequence:phase', { phase, waitUntil })
     await Promise.all([animationsDone(this.el), ...waits])
-    return this.signal.aborted
   }
 }

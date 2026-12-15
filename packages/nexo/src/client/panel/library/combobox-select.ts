@@ -3,12 +3,7 @@ import type { Marks } from './marks'
 import { after } from './after'
 import { VISUALLY_HIDDEN } from './visually-hidden'
 
-/**
- * The filterable select (GOV.UK accessible-autocomplete's
- * progressive enhancement): layer 0 is the `<select>`, which sends the
- * option's value without JS. The panel puts a text input and a list made
- * from its options after it, hides it, and writes every choice back to it.
- */
+/** The select's own changes and its options': which are, which is chosen, which can be. */
 const OPTION_CHANGES: MutationObserverInit = {
   childList: true,
   subtree: true,
@@ -16,6 +11,12 @@ const OPTION_CHANGES: MutationObserverInit = {
   attributeFilter: ['selected', 'disabled', 'value'],
 }
 
+/**
+ * The filterable select (GOV.UK accessible-autocomplete's
+ * progressive enhancement): layer 0 is the `<select>`, which sends the
+ * option's value without JS. The panel puts a text input and a list made
+ * from its options after it, hides it, and writes every choice back to it.
+ */
 export class SelectSource {
   readonly input: HTMLInputElement
   readonly list: HTMLUListElement
@@ -51,10 +52,12 @@ export class SelectSource {
   /**
    * The select changing by other hands: its own `change` (the app's, after
    * a programmatic `select.value = …` as the platform asks), a form reset,
-   * or options added, removed or re-selected.
+   * options added, removed or re-selected, or the select disabled.
    */
   onChanged(fn: () => void, signal: AbortSignal): void {
-    const theirs = () => this.ours || fn()
+    const theirs = () => {
+      if (!this.ours) fn()
+    }
     this.select.addEventListener('change', theirs, { signal })
     const reset = () => after(fn, signal)
     this.select.form?.addEventListener('reset', reset, { signal })
@@ -83,6 +86,7 @@ function inputFor(select: HTMLSelectElement, marks: Marks): HTMLInputElement {
   input.type = 'text'
   input.id = uniqueId(`${select.id || 'combobox'}-input`)
   input.value = select.selectedOptions[0]?.text ?? ''
+  input.disabled = select.disabled
   for (const name of ['aria-label', 'aria-labelledby', 'aria-describedby'])
     if (select.hasAttribute(name))
       input.setAttribute(name, select.getAttribute(name)!)

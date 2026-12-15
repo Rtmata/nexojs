@@ -1,7 +1,8 @@
 import { panel } from '../panel'
 import { number } from '../params'
+import { INTERACTIVE, isRendered } from './focusable'
 import { Marks } from './marks'
-import { typing } from './typing'
+import { takesText } from './typing'
 
 /**
  * Feed (WAI-ARIA APG Feed): a list of articles that grows as the visitor
@@ -21,7 +22,7 @@ export const feed = panel({
   params: { total: number(-1) },
   connect: (el, { total }, { signal }) =>
     new Feed(el as HTMLElement, total, signal),
-  events: { keydown: (event, ctx) => ctx.key(event as KeyboardEvent) },
+  events: { keydown: (event, ctx) => ctx.key(event) },
 })
 
 class Feed {
@@ -34,11 +35,18 @@ class Feed {
   ) {
     this.marks.set(el, 'role', 'feed')
     this.number()
-    const watcher = new MutationObserver(() => this.number())
+    // Again only when articles came or went: text changing inside one (a typewriter) numbers nothing
+    const watcher = new MutationObserver((records) => {
+      this.marks.restoreRemoved(records, this.el)
+      if (records.some(movesArticles)) this.number()
+    })
     watcher.observe(el, { childList: true, subtree: true })
     signal.addEventListener(
       'abort',
-      () => (watcher.disconnect(), this.marks.restore()),
+      () => {
+        watcher.disconnect()
+        this.marks.restore()
+      },
       { once: true },
     )
   }
@@ -61,7 +69,8 @@ class Feed {
 
   /** Not while typing in a field inside an article, and never with Alt or Meta. */
   private moveFor(event: KeyboardEvent): (() => void) | undefined {
-    if (event.altKey || event.metaKey || typing(event.target)) return undefined
+    if (event.altKey || event.metaKey || takesText(event.target))
+      return undefined
     if (event.key === 'PageDown') return () => this.step(1)
     if (event.key === 'PageUp') return () => this.step(-1)
     if (event.ctrlKey && event.key === 'End') return () => this.out(1)
@@ -101,16 +110,21 @@ class Feed {
   }
 }
 
-/** What can take focus now: not inert, not hidden, rendered. */
+/** What Tab reaches now: interactive, enabled, not inert, not taken out with tabindex=-1, rendered. */
 function focusables(): HTMLElement[] {
-  return [...document.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-    (e) => !e.closest('[inert]') && isShown(e),
+  return [...document.querySelectorAll<HTMLElement>(INTERACTIVE)].filter(
+    (e) =>
+      !e.matches(':disabled, [tabindex="-1"]') &&
+      !e.closest('[inert]') &&
+      isRendered(e),
   )
 }
 
-function isShown(e: HTMLElement): boolean {
-  return e.checkVisibility?.() ?? e.getClientRects().length > 0
+/** A record that added or took away an article (or something holding some). */
+function movesArticles(record: MutationRecord): boolean {
+  return [...record.addedNodes, ...record.removedNodes].some(
+    (node) =>
+      node instanceof Element &&
+      (node.matches('article') || node.querySelector('article') !== null),
+  )
 }
-
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])'

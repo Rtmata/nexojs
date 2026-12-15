@@ -1,14 +1,20 @@
-import { panel } from '../panel'
+import { emit, panel } from '../panel'
 import { number, string } from '../params'
-import { emit, followPointer, Hold, swallowNextClick } from './hold'
+import { followPointer, Hold, swallowNextClick } from './hold'
 import { Marks } from './marks'
 import { hideVisually } from './visually-hidden'
 
+declare global {
+  interface GlobalEventHandlersEventMap {
+    'confirm-on-hold:confirm': CustomEvent<null>
+  }
+}
+
 /**
- * Hold to confirm (Archive). Pointer: hold for `duration` ms; let go
+ * Hold to confirm. Pointer: hold for `duration` ms; let go
  * early, anywhere, and nothing happens (WCAG 2.5.2: never on the down
  * event). Keyboard: hold Space/Enter the same way, OR press once to arm it
- * (the `armed` text is announced) and once more to confirm, with no timing
+ * (the `prompt` text is announced) and once more to confirm, with no timing
  * (WCAG 2.1.1); Escape or leaving disarms. It ends in
  * `confirm-on-hold:confirm`; a plain click does nothing. CSS sees
  * `data-holding` / `data-armed` and `--hold-duration` for the fill.
@@ -16,16 +22,18 @@ import { hideVisually } from './visually-hidden'
  *   <button data-panel="confirm-on-hold">Delete</button>
  */
 export const confirmOnHold = panel({
-  params: { duration: number(800), armed: string('Press again to confirm') },
+  params: { duration: number(800), prompt: string('Press again to confirm') },
   connect: (el, params, { signal }) =>
     new ConfirmOnHold(el as HTMLElement, params, signal),
   events: {
-    pointerdown: (e, ctx) => ctx.down(e as PointerEvent),
-    contextmenu: (e, ctx) => ctx.holding && e.preventDefault(),
-    keydown: (e, ctx) => ctx.keyDown(e as KeyboardEvent),
-    keyup: (e, ctx) => ctx.keyUp(e as KeyboardEvent),
+    pointerdown: (e, ctx) => ctx.down(e),
+    contextmenu: (e, ctx) => {
+      if (ctx.holding) e.preventDefault()
+    },
+    keydown: (e, ctx) => ctx.keyDown(e),
+    keyup: (e, ctx) => ctx.keyUp(e),
     focusout: (_e, ctx) => ctx.disarm(),
-    click: (e, ctx) => ctx.clicked(e as MouseEvent),
+    click: (e, ctx) => ctx.clicked(e),
   },
 })
 
@@ -33,19 +41,19 @@ class ConfirmOnHold {
   private readonly hold: Hold
   private readonly marks = new Marks()
   private readonly live: HTMLElement
-  private armed = false
+  private isArmed = false
 
   constructor(
     private readonly el: HTMLElement,
-    private readonly params: { duration: number; armed: string },
+    private readonly params: { duration: number; prompt: string },
     private readonly signal: AbortSignal,
   ) {
-    this.hold = new Hold(
-      params.duration,
-      Infinity,
-      () => this.confirm(),
-      signal,
-    )
+    // Held to the end: the release still to come makes a click (a pointer's, or Space's keyup)
+    const held = () => {
+      swallowNextClick(el, signal)
+      this.confirm()
+    }
+    this.hold = new Hold(params.duration, Infinity, held, signal)
     this.marks.style(el, '--hold-duration', `${params.duration}ms`)
     this.live = liveRegion(el, signal)
     signal.addEventListener('abort', () => this.marks.restore(), { once: true })
@@ -59,13 +67,14 @@ class ConfirmOnHold {
    * A pointer's click is swallowed (the hold is the gesture). A click with
    * no pointer behind it (`detail === 0`: a screen reader in browse mode,
    * voice control, switch access, `el.click()`) takes the timing-free
-   * path: arm, then confirm (WCAG 2.1.1).
+   * path: arm, then confirm (WCAG 2.1.1). That click is the last of it:
+   * nothing follows to swallow.
    */
   clicked(event: MouseEvent): void {
     event.preventDefault()
     event.stopImmediatePropagation()
     if (event.detail !== 0) return
-    if (this.armed) this.confirm()
+    if (this.isArmed) this.confirm()
     else this.arm()
   }
 
@@ -93,31 +102,31 @@ class ConfirmOnHold {
     this.press()
   }
 
-  /** Released early by keyboard: the timing-free path, arm then confirm. */
+  /** Released early by keyboard: the timing-free path, arm then confirm (Space's click follows this keyup). */
   keyUp(event: KeyboardEvent): void {
     if (!isActivation(event) || !this.hold.holding) return
     this.release()
-    if (this.armed) this.confirm()
-    else this.arm()
+    if (!this.isArmed) return this.arm()
+    swallowNextClick(this.el, this.signal)
+    this.confirm()
   }
 
   disarm(): void {
-    this.armed = false
+    this.isArmed = false
     this.marks.toggle(this.el, 'data-armed', false)
     this.live.textContent = ''
   }
 
   private arm(): void {
-    this.armed = true
+    this.isArmed = true
     this.marks.toggle(this.el, 'data-armed', true)
-    this.live.textContent = this.params.armed
+    this.live.textContent = this.params.prompt
   }
 
   private confirm(): void {
     this.release()
     this.disarm()
-    swallowNextClick(this.el, this.signal)
-    emit(this.el, 'confirm-on-hold:confirm')
+    emit(this.el, 'confirm-on-hold:confirm', null)
   }
 }
 

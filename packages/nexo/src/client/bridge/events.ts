@@ -35,16 +35,33 @@ export interface BridgeEventDetails {
 
 export type EventName = keyof BridgeEventDetails
 
-/** One of bridge's events, as a listener gets it: `event as BridgeEvent<'bridge:swapped'>`. */
+/** One of bridge's events, as a listener gets it (`addEventListener('bridge:swapped', …)` types it already). */
 export type BridgeEvent<N extends EventName> = CustomEvent<
   BridgeEventDetails[N]
 >
 
-/** Dispatches the event; false when a listener cancelled it. */
+/**
+ * Bridge's events in the platform's map of events by name, so a listener
+ * gets each typed: `addEventListener('bridge:swapped', …)`, a panel's
+ * `events` map.
+ */
+declare global {
+  interface GlobalEventHandlersEventMap {
+    'bridge:fetch': BridgeEvent<'bridge:fetch'>
+    'bridge:swap': BridgeEvent<'bridge:swap'>
+    'bridge:swapped': BridgeEvent<'bridge:swapped'>
+    'bridge:leave': BridgeEvent<'bridge:leave'>
+    'bridge:fail': BridgeEvent<'bridge:fail'>
+    'bridge:cancel': BridgeEvent<'bridge:cancel'>
+    'bridge:transition': BridgeEvent<'bridge:transition'>
+  }
+}
+
+/** Dispatches the event, its detail as the map declares it; false when a listener cancelled it. */
 export function announce<N extends EventName>(
   from: Element,
   name: N,
-  detail: BridgeEventDetails[N],
+  detail: GlobalEventHandlersEventMap[N]['detail'],
 ): boolean {
   return from.dispatchEvent(
     new CustomEvent(name, { detail, bubbles: true, cancelable: true }),

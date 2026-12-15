@@ -1,15 +1,21 @@
 import { reducedMotion } from '../../motion/reduce'
 import { speedOf } from '../../motion/speed'
-import { panel } from '../panel'
+import { emit, panel } from '../panel'
 import { number, string } from '../params'
-import { emit } from './hold'
 import { graphemes, speakingText } from './motion'
 
+declare global {
+  interface GlobalEventHandlersEventMap {
+    'decode:done': CustomEvent<null>
+  }
+}
+
 /**
- * Decode (Archive): the text starts scrambled and settles left to right
- * over `duration` ms, scrambling with `charset`; spaces stay spaces. The
- * whole content stays readable by assistive technology; with reduced
- * motion it's shown at once. `decode:done` at the end.
+ * Decode: the text starts scrambled and settles left to right over
+ * `duration` ms, scrambling with `charset` (not empty); whitespace stays
+ * whitespace, the markup's line breaks and indents too. The whole content
+ * stays readable by assistive technology; with reduced motion it's shown
+ * at once. `decode:done` at the end.
  */
 export const decode = panel({
   params: {
@@ -17,7 +23,11 @@ export const decode = panel({
     charset: string('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#%&*'),
   },
   connect(el, params, { signal }) {
-    if (reducedMotion()) return emit(el, 'decode:done')
+    if (!params.charset)
+      throw new Error(
+        'panel: decode: data-decode-charset must not be empty: it is what the text scrambles with',
+      )
+    if (reducedMotion()) return emit(el, 'decode:done', null)
     const duration = params.duration / speedOf(el) // the page speed, as every animation below it
     new Decode(el as HTMLElement, { ...params, duration }, signal)
   },
@@ -53,7 +63,7 @@ class Decode {
 
   private finish(): void {
     this.stop()
-    emit(this.el, 'decode:done')
+    emit(this.el, 'decode:done', null)
   }
 
   private stop(): void {
@@ -62,13 +72,11 @@ class Decode {
   }
 }
 
-/** The first `progress` of the characters settled, the rest random from `charset`. */
-export function scrambled(
-  units: string[],
-  progress: number,
-  charset: string,
-): string {
+/** The first `progress` of the characters settled, the rest random from `charset`; whitespace stays. */
+function scrambled(units: string[], progress: number, charset: string): string {
   const settled = Math.floor(units.length * progress)
   const random = () => charset[Math.floor(Math.random() * charset.length)]
-  return units.map((c, i) => (i < settled || c === ' ' ? c : random())).join('')
+  return units
+    .map((c, i) => (i < settled || /\s/.test(c) ? c : random()))
+    .join('')
 }

@@ -1,10 +1,18 @@
-import { panel } from '../panel'
+import { emit, panel } from '../panel'
 import { number } from '../params'
-import { emit } from './hold'
 import { Marks } from './marks'
 
+/** Whether the visitor is here: stirring, gone quiet, or on another tab. */
+type ActivityState = 'active' | 'idle' | 'hidden'
+
+declare global {
+  interface GlobalEventHandlersEventMap {
+    'activity:change': CustomEvent<{ state: ActivityState }>
+  }
+}
+
 /**
- * Activity (Archive's activity stir): whether the visitor is here.
+ * Activity: whether the visitor is here.
  * `data-activity` is `active`, `idle` (no pointer, key, wheel or focus for
  * `idle` ms) or `hidden` (the page isn't visible); `activity:change`
  * carries `{ state }`. Built on events and the Page Visibility API
@@ -21,7 +29,7 @@ const ACTIVITY = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'focusin']
 class Activity {
   private readonly marks = new Marks()
   private timer?: ReturnType<typeof setTimeout>
-  private state = ''
+  private state?: ActivityState
 
   constructor(
     private readonly el: Element,
@@ -51,7 +59,7 @@ class Activity {
     this.become('hidden')
   }
 
-  private become(state: string): void {
+  private become(state: ActivityState): void {
     if (state === this.state) return
     this.state = state
     this.marks.set(this.el, 'data-activity', state)

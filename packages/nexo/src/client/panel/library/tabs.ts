@@ -1,6 +1,7 @@
 import { panel } from '../panel'
 import { oneOf } from '../params'
-import { FocusGroup, readSpec } from './focusgroup'
+import { INTERACTIVE } from './focusable'
+import { FocusGroup, hasFocusGroup, readSpec } from './focusgroup'
 import { uniqueId } from './ids'
 import { Marks } from './marks'
 
@@ -8,11 +9,14 @@ import { Marks } from './marks'
  * Tabs (WAI-ARIA APG Tabs). Layer 0 is links to sections by id, all shown
  * in order (GOV.UK's pattern): without JS it's a page with a table of
  * contents. With JS: one panel at a time, arrow keys among the tabs
- * (`focusgroup="tablist inline"`), the panel shown on focus (`automatic`,
- * APG's choice when panels show without delay) or on Enter/Space/click
- * (`manual`). The first tab shown is the URL's `#hash`, else
- * `aria-selected="true"`, else the first; the selected tab is the tab
- * stop (APG). A link whose `#hash` names no section is an error.
+ * (`focusgroup="tablist inline nomemory"`, the platform's where it has
+ * focusgroup), the panel shown on focus (`automatic`, APG's choice when
+ * panels show without delay) or on Enter/Space/click (`manual`). The first
+ * tab shown is the URL's `#hash`, else `aria-selected="true"`, else the
+ * first; the selected tab is the tab stop (APG): it carries
+ * `focusgroupstart`, so focus coming back lands on it. A section's id is
+ * read as written (`#año`, `#pokémon`). A link whose `#hash` names no
+ * section is an error.
  *
  *   <div data-panel="tabs">
  *     <ul><li><a href="#games">Games</a></li><li><a href="#screens">Screens</a></li></ul>
@@ -27,31 +31,35 @@ export const tabs = panel({
     'click [role=tab]': (event, ctx, tab) =>
       ctx.clicked(event, tab as HTMLElement),
     'keydown [role=tab]': (event, ctx, tab) =>
-      ctx.key(event as KeyboardEvent, tab as HTMLElement),
+      ctx.key(event, tab as HTMLElement),
     'focusin [role=tab]': (_event, ctx, tab) => ctx.focused(tab as HTMLElement),
   },
 })
 
-interface Tab {
+/** A tab and the section it shows. */
+interface TabPair {
   tab: HTMLAnchorElement
   panel: HTMLElement
 }
 
 class Tabs {
   private readonly marks = new Marks()
-  private readonly list: Tab[]
-  private readonly group: FocusGroup
+  private readonly pairs: TabPair[]
+  /** The bridge's group, where the platform has no focusgroup of its own. */
+  private readonly group?: FocusGroup
 
   constructor(
     el: HTMLElement,
     private readonly manual: boolean,
     signal: AbortSignal,
   ) {
-    this.list = pairsIn(el)
+    this.pairs = pairsIn(el)
     const tablist = this.listOf(el)
-    this.marks.default(tablist, 'focusgroup', 'tablist inline')
-    for (const pair of this.list) this.roles(pair)
-    this.group = new FocusGroup(tablist, readSpec(tablist), signal)
+    this.marks.default(tablist, 'role', 'tablist')
+    this.marks.default(tablist, 'focusgroup', 'tablist inline nomemory')
+    for (const pair of this.pairs) this.roles(pair)
+    if (!hasFocusGroup())
+      this.group = new FocusGroup(tablist, readSpec(tablist), signal)
     this.select(this.initial())
     signal.addEventListener('abort', () => this.marks.restore(), { once: true })
   }
@@ -72,35 +80,35 @@ class Tabs {
     if (!this.manual) this.select(this.indexOf(tab))
   }
 
-  /** One panel shown; the selected tab is the tab stop (APG). */
+  /** One panel shown; the selected tab is the tab stop (APG), and where focus coming back lands. */
   private select(at: number): void {
-    this.list.forEach(({ tab, panel }, i) => {
+    this.pairs.forEach(({ tab, panel }, i) => {
       this.marks.set(tab, 'aria-selected', String(i === at))
+      this.marks.toggle(tab, 'focusgroupstart', i === at)
       this.marks.toggle(panel, 'hidden', i !== at)
     })
-    this.group.settle(this.list[at]?.tab)
+    this.group?.settle(this.pairs[at]?.tab)
   }
 
   private initial(): number {
-    const fromHash = this.list.findIndex(
-      ({ panel }) => `#${panel.id}` === location.hash,
-    )
+    const hash = fragment()
+    const fromHash = this.pairs.findIndex(({ panel }) => panel.id === hash)
     if (fromHash >= 0) return fromHash
     return Math.max(
       0,
-      this.list.findIndex(
+      this.pairs.findIndex(
         ({ tab }) => tab.getAttribute('aria-selected') === 'true',
       ),
     )
   }
 
   private indexOf(tab: HTMLElement): number {
-    return this.list.findIndex((pair) => pair.tab === tab)
+    return this.pairs.findIndex((pair) => pair.tab === tab)
   }
 
   /** The links' list (`ul`, `ol`, `nav`), else their parent; list items become presentation. */
   private listOf(el: HTMLElement): HTMLElement {
-    const first = this.list[0]!.tab
+    const first = this.pairs[0]!.tab
     const tablist =
       first.closest<HTMLElement>('ul, ol, nav') ?? first.parentElement ?? el
     for (const item of tablist.querySelectorAll(':scope > li'))
@@ -109,8 +117,8 @@ class Tabs {
   }
 
   /** APG roles and the links between each tab and its panel. */
-  private roles({ tab, panel }: Tab): void {
-    if (!tab.id) this.marks.set(tab, 'id', uniqueId('tab-1'))
+  private roles({ tab, panel }: TabPair): void {
+    if (!tab.id) this.marks.set(tab, 'id', uniqueId('tab'))
     this.marks.set(tab, 'role', 'tab')
     this.marks.set(tab, 'aria-controls', panel.id)
     this.marks.set(panel, 'role', 'tabpanel')
@@ -124,7 +132,7 @@ class Tabs {
  * with its section; a dead link there is an error. Links inside the
  * sections are the author's content, not tabs.
  */
-function pairsIn(el: HTMLElement): Tab[] {
+function pairsIn(el: HTMLElement): TabPair[] {
   const first = el.querySelector<HTMLAnchorElement>('a[href^="#"]')
   if (!first)
     throw new Error(
@@ -134,8 +142,9 @@ function pairsIn(el: HTMLElement): Tab[] {
   return links.map((tab) => ({ tab, panel: sectionOf(el, tab) }))
 }
 
+/** The link's section, by the id as written: `tab.hash` would come percent-encoded (`#a%C3%B1o`). */
 function sectionOf(el: HTMLElement, tab: HTMLAnchorElement): HTMLElement {
-  const id = tab.hash.slice(1)
+  const id = tab.getAttribute('href')!.slice(1) // the selector asks for href^="#"
   const panel = el.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`)
   if (panel) return panel
   throw new Error(
@@ -143,13 +152,23 @@ function sectionOf(el: HTMLElement, tab: HTMLAnchorElement): HTMLElement {
   )
 }
 
+/**
+ * The URL's fragment as an id is written (`año`, not `a%C3%B1o`). Not
+ * `:target`: a section that arrived after the navigation (bridge) never
+ * matches it. A malformed escape names no section.
+ */
+function fragment(): string {
+  try {
+    return decodeURIComponent(location.hash.slice(1))
+  } catch {
+    return '' // URIError: `#%E0` decodes to nothing
+  }
+}
+
 /** APG: a panel gets tabindex=0 unless its first content is focusable. */
 function startsFocusable(panel: HTMLElement): boolean {
   const first = panel.firstElementChild
-  return (
-    first !== null &&
-    first.matches('a[href], button, input, select, textarea, [tabindex]')
-  )
+  return first !== null && first.matches(INTERACTIVE)
 }
 
 /**

@@ -18,9 +18,16 @@ import { Marks } from './marks'
  * pointer or focus is on the invoker or the tooltip (WCAG 1.4.13
  * hoverable), lost `end` ms (250, measured the same way) after leaving
  * both, Escape loses it at once; `interest` / `loseinterest` fire on the tooltip with `source`.
- * A plain-text hint describes its invoker (`aria-describedby`); a rich one
- * gets `role=tooltip` and its invoker `aria-details` + `aria-expanded`.
- * Remove when every engine ships interest invokers.
+ * Remove the timing when every engine ships interest invokers.
+ *
+ * The ARIA is written in every engine, the platform's own mapping not
+ * reaching screen readers consistently yet: a plain-text hint describes
+ * its invoker (`aria-describedby`); a rich one (links, buttons, headings)
+ * is `aria-details` with `aria-expanded` (true while open) when its
+ * invoker also opens it on activation (`commandfor`, `popovertarget`),
+ * else, the invoker doing something else (a link, a button with its own
+ * action), `role=tooltip` and `aria-describedby`, never expanded. A hint
+ * that only repeats its invoker's name adds nothing.
  *
  * Without JS (where the platform lacks them) the tooltip stays hidden:
  * never put what's essential only in a tooltip.
@@ -28,12 +35,46 @@ import { Marks } from './marks'
 export const tooltip = panel({
   params: { start: number(500), end: number(250) },
   connect(el, delays, { signal }) {
-    if (invokersOf(el).length === 0)
+    const invokers = invokersOf(el)
+    if (invokers.length === 0)
       throw new Error(
         `panel: tooltip: <${el.localName} id="${el.id}" data-panel="tooltip"> has no <button interestfor="${el.id || '…'}"> pointing at it`,
       )
+    if (!el.hasAttribute('popover'))
+      throw new Error(
+        `panel: tooltip: <${el.localName} id="${el.id}" data-panel="tooltip"> needs the popover attribute (popover="hint")`,
+      )
+
+    // The ARIA, for each invoker
+    const marks = new Marks()
+    signal.addEventListener('abort', () => marks.restore(), { once: true })
+    const rich = el.querySelector(RICH) !== null
+    const expanding: Element[] = []
+    for (const invoker of invokers) {
+      if (repeatsName(el, invoker)) continue
+      if (rich && opensOnActivation(invoker, el)) {
+        marks.default(invoker, 'aria-details', el.id)
+        marks.default(invoker, 'aria-expanded', 'false')
+        expanding.push(invoker)
+        continue
+      }
+      if (rich) marks.default(el, 'role', 'tooltip')
+      marks.default(invoker, 'aria-describedby', el.id)
+    }
+
+    // Expanded while open, on the invoker that opened it
+    const toggled = (event: ToggleEvent) => {
+      const { source } = event as ToggleEvent & { source: Element | null } // ToggleEvent.source: not in TypeScript's DOM types yet
+      const open = event.newState === 'open'
+      for (const invoker of expanding)
+        marks.set(invoker, 'aria-expanded', String(open && invoker === source))
+    }
+    const tip = el as HTMLElement // a popover: an HTML element
+    if (expanding.length > 0)
+      tip.addEventListener('toggle', toggled, { signal })
+
     if (hasInterest()) return
-    new Interest(el as HTMLElement, delays, signal)
+    new Interest(tip, delays, signal)
   },
 })
 
@@ -45,8 +86,32 @@ export function hasInterest(): boolean {
 const RICH =
   'a, button, input, select, textarea, h1, h2, h3, h4, h5, h6, [tabindex], [role]'
 
+/** The invoker also opens the hint when activated (a toggletip). */
+function opensOnActivation(invoker: Element, tip: Element): boolean {
+  return (
+    invoker.getAttribute('commandfor') === tip.id ||
+    invoker.getAttribute('popovertarget') === tip.id
+  )
+}
+
+/**
+ * The hint says only the invoker's name (an icon button "Bold" and its
+ * hint "Bold"): described by it, the name would be read twice.
+ * shortcut: the name is `aria-label`, else the text; `aria-labelledby`
+ * and `title` aren't read. Compute the full accessible name if a hint
+ * named that way repeats it.
+ */
+function repeatsName(tip: Element, invoker: Element): boolean {
+  const name = invoker.getAttribute('aria-label') ?? invoker.textContent
+  return collapsed(tip.textContent) === collapsed(name)
+}
+
+function collapsed(text: string | null): string {
+  return (text ?? '').replace(/\s+/g, ' ').trim()
+}
+
+/** The interest timing where the platform has no interest invokers. */
 class Interest {
-  private readonly marks = new Marks()
   private timer?: ReturnType<typeof setTimeout>
   private source?: HTMLElement
 
@@ -55,52 +120,45 @@ class Interest {
     private readonly delays: { start: number; end: number },
     signal: AbortSignal,
   ) {
-    for (const invoker of this.invokers()) this.prepare(invoker, signal)
+    for (const invoker of this.invokers()) this.listenInvoker(invoker, signal)
     this.listenTip(signal)
-    signal.addEventListener('abort', () => this.end(), { once: true })
+    signal.addEventListener('abort', () => this.lose(), { once: true })
   }
 
   private invokers(): HTMLElement[] {
     return invokersOf(this.tip)
   }
 
-  private get rich(): boolean {
-    return this.tip.querySelector(RICH) !== null
-  }
-
-  private prepare(invoker: HTMLElement, signal: AbortSignal): void {
-    this.describe(invoker)
+  private listenInvoker(invoker: HTMLElement, signal: AbortSignal): void {
     const on = { signal }
-    const enter = (e: PointerEvent) => isMouse(e) && this.interested(invoker)
-    const leave = (e: PointerEvent) => isMouse(e) && this.losing()
+    const enter = (e: PointerEvent) => {
+      if (canHover(e)) this.showSoon(invoker)
+    }
+    const leave = (e: PointerEvent) => {
+      if (canHover(e)) this.loseSoon()
+    }
     invoker.addEventListener('pointerenter', enter, on)
     invoker.addEventListener('pointerleave', leave, on)
-    invoker.addEventListener('focusin', () => this.interested(invoker), on)
-    invoker.addEventListener('focusout', () => this.losing(), on)
-  }
-
-  /** The platform's mapping: plain hints describe, rich ones are details. */
-  private describe(invoker: HTMLElement): void {
-    if (!this.rich)
-      return this.marks.default(invoker, 'aria-describedby', this.tip.id)
-    this.marks.default(this.tip, 'role', 'tooltip')
-    this.marks.default(invoker, 'aria-details', this.tip.id)
-    this.marks.set(invoker, 'aria-expanded', 'false')
+    invoker.addEventListener('focusin', () => this.showSoon(invoker), on)
+    invoker.addEventListener('focusout', () => this.loseSoon(), on)
   }
 
   private listenTip(signal: AbortSignal): void {
     const on = { signal }
     const tip = this.tip
-    tip.addEventListener('toggle', (e) => this.toggled(e as ToggleEvent), on)
+    tip.addEventListener('toggle', (e) => this.toggled(e), on)
     tip.addEventListener('pointerenter', () => this.keep(), on)
     tip.addEventListener('focusin', () => this.keep(), on)
-    tip.addEventListener('pointerleave', () => this.losing(), on)
-    tip.addEventListener('focusout', () => this.losing(), on)
-    const escape = (e: KeyboardEvent) => e.key === 'Escape' && this.lose()
+    tip.addEventListener('pointerleave', () => this.loseSoon(), on)
+    tip.addEventListener('focusout', () => this.loseSoon(), on)
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') this.lose()
+    }
     document.addEventListener('keydown', escape, on)
   }
 
-  private interested(invoker: HTMLElement): void {
+  /** Interest on an invoker: shown after `start` ms, unless it already shows for it. */
+  private showSoon(invoker: HTMLElement): void {
     clearTimeout(this.timer)
     if (this.isOpen() && this.source === invoker) return
     this.timer = setTimeout(() => this.show(invoker), this.delays.start)
@@ -112,12 +170,11 @@ class Interest {
   }
 
   /** Leaving the invoker or the tooltip: lost unless the other one has it within `end` ms. */
-  private losing(): void {
+  private loseSoon(): void {
     clearTimeout(this.timer)
-    this.timer = setTimeout(
-      () => this.stillWanted() || this.lose(),
-      this.delays.end,
-    )
+    this.timer = setTimeout(() => {
+      if (!this.stillWanted()) this.lose()
+    }, this.delays.end)
   }
 
   private stillWanted(): boolean {
@@ -133,24 +190,24 @@ class Interest {
     ;(this.tip.showPopover as (o?: { source: Element }) => void)({
       source: invoker,
     })
-    if (this.rich) this.marks.set(invoker, 'aria-expanded', 'true')
     this.fire('interest')
   }
 
+  /** Lost at once. */
   private lose(): void {
     clearTimeout(this.timer)
     if (this.isOpen()) this.tip.hidePopover()
-    this.lost()
+    this.afterClosed()
   }
 
   /** Closed by the platform itself (light dismiss, its own Escape): interest is lost the same way. */
   private toggled(event: ToggleEvent): void {
-    if (event.newState === 'closed' && !this.isOpen()) this.lost()
+    if (event.newState === 'closed' && !this.isOpen()) this.afterClosed()
   }
 
-  private lost(): void {
+  /** Closed: `loseinterest` once, for the invoker that had it. */
+  private afterClosed(): void {
     if (!this.source) return
-    if (this.rich) this.marks.set(this.source, 'aria-expanded', 'false')
     this.fire('loseinterest')
     this.source = undefined
   }
@@ -165,15 +222,10 @@ class Interest {
   private isOpen(): boolean {
     return this.tip.matches(':popover-open')
   }
-
-  private end(): void {
-    this.lose()
-    this.marks.restore()
-  }
 }
 
-/** Touch has no hover: a tap focuses the invoker, and focus shows interest. */
-function isMouse(event: PointerEvent): boolean {
+/** Touch has no hover (a tap focuses the invoker, and focus shows interest); a mouse and a pen do. */
+function canHover(event: PointerEvent): boolean {
   return event.pointerType !== 'touch'
 }
 

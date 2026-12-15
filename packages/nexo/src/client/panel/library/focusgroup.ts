@@ -1,6 +1,7 @@
 import { panel } from '../panel'
+import { INTERACTIVE, isRendered } from './focusable'
 import { Marks } from './marks'
-import { typing } from './typing'
+import { takesText } from './typing'
 
 /**
  * `focusgroup` (Open UI scoped-focusgroup explainer; shipped in Chrome 150):
@@ -9,38 +10,47 @@ import { typing } from './typing'
  *
  *   <div data-panel="focusgroup" focusgroup="toolbar inline wrap">…</div>
  *
- * GAP BRIDGE: Chromium 150+ does this natively, Safari,
- * Firefox and WebKitGTK don't (2026-11), and no feature check can tell
- * them apart. So the panel reads the same standard attribute and handles
- * the keys everywhere, marking them handled so the native behavior never
- * competes. Delete this panel when every engine ships it; the markup stays.
+ * GAP BRIDGE: Chromium 150+ does this natively (with the implied role in
+ * its accessibility tree), Safari, Firefox and WebKitGTK don't (2026-12).
+ * `'focusGroup' in HTMLElement.prototype` (camelCase) tells them apart
+ * (measured: true in Chromium 156, false in WebKit 27.2 and Firefox 157),
+ * so where it is true the panel does nothing; elsewhere it reads the same
+ * standard attribute and handles the keys. Delete this panel when every
+ * engine ships it; the markup stays.
  */
 export const focusgroup = panel({
   connect(el, _params, { signal }) {
+    if (hasFocusGroup()) return
     new FocusGroup(el as HTMLElement, readSpec(el), signal)
   },
 })
 
-/** What `focusgroup="<behavior> [inline|block] [wrap|nowrap] [nomemory]"` asks for. */
-export interface FocusSpec {
-  behavior: string
-  axis: 'inline' | 'block' | 'both'
-  wrap: boolean
-  memory: boolean
+/** Whether the platform has focusgroup itself: then no `FocusGroup` is built. */
+export function hasFocusGroup(): boolean {
+  return 'focusGroup' in HTMLElement.prototype
 }
 
-const BEHAVIORS = new Set([
+const BEHAVIORS = [
   'toolbar',
   'tablist',
   'radiogroup',
   'listbox',
   'menu',
   'menubar',
-])
+] as const
+
+/** What `focusgroup="<behavior> [inline|block] [wrap|nowrap] [nomemory]"` asks for. */
+export interface FocusSpec {
+  /** Also the group's role where it has none: each behavior's minimum role is its own name. */
+  behavior: (typeof BEHAVIORS)[number]
+  axis: 'inline' | 'block' | 'both'
+  wrap: boolean
+  memory: boolean
+}
 
 export function readSpec(el: Element): FocusSpec {
   const words = (el.getAttribute('focusgroup') ?? '').split(/\s+/)
-  const behavior = words.find((w) => BEHAVIORS.has(w)) ?? 'toolbar'
+  const behavior = BEHAVIORS.find((b) => words.includes(b)) ?? 'toolbar'
   const memory = !words.includes('nomemory')
   return { behavior, axis: axisOf(words), wrap: wraps(behavior, words), memory }
 }
@@ -63,12 +73,12 @@ function wraps(behavior: string, words: string[]): boolean {
 const BLOCK: Record<string, number> = { ArrowUp: -1, ArrowDown: 1 }
 const EDGES: Record<string, number> = { Home: -Infinity, End: Infinity }
 
-const FOCUSABLE =
-  'a[href], button, input, select, textarea, [tabindex], summary, [contenteditable]:not([contenteditable="false"])'
-
 /**
  * One group: its items, one tab stop among them, arrow keys between them.
- * Items that come later get into the roving order too (a MutationObserver).
+ * Items that come later, or that show, hide or are disabled later, get
+ * into the roving order or out of it (a MutationObserver). Where the
+ * platform has focusgroup (`hasFocusGroup()`), don't build one: the
+ * platform's own does this.
  */
 export class FocusGroup {
   private readonly marks = new Marks()
@@ -88,26 +98,35 @@ export class FocusGroup {
   }
 
   private watch(signal: AbortSignal): void {
-    const observer = new MutationObserver(() => this.settle(this.current))
-    observer.observe(this.el, { childList: true, subtree: true })
+    const observer = new MutationObserver((records) => {
+      this.marks.restoreRemoved(records, this.el)
+      this.settle(this.current)
+    })
+    observer.observe(this.el, {
+      childList: true,
+      subtree: true,
+      attributeFilter: ['hidden', 'disabled', 'inert', 'class', 'style'],
+    })
     signal.addEventListener(
       'abort',
-      () => (observer.disconnect(), this.marks.restore()),
+      () => {
+        observer.disconnect()
+        this.marks.restore()
+      },
       { once: true },
     )
   }
 
   /** Items: focusable, enabled, not inside a nested group that opts out or is its own. */
   items(): HTMLElement[] {
-    return [...this.el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+    return [...this.el.querySelectorAll<HTMLElement>(INTERACTIVE)].filter(
       (item) => this.owns(item),
     )
   }
 
-  /** Owned, enabled and rendered: a hidden item would take the tab stop and lose the focus. */
+  /** Owned, enabled (a disabled fieldset included) and rendered: a hidden item would take the tab stop and lose the focus. */
   private owns(item: HTMLElement): boolean {
-    if ((item as HTMLButtonElement).disabled || item.closest('[inert]'))
-      return false
+    if (item.matches(':disabled') || item.closest('[inert]')) return false
     if (!isRendered(item)) return false
     const group = item.parentElement?.closest('[focusgroup]')
     return group === this.el
@@ -148,7 +167,7 @@ export class FocusGroup {
   private key(event: KeyboardEvent): void {
     const from = this.itemAround(event.target as Element)
     const step = this.stepFor(event.key)
-    if (!from || step === undefined || typing(event.target as Element)) return
+    if (!from || step === undefined || takesText(event.target)) return
     if (event.altKey || event.ctrlKey || event.metaKey) return
     const next = this.target(step, from)
     if (!next) return
@@ -180,8 +199,4 @@ export class FocusGroup {
       ? items[(at + items.length) % items.length]
       : undefined
   }
-}
-
-export function isRendered(el: HTMLElement): boolean {
-  return el.checkVisibility?.() ?? el.getClientRects().length > 0
 }

@@ -48,23 +48,22 @@ export class Hold {
 }
 
 /**
- * The click a pointer release makes after a held press: swallowed once
- * (capture phase). The window closes a moment after the release, however
- * long the press went on.
+ * The click a release makes after a held press: swallowed once (capture
+ * phase). The window closes a moment after the release, a pointer's or a
+ * key's (Space clicks on its keyup), however long the press went on.
  */
 export function swallowNextClick(el: Element, signal: AbortSignal): void {
   const own = new AbortController() // ends every listener of this one swallow, whichever comes first
   const done = AbortSignal.any([signal, own.signal])
-  const swallow = (event: Event) => (stopped(event), own.abort())
+  const swallow = (event: Event) => {
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    own.abort()
+  }
   el.addEventListener('click', swallow, { capture: true, signal: done })
   const released = () => after(() => own.abort(), done, 300) // the click has come by then
-  for (const type of ['pointerup', 'pointercancel'])
+  for (const type of ['pointerup', 'pointercancel', 'keyup'])
     document.addEventListener(type, released, { once: true, signal: done })
-}
-
-function stopped(event: Event): void {
-  event.preventDefault()
-  event.stopImmediatePropagation()
 }
 
 /**
@@ -81,17 +80,19 @@ export function followPointer(
   const controller = new AbortController()
   const opts = { signal: AbortSignal.any([signal, controller.signal]) }
   const own = (e: PointerEvent) => e.pointerId === id
-  const end = (e: PointerEvent) => own(e) && (controller.abort(), on.up(e))
-  document.addEventListener('pointermove', (e) => own(e) && on.move?.(e), opts)
+  const moved = (e: PointerEvent) => {
+    if (own(e)) on.move?.(e)
+  }
+  const end = (e: PointerEvent) => {
+    if (!own(e)) return
+    controller.abort()
+    on.up(e)
+  }
+  document.addEventListener('pointermove', moved, opts)
   document.addEventListener('pointerup', end, opts)
   document.addEventListener('pointercancel', end, opts)
 }
 
 export function at(event: PointerEvent): { x: number; y: number } {
   return { x: event.clientX, y: event.clientY }
-}
-
-/** A panel's own event, `<panel>:<verb>`, as bridge's (`bridge:swap`). */
-export function emit(el: Element, name: string, detail?: unknown): void {
-  el.dispatchEvent(new CustomEvent(name, { bubbles: true, detail }))
 }

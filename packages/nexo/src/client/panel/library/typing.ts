@@ -18,7 +18,7 @@ const OWN_KEYS = new Set(['range', 'color', 'file'])
  * editable region (`contenteditable` with any value, `plaintext-only`
  * too). Panels leave the keys to it.
  */
-export function typing(target: EventTarget | null): boolean {
+export function takesText(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   if (target.isContentEditable) return true
   if (target instanceof HTMLTextAreaElement) return true
@@ -26,8 +26,8 @@ export function typing(target: EventTarget | null): boolean {
   return target instanceof HTMLInputElement && !NOT_TYPED.has(target.type)
 }
 
-/** Whether `target` uses the keys itself: what `typing` says, and a slider, a colour or a file input. */
+/** Whether `target` uses the keys itself: what `takesText` says, and a slider, a colour or a file input. */
 export function takesKeys(target: EventTarget | null): boolean {
-  if (typing(target)) return true
+  if (takesText(target)) return true
   return target instanceof HTMLInputElement && OWN_KEYS.has(target.type)
 }

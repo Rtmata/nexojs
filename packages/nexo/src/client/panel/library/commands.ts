@@ -12,14 +12,23 @@ type Command = (target: HTMLElement, button: HTMLButtonElement) => void
 
 /** The built-in commands, as the platform names them. */
 const COMMANDS: Record<string, Command> = {
-  'show-modal': (d) =>
-    (d as HTMLDialogElement).open || (d as HTMLDialogElement).showModal(),
+  'show-modal': (d) => {
+    const dialog = d as HTMLDialogElement
+    if (!dialog.open) dialog.showModal()
+  },
   close: (d, b) => (d as HTMLDialogElement).close(b.value || undefined),
   'request-close': (d, b) =>
     (d as HTMLDialogElement).requestClose(b.value || undefined),
-  'toggle-popover': (p, b) => (isOpen(p) ? p.hidePopover() : show(p, b)),
-  'show-popover': (p, b) => isOpen(p) || show(p, b),
-  'hide-popover': (p) => isOpen(p) && p.hidePopover(),
+  'toggle-popover': (p, b) => {
+    if (isOpen(p)) p.hidePopover()
+    else show(p, b)
+  },
+  'show-popover': (p, b) => {
+    if (!isOpen(p)) show(p, b)
+  },
+  'hide-popover': (p) => {
+    if (isOpen(p)) p.hidePopover()
+  },
 }
 
 function isOpen(popover: HTMLElement): boolean {

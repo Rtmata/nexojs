@@ -3,13 +3,15 @@ import { string } from '../params'
 import { Marks } from './marks'
 
 /**
- * Indicator (Archive's tab underline / blob): measures the active item of
+ * Indicator (a tab underline, a blob): measures the active item of
  * a container and gives CSS `--indicator-x`, `--indicator-y`,
  * `--indicator-width`, `--indicator-height`, relative to the container's
  * padding box (its scrolling included), again whenever the active item
  * changes, the container scrolls, or the item or the container resizes.
  * Active = `aria-selected="true"`, `aria-current` (not `false`) or
- * `data-active`, unless `active` names another selector. The motion is CSS's.
+ * `data-active`, unless `active` names another selector (a class
+ * too: any attribute changing inside is looked at). With no active item
+ * the four are gone. The motion is CSS's.
  */
 export const indicator = panel({
   params: {
@@ -21,12 +23,14 @@ export const indicator = panel({
     new Indicator(el as HTMLElement, active, signal),
 })
 
+/** Any attribute: the `active` selector may read any (a class). */
 const WHEN_ACTIVE_CHANGES: MutationObserverInit = {
   subtree: true,
   childList: true,
   attributes: true,
-  attributeFilter: ['aria-selected', 'aria-current', 'data-active'],
 }
+
+const SIDES = ['x', 'y', 'width', 'height'] as const
 
 class Indicator {
   private readonly marks = new Marks()
@@ -38,7 +42,12 @@ class Indicator {
     private readonly active: string,
     signal: AbortSignal,
   ) {
-    const changed = new MutationObserver(() => this.measure())
+    // The container's own style is what `measure` writes: that alone measures nothing again
+    const changed = new MutationObserver((records) => {
+      const ownStyle = (r: MutationRecord) =>
+        r.target === el && r.attributeName === 'style'
+      if (!records.every(ownStyle)) this.measure()
+    })
     this.resized.observe(el)
     changed.observe(el, WHEN_ACTIVE_CHANGES)
     el.addEventListener('scroll', () => this.measure(), {
@@ -51,7 +60,7 @@ class Indicator {
 
   private measure(): void {
     const item = this.el.querySelector(this.active)
-    if (!item) return
+    if (!item) return this.forget()
     this.watch(item)
     const box = item.getBoundingClientRect()
     const [x, y] = this.origin()
@@ -71,6 +80,14 @@ class Indicator {
     ]
   }
 
+  /** No active item: nothing to point at, and no item's size to follow. */
+  private forget(): void {
+    for (const side of SIDES)
+      this.marks.style(this.el, `--indicator-${side}`, '')
+    if (this.watched) this.resized.unobserve(this.watched)
+    this.watched = undefined
+  }
+
   /** The active item's own size matters too (a web font arriving). */
   private watch(item: Element): void {
     if (item === this.watched) return
@@ -79,7 +96,7 @@ class Indicator {
     this.watched = item
   }
 
-  private set(name: string, px: number): void {
+  private set(name: (typeof SIDES)[number], px: number): void {
     this.marks.style(this.el, `--indicator-${name}`, `${px}px`)
   }
 

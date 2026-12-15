@@ -9,9 +9,7 @@ import type { Marks } from './marks'
  */
 export interface Hierarchy<N extends HTMLElement> {
   all(): N[]
-  level(node: N): number
   children(node: N): N[]
-  parent(node: N): N | undefined
 }
 
 export class Expansion<N extends HTMLElement> {
@@ -62,10 +60,6 @@ export class Expansion<N extends HTMLElement> {
     return true
   }
 
-  toggle(node: N): boolean {
-    return this.isOpen(node) ? this.close(node) : this.open(node)
-  }
-
   /** Shown with its open descendants, as they were before the parent closed. */
   private show(node: N): void {
     this.marks.toggle(this.shell(node), 'hidden', false)
@@ -79,37 +73,44 @@ export class Expansion<N extends HTMLElement> {
   }
 }
 
-/** Flat nodes with `aria-level` in document order (treegrid rows): children follow their parent, deeper. */
+/**
+ * Flat nodes with `aria-level` in document order (treegrid rows): children
+ * follow their parent, deeper, so they are found walking on from it with
+ * `next` (the node after, in that order), not by reading every node again
+ * for each one. A level that isn't 1, 2, 3… is an error naming the node:
+ * a treegrid would lie flat without one.
+ */
 export class Leveled<N extends HTMLElement> implements Hierarchy<N> {
-  constructor(private readonly nodes: () => N[]) {}
+  constructor(
+    private readonly nodes: () => N[],
+    private readonly next: (node: N) => N | undefined,
+  ) {}
 
   all(): N[] {
     return this.nodes()
   }
 
-  level(node: N): number {
-    return Number(node.getAttribute('aria-level') ?? 1)
-  }
-
+  /** The nodes after it one level deeper, until one that isn't deeper. */
   children(node: N): N[] {
-    const all = this.all()
     const own = this.level(node)
-    const after = all.slice(all.indexOf(node) + 1)
-    const descendants = takeWhile(after, (n) => this.level(n) > own)
-    return descendants.filter((n) => this.level(n) === own + 1)
+    const children: N[] = []
+    for (
+      let after = this.next(node);
+      after && this.level(after) > own;
+      after = this.next(after)
+    )
+      if (this.level(after) === own + 1) children.push(after)
+    return children
   }
 
-  parent(node: N): N | undefined {
-    const all = this.all()
-    const own = this.level(node)
-    const before = all.slice(0, all.indexOf(node)).reverse()
-    return before.find((n) => this.level(n) < own)
+  private level(node: N): number {
+    const written = node.getAttribute('aria-level')
+    const level = Number(written ?? 1)
+    if (Number.isInteger(level) && level >= 1) return level
+    throw new Error(
+      `panel: grid: aria-level="${written}" on <${node.localName}${node.id ? ` id="${node.id}"` : ''}> isn't a level; write 1, 2, 3…`,
+    )
   }
-}
-
-function takeWhile<T>(items: T[], keep: (item: T) => boolean): T[] {
-  const end = items.findIndex((item) => !keep(item))
-  return end < 0 ? items : items.slice(0, end)
 }
 
 /**
@@ -124,17 +125,6 @@ export class Nested<N extends HTMLElement> implements Hierarchy<N> {
 
   all(): N[] {
     return [...this.root.querySelectorAll('li')].map(this.itemOf)
-  }
-
-  level(node: N): number {
-    let level = 0
-    for (
-      let el = node.closest('ul, ol');
-      el && el !== this.root;
-      el = el.parentElement!.closest('ul, ol')
-    )
-      level++
-    return level + 1
   }
 
   children(node: N): N[] {

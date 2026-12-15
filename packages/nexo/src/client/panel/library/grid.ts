@@ -1,9 +1,16 @@
-import { panel } from '../panel'
+import { emit, panel } from '../panel'
 import { number } from '../params'
 import { Expansion, Leveled } from './expand'
-import { emit } from './hold'
+import { INTERACTIVE } from './focusable'
 import { Marks } from './marks'
 import { takesKeys } from './typing'
+
+declare global {
+  interface GlobalEventHandlersEventMap {
+    /** A treegrid's parent row opened or closed. */
+    'grid:toggle': CustomEvent<{ id: string; expanded: boolean }>
+  }
+}
 
 /**
  * Grid (WAI-ARIA APG Grid and Treegrid) on a native `<table>`:
@@ -12,7 +19,8 @@ import { takesKeys } from './typing'
  * a data grid never wraps), Home / End in the row, Ctrl+Home / End in the
  * grid, Page Up / Down by `page` rows (5). A cell with one simple widget
  * (a link, a button, a checkbox) focuses the widget; Enter or F2 enters a
- * cell with more, Escape leaves it. Rows with `aria-level` make it a
+ * cell with more, Escape leaves it; a click into a field of a cell enters
+ * it too, so the arrows move its caret. Rows with `aria-level` make it a
  * treegrid: parent rows (those followed by deeper rows) get
  * `aria-expanded`, ← and → close and open them (on the row) and their
  * children hide while closed; `grid:toggle` carries `{ id, expanded }`.
@@ -39,13 +47,18 @@ export const grid = panel({
   },
 })
 
-const WIDGET = 'a[href], button, input, select, textarea, summary, [tabindex]'
-
 class Grid {
   private readonly marks = new Marks()
-  private readonly rows: Expansion<HTMLTableRowElement>
+  /**
+   * A treegrid's parent rows, opening and closing. A plain grid has none:
+   * finding them walks every row for each (240 of its 266 ms to connect
+   * at 1,000 rows, measured in Chromium 156).
+   */
+  private readonly expansion?: Expansion<HTMLTableRowElement>
   private readonly treegrid: boolean
   private editing?: HTMLTableCellElement
+  /** The one element with tabindex 0. */
+  private tabStop?: HTMLElement
 
   constructor(
     private readonly table: HTMLTableElement,
@@ -53,7 +66,11 @@ class Grid {
     signal: AbortSignal,
   ) {
     this.treegrid = table.querySelector('tr[aria-level]') !== null
-    this.rows = new Expansion(new Leveled(() => this.bodyRows()), this.marks)
+    if (this.treegrid)
+      this.expansion = new Expansion(
+        new Leveled(() => this.bodyRows(), nextBodyRow),
+        this.marks,
+      )
     this.prepare()
     this.listen(signal)
     signal.addEventListener('abort', () => this.marks.restore(), { once: true })
@@ -67,14 +84,15 @@ class Grid {
     ]
   }
 
-  private allRows(): HTMLTableRowElement[] {
+  /** The rows that can be seen, the head's too: what the keys move among (a closed parent's children are hidden). */
+  private shownRows(): HTMLTableRowElement[] {
     return [...this.table.rows].filter((row) => !row.hidden)
   }
 
   private prepare(): void {
     this.marks.set(this.table, 'role', this.treegrid ? 'treegrid' : 'grid')
     for (const row of this.table.rows) this.prepareRow(row)
-    this.settle(this.firstStop())
+    this.settle(this.stops()[0])
   }
 
   private prepareRow(row: HTMLTableRowElement): void {
@@ -97,20 +115,20 @@ class Grid {
   }
 
   private stops(): HTMLElement[] {
-    return this.allRows().flatMap((row) =>
+    return this.shownRows().flatMap((row) =>
       [...row.cells].map((c) => this.stopOf(c)),
     )
   }
 
-  private firstStop(): HTMLElement | undefined {
-    return this.stops()[0]
-  }
-
-  /** One tab stop (roving tabindex): `current`, be it a cell, its widget or a row. */
+  /**
+   * One tab stop (roving tabindex): `current`, be it a cell, its widget or
+   * a row. Every stop starts at -1 (`prepareRow`), so only the one before
+   * goes back: a whole table walked on each key took 10 ms at 1,000 rows.
+   */
   private settle(current: HTMLElement | undefined): void {
-    for (const stop of this.stops()) stop.tabIndex = stop === current ? 0 : -1
-    for (const row of this.allRows())
-      if (row.hasAttribute('tabindex')) row.tabIndex = row === current ? 0 : -1
+    if (this.tabStop) this.tabStop.tabIndex = -1
+    if (current) current.tabIndex = 0
+    this.tabStop = current
   }
 
   private listen(signal: AbortSignal): void {
@@ -119,12 +137,22 @@ class Grid {
     this.table.addEventListener('focusin', (e) => this.focused(e), on)
   }
 
-  /** Focus landing outside the cell being edited ends the editing. */
+  /**
+   * Focus landing outside the cell being edited ends the editing. A field
+   * of a cell reached without Enter (a click) starts it: its keys are its
+   * own then, the caret's arrows included.
+   */
   private focused(event: FocusEvent): void {
     const target = event.target as HTMLElement
-    const stop = target.closest<HTMLElement>('td, th, tr')
     if (this.editing?.contains(target)) return
+    const cell = target.closest<HTMLTableCellElement>('td, th')
+    if (cell && target !== cell && takesKeys(target)) {
+      this.edit(cell)
+      this.settle(cell)
+      return
+    }
     this.edit(undefined)
+    const stop = target.closest<HTMLElement>('td, th, tr')
     this.settle(this.stopFor(target) ?? stop ?? undefined)
   }
 
@@ -144,13 +172,19 @@ class Grid {
     return target instanceof HTMLTableRowElement ? target : undefined
   }
 
+  /** One key, APG Grid and Treegrid, resolved against where focus is: a cell, or a treegrid's row. */
   private key(event: KeyboardEvent): void {
     if (this.editing) return this.editingKey(event)
-    const handled = new GridKey(this, event).run()
+    if (event.altKey || event.metaKey) return
+    const where = this.where()
+    if (!where) return
+    const handled = where.cell
+      ? this.cellKey(event, where.cell, where.row)
+      : this.rowKey(event, where.row)
     if (handled) event.preventDefault()
   }
 
-  /** Inside a cell (Enter / F2): Tab moves among its widgets; Escape comes back. */
+  /** Inside a cell (Enter / F2, or a click into a field): Tab moves among its widgets; Escape comes back. */
   private editingKey(event: KeyboardEvent): void {
     if (event.key !== 'Escape') return
     event.preventDefault()
@@ -159,10 +193,8 @@ class Grid {
     this.go(cell)
   }
 
-  // ---- what GridKey asks for
-
   /** The focused cell, or the row (treegrid row focus). */
-  where():
+  private where():
     { row: HTMLTableRowElement; cell?: HTMLTableCellElement } | undefined {
     const active = document.activeElement as HTMLElement | null
     const row = active?.closest<HTMLTableRowElement>('tr')
@@ -173,7 +205,67 @@ class Grid {
     }
   }
 
-  go(target: HTMLElement | undefined): boolean {
+  /** A key on a cell; says whether it was the grid's. */
+  private cellKey(
+    event: KeyboardEvent,
+    cell: HTMLTableCellElement,
+    row: HTMLTableRowElement,
+  ): boolean {
+    const { key } = event
+
+    // Arrows stop at the edges; ← in a treegrid's first cell goes back to the row, when rows take focus
+    const move = MOVES[key]
+    if (move) {
+      const [dx, dy] = move
+      if (dx < 0 && cell.cellIndex === 0 && row.hasAttribute('tabindex'))
+        return this.go(row)
+      return this.go(this.cellAt(cell, dx, dy))
+    }
+
+    // Home / End in the row; with Ctrl, the first / last cell of the grid
+    if (key === 'Home' || key === 'End') {
+      const rows = this.shownRows()
+      const last = key === 'End'
+      const edge = event.ctrlKey ? (last ? rows.at(-1) : rows[0]) : row
+      return this.go(last ? edge?.cells[edge.cells.length - 1] : edge?.cells[0])
+    }
+
+    // Enter / F2: a widget's own on a widget; on a cell it goes in, or toggles a parent row from its first cell (APG)
+    if (key === 'Enter' || key === 'F2') {
+      if (document.activeElement !== cell) return false
+      if (this.enter(cell)) return true
+      if (cell.cellIndex !== 0 || !this.expansion?.isParent(row)) return false
+      return this.setOpen(row, !this.expansion.isOpen(row))
+    }
+
+    // Page Down / Up
+    const by = pageBy(key, this.page)
+    return by ? this.go(this.cellAt(cell, 0, by)) : false
+  }
+
+  /** A key on a treegrid's row; says whether it was the grid's. */
+  private rowKey(event: KeyboardEvent, row: HTMLTableRowElement): boolean {
+    const { key } = event
+
+    // ← / → close and open; → on an open or leaf row enters its first cell
+    if (key === 'ArrowRight')
+      return this.setOpen(row, true) || this.go(row.cells[0])
+    if (key === 'ArrowLeft') return this.setOpen(row, false)
+
+    // ↑ ↓, Home / End, Page keys: among the rows that take focus
+    const rows = this.shownRows().filter((r) => r.hasAttribute('tabindex'))
+    const at = rows.indexOf(row)
+    if (key === 'ArrowDown' || key === 'ArrowUp')
+      return this.go(
+        rows[clamp(at + (key === 'ArrowDown' ? 1 : -1), rows.length)],
+      )
+    if (key === 'Home') return this.go(rows[0])
+    if (key === 'End') return this.go(rows.at(-1))
+    const by = pageBy(key, this.page)
+    return by ? this.go(rows[clamp(at + by, rows.length)]) : false
+  }
+
+  private go(target: HTMLElement | undefined): boolean {
     if (!target) return false
     const stop =
       target instanceof HTMLTableCellElement ? this.stopOf(target) : target
@@ -182,187 +274,63 @@ class Grid {
     return true
   }
 
-  /** The cell `dx` columns and `dy` visible rows away, stopping at the edges. */
-  cellAt(
+  /** The cell `dx` columns and `dy` shown rows away, stopping at the edges. */
+  private cellAt(
     from: HTMLTableCellElement,
     dx: number,
     dy: number,
   ): HTMLTableCellElement | undefined {
-    const rows = this.allRows()
-    const row =
-      rows[
-        clamp(
-          rows.indexOf(from.parentElement as HTMLTableRowElement) + dy,
-          rows.length,
-        )
-      ]
+    const rows = this.shownRows()
+    const at = rows.indexOf(from.parentElement as HTMLTableRowElement)
+    const row = rows[clamp(at + dy, rows.length)]
     return row?.cells[clamp(from.cellIndex + dx, row.cells.length)]
   }
 
-  /** Moving by rows (treegrid row focus): among the rows that take focus. */
-  rowAt(
-    from: HTMLTableRowElement,
-    dy: number,
-  ): HTMLTableRowElement | undefined {
-    const rows = this.focusableRows()
-    return rows[clamp(rows.indexOf(from) + dy, rows.length)]
-  }
-
-  /** Home / End on a row, or Ctrl+Home / End in a cell: the first / last row. */
-  edgeRow(
-    last: boolean,
-    amongFocusable = false,
-  ): HTMLTableRowElement | undefined {
-    const rows = amongFocusable ? this.focusableRows() : this.allRows()
-    return last ? rows.at(-1) : rows[0]
-  }
-
-  private focusableRows(): HTMLTableRowElement[] {
-    return this.allRows().filter((row) => this.rowFocusable(row))
-  }
-
-  get pageSize(): number {
-    return this.page
-  }
-
-  isTreegrid(): boolean {
-    return this.treegrid
-  }
-
-  /** ← / → on a parent row: closed or opened; says whether anything changed. */
-  setOpen(row: HTMLTableRowElement, open: boolean): boolean {
-    const changed = open ? this.rows.open(row) : this.rows.close(row)
+  /** ← / → on a parent row: closed or opened; says whether anything changed (in a plain grid, nothing can). */
+  private setOpen(row: HTMLTableRowElement, open: boolean): boolean {
+    const rows = this.expansion
+    if (!rows) return false
+    const changed = open ? rows.open(row) : rows.close(row)
     if (changed) emit(this.table, 'grid:toggle', { id: row.id, expanded: open })
     return changed
   }
 
-  isParent(row: HTMLTableRowElement): boolean {
-    return this.rows.isParent(row)
-  }
-
-  isOpen(row: HTMLTableRowElement): boolean {
-    return this.rows.isOpen(row)
-  }
-
-  rowFocusable(row: HTMLTableRowElement): boolean {
-    return row.hasAttribute('tabindex')
-  }
-
   /** Enter / F2 on a cell whose widgets take keys (several, or a field): focus goes in; the grid's keys pause. */
-  enter(cell: HTMLTableCellElement): boolean {
+  private enter(cell: HTMLTableCellElement): boolean {
     const widgets = widgetsOf(cell)
     if (this.stopOf(cell) !== cell || widgets.length === 0) return false
     this.edit(cell)
     widgets[0]!.focus()
     return true
   }
+}
 
-  /** Focus is on a widget inside the cell, not the cell: Enter is the widget's. */
-  onWidget(cell: HTMLTableCellElement): boolean {
-    return document.activeElement !== cell
+/**
+ * The body row after `row` in document order, across tbodies (a parent's
+ * children may start in the next one): what `bodyRows` lists, one at a
+ * time.
+ */
+function nextBodyRow(
+  row: HTMLTableRowElement,
+): HTMLTableRowElement | undefined {
+  const next = row.nextElementSibling
+  if (next instanceof HTMLTableRowElement) return next
+  const section = row.parentElement
+  let part =
+    section instanceof HTMLTableSectionElement
+      ? section.nextElementSibling
+      : next
+  for (; part; part = part.nextElementSibling) {
+    if (part instanceof HTMLTableRowElement) return part
+    if (part.localName !== 'tbody') continue // thead, tfoot, caption
+    const first = part.querySelector<HTMLTableRowElement>(':scope > tr')
+    if (first) return first
   }
+  return undefined
 }
 
 function widgetsOf(cell: HTMLTableCellElement): HTMLElement[] {
-  return [...cell.querySelectorAll<HTMLElement>(WIDGET)]
-}
-
-/** One key, APG Grid + Treegrid, resolved against where focus is. */
-class GridKey {
-  constructor(
-    private readonly grid: Grid,
-    private readonly event: KeyboardEvent,
-  ) {}
-
-  run(): boolean {
-    const where = this.grid.where()
-    if (!where || this.event.altKey || this.event.metaKey) return false
-    return where.cell
-      ? this.inCell(where.cell, where.row)
-      : this.onRow(where.row)
-  }
-
-  private get ctrl(): boolean {
-    return this.event.ctrlKey
-  }
-
-  private inCell(
-    cell: HTMLTableCellElement,
-    row: HTMLTableRowElement,
-  ): boolean {
-    const { key } = this.event
-    const move = MOVES[key]
-    if (move) return this.moveFrom(cell, move)
-    if (key === 'Home' || key === 'End')
-      return this.edgeFrom(cell, key === 'End')
-    if (key === 'Enter' || key === 'F2') return this.enterOrToggle(cell, row)
-    const by = this.pageBy()
-    return by ? this.grid.go(this.grid.cellAt(cell, 0, by)) : false
-  }
-
-  /** Page Down / Up: `page` rows, as a signed count; 0 for any other key. */
-  private pageBy(): number {
-    const { key } = this.event
-    if (key !== 'PageDown' && key !== 'PageUp') return 0
-    return this.grid.pageSize * (key === 'PageDown' ? 1 : -1)
-  }
-
-  /** ← in a treegrid's first cell goes back to the row when rows take focus. */
-  private moveFrom(
-    cell: HTMLTableCellElement,
-    [dx, dy]: [number, number],
-  ): boolean {
-    const row = cell.parentElement as HTMLTableRowElement
-    if (dx < 0 && cell.cellIndex === 0 && this.grid.rowFocusable(row))
-      return this.grid.go(row)
-    return this.grid.go(this.grid.cellAt(cell, dx, dy))
-  }
-
-  /** Home / End in the row; with Ctrl, the first / last cell of the grid. */
-  private edgeFrom(cell: HTMLTableCellElement, last: boolean): boolean {
-    const row = this.ctrl
-      ? this.grid.edgeRow(last)
-      : (cell.parentElement as HTMLTableRowElement)
-    const target = last ? row?.cells[row.cells.length - 1] : row?.cells[0]
-    return this.grid.go(target)
-  }
-
-  /** Enter on a widget is the widget's own; on a cell it goes in, or toggles a parent row. */
-  private enterOrToggle(
-    cell: HTMLTableCellElement,
-    row: HTMLTableRowElement,
-  ): boolean {
-    if (this.grid.onWidget(cell)) return false
-    return this.grid.enter(cell) || this.toggleFromCell(cell, row)
-  }
-
-  /** Enter on a parent row's first cell toggles its children (cell-only focus, APG). */
-  private toggleFromCell(
-    cell: HTMLTableCellElement,
-    row: HTMLTableRowElement,
-  ): boolean {
-    if (cell.cellIndex !== 0 || !this.grid.isParent(row)) return false
-    return this.grid.setOpen(row, !this.grid.isOpen(row))
-  }
-
-  /** On a treegrid row: ← / → close and open (→ on an open or leaf row enters its first cell). */
-  private onRow(row: HTMLTableRowElement): boolean {
-    const { key } = this.event
-    if (key === 'ArrowRight')
-      return this.grid.setOpen(row, true) || this.grid.go(row.cells[0])
-    if (key === 'ArrowLeft') return this.grid.setOpen(row, false)
-    return this.alongRows(row)
-  }
-
-  private alongRows(row: HTMLTableRowElement): boolean {
-    const { key } = this.event
-    if (key === 'ArrowDown' || key === 'ArrowUp')
-      return this.grid.go(this.grid.rowAt(row, key === 'ArrowDown' ? 1 : -1))
-    if (key === 'Home' || key === 'End')
-      return this.grid.go(this.grid.edgeRow(key === 'End', true))
-    const by = this.pageBy()
-    return by ? this.grid.go(this.grid.rowAt(row, by)) : false
-  }
+  return [...cell.querySelectorAll<HTMLElement>(INTERACTIVE)]
 }
 
 const MOVES: Record<string, [number, number]> = {
@@ -370,6 +338,13 @@ const MOVES: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0],
   ArrowDown: [0, 1],
   ArrowUp: [0, -1],
+}
+
+/** Page Down / Up: `page` rows, as a signed count; 0 for any other key. */
+function pageBy(key: string, page: number): number {
+  if (key === 'PageDown') return page
+  if (key === 'PageUp') return -page
+  return 0
 }
 
 /** A header's role from where it sits: column headers in the head, row headers by scope. */

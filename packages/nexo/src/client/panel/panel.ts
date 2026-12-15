@@ -1,11 +1,30 @@
 import { readParams, type Param, type ParamsOf } from './params'
 
-/** A handler in the `events` map: the event, what `connect` returned, the element the selector matched. */
-export type EventHandler<C> = (
-  event: Event,
+/** An `events` key's event type: the word before the first space (`'click .next'` → `click`). */
+type TypeOf<K extends string> = K extends `${infer T} ${string}` ? T : K
+
+/**
+ * The event a key's handler gets: by its type's name in `HTMLElementEventMap`,
+ * the platform's events and those declared in `GlobalEventHandlersEventMap`
+ * (every built-in panel's `<panel>:<verb>`, bridge's); any other name, `Event`.
+ */
+type EventOf<K extends string> =
+  TypeOf<K> extends keyof HTMLElementEventMap
+    ? HTMLElementEventMap[TypeOf<K>]
+    : Event
+
+/**
+ * A handler in the `events` map: the event (typed by the name in its key
+ * `K`), what `connect` returned, the element the selector matched.
+ */
+export type EventHandler<C, K extends string = string> = (
+  event: EventOf<K>,
   ctx: C,
   matched: Element,
 ) => unknown
+
+/** Each key's handler, typed by that key. */
+type Events<C, E> = { [K in keyof E & string]: EventHandler<C, K> }
 
 type Schema = Record<string, Param<unknown>>
 
@@ -21,11 +40,11 @@ type Connect<S extends Schema, C> = (
  * one (a `C` other than `void`) must have `connect`: no handler gets a `ctx`
  * nobody made.
  */
-export type PanelOptions<S extends Schema, C> = {
+export type PanelOptions<S extends Schema, C, E = {}> = {
   /** Typed params, read from `data-<panel>-<key>`. */
   params?: S
-  /** `'click .next': (e, ctx) => …` — declarative, so it can be inspected. */
-  events?: Record<string, EventHandler<C>>
+  /** `'click .next': (e, ctx) => …` — declarative, so it can be inspected; each `e` is typed by its key's event name. */
+  events?: E & Events<C, E>
 } & ([C] extends [void]
   ? { connect?: Connect<S, C> }
   : { connect: Connect<S, C> })
@@ -54,6 +73,41 @@ export function insideOf(found: unknown): PanelInside | undefined {
   return typeof found === 'function' ? insides.get(found) : undefined
 }
 
+/** Names declared with a `detail` (a `CustomEvent`) in `GlobalEventHandlersEventMap`: the ones `emit` sends. */
+type CustomEventName = {
+  [
+    K in keyof GlobalEventHandlersEventMap
+  ]: GlobalEventHandlersEventMap[K] extends CustomEvent ? K : never
+}[keyof GlobalEventHandlersEventMap]
+
+/** The `detail` an event of that name is declared with. */
+type DetailOf<K extends CustomEventName> =
+  GlobalEventHandlersEventMap[K] extends CustomEvent<infer D> ? D : never
+
+/**
+ * A panel's own event, `<panel>:<verb>`, as bridge's (`bridge:swap`):
+ * it bubbles from `el` with its facts in `detail`. Its name and detail are
+ * declared in `GlobalEventHandlersEventMap`, next to the panel, so
+ * listeners get them typed (`addEventListener`, an `events` map) and
+ * `emit` refuses a name nobody declared or a detail of another shape. An
+ * event with nothing to say is declared `CustomEvent<null>` and sent with
+ * `null`.
+ *
+ *   declare global {
+ *     interface GlobalEventHandlersEventMap {
+ *       'gallery:change': CustomEvent<{ index: number }>
+ *     }
+ *   }
+ *   emit(el, 'gallery:change', { index: 2 })
+ */
+export function emit<K extends CustomEventName>(
+  el: Element,
+  name: K,
+  detail: DetailOf<K>,
+): void {
+  el.dispatchEvent(new CustomEvent(name, { bubbles: true, detail }))
+}
+
 /**
  * A behavior for markup that's already there: params, an events map
  * and free code, as one plain function of `(el, { signal })`. Works without
@@ -68,13 +122,16 @@ export function insideOf(found: unknown): PanelInside | undefined {
  *   })
  */
 /* @__NO_SIDE_EFFECTS__ */
-export function panel<S extends Schema = {}, C = void>(
-  options: PanelOptions<S, C>,
+export function panel<S extends Schema = {}, C = void, E = {}>(
+  options: PanelOptions<S, C, E>,
 ): Panel<S> {
   const schema = (options.params ?? {}) as S
   const connect: Connect<S, C> | undefined = options.connect
-  // Read once, where the panel is written: a key that can't work throws here
-  const events = byType(options.events ?? {})
+  // Read once, where the panel is written: a key that can't work throws here.
+  // Each handler is typed by its key's event: only that event's listener calls it.
+  const events = byType(
+    (options.events ?? {}) as Record<string, EventHandler<C>>,
+  )
 
   // Three ways its params come: the defaults, given in code, or read from markup
   const withDefaults = (el: Element, { signal }: { signal: AbortSignal }) =>

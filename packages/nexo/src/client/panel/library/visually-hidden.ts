@@ -8,7 +8,7 @@ export const VISUALLY_HIDDEN: Readonly<Record<string, string>> = {
   'white-space': 'nowrap',
 }
 
-/** A new element of the panel's own, hidden that way. */
+/** Only for an element the panel makes: the styles are written without Marks, so nothing takes them back. */
 export function hideVisually(el: HTMLElement): void {
   for (const [name, value] of Object.entries(VISUALLY_HIDDEN))
     el.style.setProperty(name, value)

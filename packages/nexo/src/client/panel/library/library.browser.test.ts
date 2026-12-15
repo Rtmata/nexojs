@@ -171,15 +171,33 @@ for (const [name, engine] of engines) {
       expect(await keys('ArrowRight', 'ArrowRight')).toBe('c')
     })
 
-    test('the implied role, never over an explicit one; RTL turns inline keys', async () => {
-      await page.evaluate(() => {})
+    test('an item hidden by an attribute gives the tab stop to the next', async () => {
+      await setup(toolbar('toolbar'))
+      await page.evaluate(() => {
+        document.getElementById('a')!.hidden = true
+      })
+      expect(await enter()).toBe('b')
+    })
+
+    test('a control disabled by its fieldset is no item', async () => {
+      await setup(
+        `<button id="before">before</button>
+         <div data-panel="focusgroup" focusgroup="toolbar"><fieldset disabled><button id="x">x</button></fieldset><button id="b">b</button></div>`,
+      )
+      expect(await enter()).toBe('b')
+    })
+
+    test('the implied role, never over an explicit one (the platform gives it where it has focusgroup); RTL turns inline keys', async () => {
       await setup(
         toolbar('tablist') +
           '<div data-panel="focusgroup" focusgroup="toolbar" role="menubar"><button>x</button></div>',
       )
+      const native = await page.evaluate(
+        () => 'focusGroup' in HTMLElement.prototype,
+      )
       expect(
         await page.evaluate(() => (window as any).library.roles()),
-      ).toEqual(['tablist', 'menubar'])
+      ).toEqual([native ? null : 'tablist', 'menubar'])
       await setup(`<div dir="rtl">${toolbar('toolbar inline')}</div>`)
       await enter()
       expect(await keys('ArrowLeft')).toBe('b')
@@ -272,6 +290,33 @@ for (const [name, engine] of engines) {
       expect((await state()).shown).toEqual(['screens'])
       await page.click('#t3')
       expect(await state()).toMatchObject({ shown: ['notes'], hash: '' })
+    })
+
+    test('manual: coming back with Shift+Tab lands on the selected tab, not the last one focused', async () => {
+      await call('setup', tabsMarkup('data-tabs-activation="manual"'))
+      await page.focus('#t1')
+      await page.keyboard.press('ArrowRight')
+      await page.keyboard.press('ArrowRight')
+      await page.keyboard.press('Tab')
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe(
+        'games',
+      )
+      await page.keyboard.press('Shift+Tab')
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe('t1')
+    })
+
+    test('a section id with an accent names its tab, from the link and from the URL; a tab without an id gets "tab"', async () => {
+      const games = `<div data-panel="tabs"><ul><li><a href="#juegos">Juegos</a></li><li><a href="#año">Año</a></li></ul>
+        <section id="juegos">j</section><section id="año">a</section></div>`
+      await page.evaluate(() => (location.hash = 'año'))
+      await call('setup', games)
+      const ids = await page.evaluate(() =>
+        [...document.querySelectorAll('[role=tab]')].map((t) => t.id),
+      )
+      await page.evaluate(() => (location.hash = ''))
+      expect((await state()).shown).toEqual(['año'])
+      expect(ids[0]).toBe('tab')
+      expect(ids[1]).toMatch(/^tab-\d+$/)
     })
   })
 }
@@ -413,6 +458,11 @@ for (const [name, engine] of engines) {
       await page.keyboard.press('Control+Home')
       expect((await call('feedState')).focused).toBe('before')
     })
+
+    test('text changing inside an article numbers nothing again', async () => {
+      await call('setup', feedMarkup)
+      expect(await call('attributeWritesAfter', '#g2 h3', 'B, again')).toBe(0)
+    })
   })
 }
 
@@ -546,6 +596,36 @@ for (const [name, engine] of engines) {
       expect(await call('events')).toEqual([])
       await page.keyboard.press('Enter')
       expect(await call('events')).toEqual(['confirm-on-hold:confirm'])
+    })
+
+    test('confirm-on-hold: the prompt param is what it announces once armed', async () => {
+      await call(
+        'setup',
+        '<button id="del" data-panel="confirm-on-hold" data-confirm-on-hold-prompt="Otra vez para borrar">borrar</button>',
+      )
+      await call('syntheticClick', '#del')
+      expect(await call('liveText')).toBe('Otra vez para borrar')
+    })
+
+    test('confirm-on-hold: after a confirmation with no pointer, the next click arms again', async () => {
+      await call(
+        'setup',
+        '<button id="del" data-panel="confirm-on-hold">delete</button>',
+      )
+      const armed = () => call('attributes', '#del', ['data-armed'])
+      // Assistive technology: two clicks confirm, the third arms
+      await call('syntheticClick', '#del')
+      await call('syntheticClick', '#del')
+      await call('syntheticClick', '#del')
+      expect(await armed()).toEqual({ 'data-armed': '' })
+      // The keyboard: Enter arms, Enter confirms, a click later arms
+      await page.focus('#del')
+      await page.keyboard.press('Escape')
+      await page.keyboard.press('Enter')
+      await page.keyboard.press('Enter')
+      await page.clock.runFor(400)
+      await call('syntheticClick', '#del')
+      expect(await armed()).toEqual({ 'data-armed': '' })
     })
   })
 }
@@ -717,6 +797,21 @@ for (const [name, engine] of engines) {
         'keymap:action search',
       ])
     })
+
+    test('keymap: a modifier it does not know, or two names for one key, is an error', async () => {
+      expect(
+        await call(
+          'setupError',
+          `<div data-panel="keymap" data-keymap-keys='{"Control+s":"save"}'></div>`,
+        ),
+      ).toContain('"control"')
+      expect(
+        await call(
+          'setupError',
+          `<div data-panel="keymap" data-keymap-keys='{"Ctrl+Shift+K":"a","shift+ctrl+k":"b"}'></div>`,
+        ),
+      ).toContain('the same key')
+    })
   })
 }
 
@@ -773,6 +868,33 @@ for (const [name, engine] of engines) {
       expect(await Promise.all(box())).toEqual(['0px', '50px'])
     })
 
+    test('indicator: an active selector of its own (a class) moves it too; with no active item it measures nothing', async () => {
+      await call(
+        'setup',
+        `<div id="bar" data-panel="indicator" data-indicator-active=".on" style="display:flex">
+          <button id="one" class="on" style="width:50px;padding:0;border:0">a</button>
+          <button id="two" style="width:80px;padding:0;border:0">b</button>
+        </div>`,
+      )
+      const box = () =>
+        Promise.all(
+          ['x', 'width'].map((n) =>
+            call('styleOf', '#bar', `--indicator-${n}`),
+          ),
+        )
+      await page.evaluate(() => {
+        document.querySelector('#one')!.classList.remove('on')
+        document.querySelector('#two')!.classList.add('on')
+      })
+      await frames()
+      expect(await box()).toEqual(['50px', '80px'])
+      await page.evaluate(() => {
+        document.querySelector('#two')!.classList.remove('on')
+      })
+      await frames()
+      expect(await box()).toEqual(['', ''])
+    })
+
     test('tokens: custom properties from params, removed when the panel ends', async () => {
       const html = `<div id="t" data-panel="tokens" data-tokens-values='{"accent":"#e3b341","gap":"1rem"}'></div>`
       await call('setup', html)
@@ -780,6 +902,15 @@ for (const [name, engine] of engines) {
       expect(await call('styleOf', '#t', '--gap')).toBe('1rem')
       await call('setupAndEnd', html)
       expect(await call('styleOf', '#t', '--accent')).toBe('')
+    })
+
+    test('tokens: a value the browser refuses is an error naming it', async () => {
+      expect(
+        await call(
+          'setupError',
+          `<div data-panel="tokens" data-tokens-values='{"gap":"1px }"}'></div>`,
+        ),
+      ).toContain('--gap')
     })
 
     test('reveal: data-in-view while the element is in view (theater inView)', async () => {
@@ -953,6 +1084,24 @@ for (const [name, engine] of engines) {
       expect(await call('events')).toEqual(['decode:done', 'decode:done'])
     })
 
+    test("decode: the markup's line breaks and indents stay whitespace; an empty charset is an error", async () => {
+      await stopClock(page)
+      await call(
+        'setup',
+        '<p id="p" data-panel="decode" data-decode-duration="300" data-decode-charset="#">\n  ab\n</p>',
+      )
+      await page.clock.runFor(30)
+      expect(((await call('texts', '#p')) as { shown: string }).shown).toBe(
+        '\n  ##\n',
+      )
+      expect(
+        await call(
+          'setupError',
+          '<p data-panel="decode" data-decode-charset="">ab</p>',
+        ),
+      ).toContain('charset')
+    })
+
     test('decode follows the page speed, as typewriter does', async () => {
       await stopClock(page)
       await page.emulateMedia({ reducedMotion: 'no-preference' })
@@ -1087,6 +1236,48 @@ for (const [name, engine] of engines) {
         'Mega Drive',
         'PC Engine',
         'Playdia',
+      ])
+    })
+
+    test("an option taken away is the server's markup again at once; put back, it is an option again, and plain once the panel ends", async () => {
+      await call('setup', platforms())
+      const taken = () =>
+        page.evaluate(() => {
+          const option = (window as any).taken as Element
+          return {
+            role: option.getAttribute('role'),
+            selected: option.getAttribute('aria-selected'),
+          }
+        })
+      await page.evaluate(() => {
+        const option = document.querySelectorAll('#lb li')[1]!
+        ;(window as any).taken = option
+        option.remove()
+      })
+      expect(await taken()).toEqual({ role: null, selected: null })
+      await page.evaluate(() =>
+        document.getElementById('lb')!.append((window as any).taken),
+      )
+      expect(await taken()).toEqual({ role: 'option', selected: 'false' })
+      await call('endScenario')
+      expect(await taken()).toEqual({ role: null, selected: null })
+    })
+
+    test('multiple: Shift+Space from an anchor that became disabled starts at the active option', async () => {
+      await call('setup', platforms('data-listbox-multiple'))
+      await page.focus('#lb')
+      await page.keyboard.press('Space') // SNES, the anchor
+      await page.evaluate(() =>
+        document
+          .querySelector('[data-value=snes]')!
+          .setAttribute('aria-disabled', 'true'),
+      )
+      await page.keyboard.press('ArrowDown') // Mega Drive: SNES is out of the way now
+      await page.keyboard.press('ArrowDown') // PC Engine
+      await page.keyboard.press('Shift+Space')
+      expect((await call('listboxState')).selected).toEqual([
+        'SNES',
+        'PC Engine',
       ])
     })
 
@@ -1264,6 +1455,75 @@ for (const [name, engine] of engines) {
         ),
       ).toContain('<input type="search">')
     })
+
+    test('a disabled select makes a disabled input, and the input follows it', async () => {
+      await call(
+        'setup',
+        '<label for="cs">Platform</label><select id="cs" data-panel="combobox" disabled><option value="a">A</option></select>',
+      )
+      const disabled = () =>
+        page.evaluate(
+          () =>
+            document.querySelector<HTMLInputElement>('[role=combobox]')!
+              .disabled,
+        )
+      expect(await disabled()).toBe(true)
+      await page.evaluate(() => {
+        document.querySelector<HTMLSelectElement>('#cs')!.disabled = false
+      })
+      expect(await disabled()).toBe(false)
+    })
+
+    test('suggestions the app replaces as the visitor types go back to plain markup, none kept', async () => {
+      await call(
+        'setup',
+        '<input id="q" data-panel="combobox" data-combobox-filter="none" aria-controls="t" aria-label="Search"><ul id="t" hidden></ul>',
+      )
+      await call('suggestOnInput', '#q', '#t', ['Ys', 'Ys II'])
+      await page.focus('#q')
+      await page.keyboard.type('y')
+      await page.evaluate(() => {
+        ;(window as any).old = document.querySelector('#t li')
+      })
+      await page.keyboard.type('s')
+      expect(
+        await page.evaluate(() => ({
+          gone: !((window as any).old as Element).isConnected,
+          role: ((window as any).old as Element).getAttribute('role'),
+        })),
+      ).toEqual({ gone: true, role: null })
+    })
+
+    test('IME: keys and text while composing are the input method editor’s', async () => {
+      await call('record')
+      await call(
+        'setup',
+        '<input id="q" data-panel="combobox" aria-autocomplete="both" aria-controls="t" aria-label="Search"><ul id="t" hidden><li>ぜるだ</li><li>Ys</li></ul>',
+      )
+      await page.focus('#q')
+      await page.evaluate(() => {
+        const field = document.querySelector<HTMLInputElement>('#q')!
+        field.value = 'ぜ'
+        field.dispatchEvent(
+          new InputEvent('input', {
+            inputType: 'insertCompositionText',
+            data: 'ぜ',
+            isComposing: true,
+            bubbles: true,
+          }),
+        )
+        field.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'Enter',
+            isComposing: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        )
+      })
+      expect(await call('comboState', '#q')).toMatchObject({ value: 'ぜ' })
+      expect(await changes()).toEqual([])
+    })
   })
 }
 
@@ -1436,6 +1696,41 @@ for (const [name, engine] of engines) {
       expect(await state()).toMatchObject({ focused: 'File', open: [] })
     })
 
+    test('an opening the app cancels leaves nothing behind: the next click opens on the first item', async () => {
+      await call('setup', actions)
+      await page.evaluate(() => {
+        const cancelOnce = (event: Event) => {
+          event.preventDefault()
+          document
+            .getElementById('acts')!
+            .removeEventListener('beforetoggle', cancelOnce)
+        }
+        document
+          .getElementById('acts')!
+          .addEventListener('beforetoggle', cancelOnce)
+      })
+      await page.focus('#more')
+      await press('ArrowUp')
+      expect((await state()).open).toEqual([])
+      await page.click('#more')
+      await call('settled')
+      expect(await state()).toMatchObject({
+        focused: 'Favorite',
+        open: ['acts'],
+      })
+    })
+
+    test('an item disabled by its fieldset is skipped', async () => {
+      await call(
+        'setup',
+        `<button id="more" commandfor="acts" command="toggle-popover">More</button>
+         <div id="acts" data-panel="menu" popover><fieldset disabled><button>Off</button></fieldset><button>On</button></div>`,
+      )
+      await page.focus('#more')
+      await press('ArrowDown')
+      expect((await state()).focused).toBe('On')
+    })
+
     test('bridged: commandfor works where the platform lacks it', async () => {
       await call('withoutPlatform', actions, ['command'])
       await page.click('#more')
@@ -1527,29 +1822,70 @@ for (const [name, engine] of engines) {
       expect(await open()).toBe(false)
     })
 
-    test("the mapping: the platform's own, or the bridge's copy of it", async () => {
+    test('the ARIA, written in every engine: a plain hint describes; a rich one its invoker opens is details, expanded while open', async () => {
       await call('setup', tip('Released in 1987'))
-      const plain = await call('tipState')
-      await call('setup', tip('Released in 1987. <a href="#more">More</a>'))
-      await page.focus('#info')
-      await until(true)
-      const rich = await call('tipState')
-      if (await call('nativeInterest')) {
-        expect(plain).toMatchObject({ describedby: null, role: null })
-        expect(rich).toMatchObject({ open: true, details: null })
-        return
-      }
-      expect(plain).toMatchObject({
+      expect(await call('tipState')).toMatchObject({
         describedby: 'tip',
         role: null,
         details: null,
+        expanded: null,
       })
-      expect(rich).toMatchObject({
-        open: true,
-        role: 'tooltip',
+      await page.mouse.move(700, 100)
+      await call(
+        'setup',
+        tip('Released in 1987. <a href="#more">More</a>').replace(
+          'interestfor="tip"',
+          'interestfor="tip" commandfor="tip" command="toggle-popover"',
+        ),
+      )
+      expect(await call('tipState')).toMatchObject({
         details: 'tip',
-        expanded: 'true',
+        expanded: 'false',
       })
+      await page.focus('#info')
+      await until(true)
+      // The popover's `toggle` comes a task after it opens
+      await page.waitForFunction(
+        () => (window as any).library.tipState().expanded === 'true',
+      )
+    })
+
+    test('a rich hint on a link is a tooltip that describes, never expanded; a hint that repeats the name adds nothing', async () => {
+      await call(
+        'setup',
+        tip('Released in 1987. <a href="#more">More</a>')
+          .replace(
+            '<button id="info" interestfor="tip"',
+            '<a id="info" href="#ys" interestfor="tip"',
+          )
+          .replace('>i</button>', '>Ys</a>'),
+      )
+      expect(await call('tipState')).toMatchObject({
+        role: 'tooltip',
+        describedby: 'tip',
+        details: null,
+        expanded: null,
+      })
+      await call(
+        'setup',
+        tip('Bold').replace(
+          'interestfor="tip"',
+          'interestfor="tip" aria-label="Bold"',
+        ),
+      )
+      expect(await call('tipState')).toMatchObject({
+        describedby: null,
+        details: null,
+      })
+    })
+
+    test('a tooltip without the popover attribute is an error', async () => {
+      expect(
+        await call(
+          'setupError',
+          '<button interestfor="t">i</button><div id="t" data-panel="tooltip">x</div>',
+        ),
+      ).toContain('popover')
     })
   })
 }
@@ -1669,6 +2005,84 @@ for (const [name, engine] of engines) {
       )
     })
 
+    test('a message with a disclosure (details) has a control, so it stays', async () => {
+      await page.mouse.move(10, 300)
+      await call('setup', region('data-toast-duration="250"'))
+      await page.evaluate(() =>
+        document
+          .getElementById('page')!
+          .insertAdjacentHTML(
+            'beforeend',
+            '<div>Guardado <details><summary>Detalles</summary>3 archivos</details></div>',
+          ),
+      )
+      await later(450)
+      expect(await call('messages')).toEqual([
+        'Guardado Detalles3 archivos [Cerrar]',
+      ])
+    })
+
+    test('where the platform has ariaNotify, a message is announced by its own text, and the log stays quiet', async () => {
+      const native = await page.evaluate(() => {
+        const w = window as any
+        w.notified = []
+        const proto = Element.prototype as any
+        if (!('ariaNotify' in proto)) return false
+        w.ownAriaNotify = proto.ariaNotify
+        proto.ariaNotify = (text: string) => w.notified.push(text)
+        return true
+      })
+      await call('setup', region('', '<p>Guardado</p>'))
+      await call('say', 'Copiado')
+      await later(10)
+      const notified = await page.evaluate(() => {
+        const w = window as any
+        if (w.ownAriaNotify)
+          (Element.prototype as any).ariaNotify = w.ownAriaNotify
+        return w.notified
+      })
+      expect(notified).toEqual(native ? ['Copiado'] : [])
+      expect(await call('attributes', '#page', ['aria-live'])).toEqual({
+        'aria-live': native ? 'off' : null,
+      })
+    })
+
+    test('ending with focus on a close button after F8: focus stays in the region', async () => {
+      await call('setup', region('', '<p>Uno</p>'))
+      await page.focus('#away')
+      await page.keyboard.press('F8')
+      await page.keyboard.press('Tab')
+      await call('endScenario')
+      await page.waitForTimeout(100) // the browser's focus fixup runs with rendering
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe('page')
+    })
+
+    test('a message the app takes away leaves without the close button the panel gave it', async () => {
+      await call('setup', region('', '<p id="m">Uno</p>'))
+      await page.evaluate(() => {
+        const message = document.getElementById('m')!
+        ;(window as any).taken = message
+        message.remove()
+      })
+      expect(
+        await page.evaluate(() =>
+          ((window as any).taken as Element).querySelector(
+            '[data-toast-dismiss]',
+          ),
+        ),
+      ).toBe(null)
+    })
+
+    test('closing the last message after F8: focus goes back where it was', async () => {
+      await call('setup', region('', '<p>Uno</p>'))
+      await page.focus('#away')
+      await page.keyboard.press('F8')
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Enter')
+      await later(50)
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe('away')
+    })
+
     test('ended: the region as the server sent it', async () => {
       await call('setupAndEnd', region('', '<p>Guardado</p>'))
       expect(await call('attributes', '#page', ['role', 'tabindex'])).toEqual({
@@ -1758,6 +2172,39 @@ for (const [name, engine] of engines) {
           '<div data-panel="accordion" data-accordion-remember></div>',
         ),
       ).toContain('needs an id')
+    })
+
+    test('accordion: a popover opening inside a section is no section toggling', async () => {
+      await call(
+        'setup',
+        '<div data-panel="accordion"><details id="d" open><summary>s</summary><div id="pop" popover>hint</div></details></div>',
+      )
+      await call('settled') // the open section's own toggle, as it arrives
+      await call('record')
+      await page.evaluate(() => {
+        const pop = document.getElementById('pop')!
+        pop.showPopover()
+        pop.hidePopover()
+      })
+      await call('settled')
+      expect(
+        ((await call('events')) as string[]).filter((e) =>
+          e.startsWith('accordion'),
+        ),
+      ).toEqual([])
+    })
+
+    test('accordion: a stored value of another shape is left alone', async () => {
+      await page.evaluate(() =>
+        sessionStorage.setItem('accordion:faq', '{"open":["controls"]}'),
+      )
+      expect(await call('setupError', faq())).toBe('no error')
+      expect(await call('openSections')).toEqual([])
+      await page.evaluate(() =>
+        sessionStorage.setItem('accordion:faq', '"controls-old"'),
+      )
+      await call('setup', faq())
+      expect(await call('openSections')).toEqual([])
     })
 
     test('switch: role=switch only where the platform lacks the attribute', async () => {
@@ -1982,6 +2429,42 @@ for (const [name, engine] of engines) {
         await call('setupError', '<div data-panel="grid"></div>'),
       ).toContain('<div>')
     })
+
+    test('grid: a click into a text field in a cell leaves the arrows to the field', async () => {
+      await call(
+        'setup',
+        `<table data-panel="grid" aria-label="Names"><tbody>
+          <tr><td>Ys</td><td><input id="name" value="Ys I"></td><td>1987</td></tr>
+        </tbody></table>`,
+      )
+      await page.click('#name')
+      await page.keyboard.press('ArrowLeft')
+      await page.keyboard.press('End')
+      expect(await focus()).toBe('0:1 input')
+    })
+
+    test('treegrid: a parent finds its children in the next tbody too', async () => {
+      await call(
+        'setup',
+        `<table data-panel="grid" aria-label="Series">
+          <tbody><tr id="ys" aria-level="1"><td>Ys</td></tr></tbody>
+          <tbody><tr id="ys2" aria-level="2"><td>Ys II</td></tr><tr id="xanadu" aria-level="1"><td>Xanadu</td></tr></tbody>
+        </table>`,
+      )
+      expect(await call('visibleRows')).toEqual(['ys', 'xanadu'])
+      expect(await call('attributes', '#ys', ['aria-expanded'])).toEqual({
+        'aria-expanded': 'false',
+      })
+    })
+
+    test('treegrid: an aria-level that is no level is an error naming the row', async () => {
+      expect(
+        await call(
+          'setupError',
+          '<table data-panel="grid"><tbody><tr id="r" aria-level="two"><td>a</td></tr></tbody></table>',
+        ),
+      ).toContain('aria-level="two"')
+    })
   })
 }
 
@@ -2117,6 +2600,32 @@ for (const [name, engine] of engines) {
       ])
     })
 
+    test('a parent whose item is a link opens with a click too', async () => {
+      await call(
+        'setup',
+        '<ul data-panel="tree" aria-label="t"><li><a id="pl" href="#part">Part</a><ul><li id="ch">Chapter</li></ul></li></ul>',
+      )
+      await page.click('#pl')
+      expect(await call('visibleItems')).toEqual(['pl', 'ch'])
+    })
+
+    test('an item labelled inside markup: typeahead finds it, and selecting it says its label', async () => {
+      await call('record')
+      await call(
+        'setup',
+        '<ul data-panel="tree" aria-label="t"><li id="ap">Appendix</li><li id="p1"><span>Part I</span><ul><li id="c1">Chapter</li></ul></li></ul>',
+      )
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('p')
+      expect(await call('focusedId')).toBe('p1')
+      await page.keyboard.press('Enter')
+      expect(
+        ((await call('events')) as string[]).filter((e) =>
+          e.startsWith('tree'),
+        ),
+      ).toEqual(['tree:select Part I'])
+    })
+
     test('ended: the outline as the server sent it', async () => {
       await call('setupAndEnd', contents)
       expect(await call('rolesOf', '#toc, #p1, #l1, #c1')).toEqual([
@@ -2193,7 +2702,8 @@ for (const [name, engine] of engines) {
       expect(await call('carouselState')).toMatchObject({
         current: 0,
         labels: ['1 of 3', 'Title screen', '3 of 3'],
-        live: null,
+        live: 'polite',
+        status: '',
       })
       expect(
         await call('attributes', '[data-carousel-toggle]', ['hidden']),
@@ -2203,9 +2713,11 @@ for (const [name, engine] of engines) {
       expect(await call('carouselState')).toMatchObject({
         current: 1,
         scrollLeft: 300,
+        status: 'Title screen', // the slide's own name, else "N of M"
       })
       await page.click('#prev')
       await call('settled')
+      expect(await call('carouselState')).toMatchObject({ status: '1 of 3' })
       await page.click('#prev')
       await call('settled')
       expect(await call('carouselState')).toMatchObject({ current: 2 })
@@ -2256,6 +2768,78 @@ for (const [name, engine] of engines) {
         toggle: 'Start slide rotation',
         live: 'polite',
       })
+    })
+
+    test('carousel: focus coming in stops the rotation for good; leaving does not start it again', async () => {
+      await page.mouse.move(700, 500)
+      await stopClock(page)
+      await call(
+        'setup',
+        '<button id="before">before</button>' +
+          screens('data-carousel-interval="150"'),
+      )
+      await page.focus('#before')
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Shift+Tab')
+      await page.clock.runFor(500)
+      expect(await call('carouselState')).toMatchObject({
+        scrollLeft: 0,
+        toggle: 'Start slide rotation',
+      })
+    })
+
+    test('carousel: quick clicks build on the slide being scrolled to; the change is told once it settles', async () => {
+      await page.emulateMedia({ reducedMotion: 'no-preference' })
+      await call('record')
+      await call('setup', screens())
+      await page.evaluate(() => {
+        const next = document.getElementById('next')!
+        next.click()
+        next.click()
+      })
+      await page.waitForFunction(
+        () => (window as any).events.includes('carousel:change 2'),
+        null,
+        { timeout: 3000 },
+      )
+      expect(await call('carouselState')).toMatchObject({
+        current: 2,
+        scrollLeft: 600,
+      })
+      expect(
+        ((await call('events')) as string[]).filter((e) =>
+          e.startsWith('carousel'),
+        ),
+      ).toEqual(['carousel:change 0', 'carousel:change 2'])
+    })
+
+    test('carousel: where scrollend is missing, a scroll that stopped settles it', async () => {
+      await call('record')
+      await call('setup', '') // the previous carousel's listeners go before the engine loses scrollend
+      const missing = await page.evaluate(() => {
+        delete (window as any).onscrollend
+        delete (Window.prototype as any).onscrollend
+        return !('onscrollend' in window)
+      })
+      expect(missing).toBe(true)
+      await call('setup', screens())
+      await page.click('#next')
+      await page.waitForFunction(() =>
+        (window as any).events.includes('carousel:change 1'),
+      )
+      expect(await call('carouselState')).toMatchObject({
+        current: 1,
+        status: 'Title screen',
+      })
+    })
+
+    test('carousel: rotation without a toggle to stop it is an error (WCAG 2.2.2)', async () => {
+      expect(
+        await call(
+          'setupError',
+          '<section data-panel="carousel" aria-label="s" data-carousel-interval="5000"><ul data-carousel-slides><li>a</li><li>b</li></ul></section>',
+        ),
+      ).toContain('data-carousel-toggle')
     })
 
     test('splitter: separator with a value; arrows, Shift, Home/End, Enter collapses and restores', async () => {
@@ -2315,6 +2899,11 @@ for (const [name, engine] of engines) {
         size: '200px',
         collapsed: false,
       })
+      await page.keyboard.press('Enter') // and again, as many times as asked
+      expect(await call('splitterState')).toMatchObject({
+        size: '0px',
+        collapsed: true,
+      })
       expect(
         ((await call('events')) as string[])
           .filter((e) => e.startsWith('splitter'))
@@ -2346,6 +2935,34 @@ for (const [name, engine] of engines) {
           '<div data-panel="splitter" aria-controls="nope"></div>',
         ),
       ).toContain('names no element')
+    })
+
+    test('splitter: a step of 0 moves nothing; only Enter collapses', async () => {
+      await call('setup', shell('data-splitter-step="0"'))
+      await page.focus('#sep')
+      await page.keyboard.press('ArrowRight')
+      expect(await call('splitterState')).toMatchObject({
+        width: 200,
+        collapsed: false,
+      })
+    })
+
+    test('splitter: with the pane after the separator, the arrows and the drag move the separator', async () => {
+      const inspector = `
+        <div id="shell" style="display:flex;width:600px;height:200px">
+          <main style="flex:1">main</main>
+          <div id="sep" data-panel="splitter" aria-controls="insp" aria-label="Inspector width" style="width:8px;flex:none;background:#999"></div>
+          <aside id="insp" style="inline-size:var(--splitter-size, 200px);flex:none">inspector</aside>
+        </div>`
+      await call('setup', inspector)
+      await page.focus('#sep')
+      await page.keyboard.press('ArrowRight')
+      expect(await call('splitterState')).toMatchObject({ width: 190 })
+      await page.mouse.move(406, 100) // the separator: 600 − 190 − 8 to 600 − 190
+      await page.mouse.down()
+      await page.mouse.move(296, 100, { steps: 4 })
+      await page.mouse.up()
+      expect(await call('splitterState')).toMatchObject({ width: 304 })
     })
   })
 }
@@ -2542,7 +3159,7 @@ for (const [name, engine] of engines) {
       ).toEqual([])
       await page.mouse.move(50, 320)
       await page.mouse.down()
-      await call('endPanels')
+      await call('endScenario')
       await page.clock.runFor(250)
       await page.mouse.up()
       expect(
@@ -2832,7 +3449,7 @@ for (const [name, engine] of engines) {
       await call('record')
       await call(
         'setup',
-        `<button id="info" interestfor="tip" style="position:fixed;left:0;top:0;width:60px;height:30px">i</button>
+        `<button id="info" interestfor="tip" commandfor="tip" command="toggle-popover" style="position:fixed;left:0;top:0;width:60px;height:30px">i</button>
          <div id="tip" popover="hint" data-panel="tooltip" style="position:fixed;inset:auto;left:300px;top:300px;margin:0">Rich <a href="#r">more</a></div>`,
       )
       await page.focus('#info')
@@ -2846,7 +3463,7 @@ for (const [name, engine] of engines) {
       await call('settled')
       expect(await call('tipState')).toMatchObject({
         open: false,
-        expanded: (await call('nativeInterest')) ? null : 'false',
+        expanded: 'false',
       })
       if (!(await call('nativeInterest')))
         expect(await call('events')).toEqual(['interest', 'loseinterest'])

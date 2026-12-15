@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { render } from '../../shared/omino/render'
-import { attach, panel, registry } from './index'
+import { attach, emit, panel, registry } from './index'
 import * as param from './pieces/params'
 
 const isStrings = (value: unknown): value is string[] =>
@@ -100,12 +100,44 @@ describe('panel types', () => {
     const check = () => {
       // @ts-expect-error a declared ctx without connect: nothing would make it
       panel<{}, { count: number }>({
-        events: { click: (_e, ctx) => ctx.count++ },
+        events: { click: (_e: Event, ctx: { count: number }) => ctx.count++ },
       })
       // @ts-expect-error schema was a type-only field, always undefined at runtime
       gallery.schema
       // @ts-expect-error ctx was a type-only field, always undefined at runtime
       gallery.ctx
+    }
+    expect(typeof check).toBe('function')
+  })
+
+  test("each handler gets its event's own type, by the name in its key (never run)", () => {
+    const check = () => {
+      panel({
+        connect: () => ({ count: 0 }),
+        events: {
+          'keydown .item': (event, ctx) => event.key.length + ctx.count,
+          toggle: (event) => event.newState,
+          'toast:dismiss': (event) => event.detail.reason,
+          'carousel:change': (event) => event.detail.index,
+          'my-own .thing': (event) => event.type, // a name no map knows: Event
+          // @ts-expect-error mouseenter is a MouseEvent, which has no pointerType
+          mouseenter: (event) => event.pointerType,
+        },
+      })
+    }
+    expect(typeof check).toBe('function')
+  })
+
+  test('emit takes a declared name and its own detail only (never run)', () => {
+    const check = (el: Element) => {
+      emit(el, 'carousel:change', { index: 2 })
+      emit(el, 'decode:done', null)
+      // @ts-expect-error index is a number
+      emit(el, 'carousel:change', { index: 'two' })
+      // @ts-expect-error no event of that name is declared
+      emit(el, 'carousel:gone', null)
+      // @ts-expect-error click is the platform's, not a CustomEvent to emit
+      emit(el, 'click', null)
     }
     expect(typeof check).toBe('function')
   })

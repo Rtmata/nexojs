@@ -94,7 +94,7 @@ While a request runs, its targets carry `aria-busy="true"` and the link or form 
 
 ## What the page hears
 
-DOM events that bubble, so `document.addEventListener` hears them all. `bridge:fetch`, `bridge:swap` and `bridge:fail` fire on the trigger (the link, the form, the lazy element); `bridge:swapped` on each segment that just arrived; `bridge:cancel` on the trigger of a request a later one (or the caller's signal) took over; `bridge:transition` on the trigger as the change of view starts (see Changes of view). Each `detail` is typed in `BridgeEventDetails`, exported with the client: `event as BridgeEvent<'bridge:swapped'>`.
+DOM events that bubble, so `document.addEventListener` hears them all. `bridge:fetch`, `bridge:swap` and `bridge:fail` fire on the trigger (the link, the form, the lazy element); `bridge:swapped` on each segment that just arrived; `bridge:cancel` on the trigger of a request a later one (or the caller's signal) took over; `bridge:transition` on the trigger as the change of view starts (see Changes of view). Each `detail` is typed in `BridgeEventDetails`, exported with the client, and every event is declared in the platform's `GlobalEventHandlersEventMap`, so a listener gets it typed with no cast: `document.addEventListener('bridge:swapped', (e) => e.detail.url)`, and so does a panel's `events` map. `BridgeEvent<'bridge:swapped'>` names one where a type is needed.
 
 | Event               | `detail`                                                            | `preventDefault()`                                      |
 | ------------------- | ------------------------------------------------------------------- | ------------------------------------------------------- |

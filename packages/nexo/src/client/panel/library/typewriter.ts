@@ -1,12 +1,17 @@
 import { reducedMotion } from '../../motion/reduce'
 import { speedOf } from '../../motion/speed'
-import { panel } from '../panel'
+import { emit, panel } from '../panel'
 import { number } from '../params'
-import { emit } from './hold'
 import { graphemes, speakingText } from './motion'
 
+declare global {
+  interface GlobalEventHandlersEventMap {
+    'typewriter:done': CustomEvent<null>
+  }
+}
+
 /**
- * Typewriter (Archive): the element's text appears a character at a time
+ * Typewriter: the element's text appears a character at a time
  * (whole graphemes: an emoji never shows half), one every `interval` ms
  * divided by the page's speed (`--theater-speed`); the
  * whole content stays readable by assistive technology meanwhile, and
@@ -15,7 +20,7 @@ import { graphemes, speakingText } from './motion'
 export const typewriter = panel({
   params: { interval: number(30) },
   connect(el, { interval }, { signal }) {
-    if (reducedMotion()) return emit(el, 'typewriter:done')
+    if (reducedMotion()) return emit(el, 'typewriter:done', null)
     new Typewriter(el as HTMLElement, interval / speedOf(el), signal)
   },
 })
@@ -44,7 +49,7 @@ class Typewriter {
     this.shown.textContent = this.units.slice(0, ++this.at).join('')
     if (this.at < this.units.length) return
     this.stop()
-    emit(this.el, 'typewriter:done')
+    emit(this.el, 'typewriter:done', null)
   }
 
   private stop(): void {

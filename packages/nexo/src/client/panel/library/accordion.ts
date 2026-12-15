@@ -1,6 +1,13 @@
-import { panel } from '../panel'
+import { emit, panel } from '../panel'
 import { boolean, string } from '../params'
 import { Marks } from './marks'
+
+declare global {
+  interface GlobalEventHandlersEventMap {
+    /** A section opened or closed: its id, and whether it is open now. */
+    'accordion:toggle': CustomEvent<{ id: string; open: boolean }>
+  }
+}
 
 /**
  * Accordion (WAI-ARIA APG Accordion) on native `<details>`: one
@@ -17,7 +24,9 @@ import { Marks } from './marks'
  * The panel adds what GOV.UK's accordion has over `<details>`: `remember`
  * keeps the open sections for the session (`sessionStorage`, under the
  * panel's `id`, so each section needs one too), restored on the next
- * visit of the page. `accordion:toggle` carries `{ id, open }`.
+ * visit of the page; a stored value of another shape is left alone.
+ * `accordion:toggle` carries `{ id, open }`, for the sections only (a
+ * popover or a dialog inside one toggles too, and is no section).
  */
 export const accordion = panel({
   params: { remember: boolean(), key: string('') },
@@ -34,12 +43,10 @@ export const accordion = panel({
 })
 
 function announce(el: Element, event: Event): void {
-  const details = event.target as HTMLDetailsElement
+  const details = event.target
+  if (!(details instanceof HTMLDetailsElement)) return
   if (details.parentElement?.closest('[data-panel~="accordion"]') !== el) return
-  const detail = { id: details.id, open: details.open }
-  el.dispatchEvent(
-    new CustomEvent('accordion:toggle', { detail, bubbles: true }),
-  )
+  emit(el, 'accordion:toggle', { id: details.id, open: details.open })
 }
 
 function storageKey(el: Element, key: string): string {
@@ -81,12 +88,18 @@ class Memory {
     }
   }
 
+  /** What the session kept, if it is a list of ids: anything else (an older shape, another's value) is left alone. */
   private read(): string[] | undefined {
     try {
       const text = sessionStorage.getItem(this.key)
-      return text ? (JSON.parse(text) as string[]) : undefined
+      const kept: unknown = text ? JSON.parse(text) : undefined
+      return isIdList(kept) ? kept : undefined
     } catch {
       return undefined
     }
   }
+}
+
+function isIdList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((id) => typeof id === 'string')
 }

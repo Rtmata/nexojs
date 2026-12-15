@@ -1,11 +1,24 @@
-import { panel } from '../panel'
+import { emit, panel } from '../panel'
 import { boolean, number, oneOf } from '../params'
-import { emit } from './hold'
 import { Marks } from './marks'
 import { PointerTrack } from '../../motion/pointer'
 
+type Direction = 'left' | 'right' | 'up' | 'down'
+
+declare global {
+  interface GlobalEventHandlersEventMap {
+    'gesture:tap': CustomEvent<null>
+    /** Which way, how far (px) and how fast (px/s) along the swipe's axis. */
+    'gesture:swipe': CustomEvent<{
+      direction: Direction
+      distance: number
+      velocity: number
+    }>
+  }
+}
+
 /**
- * Gestures (Archive's swipe, and more): a tap, a swipe in four directions,
+ * Gestures: a tap, a swipe in four directions,
  * and optionally the element following the pointer meanwhile. Pointer
  * Events for touch, pen and mouse alike, one pointer at a time (a second
  * finger is ignored). `touch-action` is set by `axis` so the browser keeps
@@ -14,7 +27,8 @@ import { PointerTrack } from '../../motion/pointer'
  * on the document, not captured: a capture would redirect the click to the
  * element and take it from the buttons and links inside. Velocity is a
  * least-squares fit over the last 100 ms (Android's VelocityTracker
- * window); a pointer still for 40 ms has none.
+ * window); a pointer still for 40 ms has none. A swipe goes `threshold`
+ * px (40) or faster than `velocity` px/s (300) along its axis.
  *
  * Events: `gesture:tap`, `gesture:swipe` with `{ direction, distance,
  * velocity }`. With `follow`, CSS sees `--gesture-x` / `--gesture-y` and
@@ -30,7 +44,7 @@ export const gesture = panel({
   },
   connect: (el, params, { signal }) =>
     new Gesture(el as HTMLElement, params, signal),
-  events: { pointerdown: (e, ctx) => ctx.down(e as PointerEvent) },
+  events: { pointerdown: (e, ctx) => ctx.down(e) },
 })
 
 interface Params {
@@ -62,7 +76,9 @@ class Gesture {
     if (event.button !== 0 || this.track) return
     this.marks.toggle(this.el, 'data-flung', false)
     const events = {
-      move: (track: PointerTrack) => this.params.follow && this.follow(track),
+      move: (track: PointerTrack) => {
+        if (this.params.follow) this.follow(track)
+      },
       end: (track: PointerTrack, released: boolean) =>
         this.ended(track, released),
     }
@@ -71,17 +87,19 @@ class Gesture {
 
   /** Released or cancelled: a tap, a swipe, or nothing (`pointercancel`). */
   private ended(track: PointerTrack, released: boolean): void {
-    if (released) this.finish(track)
-    this.end()
+    if (released) this.recognize(track)
+    this.stopFollowing()
   }
 
-  private finish(track: PointerTrack): void {
+  /** A press that hardly moved is a tap; one that went far or fast enough, a swipe. */
+  private recognize(track: PointerTrack): void {
     const { x: dx, y: dy } = track.offset
-    if (Math.hypot(dx, dy) < SLOP) emit(this.el, 'gesture:tap')
+    if (Math.hypot(dx, dy) < SLOP) emit(this.el, 'gesture:tap', null)
     else this.swipe(dx, dy, track)
   }
 
-  private end(): void {
+  /** The pointer is let go: free for the next one, and what `follow` wrote is cleared. */
+  private stopFollowing(): void {
     this.track = null
     if (!this.params.follow) return
     this.marks.style(this.el, '--gesture-x', '')
@@ -90,7 +108,7 @@ class Gesture {
   }
 
   private abort(): void {
-    this.end()
+    this.stopFollowing()
     this.marks.restore()
   }
 
@@ -120,7 +138,7 @@ class Gesture {
   }
 }
 
-function directionOf(horizontal: boolean, delta: number): string {
+function directionOf(horizontal: boolean, delta: number): Direction {
   if (horizontal) return delta < 0 ? 'left' : 'right'
   return delta < 0 ? 'up' : 'down'
 }

@@ -1,8 +1,15 @@
 import { reducedMotion } from '../../motion/reduce'
-import { panel } from '../panel'
+import { emit, panel } from '../panel'
 import { number, string } from '../params'
-import { emit } from './hold'
 import { Marks } from './marks'
+import { hideVisually } from './visually-hidden'
+
+declare global {
+  interface GlobalEventHandlersEventMap {
+    /** The slide scrolling settled on (from 0). */
+    'carousel:change': CustomEvent<{ index: number }>
+  }
+}
 
 /**
  * Carousel (WAI-ARIA APG Carousel) on a scroll-snap scroller: layer 0 is
@@ -19,11 +26,15 @@ import { Marks } from './marks'
  *     <button data-carousel-next aria-label="Next">›</button>
  *   </section>
  *
- * Rotation (`interval` ms, 0 = none) stops while hovered or focused and
- * only the toggle restarts it (APG); the toggle's label says what it will
- * do (`play` / `pause` params); the carousel is `aria-live="off"` while
- * rotating, `polite` when stopped. Scrolling is instant under
- * `prefers-reduced-motion`. `carousel:change` carries `{ index }`.
+ * Rotation (`interval` ms, 0 = none) needs the toggle (WCAG 2.2.2: a
+ * rotation nobody can stop is an error); it pauses while hovered, stops
+ * for good when focus comes in, and only the toggle restarts it (APG); the
+ * toggle's label says what it will do (`play` / `pause` params). Quick
+ * clicks on next / previous build on the slide already being scrolled to.
+ * Once scrolling settles (`scrollend`), the slide is announced in a
+ * visually hidden status region (its own name, else "N of M"), quiet
+ * while rotating, and `carousel:change` carries `{ index }`. Scrolling is
+ * instant under `prefers-reduced-motion`.
  */
 export const carousel = panel({
   params: {
@@ -41,12 +52,19 @@ interface Params {
   pause: string
 }
 
+/** Where `scrollend` is missing, scrolling has settled once it stops this long. */
+const SETTLE_MS = 100
+
 class Carousel {
   private readonly marks = new Marks()
   private readonly scroller: HTMLElement
+  /** Where the slide is said once scrolling settles; the panel's own, gone with it. */
+  private readonly status: HTMLElement
   private rotating = false
   private timer?: ReturnType<typeof setInterval>
   private current = -1
+  /** The slide a click asked for while the scroll goes there: the next click builds on it. */
+  private pending?: number
 
   constructor(
     private readonly el: HTMLElement,
@@ -55,8 +73,64 @@ class Carousel {
   ) {
     this.scroller =
       el.querySelector<HTMLElement>('[data-carousel-slides]') ?? slidesIn(el)
-    this.prepare()
-    this.listen(signal)
+    const toggle = this.toggle()
+    if (params.interval > 0 && !toggle)
+      throw new Error(
+        'panel: carousel: a rotating carousel needs a <button data-carousel-toggle> to stop it (WCAG 2.2.2)',
+      )
+
+    // APG's names: the carousel, each slide, "N of M" where a slide has none
+    const { marks, scroller } = this
+    marks.default(el, 'role', 'region')
+    marks.set(el, 'aria-roledescription', 'carousel')
+    const slides = this.slides()
+    if (slides.some((slide) => slide instanceof HTMLLIElement))
+      marks.set(scroller, 'role', 'presentation') // ARIA in HTML: `group` on an li only once its list isn't one
+    slides.forEach((slide, i) => {
+      marks.set(slide, 'role', 'group')
+      marks.set(slide, 'aria-roledescription', 'slide')
+      if (
+        !slide.hasAttribute('aria-label') &&
+        !slide.hasAttribute('aria-labelledby')
+      )
+        marks.set(slide, 'aria-label', `${i + 1} of ${slides.length}`)
+    })
+    if (toggle && params.interval <= 0) marks.toggle(toggle, 'hidden', true)
+
+    // The status region
+    this.status = document.createElement('div')
+    this.status.setAttribute('role', 'status')
+    this.status.setAttribute('aria-live', 'polite')
+    hideVisually(this.status)
+    el.append(this.status)
+
+    // Buttons, and settling: scrollend, or a scroll that stopped where it's missing
+    const on = { signal }
+    el.addEventListener('click', (e) => this.clicked(e), on)
+    if ('onscrollend' in window)
+      scroller.addEventListener('scrollend', () => this.settled(), on)
+    else {
+      let quiet: ReturnType<typeof setTimeout> | undefined
+      const settling = () => {
+        clearTimeout(quiet)
+        quiet = setTimeout(() => this.settled(), SETTLE_MS)
+      }
+      scroller.addEventListener('scroll', settling, { ...on, passive: true })
+      signal.addEventListener('abort', () => clearTimeout(quiet), {
+        once: true,
+      })
+    }
+
+    // APG: rotation pauses under the pointer, and stops for good when focus comes in
+    el.addEventListener('pointerenter', () => this.pause(), on)
+    el.addEventListener('pointerleave', () => this.resume(), on)
+    // Keyboard focus, as APG says: a click on the toggle focuses it too, and its click decides
+    const stop = (event: FocusEvent) => {
+      const byKeyboard = (event.target as Element).matches(':focus-visible')
+      if (this.rotating && byKeyboard) this.rotate(false)
+    }
+    el.addEventListener('focusin', stop, on)
+
     this.arrived()
     if (params.interval > 0) this.rotate(true)
     signal.addEventListener('abort', () => this.end(), { once: true })
@@ -66,51 +140,8 @@ class Carousel {
     return [...this.scroller.children] as HTMLElement[]
   }
 
-  private prepare(): void {
-    const { el, marks } = this
-    marks.default(el, 'role', 'region')
-    marks.set(el, 'aria-roledescription', 'carousel')
-    this.slides().forEach((slide, i) => this.prepareSlide(slide, i))
-    const toggle = this.toggle()
-    if (toggle && this.params.interval <= 0)
-      marks.toggle(toggle, 'hidden', true)
-  }
-
-  private prepareSlide(slide: HTMLElement, i: number): void {
-    if (slide instanceof HTMLLIElement)
-      this.marks.set(this.scroller, 'role', 'presentation') // ARIA in HTML: `group` on an li only once its list isn't one
-    this.marks.set(slide, 'role', 'group')
-    this.marks.set(slide, 'aria-roledescription', 'slide')
-    if (
-      !slide.hasAttribute('aria-label') &&
-      !slide.hasAttribute('aria-labelledby')
-    )
-      this.marks.set(slide, 'aria-label', `${i + 1} of ${this.slides().length}`)
-  }
-
   private toggle(): HTMLElement | null {
     return this.el.querySelector('[data-carousel-toggle]')
-  }
-
-  private listen(signal: AbortSignal): void {
-    const on = { signal }
-    this.el.addEventListener('click', (e) => this.clicked(e), on)
-    this.scroller.addEventListener('scroll', () => this.arrived(), {
-      ...on,
-      passive: true,
-    })
-    this.listenPauses(signal)
-  }
-
-  /** APG: rotation stops while the pointer or focus is on the carousel. */
-  private listenPauses(signal: AbortSignal): void {
-    const on = { signal }
-    const outside = (e: FocusEvent) =>
-      !this.el.contains(e.relatedTarget as Node)
-    this.el.addEventListener('pointerenter', () => this.hold(), on)
-    this.el.addEventListener('focusin', () => this.hold(), on)
-    this.el.addEventListener('pointerleave', () => this.resume(), on)
-    this.el.addEventListener('focusout', (e) => outside(e) && this.resume(), on)
   }
 
   private clicked(event: MouseEvent): void {
@@ -120,7 +151,19 @@ class Carousel {
     if (!button || !this.el.contains(button)) return
     if (button.hasAttribute('data-carousel-toggle'))
       return this.rotate(!this.rotating)
-    this.go(this.current + (button.hasAttribute('data-carousel-next') ? 1 : -1))
+    const by = button.hasAttribute('data-carousel-next') ? 1 : -1
+    this.go((this.pending ?? this.current) + by)
+  }
+
+  /** Scrolling stopped: the slide it settled on is the current one, said and told. */
+  private settled(): void {
+    this.pending = undefined
+    const before = this.current
+    this.arrived()
+    if (this.current === before) return
+    const slides = this.slides()
+    const name = slides[this.current]?.getAttribute('aria-label')
+    this.status.textContent = name ?? `${this.current + 1} of ${slides.length}`
   }
 
   /** The slide whose start is nearest the scroller's is the current one (any direction). */
@@ -140,8 +183,10 @@ class Carousel {
   /** To slide `index`, wrapping around; smooth unless motion is reduced. */
   private go(index: number): void {
     const slides = this.slides()
-    const slide = slides[(index + slides.length) % slides.length]
+    const at = (index + slides.length) % slides.length
+    const slide = slides[at]
     if (!slide) return
+    this.pending = at
     const behavior = reducedMotion() ? 'instant' : 'smooth'
     const left = this.scroller.scrollLeft + this.offsetOf(slide)
     this.scroller.scrollTo({ left, behavior })
@@ -155,12 +200,13 @@ class Carousel {
 
   // ---- rotation (APG): the toggle is the only thing that restarts it
 
+  /** The status stays quiet while slides change by themselves (APG: `aria-live="off"` while rotating). */
   private rotate(on: boolean): void {
     this.rotating = on
     clearInterval(this.timer)
     this.timer = on ? this.ticking() : undefined
     this.label(on)
-    this.marks.set(this.el, 'aria-live', on ? 'off' : 'polite') // on the carousel, not the scroller: a global ARIA attribute would undo a list's role=presentation
+    this.status.setAttribute('aria-live', on ? 'off' : 'polite')
   }
 
   /** The toggle says what it will do (APG). */
@@ -171,15 +217,18 @@ class Carousel {
   }
 
   private ticking(): ReturnType<typeof setInterval> {
-    return setInterval(() => this.go(this.current + 1), this.params.interval)
+    return setInterval(
+      () => this.go((this.pending ?? this.current) + 1),
+      this.params.interval,
+    )
   }
 
-  private hold(): void {
+  private pause(): void {
     clearInterval(this.timer)
     this.timer = undefined
   }
 
-  /** The pointer or focus left: rotation goes on only if it was never stopped, and nothing else holds it. */
+  /** The pointer left: rotation goes on only if it was never stopped, and nothing else holds it. */
   private resume(): void {
     if (!this.rotating || this.timer !== undefined) return
     if (this.el.matches(':hover, :focus-within')) return
@@ -188,6 +237,7 @@ class Carousel {
 
   private end(): void {
     clearInterval(this.timer)
+    this.status.remove()
     this.marks.restore()
   }
 }

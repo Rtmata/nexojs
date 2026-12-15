@@ -135,9 +135,11 @@ class Running {
   /** What arrives is scanned; links and forms are followed when they are bridge's. */
   private listen(): void {
     const options = { signal: this.signal }
-    const swapped = (event: Event) =>
-      this.swapped(event as BridgeEvent<'bridge:swapped'>)
-    document.addEventListener('bridge:swapped', swapped, options)
+    document.addEventListener(
+      'bridge:swapped',
+      (event) => this.swapped(event),
+      options,
+    )
     document.addEventListener('click', (event) => this.click(event), options)
     document.addEventListener('submit', (event) => this.submit(event), options)
   }

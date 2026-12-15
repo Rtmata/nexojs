@@ -1,10 +1,19 @@
-import { panel } from '../panel'
+import { emit, panel } from '../panel'
 import { bridgeCommands } from './commands'
-import { emit } from './hold'
-import { isRendered } from './focusgroup'
+import { isRendered } from './focusable'
 import { Marks } from './marks'
 import { Options } from './options'
 import { Typeahead } from './typeahead'
+
+declare global {
+  interface GlobalEventHandlersEventMap {
+    /** The item chosen: its value, and its state if it is checkable. */
+    'menu:select': CustomEvent<{
+      value: string
+      checked: boolean | undefined
+    }>
+  }
+}
 
 /**
  * Menu (WAI-ARIA APG Menu and Menubar + Menu Button), in Open UI's shape.
@@ -73,11 +82,9 @@ class Menu {
     this.marks.set(popover, 'role', 'menu')
     for (const trigger of triggersOf(popover))
       this.prepareTrigger(popover, trigger, signal)
-    popover.addEventListener(
-      'toggle',
-      (e) => this.toggled(popover, e as ToggleEvent),
-      { signal },
-    )
+    popover.addEventListener('toggle', (e) => this.toggled(popover, e), {
+      signal,
+    })
     bridgeCommands(popover, signal)
   }
 
@@ -105,11 +112,10 @@ class Menu {
     this.root.addEventListener('keydown', (e) => this.key(e), on)
     this.root.addEventListener('click', (e) => this.clicked(e), on)
     this.root.addEventListener('focusout', (e) => this.left(e), on)
-    this.root.addEventListener(
-      'focusin',
-      (e) => this.bar && this.rove(e.target as HTMLElement),
-      on,
-    )
+    const roved = (e: FocusEvent) => {
+      if (this.bar) this.rove(e.target as HTMLElement)
+    }
+    this.root.addEventListener('focusin', roved, on)
     this.listenTrigger(signal)
   }
 
@@ -120,9 +126,12 @@ class Menu {
 
   /** The menu button's ↓ and ↑ open it on its first or last item (APG). */
   private triggerKey(event: KeyboardEvent): void {
-    const where = ({ ArrowDown: 'first', ArrowUp: 'last' } as const)[
-      event.key as 'ArrowDown'
-    ]
+    const where =
+      event.key === 'ArrowDown'
+        ? 'first'
+        : event.key === 'ArrowUp'
+          ? 'last'
+          : undefined
     if (!where) return
     event.preventDefault()
     this.open(this.root, where, triggerOf(this.root)!)
@@ -146,11 +155,20 @@ class Menu {
     this.opening = 'first'
   }
 
+  /**
+   * `where` reaches `focusIn` through `opening`, since the popover's
+   * `toggle` comes a task later; an opening that didn't happen (the app
+   * cancelled `beforetoggle`) leaves nothing behind for the next one.
+   */
   private open(popover: HTMLElement, where: Where, source: HTMLElement): void {
     this.openers.set(popover, source)
     this.opening = where
     if (popover.matches(':popover-open')) return this.focusIn(popover)
-    ;(popover.showPopover as (o?: { source: Element }) => void)({ source })
+    try {
+      ;(popover.showPopover as (o?: { source: Element }) => void)({ source })
+    } finally {
+      if (!popover.matches(':popover-open')) this.opening = 'first'
+    }
   }
 
   /** The items a menu owns, not those of the menus inside it. */
@@ -171,22 +189,97 @@ class Menu {
     for (const item of items) item.tabIndex = item === current ? 0 : -1
   }
 
+  /**
+   * One key on one item (APG Menu and Menubar): the arrows of its menu's
+   * axis move and wrap, the cross axis opens or leaves submenus, Home /
+   * End, Space on checkables, typeahead.
+   */
   private key(event: KeyboardEvent): void {
     const item = (event.target as Element).closest<HTMLElement>(ITEM)
     if (!item || event.ctrlKey || event.altKey || event.metaKey) return
-    if (new MenuKey(this, item, event).run()) event.preventDefault()
+    const currentMenu = item.closest<HTMLElement>(MENU)!
+    const onBar = currentMenu === this.root && this.bar
+    const { key } = event
+    const [next, previous, deeper] = onBar
+      ? ['ArrowRight', 'ArrowLeft', 'ArrowDown']
+      : ['ArrowDown', 'ArrowUp', 'ArrowRight']
+
+    // Along the menu: wraps
+    if (key === next || key === previous) {
+      event.preventDefault()
+      const items = this.itemsOf(currentMenu)
+      const by = key === next ? 1 : -1
+      items[(items.indexOf(item) + by + items.length) % items.length]?.focus()
+      return
+    }
+
+    // Into the item's submenu, on its first item (its last with ↑ on a menubar)
+    const opens = key === deeper || (onBar && key === 'ArrowUp')
+    if (opens && this.openSub(item, key === 'ArrowUp' ? 'last' : 'first'))
+      return event.preventDefault()
+
+    // Home / End
+    if (key === 'Home' || key === 'End') {
+      event.preventDefault()
+      const items = this.itemsOf(currentMenu)
+      ;(key === 'Home' ? items[0] : items.at(-1))?.focus()
+      return
+    }
+
+    // The cross axis inside a menu
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      const by = key === 'ArrowRight' ? 1 : -1
+      if (this.across(currentMenu, by)) event.preventDefault()
+      return
+    }
+
+    // Space on a checkable: it flips, the menu stays (APG)
+    if (key === ' ' && CHECKABLE.has(item.getAttribute('role')!)) {
+      event.preventDefault()
+      return this.choose(item)
+    }
+
+    // Typeahead
+    const found = this.typeahead.find(key, this.itemsOf(currentMenu), item)
+    if (!found) return
+    event.preventDefault()
+    found.focus()
+  }
+
+  /**
+   * ← leaves a submenu for its parent item, or, under a menubar, goes to
+   * the bar's neighbour; → does the same on an item that opens nothing.
+   * Says whether the key was used.
+   */
+  private across(currentMenu: HTMLElement, by: number): boolean {
+    const parent = this.parentMenu(currentMenu)
+    if (!parent) return false
+    if (parent.getAttribute('role') === 'menubar') {
+      // Close this menu, go to the bar's next item and open its menu
+      const items = this.itemsOf(parent)
+      const from = items.findIndex((i) => this.submenuOf(i) === currentMenu)
+      const to = items[(from + by + items.length) % items.length]!
+      this.closeAll()
+      to.focus()
+      this.openSub(to, 'first')
+      return true
+    }
+    if (by > 0) return false
+    triggerOf(currentMenu)?.focus()
+    currentMenu.hidePopover()
+    return true
   }
 
   /** A click (or Enter, which clicks): checkables flip, then the whole menu closes. */
   private clicked(event: MouseEvent): void {
     const item = (event.target as Element).closest<HTMLElement>(ITEM)
     if (!item || isDisabled(item) || this.submenuOf(item)) return
-    this.check(item)
+    this.choose(item)
     this.closeAll()
   }
 
-  /** Space on a checkable: it flips, the menu stays (APG). */
-  check(item: HTMLElement): void {
+  /** An item chosen: a checkable changes state; `menu:select` says which and how. */
+  private choose(item: HTMLElement): void {
     const role = item.getAttribute('role')!
     if (role === 'menuitemradio') this.uncheckGroup(item)
     if (CHECKABLE.has(role))
@@ -219,7 +312,7 @@ class Menu {
   }
 
   /** Close every open menu of the tree; focus goes back to the top trigger. */
-  closeAll(): void {
+  private closeAll(): void {
     const top = this.bar
       ? this.openMenus().find((m) => this.parentMenu(m) === this.root)
       : this.root
@@ -231,130 +324,24 @@ class Menu {
   }
 
   /** The menu a submenu trigger opens, when it's one of this tree's. */
-  submenuOf(item: HTMLElement): HTMLElement | undefined {
+  private submenuOf(item: HTMLElement): HTMLElement | undefined {
     const id = item.getAttribute('commandfor')
     return this.popovers().find((p) => p.id === id)
   }
 
   /** The menu that holds this menu's trigger (a menu, or the menubar). */
-  parentMenu(menu: HTMLElement): Element | null | undefined {
+  private parentMenu(menu: HTMLElement): Element | null | undefined {
     return triggerOf(menu)?.closest(MENU)
   }
 
-  isBar(menu: Element): boolean {
-    return menu === this.root && this.bar
-  }
-
-  items(menu: Element): HTMLElement[] {
-    return this.itemsOf(menu)
-  }
-
-  openSub(item: HTMLElement, where: Where): boolean {
+  /** Opens the item's submenu, if it has one; says whether it had. */
+  private openSub(item: HTMLElement, where: Where): boolean {
     const sub = this.submenuOf(item)
     if (sub) this.open(sub, where, item)
     return sub !== undefined
   }
-
-  find(
-    key: string,
-    items: HTMLElement[],
-    from: HTMLElement,
-  ): HTMLElement | undefined {
-    return this.typeahead.find(key, items, from)
-  }
 }
 
-/**
- * One key in one menu (APG Menu and Menubar): the arrows of its axis move
- * and wrap, the cross axis opens or leaves submenus, Home / End, Space on
- * checkables, typeahead. `run()` says whether it was handled.
- */
-class MenuKey {
-  private readonly menu: Element
-  private readonly bar: boolean
-
-  constructor(
-    private readonly tree: Menu,
-    private readonly item: HTMLElement,
-    private readonly event: KeyboardEvent,
-  ) {
-    this.menu = item.closest(MENU)!
-    this.bar = tree.isBar(this.menu)
-  }
-
-  run(): boolean {
-    const { key } = this.event
-    const [next, prev, deeper] = this.bar
-      ? ['ArrowRight', 'ArrowLeft', 'ArrowDown']
-      : ['ArrowDown', 'ArrowUp', 'ArrowRight']
-    if (key === next || key === prev) return this.move(key === next ? 1 : -1)
-    const opens = key === deeper || (this.bar && key === 'ArrowUp')
-    if (opens && this.deeper(key === 'ArrowUp')) return true
-    return this.other(key)
-  }
-
-  private other(key: string): boolean {
-    if (key === 'Home' || key === 'End') return this.edge(key === 'Home')
-    if (key === 'ArrowLeft' || key === 'ArrowRight')
-      return this.across(key === 'ArrowRight' ? 1 : -1)
-    if (key === ' ' && CHECKABLE.has(this.item.getAttribute('role')!))
-      return (this.tree.check(this.item), true)
-    return this.typed(key)
-  }
-
-  private move(by: number): boolean {
-    const items = this.tree.items(this.menu)
-    const at = (items.indexOf(this.item) + by + items.length) % items.length
-    items[at]?.focus()
-    return true
-  }
-
-  private edge(first: boolean): boolean {
-    const items = this.tree.items(this.menu)
-    ;(first ? items[0] : items.at(-1))?.focus()
-    return true
-  }
-
-  /** Into the item's submenu, on its first item (its last with ↑ on a menubar). */
-  private deeper(last: boolean): boolean {
-    return this.tree.openSub(this.item, last ? 'last' : 'first')
-  }
-
-  /**
-   * The cross axis inside a menu: ← leaves a submenu for its parent item,
-   * or, under a menubar, goes to the bar's neighbour; → does the same on
-   * an item that opens nothing.
-   */
-  private across(by: number): boolean {
-    const parent = this.tree.parentMenu(this.menu as HTMLElement)
-    if (!parent) return false
-    if (parent.getAttribute('role') === 'menubar')
-      return this.neighbour(parent, by)
-    if (by > 0) return false
-    triggerOf(this.menu as HTMLElement)?.focus()
-    ;(this.menu as HTMLElement).hidePopover()
-    return true
-  }
-
-  /** Under a menubar: close this menu, go to the bar's next item and open its menu. */
-  private neighbour(bar: Element, by: number): boolean {
-    const items = this.tree.items(bar)
-    const from = items.findIndex((i) => this.tree.submenuOf(i) === this.menu)
-    const to = items[(from + by + items.length) % items.length]!
-    this.tree.closeAll()
-    to.focus()
-    this.tree.openSub(to, 'first')
-    return true
-  }
-
-  private typed(key: string): boolean {
-    const found = this.tree.find(key, this.tree.items(this.menu), this.item)
-    found?.focus()
-    return found !== undefined
-  }
-}
-
-/** The button whose `commandfor` names this popover. */
 /** Every button whose `commandfor` names this popover. */
 function triggersOf(popover: HTMLElement): HTMLElement[] {
   if (!popover.id) return []
@@ -369,10 +356,10 @@ function triggerOf(popover: HTMLElement): HTMLElement | null {
   return triggersOf(popover)[0] ?? null
 }
 
+/** Disabled by the platform (itself or its fieldset) or by ARIA. */
 function isDisabled(item: Element): boolean {
   return (
-    (item as HTMLButtonElement).disabled ||
-    item.getAttribute('aria-disabled') === 'true'
+    item.matches(':disabled') || item.getAttribute('aria-disabled') === 'true'
   )
 }
 

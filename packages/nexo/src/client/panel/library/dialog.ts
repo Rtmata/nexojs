@@ -73,7 +73,9 @@ function described(dialog: HTMLDialogElement, marks: Marks): void {
  */
 function bridgeClosedBy(dialog: HTMLDialogElement, signal: AbortSignal): void {
   let downOutside = false
-  const onDown = (e: PointerEvent) => (downOutside = outside(dialog, e))
+  const onDown = (e: PointerEvent) => {
+    downOutside = outside(dialog, e)
+  }
   const onClick = (e: MouseEvent) => {
     if (closedBy(dialog) === 'any' && downOutside && outside(dialog, e))
       dialog.requestClose()
@@ -85,8 +87,9 @@ function bridgeClosedBy(dialog: HTMLDialogElement, signal: AbortSignal): void {
 
 /** `none`: Escape (the `cancel` event) doesn't close. */
 function keepEscapeOut(dialog: HTMLDialogElement, signal: AbortSignal): void {
-  const onCancel = (e: Event) =>
-    closedBy(dialog) === 'none' && e.preventDefault()
+  const onCancel = (e: Event) => {
+    if (closedBy(dialog) === 'none') e.preventDefault()
+  }
   dialog.addEventListener('cancel', onCancel, { signal })
 }
 

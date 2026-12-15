@@ -1,9 +1,18 @@
-import { panel } from '../panel'
+import { emit, panel } from '../panel'
 import { boolean } from '../params'
-import { emit } from './hold'
 import { Marks } from './marks'
 import { Options } from './options'
 import { Typeahead } from './typeahead'
+
+declare global {
+  interface GlobalEventHandlersEventMap {
+    /** The option the change was about (none for Ctrl+A), and every selected one's value. */
+    'listbox:change': CustomEvent<{
+      value: string | undefined
+      values: string[]
+    }>
+  }
+}
 
 /**
  * Listbox (WAI-ARIA APG Listbox) over a plain list, for choices that
@@ -23,9 +32,9 @@ export const listbox = panel({
   connect: (el, { multiple }, { signal }) =>
     new Listbox(el as HTMLElement, multiple, signal),
   events: {
-    keydown: (e, list) => list.key(e as KeyboardEvent),
+    keydown: (e, list) => list.key(e),
     'click [role=option]': (e, list, option) =>
-      list.clicked(e as MouseEvent, option as HTMLElement),
+      list.clicked(e, option as HTMLElement),
     focus: (_e, list) => list.focused(),
   },
 })
@@ -45,11 +54,14 @@ const MOVES: Record<string, number> = {
 
 /** APG's recommended multi-select model, by key. */
 const MULTI: Keys = {
-  ' ': (list, e) => (e.shiftKey ? list.range() : list.toggle()),
-  a: (list, e) => (e.ctrlKey || e.metaKey) && list.all(),
+  ' ': (list, e) => (e.shiftKey ? list.selectRange() : list.toggleActive()),
+  a: (list, e) => {
+    if (!e.ctrlKey && !e.metaKey) return false
+    list.toggleAll()
+  },
 }
 
-export class Listbox {
+class Listbox {
   readonly multiple: boolean
   private readonly explicit: boolean
   private readonly marks = new Marks()
@@ -74,7 +86,8 @@ export class Listbox {
 
   /** Options that arrive later (bridge appending) get their roles; a gone active one is forgotten. */
   private watch(signal: AbortSignal): void {
-    const observer = new MutationObserver(() => {
+    const observer = new MutationObserver((records) => {
+      this.marks.restoreRemoved(records, this.el)
       this.prepare()
       if (this.options.active === undefined) this.options.clear()
     })
@@ -150,7 +163,7 @@ export class Listbox {
   ): void {
     if (event.ctrlKey && Math.abs(MOVES[event.key]!) === Infinity)
       this.rangeFrom(from ?? to, to)
-    else this.flip(to)
+    else this.toggle(to)
   }
 
   private go(option: HTMLElement): void {
@@ -162,37 +175,41 @@ export class Listbox {
     if (option.getAttribute('aria-disabled') === 'true') return
     this.options.activate(option)
     if (!this.multiple) return this.choose([option], option)
-    if (event.shiftKey) this.range()
-    else this.flip(option)
+    if (event.shiftKey) this.selectRange()
+    else this.toggle(option)
   }
 
-  toggle(): void {
+  /** Space: the active option in or out of the selection. */
+  toggleActive(): void {
     const active = this.options.active
-    if (active) this.flip(active)
+    if (active) this.toggle(active)
   }
 
   /** Shift+Space: everything from the last toggled option to the active one. */
-  range(): void {
+  selectRange(): void {
     const active = this.options.active
     if (active) this.rangeFrom(this.anchor ?? active, active)
   }
 
   /** Ctrl+A: every option, or none when every one already is. */
-  all(): void {
+  toggleAll(): void {
     const enabled = this.options.enabled()
     const every = enabled.every(isSelected)
     this.choose(every ? [] : enabled, this.options.active)
   }
 
-  private flip(option: HTMLElement): void {
+  /** One option in or out; it is where the next range starts. */
+  private toggle(option: HTMLElement): void {
     this.anchor = option
     const others = this.selected().filter((o) => o !== option)
     this.choose(isSelected(option) ? others : [...others, option], option)
   }
 
+  /** From `from` to `to`; a `from` no longer among the enabled (disabled, gone since) starts it at `to`. */
   private rangeFrom(from: HTMLElement, to: HTMLElement): void {
     const enabled = this.options.enabled()
-    const [a, b] = [enabled.indexOf(from), enabled.indexOf(to)].sort(
+    const start = enabled.includes(from) ? from : to
+    const [a, b] = [enabled.indexOf(start), enabled.indexOf(to)].sort(
       (x, y) => x - y,
     )
     const span = enabled.slice(a, b + 1)

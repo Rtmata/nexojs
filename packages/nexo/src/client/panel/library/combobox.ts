@@ -1,9 +1,15 @@
-import { panel } from '../panel'
+import { emit, panel } from '../panel'
 import { oneOf } from '../params'
 import { SelectSource } from './combobox-select'
-import { emit } from './hold'
 import { Marks } from './marks'
 import { collapsed, Options } from './options'
+
+declare global {
+  interface GlobalEventHandlersEventMap {
+    /** A different option became the value: its value and its text. */
+    'combobox:change': CustomEvent<{ value: string; text: string }>
+  }
+}
 
 /**
  * Combobox (WAI-ARIA APG Combobox). The element decides:
@@ -17,17 +23,22 @@ import { collapsed, Options } from './options'
  * `aria-autocomplete` picks APG's variant: `none`, `list` (default) or
  * `both` (inline completion; the highlighted suggestion is taken when
  * focus leaves). Focus stays in the input (`aria-activedescendant`).
- * `combobox:change` carries `{ value, text }`.
+ * While an input method composes (Japanese, Chinese, Korean), its keys
+ * and text are its own: nothing is completed or chosen. A disabled select
+ * makes a disabled input, and the input follows it. `combobox:change`
+ * carries `{ value, text }`.
  *
  *   <input name="q" data-panel="combobox" aria-controls="titles" aria-label="Search">
  *   <ul id="titles" hidden></ul>
  */
+const FILTERS = ['contains', 'starts', 'none'] as const
+
+type Filter = (typeof FILTERS)[number]
+
 export const combobox = panel({
-  params: { filter: oneOf(['contains', 'starts', 'none'], 'contains') },
+  params: { filter: oneOf(FILTERS, 'contains') },
   connect: (el, { filter }, { signal }) => start(el, filter, signal),
 })
-
-type Filter = 'contains' | 'starts' | 'none'
 
 function start(el: Element, filter: Filter, signal: AbortSignal): void {
   const marks = new Marks()
@@ -127,18 +138,24 @@ class Combobox {
 
   private listen(signal: AbortSignal): void {
     const on = { signal }
-    this.setup.source?.onChanged(() => this.synced(), signal)
-    this.input.addEventListener('input', (e) => this.typed(e as InputEvent), on)
+    const source = this.setup.source
+    source?.onChanged(() => this.synced(source), signal)
+    this.input.addEventListener('input', (e) => this.typed(e), on)
     this.input.addEventListener('keydown', (e) => this.key(e), on)
     this.input.addEventListener('focusout', (e) => this.left(e), on)
     this.list.addEventListener('pointerdown', (e) => e.preventDefault(), on)
     this.list.addEventListener('click', (e) => this.picked(e), on)
-    const added = new MutationObserver(() => this.arrived())
+    const added = new MutationObserver((records) => {
+      this.marks.restoreRemoved(records, this.list)
+      this.arrived()
+    })
     added.observe(this.list, { childList: true })
     signal.addEventListener('abort', () => added.disconnect(), { once: true })
   }
 
+  /** 229: Safari's confirming Enter can come after the composition ended, under that code. */
   private key(event: KeyboardEvent): void {
+    if (event.isComposing || event.keyCode === 229) return
     if (KEYS[event.key]?.(this, event)) event.preventDefault()
   }
 
@@ -170,26 +187,31 @@ class Combobox {
 
   /** Escape closes; closed, it clears the text (free text only, APG's option). */
   escape(): boolean {
-    if (this.isOpen()) return (this.close(), true)
+    if (this.isOpen()) {
+      this.close()
+      return true
+    }
     if (this.setup.source || !this.input.value) return false
     this.input.value = ''
     this.refresh()
     return true
   }
 
+  /** Completed only once the input method is done composing. */
   private typed(event: InputEvent): void {
     this.refresh()
+    if (event.isComposing) return
     if (this.mode === 'both' && event.inputType?.startsWith('insert'))
       this.complete()
   }
 
-  /** The select changed on its own (a form reset, the app, new options): the input follows. */
-  private synced(): void {
-    const source = this.setup.source!
+  /** The select changed on its own (a form reset, the app, new options, disabled): the input follows. */
+  private synced(source: SelectSource): void {
     source.rebuild()
     this.roles()
     this.chosen = source.select.value
     this.input.value = source.shown()
+    this.input.disabled = source.select.disabled
   }
 
   /** The list was filled (by the app, or bridge): roles, then shown if it has any. */
@@ -224,10 +246,10 @@ class Combobox {
     const typed = this.input.value
     const first = this.options
       .enabled()
-      .find((o) => textOf(o).toLowerCase().startsWith(typed.toLowerCase()))
+      .find((o) => optionText(o).toLowerCase().startsWith(typed.toLowerCase()))
     if (!first) return
     this.options.activate(first)
-    this.input.value = typed + textOf(first).slice(typed.length)
+    this.input.value = typed + optionText(first).slice(typed.length)
     this.input.setSelectionRange(typed.length, this.input.value.length)
   }
 
@@ -242,7 +264,7 @@ class Combobox {
   /** The option is the value now; `combobox:change` only when it's a different one. */
   private accept(option: HTMLElement): void {
     const value = Options.valueOf(option)
-    this.input.value = textOf(option)
+    this.input.value = optionText(option)
     this.setup.source?.choose(value)
     this.close()
     if (value === this.chosen) return
@@ -267,7 +289,7 @@ class Combobox {
     const typed = this.input.value.trim().toLowerCase()
     const named = this.options
       .all()
-      .find((o) => textOf(o).toLowerCase() === typed)
+      .find((o) => optionText(o).toLowerCase() === typed)
     if (named && named.getAttribute('aria-disabled') !== 'true')
       this.accept(named)
     else this.input.value = source.shown()
@@ -277,7 +299,9 @@ class Combobox {
   private firstActive(): HTMLElement | undefined {
     const text = this.input.value.trim().toLowerCase()
     return (
-      this.options.enabled().find((o) => textOf(o).toLowerCase() === text) ??
+      this.options
+        .enabled()
+        .find((o) => optionText(o).toLowerCase() === text) ??
       this.options.step(1)
     )
   }
@@ -299,11 +323,12 @@ class Combobox {
   }
 }
 
-function textOf(option: Element): string {
+/** What an option says, whitespace collapsed (not lower-cased: that is each comparison's). */
+function optionText(option: Element): string {
   return collapsed(option.textContent)
 }
 
 function matches(option: Element, text: string, filter: Filter): boolean {
-  const name = textOf(option).toLowerCase()
+  const name = optionText(option).toLowerCase()
   return filter === 'starts' ? name.startsWith(text) : name.includes(text)
 }

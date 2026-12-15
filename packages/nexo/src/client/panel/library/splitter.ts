@@ -1,7 +1,13 @@
-import { panel } from '../panel'
+import { emit, panel } from '../panel'
 import { number, oneOf } from '../params'
-import { emit } from './hold'
 import { Marks } from './marks'
+
+declare global {
+  interface GlobalEventHandlersEventMap {
+    /** The primary pane's new size (px) and its share of the container (0–100). */
+    'splitter:resize': CustomEvent<{ size: number; value: number }>
+  }
+}
 
 /**
  * Window splitter (WAI-ARIA APG Window Splitter): a separator between two
@@ -19,9 +25,12 @@ import { Marks } from './marks'
  *   .shell { display: flex } #side { inline-size: var(--splitter-size, 16rem) }
  *
  * Drag it, or: ← → (↑ ↓ for `orientation="horizontal"`, panes stacked)
- * by `step` px (10; ×10 with Shift), Home / End to `min` / `max` (px; max
- * defaults to the container), Enter collapses the primary pane and
- * restores it. `splitter:resize` carries `{ size, value }`.
+ * move the separator by `step` px (10; ×10 with Shift), Home / End to
+ * `min` / `max` (px; max defaults to the container), Enter collapses the
+ * primary pane and restores it. The primary pane may come before the
+ * separator or after it (an inspector on the right, a right-to-left
+ * page): the drag and the arrows follow the separator either way.
+ * `splitter:resize` carries `{ size, value }`.
  */
 export const splitter = panel({
   params: {
@@ -37,7 +46,6 @@ export const splitter = panel({
 const EDGES: Record<string, number> = {
   Home: -Infinity,
   End: Infinity,
-  Enter: 0,
 }
 
 interface Params {
@@ -51,6 +59,8 @@ class Splitter {
   private readonly marks = new Marks()
   private readonly primary: HTMLElement
   private readonly container: HTMLElement
+  /** The primary pane comes after the separator (on its right, or below): moving the separator right shrinks it. */
+  private readonly primaryAfter: boolean
   private before?: number
   private pointer?: number
 
@@ -61,6 +71,11 @@ class Splitter {
   ) {
     this.primary = primaryOf(el)
     this.container = el.parentElement!
+    const pane = this.primary.getBoundingClientRect()
+    const separator = el.getBoundingClientRect()
+    this.primaryAfter = this.inline
+      ? pane.left > separator.left
+      : pane.top > separator.top
     this.prepare()
     this.listen(signal)
     this.announce()
@@ -87,12 +102,12 @@ class Splitter {
     this.el.addEventListener('keydown', (e) => this.key(e), on)
     this.el.addEventListener('pointerdown', (e) => this.grab(e), on)
     this.el.addEventListener('pointermove', (e) => this.drag(e), on)
-    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
-      this.el.addEventListener(
-        type,
-        (e) => this.released(e as PointerEvent),
-        on,
-      )
+    for (const type of [
+      'pointerup',
+      'pointercancel',
+      'lostpointercapture',
+    ] as const)
+      this.el.addEventListener(type, (e) => this.released(e), on)
   }
 
   private size(): number {
@@ -111,11 +126,14 @@ class Splitter {
 
   private key(event: KeyboardEvent): void {
     if (event.altKey || event.ctrlKey || event.metaKey) return // the browser's (Alt+← is back)
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      return this.collapse()
+    }
     const by = this.stepFor(event)
     if (by === undefined) return
     event.preventDefault()
-    if (by === 0) this.collapse()
-    else this.resize(this.target(by))
+    this.resize(this.target(by))
   }
 
   /** Where `by` lands: an edge for ±Infinity (Home / End), else a step from here. */
@@ -125,13 +143,17 @@ class Splitter {
     return this.size() + by
   }
 
-  /** The key's change in px: arrows on the axis, Home / End, 0 for Enter (collapse). */
+  /**
+   * The key's change of the primary pane in px: an arrow moves the
+   * separator its way, so with the pane after it the sign turns; Home / End.
+   */
   private stepFor(event: KeyboardEvent): number | undefined {
     const step = this.params.step * (event.shiftKey ? 10 : 1)
+    const toward = this.primaryAfter ? -step : step
     const [less, more] = this.inline
       ? ['ArrowLeft', 'ArrowRight']
       : ['ArrowUp', 'ArrowDown']
-    return { [less]: -step, [more]: step, ...EDGES }[event.key]
+    return { [less]: -toward, [more]: toward, ...EDGES }[event.key]
   }
 
   private grab(event: PointerEvent): void {
@@ -148,18 +170,24 @@ class Splitter {
     this.marks.toggle(this.el, 'data-dragging', false)
   }
 
+  /** The pane's edge on the separator's side follows the pointer. */
   private drag(event: PointerEvent): void {
     if (!this.el.hasPointerCapture(event.pointerId)) return
     const box = this.primary.getBoundingClientRect()
-    this.resize(
-      this.inline ? event.clientX - box.left : event.clientY - box.top,
-    )
+    const at = this.inline ? event.clientX : event.clientY
+    const [start, end] = this.inline
+      ? [box.left, box.right]
+      : [box.top, box.bottom]
+    this.resize(this.primaryAfter ? end - at : at - start)
   }
 
   /** Enter: to nothing (below `min` too), remembering the size; again, back to it. */
   private collapse(): void {
     const before = this.before
-    if (before !== undefined) return this.apply(before)
+    if (before !== undefined) {
+      this.before = undefined
+      return this.apply(before)
+    }
     this.before = this.size()
     this.apply(0)
   }

@@ -9,8 +9,9 @@
  * into a close request; this is for hosts that catch back first (Tauri).
  *
  * The platform doesn't expose the top layer's order, and nothing here keeps
- * state at import. So: one inside another (a menu inside a sheet) is
- * above it; between unrelated ones, the last in the document.
+ * state at import, so `topOf` (below) decides: one inside another (a menu
+ * inside a sheet) is above it; a popover is above a modal dialog; among
+ * the rest, the one with focus, else the last in the document.
  */
 export function requestCloseTop(): boolean {
   const top = topMost()
