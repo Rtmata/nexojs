@@ -20,7 +20,7 @@ export interface TickerOptions {
   readonly maxDt?: number
 }
 
-/** The first tick, or the first after nothing ran, pretends one 60 Hz frame went by. */
+/** The first tick pretends one 60 Hz frame went by. */
 const FIRST_DT = 1000 / 60
 
 /**

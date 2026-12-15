@@ -1,6 +1,6 @@
 import { panel } from '../panel'
 import { number } from '../params'
-import { INTERACTIVE, isRendered } from './focusable'
+import { INTERACTIVE, isRendered } from '../../focus/focusable'
 import { Marks } from './marks'
 import { takesText } from './typing'
 

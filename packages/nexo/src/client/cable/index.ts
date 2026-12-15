@@ -1,5 +1,5 @@
 /**
- * cable: the GPU for Nexo, through WebGL2 (Phase 8). Every piece has its
+ * cable: the GPU for Nexo, through WebGL2. Every piece has its
  * own path (`@nexoamigos/nexo/cable/render`); this index only lists them.
  * Nothing acts on import: `cable(canvas, { signal })` starts a context.
  */

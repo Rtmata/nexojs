@@ -75,7 +75,7 @@ async function results(launch: (typeof glEngines)[number][1]) {
     await page.mouse.move(150, 40)
     const left = await logged(page, 1)
     await page.waitForFunction(
-      () => document.querySelector('canvas')!.style.cursor === '',
+      () => document.querySelector('canvas')!.style.cursor !== 'pointer',
     )
     return { over, hovered, clicked, left, away: await cursor() }
   } finally {
@@ -102,7 +102,7 @@ for (const [name, launch, skip] of glEngines) {
           'pointertap:mouse:40,40',
         ])
         expect(g.left).toEqual(['pointerout:mouse:150,40'])
-        expect(g.away).toBe('')
+        expect(g.away).toBe('crosshair') // the canvas's own, as on the page
       },
     )
 

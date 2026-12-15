@@ -1,4 +1,5 @@
 import type { Formats } from './formats'
+import { utcDate } from './partial-date'
 
 export type RelativeUnit =
   'second' | 'minute' | 'hour' | 'day' | 'week' | 'month' | 'year'
@@ -103,6 +104,7 @@ class Distance {
     const ordered = LADDER.filter((unit) => usable.includes(unit))
     const unit =
       ordered.find((each) => this.count(each) !== 0) ?? ordered.at(-1)!
+    // + 0 turns -0 (a moment just past) into 0: Intl writes -0 as past.
     return [this.count(unit) + 0, unit]
   }
 
@@ -139,7 +141,8 @@ function wholeMonths(earlier: CalendarDay, later: CalendarDay): number {
 }
 
 function dayNumber({ year, month, day }: CalendarDay): number {
-  return Date.UTC(year, month - 1, day)
+  // Not Date.UTC: it reads the years 0–99 as 1900–1999.
+  return utcDate(year, month - 1, day).getTime()
 }
 
 function calendarDay(parts: Intl.DateTimeFormatPart[]): CalendarDay {

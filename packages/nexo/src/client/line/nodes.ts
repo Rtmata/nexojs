@@ -187,21 +187,29 @@ export type AdvancedBlendMode =
  * out by its own transparency, a grey picture by how light it is.
  *
  *   card.mask = { node: vignette, soft: true }
+ *
+ * `channel` goes only with `soft: true`: a shape mask reads no picture.
  */
-export interface Mask<N = Common> {
-  readonly node: N
-  readonly inverse?: boolean
-  readonly soft?: boolean
-  /**
-   * What a soft mask reads of its picture: `alpha` (the default);
-   * `luminance`, how light it is, as CSS's `mask-mode: luminance`
-   * (0.2126 red + 0.7152 green + 0.0722 blue, of the picture
-   * premultiplied, so a see-through part keeps less); or `red`, times
-   * the alpha as Pixi's default mask reads it (a see-through red picture
-   * keeps its alpha squared). Only soft masks read it.
-   */
-  readonly channel?: 'alpha' | 'luminance' | 'red'
-}
+export type Mask<N = Common> =
+  | {
+      readonly node: N
+      readonly inverse?: boolean
+      readonly soft?: false
+    }
+  | {
+      readonly node: N
+      readonly inverse?: boolean
+      readonly soft: true
+      /**
+       * What a soft mask reads of its picture: `alpha` (the default);
+       * `luminance`, how light it is, as CSS's `mask-mode: luminance`
+       * (0.2126 red + 0.7152 green + 0.0722 blue, of the picture
+       * premultiplied, so a see-through part keeps less); or `red`, times
+       * the alpha as Pixi's default mask reads it (a see-through red
+       * picture keeps its alpha squared).
+       */
+      readonly channel?: 'alpha' | 'luminance' | 'red'
+    }
 
 /** A uniform's value in a filter: a number or a vector, by its GLSL name. */
 export type FilterUniform = number | readonly number[]
@@ -257,7 +265,8 @@ export interface FilterPlan<T extends TextureLike = TextureLike> {
  * your back: the renderer calls `make` where you can see it.
  */
 export interface Filter<T extends TextureLike = TextureLike> {
-  readonly make: (filter: any) => FilterPlan<T>
+  /** Called with the filter itself: each filter's own fields, typed. */
+  make(filter: this): FilterPlan<T>
   /** Uniforms given to every pass: change them whenever you like (`fade.uniforms.uAlpha = 0.5`). */
   readonly uniforms: Record<string, FilterUniform>
   /** Real pixels per scene pixel for the filter's work: lower is cheaper and softer; `inherit` takes the renderer's. */

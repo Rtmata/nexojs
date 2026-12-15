@@ -4,6 +4,7 @@ import {
   loadAtlas,
   loadBundle,
   loadImage,
+  loadVideo,
   sizeFor,
   type BundleLoadOptions,
 } from './assets'
@@ -140,4 +141,29 @@ test("an image's size: its own when none is asked; one side asked keeps its shap
     height: 1,
     resolution: undefined,
   })
+})
+
+test("a wrong size, or a video in a worker, is a rejection as every other loading's failure, never a throw from the call", async () => {
+  await expect(loadImage('/a.png', { ...life, width: 0 })).rejects.toThrow(
+    "line: loadImage's width is 0",
+  )
+  // no document here, as in a worker
+  await expect(loadVideo('/intro.mp4', life)).rejects.toThrow(
+    "line: loadVideo needs a page; /intro.mp4 can't be a video in a worker",
+  )
+})
+
+test('an atlas answered with something that is not JSON says which file', async () => {
+  const real = globalThis.fetch
+  globalThis.fetch = (async () =>
+    new Response('<!doctype html><title>app</title>', {
+      headers: { 'content-type': 'text/html' },
+    })) as unknown as typeof fetch
+  try {
+    await expect(loadAtlas('/img/hero.json', life)).rejects.toThrow(
+      'line: /img/hero.json is not JSON',
+    )
+  } finally {
+    globalThis.fetch = real
+  }
 })

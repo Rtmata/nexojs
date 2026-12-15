@@ -438,6 +438,22 @@ for (const [name, engine] of engines) {
       })
     })
 
+    test("a sheet with an @import throws, naming it: an adopted sheet can't load one", async () => {
+      expect(await play('sheetWithImport')).toBe(
+        'omino: the sheet "test.imports" starts with @import url(\'/fonts/museo.css\'), which an adopted sheet can\'t load (the browser drops it); write it as <link rel="stylesheet" href="…">',
+      )
+    })
+
+    test("a shadow component's CSS with an @import throws the same way: its shared sheet is constructed", async () => {
+      const message = await play('shadowSheetWithImport')
+      expect(message).toContain("starts with @import url('/fonts/museo.css')")
+      expect(message).toContain('write it as <link rel="stylesheet"')
+    })
+
+    test('@import in a comment, in a string, or after the rules is no import: the sheet is adopted', async () => {
+      expect(await play('sheetWithoutImport')).toBeNull()
+    })
+
     test("encapsulation 'shadow': a shadow root, one shared adopted sheet", async () => {
       expect(await play('shadowStyles')).toEqual({
         inShadow: 'in the shadow',

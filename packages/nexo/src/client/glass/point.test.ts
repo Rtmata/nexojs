@@ -110,7 +110,9 @@ test('fields whose option takes one number take one number too, on the next make
   for (const soft of [kawaseBlur(), advancedBloom(), dropShadow()]) {
     soft.pixelSize = 2
     soft.kernels = [1]
-    const offsets = soft.make(soft).passes.map((p) => p.uniforms?.uOffset)
+    // three kinds in one list: each made as a filter, as a renderer makes it
+    const plan = (soft as Filter).make(soft)
+    const offsets = plan.passes.map((p) => p.uniforms?.uOffset)
     expect(offsets).toContainEqual([3, 3]) // (1 + 0.5) * 2
   }
 })

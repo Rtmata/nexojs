@@ -1,6 +1,6 @@
 import { panel } from '../panel'
 import { oneOf } from '../params'
-import { INTERACTIVE } from './focusable'
+import { INTERACTIVE } from '../../focus/focusable'
 import { FocusGroup, hasFocusGroup, readSpec } from './focusgroup'
 import { uniqueId } from './ids'
 import { Marks } from './marks'

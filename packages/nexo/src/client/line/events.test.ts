@@ -493,6 +493,23 @@ describe('presses, clicks and taps', () => {
     expect(details).toEqual([1, 2, 3, 4, 1])
   })
 
+  test('two taps in a row count up in detail, though each touch has its own pointerId', () => {
+    const { root, a } = scene()
+    const details: number[] = []
+    on(a, 'tap', (e) => details.push(e.detail), { signal: stop.signal })
+    const { send } = start(root)
+    for (const [pointerId, timeStamp] of [
+      [2, 1000],
+      [3, 1100],
+    ]) {
+      const touch = { pointerId, pointerType: 'touch', timeStamp }
+      send('pointerdown', 5, 5, touch)
+      send('pointerup', 5, 5, touch)
+      send('pointerleave', 5, 5, touch)
+    }
+    expect(details).toEqual([1, 2])
+  })
+
   test('released on b after pressing a: upoutside on a, the click on what holds both', () => {
     const { root, group, a, b } = scene()
     const seen = record(
@@ -842,5 +859,27 @@ describe('on', () => {
     reading.abort()
     send('pointerdown', 5, 5)
     expect(seen).toEqual([])
+  })
+})
+
+describe('types', () => {
+  test('a handler written by hand in listeners gets typed nodes, as on() gives', () => {
+    const node = box('a')
+    // @ts-expect-error: a node has no field `texure`
+    node.listeners.pointertap = [(event) => event.currentTarget.texure]
+    expect(node.listeners.pointertap).toHaveLength(1)
+  })
+
+  test('a hit test written without its probe type still checks its probe', () => {
+    // Types only: never called.
+    const typeCheck = (): HitTest => ({
+      fromPointer: (x, y) => ({ origin: [x, y] }),
+      // @ts-expect-error: the probe is unknown until the module says what it is
+      toLocal: (_node, ray) => ray.orign,
+      toMask: (_node, ray) => ray,
+      contains: () => false,
+      toPoint: () => [0, 0],
+    })
+    expect(typeCheck).toBeFunction()
   })
 })

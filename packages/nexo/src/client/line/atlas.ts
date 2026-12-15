@@ -47,27 +47,35 @@ export function readAtlas(json: unknown, url: string): AtlasSheet {
   if (typeof meta?.image !== 'string')
     throw new Error(`line: ${url} names no meta.image`)
   const entries = entriesOf(frames, url)
-  const named = Object.fromEntries(entries.map(read(url)))
+  const named = Object.fromEntries(
+    entries.map(([name, packed]) => [name, frameOf(url, name, packed)]),
+  )
   const resolution = meta.scale === undefined ? 1 : parseFloat(`${meta.scale}`)
   if (!(Number.isFinite(resolution) && resolution > 0))
     throw new Error(
       `line: ${url}'s meta.scale is ${JSON.stringify(meta.scale)}; it's a number above 0 (TexturePacker writes "0.5" for a half-size sheet), or left out for 1`,
     )
+
+  // each animation's frame names, read into its frames
+  const animated: Record<string, Frame[]> = {}
+  for (const [name, list] of Object.entries(animations ?? {})) {
+    if (!Array.isArray(list))
+      throw new Error(
+        `line: ${url}'s animation "${name}" is not a list of frame names`,
+      )
+    animated[name] = list.map((frame: unknown) => {
+      const found = named[String(frame)]
+      if (found) return found
+      throw new Error(
+        `line: ${url}'s animation "${name}" names the frame "${frame}", which it doesn't have`,
+      )
+    })
+  }
+
   return {
     image: new URL(meta.image, url).href,
     frames: named,
-    animations: Object.fromEntries(
-      Object.entries(animations ?? {}).map(([name, list]) => [
-        name,
-        list.map((frame) => {
-          const found = named[frame]
-          if (found) return found
-          throw new Error(
-            `line: ${url}'s animation "${name}" names the frame "${frame}", which it doesn't have`,
-          )
-        }),
-      ]),
-    ),
+    animations: animated,
     durations: Object.fromEntries(
       entries.flatMap(([name, packed]) =>
         packed.duration === undefined ? [] : [[name, packed.duration]],
@@ -81,34 +89,42 @@ export function readAtlas(json: unknown, url: string): AtlasSheet {
 interface Packed {
   readonly frames?: unknown
   readonly meta?: { readonly image?: unknown; readonly scale?: unknown }
-  readonly animations?: Record<string, string[]>
+  readonly animations?: Record<string, unknown>
 }
 
-/** The frames as `[name, packed]`, from either form. */
+/** The frames as `[name, packed]`, from either form; the list form's names checked, as two can't share one. */
 function entriesOf(frames: unknown, url: string): [string, PackedFrame][] {
-  if (Array.isArray(frames))
-    return frames.map((f: PackedFrame) => [f.filename ?? '', f])
-  if (frames && typeof frames === 'object')
+  if (frames && typeof frames === 'object' && !Array.isArray(frames))
     return Object.entries(frames as Record<string, PackedFrame>)
-  throw new Error(`line: ${url} has no frames`)
+  if (!Array.isArray(frames)) throw new Error(`line: ${url} has no frames`)
+  const seen = new Set<string>()
+  return frames.map((packed: PackedFrame, i): [string, PackedFrame] => {
+    const name = packed?.filename
+    if (typeof name !== 'string')
+      throw new Error(`line: ${url}'s frame ${i} has no filename`)
+    if (seen.has(name))
+      throw new Error(`line: ${url} names the frame "${name}" twice`)
+    seen.add(name)
+    return [name, packed]
+  })
 }
 
-function read(url: string) {
-  return ([name, packed]: [string, PackedFrame]): [string, Frame] => {
-    const { x, y, w, h } = packed.frame
-    if (!packed.trimmed && !packed.rotated) return [name, [x, y, w, h]]
-    // where it sat in its picture and the picture's size, upright; an untrimmed one is its whole picture
-    const { spriteSourceSize: at, sourceSize: size } = packed
-    const trim = packed.trimmed
-      ? at && size && { x: at.x, y: at.y, w: size.w, h: size.h }
-      : { x: 0, y: 0, w, h }
-    if (!trim)
-      throw new Error(
-        `line: ${url}'s frame "${name}" is trimmed but has no spriteSourceSize or sourceSize; export the atlas again`,
-      )
-    if (!packed.rotated)
-      return [name, [x, y, w, h, trim.x, trim.y, trim.w, trim.h]]
-    // TexturePacker gives a rotated frame's size upright; in the image its sides are swapped
-    return [name, [x, y, h, w, trim.x, trim.y, trim.w, trim.h, 2]]
-  }
+/** A frame as TexturePacker packed it, read into a `Frame`: its rectangle, and where it sat before trimming or turning. */
+function frameOf(url: string, name: string, packed: PackedFrame): Frame {
+  if (!packed?.frame)
+    throw new Error(`line: ${url}'s frame "${name}" has no frame`)
+  const { x, y, w, h } = packed.frame
+  if (!packed.trimmed && !packed.rotated) return [x, y, w, h]
+  // where it sat in its picture and the picture's size, upright; an untrimmed one is its whole picture
+  const { spriteSourceSize: at, sourceSize: size } = packed
+  const trim = packed.trimmed
+    ? at && size && { x: at.x, y: at.y, w: size.w, h: size.h }
+    : { x: 0, y: 0, w, h }
+  if (!trim)
+    throw new Error(
+      `line: ${url}'s frame "${name}" is trimmed but has no spriteSourceSize or sourceSize; export the atlas again`,
+    )
+  if (!packed.rotated) return [x, y, w, h, trim.x, trim.y, trim.w, trim.h]
+  // TexturePacker gives a rotated frame's size upright; in the image its sides are swapped
+  return [x, y, h, w, trim.x, trim.y, trim.w, trim.h, 2]
 }

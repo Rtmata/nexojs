@@ -1,5 +1,4 @@
-import { canvasInputs } from './canvas-input'
-import type { PointerInput, PointerSource } from './events'
+import { canvasSource, type PointerInput, type PointerSource } from './events'
 
 /** What both ends of a worker have: a way to post, and messages to listen to. */
 export interface MessageEnd {
@@ -34,14 +33,16 @@ export function forwardEvents(
   { signal }: { readonly signal: AbortSignal },
 ): void {
   if (signal.aborted) return
+  // the canvas as events reads it on the page: its input, and its cursor
+  // with the canvas's own given back off every node
+  const source = canvasSource(canvas)
   const post = (message: PointerMessage) => worker.postMessage(message)
-  canvasInputs(
-    canvas,
+  source.listen(
     ({ preventDefault: _, ...input }) => post({ type: 'line:pointer', input }), // a function can't be posted: the DOM event is gone by the time the worker reads it
     { signal },
   )
   const showCursor = ({ data }: MessageEvent<PointerMessage>) => {
-    if (data?.type === 'line:cursor') canvas.style.cursor = data.cursor
+    if (data?.type === 'line:cursor') source.cursor(data.cursor)
   }
   worker.addEventListener('message', showCursor, { signal })
 }

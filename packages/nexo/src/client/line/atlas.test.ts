@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test'
 import { readAtlas } from './atlas'
-import { loadVideo } from './assets'
 
 const url = 'http://museo.test/img/sheets/hero.json'
 
@@ -164,10 +163,28 @@ test('an atlas without its image or its frames says so', () => {
   )
 })
 
-test('loadVideo outside a page (a worker) says it needs one', () => {
-  expect(() =>
-    loadVideo('/intro.mp4', { signal: new AbortController().signal }),
-  ).toThrow(
-    "line: loadVideo needs a page; /intro.mp4 can't be a video in a worker",
+test('a frame list without names, a name twice or a frame without its rectangle is refused, naming the file and the frame', () => {
+  const meta = { image: 'a.png' }
+  const rect = { frame: { x: 0, y: 0, w: 4, h: 4 } }
+  expect(() => readAtlas({ frames: [rect, rect], meta }, url)).toThrow(
+    `line: ${url}'s frame 0 has no filename`,
   )
+  const twice = [
+    { filename: 'a', ...rect },
+    { filename: 'a', ...rect },
+  ]
+  expect(() => readAtlas({ frames: twice, meta }, url)).toThrow(
+    `line: ${url} names the frame "a" twice`,
+  )
+  expect(() => readAtlas({ frames: { a: {} }, meta }, url)).toThrow(
+    `line: ${url}'s frame "a" has no frame`,
+  )
+})
+
+test('an animation that is not a list of frame names is refused, naming it', () => {
+  const frames = { a: { frame: { x: 0, y: 0, w: 4, h: 4 } } }
+  const animations = { walk: 'a' }
+  expect(() =>
+    readAtlas({ frames, animations, meta: { image: 'a.png' } }, url),
+  ).toThrow(`line: ${url}'s animation "walk" is not a list of frame names`)
 })

@@ -1,3 +1,5 @@
+import { INTERACTIVE } from './focusable'
+
 /**
  * Where the focus goes once new content is in, as every Nexo module that
  * changes the page does it, so a screen reader hears the change and Tab
@@ -27,9 +29,9 @@ export function focusArrived({
   before: Element | null
   hash: string
 }): void {
-  if (give(elementOfHash(hash)) || keptFocus(before)) return
+  if (giveFocus(elementOfHash(hash)) || keepFocus(before)) return
   if (focusAutofocus(elements)) return
-  if (lost(before)) give(elements[0])
+  if (lost(before)) giveFocus(elements[0])
 }
 
 /** The element a `#hash` names, percent-decoded when it can be (`#100%` can't: then as written). */
@@ -43,11 +45,14 @@ export function elementOfHash(hash: string): Element | null {
   }
 }
 
-/** The element that had the focus is still here, or one with its id took its place. */
-export function keptFocus(before: Element | null): boolean {
+/**
+ * The element that had the focus is still here, or focuses the new element
+ * with its id, which took its place. True when the focus is kept.
+ */
+export function keepFocus(before: Element | null): boolean {
   if (!before || before === document.body) return false
   if (before.isConnected) return true
-  return before.id ? give(document.getElementById(before.id)) : false
+  return before.id ? giveFocus(document.getElementById(before.id)) : false
 }
 
 /** The new content's `autofocus` takes the focus. */
@@ -55,7 +60,7 @@ export function focusAutofocus(elements: Element[]): boolean {
   const found = elements
     .map((e) => (e.matches('[autofocus]') ? e : e.querySelector('[autofocus]')))
     .find((e) => e !== null)
-  return give(found ?? null)
+  return giveFocus(found ?? null)
 }
 
 /** The focus went with the old content: nothing has it now, or the body does. */
@@ -63,43 +68,25 @@ function lost(before: Element | null): boolean {
   return !before || !before.isConnected || before === document.body
 }
 
-/** Focus without scrolling; an element that can't take it is made able to, until it lets go. */
-export function give(element: Element | null | undefined): boolean {
+/**
+ * Focuses the element without scrolling; one that can't take the focus is
+ * lent a `tabindex` until it lets go. True when it has the focus.
+ */
+export function giveFocus(element: Element | null | undefined): boolean {
   if (!(element instanceof HTMLElement)) return false
-  if (!element.hasAttribute('tabindex') && !focusable(element)) lend(element)
-  element.focus({ preventScroll: true })
-  return document.activeElement === element
-}
+  if (element.hasAttribute('tabindex') || element.matches(INTERACTIVE)) {
+    element.focus({ preventScroll: true })
+    return document.activeElement === element
+  }
 
-/** A `tabindex` for now, gone with the focus. */
-function lend(element: HTMLElement): void {
+  // A `tabindex` for now, gone with the focus; taken back at once when the
+  // focus didn't come in (hidden, inert), as no blur will ever come.
   element.setAttribute('tabindex', '-1')
   const giveBack = () => element.removeAttribute('tabindex')
   element.addEventListener('blur', giveBack, { once: true })
-}
-
-/**
- * What takes focus without a tabindex: tabbable's candidates, as panel's
- * library lists them (`panel/library/focusable.ts`; modules don't import
- * each other, so each keeps the same list).
- */
-const FOCUSABLE = [
-  'input:not([type=hidden])',
-  'select',
-  'textarea',
-  'a[href]',
-  'area[href]',
-  'button',
-  '[tabindex]',
-  'audio[controls]',
-  'video[controls]',
-  '[contenteditable=""]',
-  '[contenteditable="true" i]',
-  '[contenteditable="plaintext-only" i]',
-  'details > summary:first-of-type',
-  'details:not(:has(> summary))',
-].join(', ')
-
-function focusable(element: HTMLElement): boolean {
-  return element.matches(FOCUSABLE)
+  element.focus({ preventScroll: true })
+  if (document.activeElement === element) return true
+  element.removeEventListener('blur', giveBack)
+  giveBack()
+  return false
 }

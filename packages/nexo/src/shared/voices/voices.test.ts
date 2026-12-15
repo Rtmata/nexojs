@@ -64,6 +64,21 @@ describe('voices', () => {
     }
     expect(typeCheck).toBeFunction()
   })
+
+  test('the editor refuses changing a message: they are frozen', () => {
+    // Types only: never called, since a frozen message throws when assigned.
+    const typeCheck = () => {
+      const messages = { en: { a: 'A', nav: { home: 'Home' }, tips: ['x'] } }
+      const t = voices(['en'], messages)
+      // @ts-expect-error: a message can't be assigned
+      t('en').a = 'B'
+      // @ts-expect-error: nor one inside a group
+      t.for('en').messages.nav.home = 'Start'
+      // @ts-expect-error: nor an item of a list
+      t('en').tips[0] = 'y'
+    }
+    expect(typeCheck).toBeFunction()
+  })
 })
 
 describe('pick', () => {
@@ -82,17 +97,13 @@ describe('pick', () => {
     })
   })
 
-  test('falls back to the default language, then to any', () => {
+  test('falls back to the default language, never to an undeclared one', () => {
     expect(t.pick({ en: 'Fighter' }, 'es')).toEqual({
       value: 'Fighter',
       lang: 'en',
       fallback: true,
     })
-    expect(t.pick({ ja: 'ファイター' }, 'es')).toEqual({
-      value: 'ファイター',
-      lang: 'ja',
-      fallback: true,
-    })
+    expect(t.pick({ ja: 'ファイター' }, 'es')).toBeNull()
   })
 
   test('is null when there is nothing to pick', () => {

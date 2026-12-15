@@ -1,4 +1,4 @@
-import { isContainer, isGroup, shown, type Group } from './group'
+import { isContainer, isGroup, pathText, type Group } from './group'
 
 /** What a message is, as the startup report names it. */
 type Kind =
@@ -23,80 +23,75 @@ type Branches = Map<string, Group | readonly unknown[]>
  *   ShapeCheck.ensure(['en', 'es'], messages)   // throws with the full list
  */
 export class ShapeCheck {
-  private readonly problems: string[] = []
-
-  private constructor(
-    private readonly languages: readonly string[],
-    private readonly messages: Group,
-  ) {}
-
   static ensure(languages: readonly string[], messages: unknown): void {
     if (!isGroup(messages)) {
       throw new Error(
         'voices: messages must be an object with one entry per language, like { en: { … }, es: { … } }',
       )
     }
-    new ShapeCheck(languages, messages).run()
-  }
+    const problems: string[] = []
 
-  private run(): void {
-    this.reportUnknownLanguages()
-    this.compare(this.roots(), [])
-    if (this.problems.length === 0) return
-    throw new Error(
-      `voices: the languages don't match. Give every language the same messages:\n  ${this.problems.join('\n  ')}`,
-    )
-  }
-
-  private reportUnknownLanguages(): void {
-    const unknown = Object.keys(this.messages).filter(
-      (lang) => !this.languages.includes(lang),
-    )
-    for (const lang of unknown) {
-      this.problems.push(
-        `"${lang}" is not one of the languages (${this.languages.join(', ')})`,
+    // Languages that have messages but weren't declared.
+    for (const lang of Object.keys(messages)) {
+      if (languages.includes(lang)) continue
+      problems.push(
+        `"${lang}" is not one of the languages (${languages.join(', ')})`,
       )
     }
-  }
 
-  /** Each language's messages; one without a group of them is reported. */
-  private roots(): Branches {
+    // Each declared language's messages; one without a group of them is reported.
     const roots: Branches = new Map()
-    for (const lang of this.languages) {
-      const value = Object.hasOwn(this.messages, lang)
-        ? this.messages[lang]
-        : undefined
+    for (const lang of languages) {
+      const value = Object.hasOwn(messages, lang) ? messages[lang] : undefined
       if (isGroup(value)) roots.set(lang, value)
-      else this.problems.push(notAGroup(lang, value))
+      else problems.push(notAGroup(lang, value))
     }
-    return roots
-  }
 
-  private compare(branches: Branches, path: readonly string[]): void {
-    for (const key of keysOf(branches))
-      this.compareKey(branches, [...path, key])
+    // The trees side by side, every problem listed at once.
+    compare(roots, [], problems)
+    if (problems.length === 0) return
+    throw new Error(
+      `voices: the languages don't match. Give every language the same messages:\n  ${problems.join('\n  ')}`,
+    )
   }
+}
 
-  /** One key in every language: missing somewhere, of different kinds, or alike (then look inside). */
-  private compareKey(branches: Branches, path: readonly string[]): void {
-    const values = valuesAt(branches, path.at(-1)!)
-    const missing = [...branches.keys()].filter((lang) => !values.has(lang))
-    for (const lang of missing) {
-      this.problems.push(`"${lang}" is missing "${shown(path)}"`)
-    }
-    const kinds = languagesByKind(values)
-    if (kinds.size > 1) this.problems.push(differentKinds(path, kinds))
-    else if (missing.length === 0) this.compareInside(values, path)
-  }
+function compare(
+  branches: Branches,
+  path: readonly string[],
+  problems: string[],
+): void {
+  for (const key of keysOf(branches))
+    compareKey(branches, [...path, key], problems)
+}
 
-  /** Alike everywhere: if they're groups or lists, compare what they hold. */
-  private compareInside(values: Map<string, unknown>, path: readonly string[]) {
-    const inner: Branches = new Map()
-    for (const [lang, value] of values) {
-      if (isContainer(value)) inner.set(lang, value)
-    }
-    if (inner.size > 0) this.compare(inner, path)
+/** One key in every language: missing somewhere, of different kinds, or alike (then look inside). */
+function compareKey(
+  branches: Branches,
+  path: readonly string[],
+  problems: string[],
+): void {
+  const values = valuesAt(branches, path.at(-1)!)
+  const missing = [...branches.keys()].filter((lang) => !values.has(lang))
+  for (const lang of missing) {
+    problems.push(`"${lang}" is missing "${pathText(path)}"`)
   }
+  const kinds = languagesByKind(values)
+  if (kinds.size > 1) problems.push(differentKinds(path, kinds))
+  else if (missing.length === 0) compareInside(values, path, problems)
+}
+
+/** Alike everywhere: if they're groups or lists, compare what they hold. */
+function compareInside(
+  values: Map<string, unknown>,
+  path: readonly string[],
+  problems: string[],
+): void {
+  const inner: Branches = new Map()
+  for (const [lang, value] of values) {
+    if (isContainer(value)) inner.set(lang, value)
+  }
+  if (inner.size > 0) compare(inner, path, problems)
 }
 
 function notAGroup(lang: string, value: unknown): string {
@@ -139,7 +134,7 @@ function differentKinds(
   const described = [...kinds].map(
     ([kind, langs]) => `${kind} in ${langs.join(', ')}`,
   )
-  return `"${shown(path)}" is ${described.join(' but ')}`
+  return `"${pathText(path)}" is ${described.join(' but ')}`
 }
 
 function kindOf(value: unknown): Kind {

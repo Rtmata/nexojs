@@ -5,7 +5,6 @@ export interface BytesOptions extends Intl.NumberFormatOptions {
   binary?: boolean
 }
 
-const STEPS = 5
 const DECIMAL = [
   'byte',
   'kilobyte',
@@ -15,6 +14,10 @@ const DECIMAL = [
   'petabyte',
 ]
 const BINARY = ['KiB', 'MiB', 'GiB', 'TiB', 'PiB']
+/** The steps above bytes: one per binary unit; DECIMAL has one more, `byte`. */
+const STEPS = BINARY.length
+/** The most digits `toFixed` takes. */
+const TO_FIXED_MAX_DIGITS = 100
 
 /**
  * An amount of data, in the largest unit that keeps the number readable:
@@ -28,7 +31,10 @@ export function bytes(
 ): string {
   ensureAmount(value)
   const { binary = false, ...shown } = options
-  const digits = { maximumFractionDigits: 1, ...shown }
+  // One decimal by default, or as many as the minimum asked: a maximum
+  // under the minimum is a RangeError in Intl.
+  const fewest = shown.minimumFractionDigits ?? 0
+  const digits = { maximumFractionDigits: Math.max(1, fewest), ...shown }
   const base = binary ? 1024 : 1000
   const step = stepFor(value, base, digits.maximumFractionDigits)
   const amount = value / base ** step
@@ -50,7 +56,7 @@ function stepFor(value: number, base: number, digits: number): number {
 }
 
 function written(amount: number, digits: number): number {
-  return Number(amount.toFixed(Math.min(digits, 100)))
+  return Number(amount.toFixed(Math.min(digits, TO_FIXED_MAX_DIGITS)))
 }
 
 function ensureAmount(value: number): void {

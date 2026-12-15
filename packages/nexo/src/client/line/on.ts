@@ -21,10 +21,13 @@ export function on<N extends Common = Common>(
     )
   if (options.signal.aborted) return
   const key = (options.capture ? `${type}capture` : type) as ListenerKey
-  ;(node.listeners[key] ??= []).push(handler)
+  // A node's handlers get events of the nodes under its root only, and N
+  // is what the caller says those nodes are: the one cast between them.
+  const stored = handler as (event: SceneEvent) => void
+  ;(node.listeners[key] ??= []).push(stored)
   const remove = () => {
     const handlers = node.listeners[key]
-    const at = handlers?.indexOf(handler) ?? -1
+    const at = handlers?.indexOf(stored) ?? -1
     if (at >= 0) handlers!.splice(at, 1)
     if (handlers?.length === 0) delete node.listeners[key]
   }

@@ -1,5 +1,5 @@
 /**
- * glyph: styles for Nexo (Phase 7). Every piece has its own path
+ * glyph: styles for Nexo. Every piece has its own path
  * (`@nexoamigos/nexo/glyph/define-tokens`); this index only lists them.
  * Nothing acts on import: a sheet applies only where a `styles`
  * list names it. `adoptTheme` needs a document: it lives in

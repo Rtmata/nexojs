@@ -1,5 +1,5 @@
 /**
- * island: 2D scenes for Nexo, drawn with cable (Phase 8). Every piece has
+ * island: 2D scenes for Nexo, drawn with cable. Every piece has
  * its own path (`@nexoamigos/nexo/island/scene`); this index only lists
  * them. Nothing acts on import.
  */

@@ -1,5 +1,5 @@
 import { FrozenCopy } from './frozen-copy'
-import { LanguageList, type Found } from './language-list'
+import { LanguageList } from './language-list'
 import { ShapeCheck } from './shape-check'
 import { VersionPicker, type Picked, type Versions } from './version-picker'
 
@@ -41,9 +41,9 @@ export type Voices<L extends string, M> = ((lang?: L | null) => M) & {
   for(lang: string | null | undefined): Voiced<L, M>
   /**
    * Choose the version of a text (or anything) for a language: the one asked
-   * for, else the first available in `languages` order (the default first),
-   * else any. `null` when there are no versions at all. Says which language
-   * it found, so the page can tell the visitor.
+   * for, else the first available in `languages` order (the default first).
+   * Only the declared languages count: `null` when none of them has a
+   * version. Says which language it found, so the page can tell the visitor.
    *
    *   t.pick({ en: 'Fighter / Versus' }, 'es')
    *   // { value: 'Fighter / Versus', lang: 'en', fallback: true }
@@ -53,6 +53,16 @@ export type Voices<L extends string, M> = ((lang?: L | null) => M) & {
     lang?: string | null,
   ): Picked<T> | null
 }
+
+/**
+ * Messages as voices hands them out: frozen all the way down, so the editor
+ * refuses an assignment too. Functions stay as they are.
+ */
+type DeepReadonly<T> = T extends (...args: never[]) => unknown
+  ? T
+  : T extends object
+    ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
+    : T
 
 /** The messages `t.for()` found, their language, and whether that's a fallback. */
 export interface Voiced<L extends string, M> {
@@ -76,30 +86,29 @@ export interface Voiced<L extends string, M> {
 export function voices<
   const L extends string,
   const Messages extends { [K in L]: object } = { [K in L]: {} },
->(languages: readonly L[], messages?: Messages): Voices<L, Messages[L]> {
+>(
+  languages: readonly L[],
+  messages?: Messages,
+): Voices<L, DeepReadonly<Messages[L]>> {
   const list = new LanguageList(languages)
   // Copied first, then checked: what the check verified is exactly what
   // every request gets, and the caller's own objects are left untouched.
-  const all = FrozenCopy.of(messages ?? list.emptyMessages()) as Messages
+  const all = FrozenCopy.of(messages ?? list.emptyMessages()) as {
+    [K in L]: DeepReadonly<Messages[K]>
+  }
   ShapeCheck.ensure(list.declared, all)
-  const pick = picking(new VersionPicker(list.declared))
-  const voiced = (lang: string | null | undefined) =>
-    withMessages<L, Messages[L]>(list.find(lang), all)
+  const picker = new VersionPicker(list.declared)
+  const pick: Voices<L, unknown>['pick'] = (versions, lang) =>
+    picker.pick(versions, lang)
+  const voiced = (
+    lang: string | null | undefined,
+  ): Voiced<L, DeepReadonly<Messages[L]>> => {
+    const found = list.find(lang)
+    return { ...found, messages: all[found.lang] }
+  }
   const t = (lang?: L | null) => voiced(lang).messages
   // Frozen: what was checked can't be swapped from JavaScript either.
   return Object.freeze(
     Object.assign(t, { languages: list.declared, for: voiced, pick }),
   )
-}
-
-function withMessages<L extends string, M>(
-  found: Found<L>,
-  all: { [K in L]: M },
-): Voiced<L, M> {
-  return { ...found, messages: all[found.lang] }
-}
-
-/** `t.pick`, as a plain function of the picker. */
-function picking(picker: VersionPicker): Voices<string, unknown>['pick'] {
-  return (versions, lang) => picker.pick(versions, lang)
 }

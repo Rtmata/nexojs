@@ -256,6 +256,9 @@ class Shelf extends Component<{ n: number; q: URLSearchParams }> {
             <a id={`only-${n}`} href={next}>
               only on this page
             </a>
+            <a id="to-closed" href={`/shelf/${n + 1}#closed-away`}>
+              to what is closed away
+            </a>
             <a id="quiet" href={next} data-bridge-focus="none">
               quiet
             </a>
@@ -335,6 +338,9 @@ class Shelf extends Component<{ n: number; q: URLSearchParams }> {
           </Segment>
           <div class="tall" />
           <p id="far-down">far down</p>
+          <p id="closed-away" hidden>
+            closed away
+          </p>
           <a id="outside" href={next}>
             outside
           </a>
@@ -416,9 +422,10 @@ class Top extends Component<{
   theme: string
   lazy: boolean
   etag: boolean
+  imports: boolean
 }> {
   template() {
-    const { n, theme, lazy, etag } = this.props
+    const { n, theme, lazy, etag, imports } = this.props
     return (
       <html data-bridge-target="_top" lang={`l${n}`}>
         <head>
@@ -430,6 +437,7 @@ class Top extends Component<{
           <style id={`style-${n}`}>
             {`body { margin: 0 } .tall { height: 3000px }`}
           </style>
+          {imports ? <style>{"@import url('/imported.css');"}</style> : null}
         </head>
         <body>
           <h1 id="title">Top {n}</h1>
@@ -461,6 +469,9 @@ class Top extends Component<{
           </a>
           <a id="etag" href={`/top/${n + 1}?etag&delay=200`}>
             etag, slowly
+          </a>
+          <a id="to-imports" href={`/top/${n + 1}?imports`}>
+            to a page whose own style imports
           </a>
           {etag ? <i id="version">v{version}</i> : null}
           <Segment name="note" tag="p">
@@ -615,7 +626,12 @@ const router = boat()
       ? { etag: tag, 'cache-control': 'max-age=0' }
       : {}
     const theme = q.get('theme') ?? topTheme
-    const props = { theme, lazy: q.has('lazy'), etag: q.has('etag') }
+    const props = {
+      theme,
+      lazy: q.has('lazy'),
+      etag: q.has('etag'),
+      imports: q.has('imports'),
+    }
     return render(<Top n={Number(ctx.params.n)} {...props} />, { headers })
   })
   .post('/top-note', (ctx) =>
@@ -627,6 +643,7 @@ const router = boat()
     ),
   )
   .get('/themes/:name', () => css('body{}'))
+  .get('/imported.css', () => css('#title { letter-spacing: 3px }'))
   .get('/pages/:n', (ctx) => css(`#title{color:rgb(${ctx.params.n},0,0)}`))
   .get('/side', (ctx) => {
     requests.push(ctx.url.pathname + ctx.url.search)
@@ -1059,6 +1076,16 @@ describe.if(chrome)('focus after a swap', () => {
     await page.click('#counter-link')
     await page.waitForSelector('text=2 games')
     expect(await focused()).toBe('counter-link')
+  })
+
+  test("a #hash naming an element that can't take the focus leaves it no tabindex", async () => {
+    await open('/shelf/1')
+    await page.click('#to-closed')
+    await page.waitForSelector('text=game 2')
+    const lent = await page.evaluate(() =>
+      document.getElementById('closed-away')!.hasAttribute('tabindex'),
+    )
+    expect(lent).toBe(false)
   })
 
   test('data-bridge-focus: none leaves it, a name sends it to that segment', async () => {
@@ -2091,6 +2118,19 @@ describe.if(chrome)('the whole page (_top)', () => {
       await page.evaluate(() => (window as unknown as { ran: number }).ran),
     ).toBe(1)
     expect(await page.getAttribute('html', 'data-bridge-started')).toBe('') // the new <html> keeps bridge's mark: it still runs
+  })
+
+  test("a page whose own <style> has an @import is loaded whole: an adopted sheet can't load it", async () => {
+    await open('/top/1')
+    await page.click('#to-imports')
+    await page.waitForFunction(
+      () =>
+        getComputedStyle(document.getElementById('title')!).letterSpacing ===
+        '3px',
+      null,
+      { timeout: 3_000 },
+    )
+    expect(await page.textContent('h1')).toBe('Top 2')
   })
 
   test("the app's own <style> is known by its CSS when heads are compared: bridge writes nothing on it", async () => {

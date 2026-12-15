@@ -27,7 +27,7 @@ const forgotten = recipe('forgotten', {
     listed()
     forgotten()
     forgotten() // once per recipe
-    adopt({ kind: PAGE_SHEET, name: listed.name, css: listed.css }) // omino, right after the template
+    adopt({ kind: PAGE_SHEET, name: listed.name, css: listed.css }, 'omino') // omino, right after the template
     await Promise.resolve()
     controller.abort()
     recipe('after', { vars: {}, base: () => ({}) })() // stopped: no warning

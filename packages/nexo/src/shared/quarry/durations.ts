@@ -27,13 +27,13 @@ export class Durations {
   duration(duration: Duration, options: DurationOptions = {}): string {
     const { units = Infinity, ...shown } = options
     ensureUnits(units)
-    const finest = finestIndex(duration)
+    const finestIndex = finestIndexOf(duration)
     const total = totalOf(duration)
-    const last = lastShown(total, finest, units)
-    const parts = split(total, last)
+    const lastShownIndex = lastShownIndexOf(total, finestIndex, units)
+    const parts = split(total, lastShownIndex)
     return Object.keys(parts).length > 0
       ? this.formats.duration(shown).format(parts)
-      : this.none(UNITS[last]![0], shown)
+      : this.none(UNITS[lastShownIndex]![0], shown)
   }
 
   /** `Intl` writes nothing for an all-zero duration unless told to show a unit. */
@@ -43,7 +43,8 @@ export class Durations {
   }
 }
 
-function finestIndex(duration: Duration): number {
+/** The index in UNITS of the smallest unit given. */
+function finestIndexOf(duration: Duration): number {
   const given = UNITS.map(([unit]) => duration[unit] !== undefined)
   const index = given.lastIndexOf(true)
   if (index >= 0) return index
@@ -75,11 +76,15 @@ function ensureUnits(units: number): void {
   )
 }
 
-/** The smallest unit shown: `units` counted from the largest one in use. */
-function lastShown(total: number, finest: number, units: number): number {
-  const rounded = roundTo(total, finest)
+/** The index in UNITS of the smallest unit shown: `units` counted from the largest one in use. */
+function lastShownIndexOf(
+  total: number,
+  finestIndex: number,
+  units: number,
+): number {
+  const rounded = roundTo(total, finestIndex)
   const first = UNITS.findIndex(([, length]) => rounded >= length)
-  return first < 0 ? finest : Math.min(first + units - 1, finest)
+  return first < 0 ? finestIndex : Math.min(first + units - 1, finestIndex)
 }
 
 function roundTo(total: number, index: number): number {
@@ -87,11 +92,11 @@ function roundTo(total: number, index: number): number {
   return Math.round(total / length) * length
 }
 
-/** Whole amounts per unit down to `last`, leaving out the empty ones. */
-function split(total: number, last: number): Duration {
-  let rest = roundTo(total, last)
+/** Whole amounts per unit down to the one at `lastShownIndex`, leaving out the empty ones. */
+function split(total: number, lastShownIndex: number): Duration {
+  let rest = roundTo(total, lastShownIndex)
   const parts: Duration = {}
-  for (const [unit, length] of UNITS.slice(0, last + 1)) {
+  for (const [unit, length] of UNITS.slice(0, lastShownIndex + 1)) {
     const amount = Math.floor(rest / length)
     if (amount > 0) parts[unit] = amount
     rest -= amount * length

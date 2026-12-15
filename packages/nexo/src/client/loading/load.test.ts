@@ -78,6 +78,24 @@ test('rejectOnAbort: the shared result when it comes first', async () => {
   expect(await rejectOnAbort(Promise.resolve(3), life.signal)).toBe(3)
 })
 
+test('rejectOnAbort: once the shared result is in, the caller’s signal keeps no listener of it', async () => {
+  const signal = new AbortController().signal
+  let listeners = 0
+  const add = signal.addEventListener.bind(signal)
+  const remove = signal.removeEventListener.bind(signal)
+  signal.addEventListener = (...args: Parameters<typeof add>) => {
+    listeners++
+    add(...args)
+  }
+  signal.removeEventListener = (...args: Parameters<typeof remove>) => {
+    listeners--
+    remove(...args)
+  }
+  await rejectOnAbort(Promise.resolve(1), signal)
+  await rejectOnAbort(Promise.reject(new Error('down')), signal).catch(() => {})
+  expect(listeners).toBe(0)
+})
+
 const server = Bun.serve({
   port: 0,
   fetch: (request) =>
@@ -99,11 +117,11 @@ test('fetched: a status that isn’t ok says what answered, after the module’s
   )
 })
 
-test('fetched: a network failure says the URL couldn’t load, after the module’s name', async () => {
+test('fetched: a network failure says the URL couldn’t load, after the module’s name, the failure as its cause', async () => {
   const url = 'http://127.0.0.1:1/nowhere'
-  await expect(fetched('line', url, life)).rejects.toThrow(
-    `line: ${url} couldn't load: `,
-  )
+  const failure = await fetched('line', url, life).catch((error) => error)
+  expect(failure.message).toStartWith(`line: ${url} couldn't load: `)
+  expect(failure.cause).toBeInstanceOf(Error)
 })
 
 test('fetched: an abort rejects with the signal’s reason, not a load error', async () => {

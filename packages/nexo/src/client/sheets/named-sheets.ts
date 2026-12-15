@@ -27,6 +27,16 @@ export interface NamedSheet {
   readonly css: string
 }
 
+/**
+ * An `@import` where a sheet loads one: at its start, after only space,
+ * comments, `@charset` and `@layer` statements (CSS Cascade 5). Anywhere
+ * else every sheet ignores it, a `<style>` too. Each alternative starts
+ * with its own character and a comment ends at its first closing mark,
+ * so the text is read once.
+ */
+const IMPORT_AT_START =
+  /^(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|@charset "[^"]*";|@layer[^;{]*;)*(@import[^;]*)/i
+
 const NAMED = Symbol.for('nexo.named-sheet')
 const USE = Symbol.for('nexo.named-sheet.use')
 
@@ -45,8 +55,24 @@ export function cssOf(kind: SheetKind, name: string): string | null {
   return adoptedOf(kind, name)?.[NAMED]!.css ?? null
 }
 
-/** Adds a sheet to the document as a constructed one, after the rest. */
-export function adopt(sheet: NamedSheet): void {
+/**
+ * Before a constructed sheet is made of `css`: one that starts with an
+ * `@import` throws, naming the sheet and `owner` (the module making it),
+ * as a constructed sheet drops its imports with only a warning in the
+ * console, and the page would look otherwise than when the server wrote
+ * that CSS as a `<style>`.
+ */
+export function refuseImport(css: string, name: string, owner: string): void {
+  const imported = IMPORT_AT_START.exec(css)?.[1]
+  if (imported === undefined) return
+  throw new Error(
+    `${owner}: the sheet "${name}" starts with ${imported.trim()}, which an adopted sheet can't load (the browser drops it); write it as <link rel="stylesheet" href="…">`,
+  )
+}
+
+/** Adds a sheet to the document as a constructed one, after the rest; `owner` names the module adopting it, for `refuseImport`'s error. */
+export function adopt(sheet: NamedSheet, owner: string): void {
+  refuseImport(sheet.css, sheet.name, owner)
   const adopted: Adopted = new CSSStyleSheet()
   adopted.replaceSync(sheet.css)
   adopted[NAMED] = sheet
@@ -67,8 +93,9 @@ export function drop(kind: SheetKind, name: string): void {
  * One more user of the adopted sheet of this kind and name, until
  * `signal` aborts: the count omino and bridge share. `whileUsed` (omino's
  * `withRules`) marks a sheet that leaves the document when its last user
- * goes; one nobody marked stays, as before. False when no sheet of that
- * name is adopted: a `<style>` the server wrote isn't counted, it stays.
+ * goes; a sheet nobody marked stays in the document. False when no sheet
+ * of that name is adopted: a `<style>` the server wrote isn't counted, it
+ * stays.
  *
  *   useSheet(PAGE_SHEET, 'omino-rules-1a2b', { signal, whileUsed: true })
  */

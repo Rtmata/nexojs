@@ -29,7 +29,7 @@ export function bringSheets(sheets: readonly NamedSheet[]): void {
     const css = cssOf(sheet.kind, sheet.name)
     if (css !== null && css.trim() === sheet.css.trim()) continue
     if (css !== null) drop(sheet.kind, sheet.name)
-    adopt(sheet)
+    adopt(sheet, 'bridge')
   }
 }
 

@@ -1,7 +1,7 @@
 import { emit, panel } from '../panel'
 import { number } from '../params'
 import { Expansion, Leveled } from './expand'
-import { INTERACTIVE } from './focusable'
+import { INTERACTIVE } from '../../focus/focusable'
 import { Marks } from './marks'
 import { takesKeys } from './typing'
 

@@ -11,10 +11,10 @@ export interface Words {
    * '٢٠th'); without it, the page's own.
    */
   readonly numbering?: string
-  ordinal(n: string, value: number, gender: Gender): string
+  ordinal(written: string, value: number, gender: Gender): string
   decade(start: number, short: boolean): string
   /** `write` gives the number as roman or ordinal, only when the language asks. */
-  century(n: number, write: CenturyNumbers): string
+  century(century: number, write: CenturyNumbers): string
 }
 
 export interface CenturyNumbers {
@@ -28,39 +28,44 @@ const SUFFIXES: Record<string, string> = { one: 'st', two: 'nd', few: 'rd' }
 
 const ENGLISH: Words = {
   numbering: 'latn',
-  ordinal: (n, value) => n + (SUFFIXES[ENGLISH_ORDINALS.select(value)] ?? 'th'),
+  ordinal: (written, value) =>
+    written + (SUFFIXES[ENGLISH_ORDINALS.select(value)] ?? 'th'),
   decade: (y, short) => (short ? `the ${shortDecade(y, "'")}s` : `${y}s`),
-  century: (_n, write) => `${write.ordinal()} century`,
+  century: (_century, write) => `${write.ordinal()} century`,
 }
 
 const WORDS: Record<string, Words> = {
   en: ENGLISH,
   es: {
-    ordinal: (n, _value, gender) => `${n}.${gender === 'feminine' ? 'ª' : 'º'}`,
+    ordinal: (written, _value, gender) =>
+      `${written}.${gender === 'feminine' ? 'ª' : 'º'}`,
     decade: (y, short) =>
       short ? `los ${shortDecade(y, '')}` : `década de ${y}`,
-    century: (_n, write) => `siglo ${write.roman()}`,
+    century: (_century, write) => `siglo ${write.roman()}`,
   },
   fr: {
-    ordinal: (n, value, gender) =>
-      value === 1 ? (gender === 'feminine' ? '1re' : '1er') : `${n}e`,
+    ordinal: (written, value, gender) =>
+      value === 1 ? (gender === 'feminine' ? '1re' : '1er') : `${written}e`,
     decade: (y, short) => `années ${short ? shortDecade(y, '') : y}`,
-    century: (n, write) => `${write.roman()}${n === 1 ? 'er' : 'e'} siècle`,
+    century: (century, write) =>
+      `${write.roman()}${century === 1 ? 'er' : 'e'} siècle`,
   },
   it: {
-    ordinal: (n, _value, gender) => `${n}${gender === 'feminine' ? 'ª' : 'º'}`,
+    ordinal: (written, _value, gender) =>
+      `${written}${gender === 'feminine' ? 'ª' : 'º'}`,
     decade: (y, short) => `anni ${short ? shortDecade(y, '') : y}`,
-    century: (_n, write) => `${write.roman()} secolo`,
+    century: (_century, write) => `${write.roman()} secolo`,
   },
   pt: {
-    ordinal: (n, _value, gender) => `${n}${gender === 'feminine' ? 'ª' : 'º'}`,
+    ordinal: (written, _value, gender) =>
+      `${written}${gender === 'feminine' ? 'ª' : 'º'}`,
     decade: (y, short) => `anos ${short ? shortDecade(y, '') : y}`,
-    century: (_n, write) => `século ${write.roman()}`,
+    century: (_century, write) => `século ${write.roman()}`,
   },
   de: {
-    ordinal: (n) => `${n}.`,
+    ordinal: (written) => `${written}.`,
     decade: (y, short) => `${short ? shortDecade(y, '') : y}er`,
-    century: (n) => `${n}. Jahrhundert`,
+    century: (century) => `${century}. Jahrhundert`,
   },
 }
 

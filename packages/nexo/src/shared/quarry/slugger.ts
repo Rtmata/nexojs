@@ -1,11 +1,12 @@
 import type { Formats } from './formats'
 
+/** Danish and Norwegian spell å, æ, ø the same. */
+const NORDIC: Record<string, string> = { å: 'aa', æ: 'ae', ø: 'oe' }
 /**
  * Letters that don't decompose into a–z, by language; '*' applies to all.
  * Languages spell some of them differently (German ü → ue, Swedish å → aa).
  * Lowercase only: text is lowercased before it meets the table.
  */
-const NORDIC: Record<string, string> = { å: 'aa', æ: 'ae', ø: 'oe' }
 const LETTERS: Record<string, Record<string, string>> = {
   de: { ä: 'ae', ö: 'oe', ü: 'ue' },
   sv: { å: 'aa', ä: 'ae', ö: 'oe' },
@@ -63,10 +64,12 @@ export class Slugger {
    * spelling (Russian 'и', Chinese '和') becomes a separator instead.
    */
   private spellAnd(text: string): string {
+    // Each & on its own ('R&D & Co'). A match starts only where a word does,
+    // and the word after the & is only looked at, left for the next match
+    // ('A&B&C'): a long text is read once, not once per letter.
     return text.replace(
-      /([^\s&]*)\s*&\s*([^\s&]*)/g, // each & on its own: 'R&D & Co'
-      (_, left: string, right: string) =>
-        left + this.andBetween(left, right) + right,
+      /(?<![^\s&])(?=\S)([^\s&]*)\s*&\s*(?=([^\s&]*))/g,
+      (_, left: string, right: string) => left + this.andBetween(left, right),
     )
   }
 

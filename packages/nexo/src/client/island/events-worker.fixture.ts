@@ -49,6 +49,7 @@ function startOnPage(resolution: number): Promise<unknown> {
     display: 'block',
     width: '200px',
     height: '100px',
+    cursor: 'crosshair', // the canvas's own, shown off every node
   })
   document.body.prepend(canvas)
   const worker = new Worker('/scene.js', { type: 'module' })

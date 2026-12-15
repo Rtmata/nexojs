@@ -1,5 +1,5 @@
 /**
- * glass: filters for Nexo's graphics (Phase 8), the same on a 2D node and
+ * glass: filters for Nexo's graphics, the same on a 2D node and
  * a 3D one: plain data a node lists in its `filters`, drawn by the GPU
  * library the scene was given (cable's `applyFilters`). Every piece has
  * its own path (`@nexoamigos/nexo/glass/filter`); this index only lists

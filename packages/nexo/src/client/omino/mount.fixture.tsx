@@ -1190,6 +1190,61 @@ export function shadowStyles() {
   }
 }
 
+/** What mounting a component with this page-wide CSS throws, or `null` when it mounts. */
+function mountWithSheet(name: string, css: string): string | null {
+  class Sheeted extends Component {
+    static styles = [{ name, css }]
+    template(): Child {
+      return <p>sheeted</p>
+    }
+  }
+  try {
+    run(<Sheeted />)
+    return null
+  } catch (error) {
+    return (error as Error).message
+  }
+}
+
+/** A sheet with an `@import`: adopted, the browser would drop it with only a console warning. */
+export function sheetWithImport() {
+  return mountWithSheet(
+    'test.imports',
+    "/* fonts */\n@import url('/fonts/museo.css');\nh1 { font-family: Museo }",
+  )
+}
+
+/** The same `@import` in a shadow component's own CSS: its shared sheet is constructed too. */
+export function shadowSheetWithImport() {
+  class ShadowImports extends Component {
+    static styles = [
+      "@import url('/fonts/museo.css');\np { font-family: Museo }",
+    ]
+    static encapsulation = 'shadow' as const
+    template(): Child {
+      return (
+        <x-shadow-imports>
+          <p>imports</p>
+        </x-shadow-imports>
+      )
+    }
+  }
+  try {
+    run(<ShadowImports />)
+    return null
+  } catch (error) {
+    return (error as Error).message
+  }
+}
+
+/** `@import` in a comment, in a string, or after the rules (where every sheet ignores it) is no import. */
+export function sheetWithoutImport() {
+  return mountWithSheet(
+    'test.no-imports',
+    '@charset "utf-8";\n@layer base;\n/* @import url(a.css); */\n.said::before { content: "@import" }\n@import url(late.css);',
+  )
+}
+
 /** Review: `ONCLICK` is an event name too, so the lowercase rule refuses it (no inline JS written). */
 export function uppercaseEvent() {
   const el = host()

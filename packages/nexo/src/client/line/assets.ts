@@ -96,7 +96,7 @@ export interface ImageSize {
  *   const logo = await loadImage('/img/logo.svg', { signal, resolution: 2 })
  *   sprite(cable.texture(gpu, logo, { resolution: 2 })) // drawn at its own size, sharp on a density of 2
  */
-export function loadImage(
+export async function loadImage(
   url: string,
   options: LoadOptions & ImageSize,
 ): Promise<ImageBitmap> {
@@ -179,7 +179,7 @@ export function loadBitmapFont(
  *
  *   const clip = await loadVideo('/video/intro.mp4', { signal })
  */
-export function loadVideo(
+export async function loadVideo(
   url: string,
   options: LoadOptions,
 ): Promise<HTMLVideoElement> {
@@ -274,9 +274,11 @@ async function bitmapOf(
     image.src = source
     await image.decode().then(
       () => URL.revokeObjectURL(source),
-      () => {
+      (error) => {
         URL.revokeObjectURL(source)
-        throw new Error(`line: ${url} is an SVG the browser can't draw`)
+        throw new Error(`line: ${url} is an SVG the browser can't draw`, {
+          cause: error,
+        })
       },
     )
     const own = { width: image.naturalWidth, height: image.naturalHeight } // 300 × 150 when its <svg> has no width and height, in every browser
@@ -290,23 +292,34 @@ async function bitmapOf(
     context.drawImage(image, 0, 0, width * r, height * r) // the exact size, so the rounding up trims nothing
     bitmap = await createImageBitmap(canvas, { premultiplyAlpha })
   } else {
-    bitmap = await createImageBitmap(blob, { premultiplyAlpha }).catch(() => {
-      throw new Error(`line: ${url} is not an image the browser can decode`)
-    })
+    bitmap = await createImageBitmap(blob, { premultiplyAlpha }).catch(
+      (error) => {
+        throw new Error(`line: ${url} is not an image the browser can decode`, {
+          cause: error,
+        })
+      },
+    )
     if (Object.values(size).some((value) => value !== undefined)) {
       // a picture of pixels has no more detail to give: resized, smoothly
       const { width, height, resolution: r = 1 } = sizeFor(bitmap, size)
       const decoded = bitmap
-      bitmap = await createImageBitmap(decoded, {
-        premultiplyAlpha,
-        resizeWidth: Math.ceil(width * r),
-        resizeHeight: Math.ceil(height * r),
-        resizeQuality: 'high',
-      })
-      decoded.close()
+      try {
+        bitmap = await createImageBitmap(decoded, {
+          premultiplyAlpha,
+          resizeWidth: Math.ceil(width * r),
+          resizeHeight: Math.ceil(height * r),
+          resizeQuality: 'high',
+        })
+      } finally {
+        decoded.close()
+      }
     }
   }
-  if (fetching.signal.aborted) throw (bitmap.close(), fetching.signal.reason) // given up on while it was decoded
+  if (fetching.signal.aborted) {
+    // given up on while it was decoded
+    bitmap.close()
+    throw fetching.signal.reason
+  }
   cache?.bitmaps.add(bitmap)
   return bitmap
 }
@@ -356,61 +369,86 @@ async function animatedOf(
     await decoder.tracks.ready
     await decoder.completed
     const count = decoder.tracks.selectedTrack!.frameCount
-    {
-      // every frame, whole, into one picture: as near a square as rows
-      // allow, each in a cell 1 pixel wider on every side, filled with
-      // copies of its edge (TexturePacker's extrude): a frame drawn half a
-      // pixel off reads its own edge beside it, not the next frame's, as
-      // a picture of its own does
-      const columns = Math.ceil(Math.sqrt(count))
-      let canvas: OffscreenCanvas | null = null
-      let context: OffscreenCanvasRenderingContext2D | null = null
-      for (let i = 0; i < count; i++) {
-        const { image } = await decoder.decode({ frameIndex: i })
-        const [width, height] = [image.displayWidth, image.displayHeight]
-        if (!canvas) {
-          const rows = Math.ceil(count / columns)
-          canvas = new OffscreenCanvas(
-            (width + 2) * columns,
-            (height + 2) * rows,
-          )
-          context = canvas.getContext('2d')!
-        }
-        const x = (i % columns) * (width + 2) + 1
-        const y = Math.floor(i / columns) * (height + 2) + 1
-        context!.drawImage(image, x, y)
-        for (const dx of [-1, 0, 1])
-          for (const dy of [-1, 0, 1]) {
-            if (dx === 0 && dy === 0) continue
-            const [sx, sw] =
-              dx < 0 ? [0, 1] : dx > 0 ? [width - 1, 1] : [0, width]
-            const [sy, sh] =
-              dy < 0 ? [0, 1] : dy > 0 ? [height - 1, 1] : [0, height]
-            const tx = dx < 0 ? x - 1 : dx > 0 ? x + width : x
-            const ty = dy < 0 ? y - 1 : dy > 0 ? y + height : y
-            context!.drawImage(image, sx, sy, sw, sh, tx, ty, sw, sh)
-          }
-        frames.push([x, y, width, height])
-        const ms = (image.duration ?? 0) / 1000 // microseconds, or none
-        durations.push(ms > 10 ? ms : 100) // as browsers show a GIF's 0 and 10 ms
-        image.close()
-      }
-      bitmap = await createImageBitmap(canvas!, {
-        premultiplyAlpha: 'premultiply',
-      })
+    // Every frame, whole, into one picture, as near a square as rows allow,
+    // each in a cell with its edge extruded around it.
+    const columns = Math.ceil(Math.sqrt(count))
+    const rows = Math.ceil(count / columns)
+    let context: OffscreenCanvasRenderingContext2D | null = null
+    for (let i = 0; i < count; i++) {
+      const { image } = await decoder.decode({ frameIndex: i })
+      const [width, height] = [image.displayWidth, image.displayHeight]
+      const cellWidth = width + 2 * EXTRUDE_PX
+      const cellHeight = height + 2 * EXTRUDE_PX
+      // sized by the first frame: every frame of an image has its size
+      context ??= new OffscreenCanvas(
+        cellWidth * columns,
+        cellHeight * rows,
+      ).getContext('2d')!
+      const x = (i % columns) * cellWidth + EXTRUDE_PX
+      const y = Math.floor(i / columns) * cellHeight + EXTRUDE_PX
+      context.drawImage(image, x, y)
+      extrude(context, image, x, y)
+      frames.push([x, y, width, height])
+      const ms = (image.duration ?? 0) / 1000 // microseconds, or none
+      durations.push(ms > 10 ? ms : 100) // as browsers show a GIF's 0 and 10 ms
+      image.close()
     }
+    bitmap = await createImageBitmap(context!.canvas, {
+      premultiplyAlpha: 'premultiply',
+    })
   } catch (error) {
     if (signal.aborted) throw signal.reason
     throw new Error(
       `line: ${url} couldn't be decoded as ${type}: ${(error as Error).message}`,
+      { cause: error },
     )
   } finally {
     signal.removeEventListener('abort', giveUp)
     decoder.close()
   }
-  if (signal.aborted) throw (bitmap.close(), signal.reason) // given up on while it was laid out
+  if (signal.aborted) {
+    // given up on while it was laid out
+    bitmap.close()
+    throw signal.reason
+  }
   cache?.bitmaps.add(bitmap)
   return { image: bitmap, frames, durations }
+}
+
+/**
+ * How far each frame's edge is copied around it in the picture an animated
+ * image is laid out in, in pixels: TexturePacker's extrude.
+ */
+const EXTRUDE_PX = 1
+
+/**
+ * TexturePacker's extrude: the frame drawn at `x`, `y` gets its edge pixels
+ * copied around it, so a frame drawn half a pixel off reads its own edge
+ * beside it, not the next frame's, as a picture of its own does.
+ */
+function extrude(
+  context: OffscreenCanvasRenderingContext2D,
+  image: VideoFrame,
+  x: number,
+  y: number,
+): void {
+  const [width, height] = [image.displayWidth, image.displayHeight]
+  const [right, bottom] = [width - 1, height - 1]
+  const border = EXTRUDE_PX
+  // the four sides: the edge column or row, stretched across the border
+  context.drawImage(image, 0, 0, 1, height, x - border, y, border, height)
+  context.drawImage(image, right, 0, 1, height, x + width, y, border, height)
+  context.drawImage(image, 0, 0, width, 1, x, y - border, width, border)
+  context.drawImage(image, 0, bottom, width, 1, x, y + height, width, border)
+  // the four corners: each corner's pixel
+  const corners = [
+    [0, 0, x - border, y - border],
+    [right, 0, x + width, y - border],
+    [0, bottom, x - border, y + height],
+    [right, bottom, x + width, y + height],
+  ] as const
+  for (const [sx, sy, tx, ty] of corners)
+    context.drawImage(image, sx, sy, 1, 1, tx, ty, border, border)
 }
 
 async function atlasOf(
@@ -419,7 +457,10 @@ async function atlasOf(
   cache?: Assets,
 ): Promise<Atlas> {
   const response = await fetched('line', url, fetching)
-  const sheet = readAtlas(await response.json(), response.url) // absolute: the image resolves against it
+  const json = await response.json().catch((error) => {
+    throw new Error(`line: ${url} is not JSON`, { cause: error })
+  })
+  const sheet = readAtlas(json, response.url) // absolute: the image resolves against it
   const image = await bitmapOf(sheet.image, fetching, cache)
   const { frames, animations, durations, resolution } = sheet
   return { image, frames, animations, durations, resolution }
@@ -441,6 +482,8 @@ async function bitmapFontOf(
 }
 
 function videoOf(url: string, signal: AbortSignal): Promise<HTMLVideoElement> {
+  // an abort that came before would never fire its event again
+  if (signal.aborted) return Promise.reject(signal.reason)
   const video = Object.assign(document.createElement('video'), {
     muted: true,
     playsInline: true,
@@ -455,9 +498,20 @@ function videoOf(url: string, signal: AbortSignal): Promise<HTMLVideoElement> {
 function readyOf(video: HTMLVideoElement, url: string, signal: AbortSignal) {
   return new Promise<HTMLVideoElement>((resolve, reject) => {
     const once = { once: true }
-    const failed = () =>
-      reject(new Error(`line: ${url} couldn't play as a video`))
-    const gaveUp = () => (stop(video), reject(signal.reason))
+    const failed = () => {
+      const { error } = video
+      const why = error?.message ? `: ${error.message}` : ''
+      stop(video)
+      reject(
+        new Error(`line: ${url} couldn't play as a video${why}`, {
+          cause: error,
+        }),
+      )
+    }
+    const gaveUp = () => {
+      stop(video)
+      reject(signal.reason)
+    }
     video.addEventListener('loadeddata', () => resolve(video), once)
     video.addEventListener('error', failed, once)
     signal.addEventListener('abort', gaveUp, once)

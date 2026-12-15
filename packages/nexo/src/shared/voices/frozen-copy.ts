@@ -1,4 +1,4 @@
-import { isContainer, shown, type Group } from './group'
+import { isContainer, pathText, type Group } from './group'
 
 /**
  * A frozen copy of plain groups and lists, all the way down. Functions are
@@ -72,7 +72,7 @@ export class FrozenCopy {
 
   private ensureNoGetters(): void {
     if (this.getters.length === 0) return
-    const list = this.getters.map((path) => `"${shown(path)}"`).join(', ')
+    const list = this.getters.map((path) => `"${pathText(path)}"`).join(', ')
     throw new Error(
       `voices: ${list} ${this.getters.length === 1 ? 'is a getter' : 'are getters'}, but messages are values and functions, and each language is a plain object. Write a changing message as a function: () => …`,
     )
@@ -81,6 +81,6 @@ export class FrozenCopy {
 
 function cycleAt(path: readonly string[]): Error {
   return new Error(
-    `voices: "${shown(path)}" points back to a group that contains it. Messages must be a tree: copy the group instead`,
+    `voices: "${pathText(path)}" points back to a group that contains it. Messages must be a tree: copy the group instead`,
   )
 }

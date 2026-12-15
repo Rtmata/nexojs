@@ -90,3 +90,31 @@ test('a font over several pages, and a file that is no .fnt, say so', () => {
     `line: ${url} is not a BMFont .fnt file (text or XML): it has no info, common or page`,
   )
 })
+
+test("BMFont's invalid-character glyph (id -1) and a kerning with it are left out, as no character has that code", () => {
+  const withInvalid = TEXT.replace(
+    'chars count=3',
+    'chars count=4\nchar id=-1 x=20 y=0 width=6 height=8 xoffset=0 yoffset=0 xadvance=7 page=0 chnl=15',
+  ).replace(
+    'kernings count=1',
+    'kernings count=2\nkerning first=-1 second=65 amount=1',
+  )
+  expect(readBitmapFont(withInvalid, url)).toStrictEqual(READ)
+})
+
+test('a file without its line height, size or distance range says which, instead of drawing nothing', () => {
+  expect(() => readBitmapFont(TEXT.replace(' lineHeight=10', ''), url)).toThrow(
+    `line: ${url} has no lineHeight`,
+  )
+  expect(() => readBitmapFont(TEXT.replace(' size=-8', ''), url)).toThrow(
+    `line: ${url} has no size`,
+  )
+  const sdf = `${TEXT}distanceField fieldType=sdf\n`
+  expect(() => readBitmapFont(sdf, url)).toThrow(
+    `line: ${url} has no distanceRange`,
+  )
+})
+
+test('XML with its attributes in single quotes reads the same', () => {
+  expect(readBitmapFont(XML.replaceAll('"', "'"), url)).toStrictEqual(READ)
+})

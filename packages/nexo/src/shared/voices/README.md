@@ -43,7 +43,7 @@ voices: the languages don't match. Give every language the same messages:
 
 - A message is a value or a function. A function takes whatever it needs (`games(12)`) and may use quarry for plurals, numbers and dates. There is no message syntax to learn.
 - Messages nest: `t('es').menu.home`. Lists are checked item by item (`tips.1`, `menu.0.label`), so every language has the same items.
-- The check runs once, at `voices()`. What it checked is a frozen copy: the objects you passed stay untouched, and nothing can swap a message later. A getter is refused: write a changing message as a function.
+- The check runs once, at `voices()`. What it checked is a frozen copy: the objects you passed stay untouched, and nothing can swap a message later; the types say so too, so the editor refuses `t('es').consoles = …`. A getter is refused: write a changing message as a function.
 - Each tag must be a real language tag (`'es'`, `'es-MX'`, `'pt-BR'`), and two tags that mean the same language (`'en'`, `'EN'`) can't both be there.
 
 ## Choosing the language
@@ -61,7 +61,7 @@ t.pick({ en: 'Fighter / Versus' }, 'es')
 // { value: 'Fighter / Versus', lang: 'en', fallback: true }
 ```
 
-It returns the version asked for (or its closest, never across scripts), else the first available in the list's order, else any; `null` when there are none. `null`, `undefined` and `''` count as missing. Only keys that are language tags count, so a whole database row (`{ id: 5, en: …, es: … }`) never answers with its `5`. `fallback` lets the page tell the visitor.
+It returns the version asked for (or its closest, never across scripts), else the first available in the list's order; `null` when none of the declared languages has one. `null`, `undefined` and `''` count as missing. Only keys of the declared languages count (`'es-MX'` counts for `'es'`), so a whole database row (`{ id: 5, en: …, es: … }`) never answers with its `5`, though `id` is a language tag (Indonesian). `fallback` lets the page tell the visitor.
 
 ## Why it works this way
 

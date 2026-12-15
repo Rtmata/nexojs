@@ -66,6 +66,14 @@ for (const [name, engine] of engines) {
       expect(await play(page, 'cached')).toBe(true)
     })
 
+    test('the colours read are bounded: a text that changes every frame never grows memory without end', async () => {
+      expect(await play(page, 'bounded')).toBe(true)
+    })
+
+    test('a colour the canvas writes as its probe colour is still a colour', async () => {
+      expect(await play(page, 'nearBlack')).toEqual([1, 2, 3, 255])
+    })
+
     test("a text that isn't a colour throws, naming it and the module", async () => {
       expect(await play(page, 'wrong')).toStartWith(
         'island: "nope" is not a colour',

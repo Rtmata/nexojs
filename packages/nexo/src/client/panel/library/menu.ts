@@ -1,6 +1,6 @@
 import { emit, panel } from '../panel'
 import { bridgeCommands } from './commands'
-import { isRendered } from './focusable'
+import { isRendered } from '../../focus/focusable'
 import { Marks } from './marks'
 import { Options } from './options'
 import { Typeahead } from './typeahead'

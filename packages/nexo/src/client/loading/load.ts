@@ -41,19 +41,21 @@ export function throughCache<T>(
 
 /**
  * The shared result, or this caller's abort first, as a rejection with
- * the signal's reason: the loading goes on for the others.
+ * the signal's reason: the loading goes on for the others. The listener
+ * leaves once either comes: a scene that asks for its assets again and
+ * again under one long signal doesn't pile them up.
  */
 export function rejectOnAbort<T>(
   shared: Promise<T>,
   signal: AbortSignal,
 ): Promise<T> {
   if (signal.aborted) return Promise.reject(signal.reason)
-  const aborted = new Promise<never>((_, reject) =>
-    signal.addEventListener('abort', () => reject(signal.reason), {
-      once: true,
-    }),
+  const aborted = Promise.withResolvers<never>()
+  const onAbort = () => aborted.reject(signal.reason)
+  signal.addEventListener('abort', onAbort, { once: true })
+  return Promise.race([shared, aborted.promise]).finally(() =>
+    signal.removeEventListener('abort', onAbort),
   )
-  return Promise.race([shared, aborted])
 }
 
 /**
@@ -70,7 +72,9 @@ export async function fetched(
   const init = priority ? { signal, priority } : { signal }
   const response = await fetch(url, init).catch((error: Error) => {
     if (signal.aborted) throw signal.reason
-    throw new Error(`${module}: ${url} couldn't load: ${error.message}`)
+    throw new Error(`${module}: ${url} couldn't load: ${error.message}`, {
+      cause: error,
+    })
   })
   if (!response.ok)
     throw new Error(`${module}: ${url} answered ${response.status}`)

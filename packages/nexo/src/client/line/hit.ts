@@ -7,7 +7,7 @@ import type { Common } from './nodes'
  * The probe is whatever the module tests with: a point in 2D (island's
  * `hitTest`), a ray in 3D.
  */
-export interface HitTest<Probe = any> {
+export interface HitTest<Probe = unknown> {
   /** The pointer at (x, y), in scene pixels, as a probe in the space above the root. */
   fromPointer(x: number, y: number): Probe
   /** A probe in the space `node` sits in, carried into `node`'s own space. */
@@ -204,7 +204,7 @@ function prunedByShape(node: Common, probe: unknown, test: HitTest): boolean {
   const mask = node.mask
   if (!mask) return false
   const covered = covers(mask.node, test.toMask(node, probe), test)
-  return covered === !!mask.inverse
+  return mask.inverse ? covered : !covered // pruned outside a mask, or inside an inverse one
 }
 
 /** Whether a mask node, or any visible node in it, has the probe on its shape. */

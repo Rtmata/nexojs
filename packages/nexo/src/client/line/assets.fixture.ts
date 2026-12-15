@@ -208,6 +208,44 @@ const message = (p: Promise<unknown>) =>
     return [0, 1, 2, 3].map((i) => [...top.slice(i * 4, i * 4 + 4)])
   },
   missing: () => message(loadImage('/missing.png', life)),
+  /** A picture and an SVG the browser can't decode: the browser's own error is the cause. */
+  async undecodable() {
+    const causeOf = (url: string) =>
+      loadImage(url, life).then(
+        () => 'no error',
+        (e: Error) => [e.message, e.cause instanceof Error],
+      )
+    return [await causeOf('/broken.png'), await causeOf('/broken.svg')]
+  },
+  /** The resize after decoding fails: the decoded picture is closed anyway. */
+  async resizeFails() {
+    const real = globalThis.createImageBitmap
+    const made: ImageBitmap[] = []
+    globalThis.createImageBitmap = (async (...args: [ImageBitmapSource]) => {
+      if (made.length > 0) throw new Error('too big')
+      const bitmap = await real(...args)
+      made.push(bitmap)
+      return bitmap
+    }) as typeof createImageBitmap
+    try {
+      await loadImage('/strip.png', { ...life, width: 4 }).catch(() => {})
+    } finally {
+      globalThis.createImageBitmap = real
+    }
+    return made[0]!.width // 0 once closed
+  },
+  /** A video asked for with a signal already aborted: nothing loads. */
+  videoAlreadyAborted: () =>
+    message(loadVideo('/never.mp4', { signal: AbortSignal.abort() })),
+  /** A video the server doesn't have: the video's own error is the cause. */
+  videoMissing: () =>
+    loadVideo('/missing.mp4', life).then(
+      () => 'no error',
+      (e: Error) => [
+        e.message.startsWith('line: /missing.mp4 couldn'),
+        e.cause instanceof MediaError,
+      ],
+    ),
   /** A canvas red, then green: upload changes what the texture shows. */
   uploaded() {
     const { gpu, view } = start()

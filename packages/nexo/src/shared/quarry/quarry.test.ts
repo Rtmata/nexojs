@@ -333,6 +333,13 @@ describe('ampersands, calendars, marks and caches', () => {
     expect(en.slug('A&B&C')).toBe('a-and-b-and-c')
   })
 
+  test('a long text with no & takes time in proportion to its length', () => {
+    const started = performance.now()
+    en.slug('a'.repeat(50_000))
+    en.slug(' '.repeat(50_000))
+    expect(performance.now() - started).toBeLessThan(100)
+  })
+
   test('dates are Gregorian unless another calendar is asked for', () => {
     const fa = quarry('fa')
     expect(fa.partialDate('1991')).toContain('۱۹۹۱')
@@ -541,6 +548,14 @@ describe('relative', () => {
     )
   })
 
+  test('counts calendar days in the years 0 to 99 too', () => {
+    const day = (date: string) => new Date(`${date}T00:00:00Z`)
+    const now = day('0099-12-31')
+    expect(
+      es.relative(day('0100-01-01'), { now, timeZone, units: ['day'] }),
+    ).toBe('mañana')
+  })
+
   test('refuses an invalid date or no units', () => {
     expect(() => es.relative(new Date('nope'))).toThrow('quarry:')
     expect(() => es.relative(now, { units: [] })).toThrow('quarry:')
@@ -569,6 +584,12 @@ describe('bytes', () => {
   test('passes number options through', () => {
     expect(clean(en.bytes(1_234_567, { maximumFractionDigits: 2 }))).toBe(
       '1.23 MB',
+    )
+  })
+
+  test('a minimum of fraction digits is kept, past the default of one', () => {
+    expect(clean(en.bytes(1_500_000, { minimumFractionDigits: 2 }))).toBe(
+      '1.50 MB',
     )
   })
 

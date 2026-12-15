@@ -72,6 +72,8 @@ const FILES: Record<string, { contentType: string; body: string | Buffer }> = {
     ].join('\n'),
   },
   '/turned.png': png(TURNED),
+  '/broken.png': { contentType: 'image/png', body: 'not a png' },
+  '/broken.svg': svg('<svg xmlns="http://www.w3.org/2000/svg"><unclosed>'),
   '/sheets/rotated.json': json({
     frames: {
       strip: {
@@ -245,6 +247,26 @@ for (const [name, launch, skip] of glEngines) {
       expect(await play(page, 'missing')).toBe(
         'line: /missing.png answered 404',
       )
+    })
+
+    test("a file the browser can't decode says so, keeping the browser's error as its cause", async () => {
+      expect(await play(page, 'undecodable')).toEqual([
+        ['line: /broken.png is not an image the browser can decode', true],
+        ["line: /broken.svg is an SVG the browser can't draw", true],
+      ])
+    })
+
+    test('a resize that fails still closes the picture it decoded', async () => {
+      expect(await play(page, 'resizeFails')).toBe(0)
+    })
+
+    test('a video asked for with a signal already aborted rejects at once, and fetches nothing', async () => {
+      expect(await play(page, 'videoAlreadyAborted')).toBe('AbortError')
+      expect(fetches['/never.mp4']).toBeUndefined()
+    })
+
+    test("a video that can't play says why, its error as the cause", async () => {
+      expect(await play(page, 'videoMissing')).toEqual([true, true])
     })
 
     test('upload changes what a texture shows; another size is refused', async () => {

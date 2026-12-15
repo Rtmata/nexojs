@@ -6,7 +6,7 @@ import {
   type ComponentStyles,
   type PageSheet,
 } from '../../shared/omino/styles'
-import { adopt, cssOf, useSheet } from '../sheets/named-sheets'
+import { adopt, cssOf, refuseImport, useSheet } from '../sheets/named-sheets'
 
 /**
  * A component's CSS in the browser: once per document. A page the server
@@ -18,14 +18,17 @@ export function ensureSheet(styles: ComponentStyles): void {
   const css = pageCss(styles)
   const known = cssOf(COMPONENT_STYLE, styles.name)
   if (known !== null) return sameOrThrow(styles, known, css)
-  adopt({ kind: COMPONENT_STYLE, name: styles.name, css })
+  adopt({ kind: COMPONENT_STYLE, name: styles.name, css }, 'omino')
 }
 
 /** A page-wide sheet (glyph's), once per document by name, the same way: the server's `<style>`, or adopted. */
 function ensurePageSheet(sheet: PageSheet): void {
   const known = cssOf(PAGE_SHEET, sheet.name)
   if (known === null)
-    return adopt({ kind: PAGE_SHEET, name: sheet.name, css: sheet.css })
+    return adopt(
+      { kind: PAGE_SHEET, name: sheet.name, css: sheet.css },
+      'omino',
+    )
   if (known.trim() !== sheet.css.trim()) throw samePageSheet(sheet.name)
 }
 
@@ -54,6 +57,7 @@ export function shadowSheet(styles: ComponentStyles): CSSStyleSheet {
     sameOrThrow(styles, known.css, styles.css)
     return known.sheet
   }
+  refuseImport(styles.css, styles.name, 'omino')
   const sheet = new CSSStyleSheet()
   sheet.replaceSync(styles.css)
   shared.set(styles.name, { sheet, css: styles.css })

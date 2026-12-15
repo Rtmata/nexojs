@@ -81,23 +81,25 @@ export function readBitmapFont(text: string, url: string): BitmapFontSheet {
   const kernings: Record<string, number> = {}
   for (const { name, values } of tags) {
     const n = (key: string) => Number(values[key] ?? 0)
-    if (name === 'char')
+    // BMFont's glyph for characters the font lacks is id -1, no character:
+    // left out, and its kernings too
+    if (name === 'char' && n('id') >= 0)
       glyphs[String.fromCodePoint(n('id'))] = {
         rect: [n('x'), n('y'), n('width'), n('height')],
         offset: [n('xoffset'), n('yoffset')],
         advance: n('xadvance'),
       }
-    if (name === 'kerning') {
+    if (name === 'kerning' && n('first') >= 0 && n('second') >= 0) {
       const pair = String.fromCodePoint(n('first'), n('second'))
       kernings[pair] = n('amount')
     }
   }
-  const lineHeight = Number(common.lineHeight)
+  const lineHeight = required(common, 'lineHeight', url)
   return {
     image: new URL(page.file ?? '', url).href,
     glyphs,
     kernings,
-    fontSize: Math.abs(Number(info.size)), // BMFont writes a negative size when it matched the character height
+    fontSize: Math.abs(required(info, 'size', url)), // BMFont writes a negative size when it matched the character height
     lineHeight,
     base: common.base === undefined ? lineHeight : Number(common.base),
     distanceRange: distanceRangeOf(one('distanceField'), url),
@@ -112,10 +114,21 @@ function distanceRangeOf(
   url: string,
 ): number | null {
   if (!field || field.fieldType === 'none') return null
-  if (field.fieldType === 'sdf') return Number(field.distanceRange)
+  if (field.fieldType === 'sdf') return required(field, 'distanceRange', url)
   throw new Error(
     `line: ${url}'s distance field is "${field.fieldType}"; a bitmap font is drawn from plain pixels or a single-channel "sdf": export it as one of those (multi-channel msdf isn't read)`,
   )
+}
+
+/** A number the font can't be laid out without: a file missing it throws, naming it. */
+function required(
+  values: Record<string, string>,
+  key: string,
+  url: string,
+): number {
+  const value = Number(values[key])
+  if (values[key] !== undefined && Number.isFinite(value)) return value
+  throw new Error(`line: ${url} has no ${key}`)
 }
 
 /** One line of the text form, or one element of the XML form: its name and its `key=value` pairs. */
@@ -131,11 +144,11 @@ function tagsOf(text: string): Tag[] {
   return [...text.matchAll(pattern)].map(([, name, rest]) => ({
     name: name!,
     values: Object.fromEntries(
-      [...rest!.matchAll(/(\w+)=(?:"([^"]*)"|(\S+))/g)].map(
-        ([, key, quoted, bare]) => [
-          key!,
-          xml ? unescaped(quoted ?? bare!) : (quoted ?? bare!),
-        ],
+      [...rest!.matchAll(/(\w+)=(?:"([^"]*)"|'([^']*)'|(\S+))/g)].map(
+        ([, key, quoted, singleQuoted, bare]) => {
+          const value = quoted ?? singleQuoted ?? bare!
+          return [key!, xml ? unescaped(value) : value]
+        },
       ),
     ),
   }))

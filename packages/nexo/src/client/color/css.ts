@@ -4,17 +4,29 @@
  * are read by the browser itself. Internal: not a module.
  */
 
+import { BoundedCache } from '../../shared/cache/bounded-cache'
 import type { ColorSource } from '../line/nodes'
 
 /** Red, green, blue, alpha, 0 to 1. */
 export type Rgba = readonly [number, number, number, number]
 
-/** CSS colours read once each: a bitmap text's fill and a filter's colour are read every frame. */
-const read = new Map<string, Rgba>()
+/**
+ * CSS colours read once each: a bitmap text's fill and a filter's colour
+ * are read every frame. Bounded: a colour written as text that changes
+ * every frame (`hsl(${t % 360} …)`) is a new text each time.
+ */
+const readColors = new BoundedCache<string, Rgba>(256)
 
 type Probe = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D
 
 let probe: Probe | undefined
+
+/**
+ * Two colours written before the one read: a text the browser can't read
+ * leaves the last one as it was. One isn't enough, as a real colour may be
+ * written exactly as it (`rgb(1, 2, 3)` is `#010203`).
+ */
+const MARKERS = ['#010203', '#000000'] as const
 
 /**
  * A colour as it is, not premultiplied: `0xRRGGBB` (opaque), a CSS
@@ -27,7 +39,8 @@ let probe: Probe | undefined
  *   straight([1, 0, 0], 'island') // [1, 0, 0, 1]
  */
 export function straight(color: ColorSource, owner: string): Rgba {
-  if (typeof color === 'string') return read.get(color) ?? readCss(color, owner)
+  if (typeof color === 'string')
+    return readColors.remember(color, () => readCss(color, owner))
   if (typeof color === 'number') {
     if (!(color >= 0 && color <= 0xffffff))
       throw notAColor(String(color), owner) // NaN too
@@ -97,17 +110,21 @@ export function rgb(
  * space (`oklch(…)`, `lab(…)`, `color(…)`, in Chromium and WebKit) is
  * painted opaque into one pixel, its alpha read from the text apart:
  * painting it see-through would mix its red, green and blue with the
- * alpha in 8 bits, and lose them at 0. Kept for the next read.
+ * alpha in 8 bits, and lose them at 0.
  */
 function readCss(css: string, owner: string): Rgba {
   const ctx = (probe ??= onePixel())
-  ctx.fillStyle = MARKER
+  const [first, second] = MARKERS
+  ctx.fillStyle = first
   ctx.fillStyle = css
-  const written = String(ctx.fillStyle)
-  if (written === MARKER && !isMarker(css)) throw notAColor(`"${css}"`, owner)
-  const made = fromSrgb(written) ?? painted(ctx, written)
-  read.set(css, made)
-  return made
+  let written = String(ctx.fillStyle)
+  if (written === first) {
+    ctx.fillStyle = second
+    ctx.fillStyle = css
+    written = String(ctx.fillStyle)
+    if (written === second) throw notAColor(`"${css}"`, owner)
+  }
+  return fromSrgb(written) ?? painted(ctx, written)
 }
 
 /** `#rrggbb` or `rgba(r, g, b, a)`, as a canvas writes an sRGB colour; anything else `undefined`. */
@@ -142,11 +159,6 @@ function onePixel(): Probe {
     width: 1,
   }).getContext('2d')!
 }
-
-/** A colour nobody writes, to tell an unreadable text from a real one. */
-const MARKER = '#010203'
-
-const isMarker = (css: string) => css.trim().toLowerCase() === MARKER
 
 function notAColor(shown: string, owner: string): Error {
   return new Error(

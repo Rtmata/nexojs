@@ -40,14 +40,12 @@ export class ListedDuration implements DurationWriter {
   ) {}
 
   format(duration: Duration): string {
-    const written = SINGULAR.filter(
-      ([plural]) => duration[plural] !== undefined,
-    )
-    const units = written.map(([plural, unit]) =>
+    const given = SINGULAR.filter(([plural]) => duration[plural] !== undefined)
+    const writtenUnits = given.map(([plural, unit]) =>
       this.unit(duration[plural]!, unit),
     )
     const list = { type: 'unit', style: this.style } as const
-    return this.formats.list(list).format(units)
+    return this.formats.list(list).format(writtenUnits)
   }
 
   private unit(amount: number, unit: string): string {

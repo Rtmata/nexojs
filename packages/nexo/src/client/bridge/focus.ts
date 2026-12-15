@@ -1,4 +1,9 @@
-import { focusArrived, focusAutofocus, give, keptFocus } from '../focus/focus'
+import {
+  focusArrived,
+  focusAutofocus,
+  giveFocus,
+  keepFocus,
+} from '../focus/focus'
 import { segmentIn } from './attributes'
 
 /**
@@ -37,10 +42,10 @@ export class FocusMove {
     const { rule, hash } = this
     if (rule === 'none') return
     if (rule === 'auto') return focusArrived({ elements, before, hash })
-    if (rule === 'keep') return void keptFocus(before)
+    if (rule === 'keep') return void keepFocus(before)
     if (rule === 'autofocus') return void focusAutofocus(elements)
-    if (rule === 'target') return void give(elements[0])
-    if (!give(segmentIn(document, rule.segment))) noSegment(rule.segment)
+    if (rule === 'target') return void giveFocus(elements[0])
+    if (!giveFocus(segmentIn(document, rule.segment))) noSegment(rule.segment)
   }
 }
 

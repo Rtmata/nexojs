@@ -2,7 +2,7 @@ import { EXITING } from '../../settle/settle'
 import { emit, panel } from '../panel'
 import { number, string } from '../params'
 import { topModal } from './close-top'
-import { INTERACTIVE } from './focusable'
+import { INTERACTIVE } from '../../focus/focusable'
 import { Marks } from './marks'
 import { animationsDone } from './motion'
 

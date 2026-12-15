@@ -17,8 +17,10 @@ export function isContainer(value: unknown): value is Group | unknown[] {
  * A message path as people write it: `nav.home`, `tips.0`. A key with a
  * dot in it is quoted, so it never reads as two: `nav["a.b"]`.
  */
-export function shown(keys: readonly string[]): string {
-  return keys
-    .map((key, i) => (key.includes('.') ? `["${key}"]` : i ? `.${key}` : key))
-    .join('')
+export function pathText(keys: readonly string[]): string {
+  const written = keys.map((key, i) => {
+    if (key.includes('.')) return `["${key}"]`
+    return i === 0 ? key : `.${key}`
+  })
+  return written.join('')
 }

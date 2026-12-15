@@ -45,6 +45,17 @@ const bytes = (rgba: readonly number[]) => rgba.map((c) => Math.round(c * 255))
   cached() {
     return straight('teal', 'glass') === straight('teal', 'glass')
   },
+  /** Many colours read once each: the first one is let go and read again. */
+  bounded() {
+    const first = straight('teal', 'glass')
+    for (let i = 0; i < 1000; i++)
+      straight(`rgb(${i % 256} 0 ${i >> 8})`, 'glass')
+    return straight('teal', 'glass') !== first
+  },
+  /** A colour the canvas writes as '#010203', the reader's first probe. */
+  nearBlack() {
+    return bytes(straight('rgb(1, 2, 3)', 'island'))
+  },
   /** A text that isn't a colour. */
   wrong() {
     try {

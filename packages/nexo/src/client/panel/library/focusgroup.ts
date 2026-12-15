@@ -1,5 +1,5 @@
 import { panel } from '../panel'
-import { INTERACTIVE, isRendered } from './focusable'
+import { INTERACTIVE, isRendered } from '../../focus/focusable'
 import { Marks } from './marks'
 import { takesText } from './typing'
 
