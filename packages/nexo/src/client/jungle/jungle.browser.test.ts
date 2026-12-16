@@ -75,10 +75,14 @@ for (const [name, launch] of engines) {
       })
 
       test('a file it can’t decode, or that isn’t there, is an error that says so', async () => {
-        const { undecodable, missing } = await run(page, 'failures')
+        const { undecodable, browserSaid, missing } = await run(
+          page,
+          'failures',
+        )
         expect(undecodable).toMatch(
           /^jungle: \/noise\.ogg can't be decoded here \(\w+\); this browser may not play this format: offer another$/,
         )
+        expect(browserSaid).toBe(true) // the browser's own error, as its cause
         expect(missing).toBe('jungle: /missing.wav answered 404')
       })
 
@@ -228,6 +232,10 @@ for (const [name, launch] of engines) {
       test('listens while suspended at first and while interrupted, not while running or after its signal', async () => {
         expect(await run(page, 'interruptions')).toEqual([1, 2, 3, 3, 3, 4, 4])
       })
+
+      test('a context already closed is left alone: a press doesn’t try to resume it', async () => {
+        expect(await run(page, 'closedLeftAlone')).toBe(0)
+      })
     })
 
     describe('cue and trigger', () => {
@@ -260,21 +268,24 @@ for (const [name, launch] of engines) {
         expect(at500).toBe(2)
         expect(at1ms).toBeGreaterThan(2) // the oldest still fading
       })
+
+      test('a take placed ahead makes room when it starts: the one before sounds until then', async () => {
+        expect(await run(page, 'voiceLimitAhead')).toEqual([0, 1, 1])
+      })
     })
 
-    describe('toAudioTime and toPageTime', () => {
+    describe('audioClock, toAudioTime and toPageTime', () => {
       // Playwright's Linux WebKit reports getOutputTimestamp's performanceTime
       // moving twice as fast as its clock (400 ms per 200 ms, measured), so
       // the match against now is checked in Chromium and Firefox only.
       const webkitClockOff = name === 'webkit'
 
       test('one is the other’s inverse; now is the audio clock now, less the output latency', async () => {
-        const { roundTrip, nowAhead, stillAhead } = await run(
-          page,
-          'timeMatch',
-          webkitClockOff,
-        )
-        expect(Math.abs(roundTrip)).toBeLessThan(1e-6)
+        const { roundTrip, atReading, shorthandsTrip, nowAhead, stillAhead } =
+          await run(page, 'timeMatch', webkitClockOff)
+        expect(Math.abs(roundTrip)).toBeLessThan(1e-6) // both ways through one reading of the clocks
+        expect(atReading).toBe(true)
+        expect(Math.abs(shorthandsTrip)).toBeLessThan(20) // two readings: apart by a block of samples or so
         if (!webkitClockOff) {
           expect(nowAhead).toBeLessThan(0.05)
           expect(nowAhead).toBeGreaterThan(-0.3)
@@ -302,6 +313,10 @@ for (const [name, launch] of engines) {
       test('a full sine reads about 0.71; its band is the loudest; all in 0 to 1', async () => {
         const result = await run(page, 'levels')
         expect(result.level).toBeCloseTo(Math.SQRT1_2, 1)
+        expect(result.levelInto).toBeCloseTo(Math.SQRT1_2, 1)
+        expect(result.wrongLevel).toBe(
+          "jungle: readLevel's array has 3 numbers; it needs the analyser's fftSize, 2048",
+        )
         expect(Math.abs(result.loudest - result.expected)).toBeLessThanOrEqual(
           1,
         )
@@ -320,6 +335,21 @@ for (const [name, launch] of engines) {
         expect(none).toStartWith(
           'jungle: no microphone could be opened (OverconstrainedError)',
         )
+      })
+
+      test('a signal already aborted: the visitor isn’t asked', async () => {
+        expect(await run(page, 'microphoneGivenUp')).toEqual({
+          asked: 0,
+          said: 'AbortError',
+        })
+      })
+
+      test('a node that can’t be made lets the microphone go, and says why', async () => {
+        expect(await run(page, 'microphoneNodeFails')).toEqual({
+          said: "jungle: the microphone opened, but its node couldn't be made (NotSupportedError): another sample rate",
+          platformSaid: 'NotSupportedError',
+          tracks: ['ended'],
+        })
       })
     })
 
@@ -433,10 +463,14 @@ for (const [name, launch] of engines) {
           },
           code,
         )
-        const said: string[] = await run(strict, 'refusedWorker')
+        const said = await run(strict, 'refusedWorker')
         await strict.close()
         expect(said).toEqual([
-          "jungle: scheduleAhead's timer worker didn't start: the page's Content-Security-Policy must allow it, with worker-src 'self' blob:",
+          {
+            message:
+              "jungle: scheduleAhead's timer worker didn't start: the page's Content-Security-Policy must allow it, with worker-src 'self' blob:",
+            withCause: true, // what the engine said, kept
+          },
         ])
       })
 
@@ -453,7 +487,11 @@ for (const [name, launch] of engines) {
           workersTerminated: 2,
           calledAborted: 0,
         })
-        expect(result.wakes).toBeGreaterThanOrEqual(4) // about every 50 ms for 300 ms
+        expect(result.wakes).toBeGreaterThanOrEqual(4) // about every 50 ms, waited for up to 2 s
+      })
+
+      test('the timer first wakes as soon as its worker starts, not half a lookahead later', async () => {
+        expect(await run(page, 'firstWake')).toBeLessThan(500)
       })
     })
 

@@ -7,8 +7,8 @@
  * false }` for music). Not allowed, or no microphone, is an error with
  * the platform's own name in it (`NotAllowedError`, `NotFoundError`).
  *
- *   const voice = await microphone(context, { signal })
- *   voice.connect(meter)
+ *   const mic = await microphone(context, { signal })
+ *   mic.connect(meter)
  */
 export async function microphone(
   context: AudioContext,
@@ -18,6 +18,7 @@ export async function microphone(
   },
 ): Promise<MediaStreamAudioSourceNode> {
   const { signal, constraints = {} } = options
+  if (signal.aborted) throw signal.reason // given up on before the visitor is asked
   if (!navigator.mediaDevices)
     throw new Error(
       'jungle: microphone needs a secure page (https or localhost); this one has no navigator.mediaDevices',
@@ -30,12 +31,27 @@ export async function microphone(
         { cause: error },
       )
     })
-  const node = new MediaStreamAudioSourceNode(context, { mediaStream: stream })
+  let node: MediaStreamAudioSourceNode
+  try {
+    node = new MediaStreamAudioSourceNode(context, { mediaStream: stream })
+  } catch (error) {
+    // nothing else could let the microphone go: no node, no signal tied yet
+    for (const track of stream.getTracks()) track.stop()
+    const { name, message } = error as Error
+    throw new Error(
+      `jungle: the microphone opened, but its node couldn't be made (${name}): ${message}`,
+      { cause: error },
+    )
+  }
   const close = () => {
     for (const track of stream.getTracks()) track.stop()
     node.disconnect()
   }
-  if (signal.aborted) throw (close(), signal.reason) // given up on while the visitor was asked
+  if (signal.aborted) {
+    // given up on while the visitor was asked
+    close()
+    throw signal.reason
+  }
   signal.addEventListener('abort', close, { once: true })
   return node
 }

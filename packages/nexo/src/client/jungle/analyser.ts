@@ -1,18 +1,26 @@
 /**
  * How loud `analyser`'s input is now, 0 to 1: the root mean square of
  * its last `fftSize` samples (a full-scale sine is about 0.71). For a
- * meter, or to move something with the music.
+ * meter, or to move something with the music. Reads into `into` when
+ * given, so a frame needn't make a new array.
  *
  *   const meter = new AnalyserNode(context)
  *   music.connect(meter)
- *   ticker(() => (bar.style.scale = `${readLevel(meter)} 1`), { signal })
+ *   const samples = new Float32Array(meter.fftSize)
+ *   ticker(() => (bar.style.scale = `${readLevel(meter, samples)} 1`), { signal })
  */
-export function readLevel(analyser: AnalyserNode): number {
-  const samples = new Float32Array(analyser.fftSize)
-  analyser.getFloatTimeDomainData(samples)
+export function readLevel(
+  analyser: AnalyserNode,
+  into: Float32Array<ArrayBuffer> = new Float32Array(analyser.fftSize),
+): number {
+  if (into.length !== analyser.fftSize)
+    throw new Error(
+      `jungle: readLevel's array has ${into.length} numbers; it needs the analyser's fftSize, ${analyser.fftSize}`,
+    )
+  analyser.getFloatTimeDomainData(into)
   let sum = 0
-  for (const sample of samples) sum += sample * sample
-  return Math.min(1, Math.sqrt(sum / samples.length))
+  for (const sample of into) sum += sample * sample
+  return Math.min(1, Math.sqrt(sum / into.length))
 }
 
 /**

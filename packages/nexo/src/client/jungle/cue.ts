@@ -1,4 +1,4 @@
-import { play, type Voice } from './play'
+import { play, STOP_FADE_MS, type Voice } from './play'
 
 /** Part of a buffer, in ms: one sound of several kept in one file (a sprite). */
 export interface Region {
@@ -101,7 +101,14 @@ export function trigger(
     if (choices < sounds.length && take >= cue.lastTake) take++
     cue.lastTake = take
   }
-  if (sounding.length >= cue.voices) sounding.shift()!.stop.abort() // the oldest makes room, fading out
+  if (sounding.length >= cue.voices) {
+    // the oldest makes room when this take starts, fading out: one placed ahead sounds until then
+    const { volume, source } = sounding.shift()!.voice
+    const at = Math.max(options.when ?? 0, destination.context.currentTime)
+    volume.setValueAtTime(volume.value, at)
+    volume.linearRampToValueAtTime(0, at + STOP_FADE_MS / 1000)
+    source.stop(at + STOP_FADE_MS / 1000)
+  }
   const sound = sounds[take]!
   const { buffer, offset, duration } =
     'buffer' in sound

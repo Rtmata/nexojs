@@ -7,6 +7,7 @@ import {
   nextBeat,
   noise,
   play,
+  rampTo,
   reverbImpulse,
   scheduleAhead,
   tone,
@@ -122,6 +123,19 @@ describe('tone', () => {
     ).toThrow("jungle: tone's envelope decay is NaN; it's ms from 0")
   })
 
+  test('a sustain outside 0 to 1 is an error, before any node is made', () => {
+    const context = { currentTime: 0 } as BaseAudioContext
+    const note = { frequency: 440, type: 'sine', duration: 100 } as const
+    for (const sustain of [1.5, -0.5, NaN]) {
+      const envelope = { attack: 5, decay: 50, sustain, release: 20 }
+      expect(() =>
+        tone(context, {} as AudioNode, { ...note, envelope }),
+      ).toThrow(
+        `jungle: tone's envelope sustain is ${sustain}; it's from 0 to 1`,
+      )
+    }
+  })
+
   test('a note with neither duration nor signal is an error: nothing would end it', () => {
     const context = { currentTime: 0 } as BaseAudioContext
     const options = { frequency: 440, type: 'sine' } as const
@@ -159,6 +173,18 @@ describe('noise', () => {
     expect(pink).toBeGreaterThan(2 * brown!)
   })
 
+  test('the loop closes without a jump: from the last sample to the first is no bigger than a step inside', () => {
+    for (const color of ['pink', 'brown'] as const)
+      for (let buffer = 0; buffer < 20; buffer++) {
+        const data = noiseSamples(color, LENGTH)
+        let largest = 0
+        for (let i = 1; i < data.length; i++)
+          largest = Math.max(largest, Math.abs(data[i]! - data[i - 1]!))
+        const seam = Math.abs(data[0]! - data[data.length - 1]!)
+        expect(seam).toBeLessThanOrEqual(largest)
+      }
+  })
+
   test('a colour that is not one is an error, before any node is made', () => {
     const context = { currentTime: 0, sampleRate: 8000 } as BaseAudioContext
     expect(() =>
@@ -194,11 +220,23 @@ describe('reverbImpulse', () => {
   })
 })
 
+describe('rampTo', () => {
+  test('a duration that never ends is an error, before the param is touched', () => {
+    expect(() =>
+      rampTo({} as BaseAudioContext, {} as AudioParam, 0, {
+        duration: Infinity,
+      }),
+    ).toThrow(
+      "jungle: rampTo's duration is Infinity; it's ms from 0, and 0 sets the value at once",
+    )
+  })
+})
+
 describe('scheduleAhead', () => {
-  test('a lookahead not above 0 is an error, before any worker is made', () => {
+  test('a lookahead not above 0, or that never ends, is an error, before any worker is made', () => {
     const context = { currentTime: 0 } as BaseAudioContext
     const { signal } = new AbortController()
-    for (const lookahead of [0, -10, NaN])
+    for (const lookahead of [0, -10, NaN, Infinity])
       expect(() =>
         scheduleAhead(context, () => {}, { lookahead, signal }),
       ).toThrow(

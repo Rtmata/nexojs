@@ -4,7 +4,7 @@ import { rampTo } from './ramp-to'
 export type Vector3 = readonly [x: number, y: number, z: number]
 
 /** How long a move takes when none is given, in ms: about a frame, so a move each frame glides instead of stepping. */
-const GLIDE = 20
+const GLIDE_MS = 20
 
 /**
  * Moves a `PannerNode` (a sound in space) to `[x, y, z]`, gliding there
@@ -19,7 +19,7 @@ export function placeAt(
   [x, y, z]: Vector3,
   options: { readonly duration?: number } = {},
 ): void {
-  const { duration = GLIDE } = options
+  const { duration = GLIDE_MS } = options
   const { context, positionX, positionY, positionZ } = panner
   rampTo(context, positionX, x, { duration })
   rampTo(context, positionY, y, { duration })
@@ -49,7 +49,7 @@ export function placeListener(
   place: PlaceListenerOptions,
 ): void {
   const { listener } = context
-  const { position, duration = GLIDE } = place
+  const { position, duration = GLIDE_MS } = place
   const turned = place.forward !== undefined || place.up !== undefined
   const forward = place.forward ?? [0, 0, -1]
   const up = place.up ?? [0, 1, 0]

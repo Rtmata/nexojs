@@ -34,7 +34,7 @@ export function rampTo(
   options: RampToOptions,
 ): void {
   const { duration, easing = (t: number) => t, signal } = options
-  if (!(duration >= 0))
+  if (!(duration >= 0 && Number.isFinite(duration)))
     throw new Error(
       `jungle: rampTo's duration is ${duration}; it's ms from 0, and 0 sets the value at once`,
     )

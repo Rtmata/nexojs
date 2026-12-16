@@ -6,7 +6,7 @@ export interface ReverbImpulseOptions {
 }
 
 /** The gain, as a natural log, the tail has fallen by at its end: 60 dB, 1/1000. */
-const SIXTY_DB = Math.log(0.001)
+const LN_GAIN_60_DB_DOWN = Math.log(0.001)
 
 /**
  * A room's impulse response for the platform's `ConvolverNode`, made
@@ -30,19 +30,20 @@ export function reverbImpulse(
       `jungle: reverbImpulse's preDelay is ${preDelay}; it's ms from 0`,
     )
   const rate = context.sampleRate
-  const silent = Math.round((preDelay / 1000) * rate)
-  const tail = Math.max(1, Math.round((decay / 1000) * rate))
+  const silentSamples = Math.round((preDelay / 1000) * rate)
+  const tailSamples = Math.max(1, Math.round((decay / 1000) * rate))
   const buffer = new AudioBuffer({
     numberOfChannels: 2,
-    length: silent + tail,
+    length: silentSamples + tailSamples,
     sampleRate: rate,
   })
   for (let channel = 0; channel < 2; channel++) {
     // each channel its own noise, so the room sounds wide
     const data = buffer.getChannelData(channel)
-    for (let i = 0; i < tail; i++)
-      data[silent + i] =
-        (Math.random() * 2 - 1) * Math.exp((SIXTY_DB * i) / tail)
+    for (let i = 0; i < tailSamples; i++)
+      data[silentSamples + i] =
+        (Math.random() * 2 - 1) *
+        Math.exp((LN_GAIN_60_DB_DOWN * i) / tailSamples)
   }
   return buffer
 }

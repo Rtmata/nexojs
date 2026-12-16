@@ -82,7 +82,7 @@ Good practice, briefly:
 
 ## loadSound
 
-`loadSound(context, url, { signal, cache?, priority? })` fetches one file and decodes it at `context`'s sample rate into an `AudioBuffer`, in any format this browser decodes. One it can't is an error that says so: `jungle: /audio/bgm.caf can't be decoded here (EncodingError); this browser may not play this format: offer another`.
+`loadSound(context, url, { signal, cache?, priority? })` fetches one file and decodes it at `context`'s sample rate into an `AudioBuffer`, in any format this browser decodes. One it can't is an error that says so: `jungle: /audio/bgm.caf can't be decoded here (EncodingError); this browser may not play this format: offer another`, with the browser's own error as its `cause`.
 
 - `cache` is line's `assets({ signal })` (or any value with its `signal` and `entries`): the same URL at the same rate is fetched and decoded once, and the loading lives by the cache's signal. A caller's own `signal` only stops its waiting. A loading that fails isn't kept, so the next one fetches again.
 - `priority` is `fetch`'s own: `'low'` for what loads in the background.
@@ -114,7 +114,7 @@ It takes the context because a param doesn't know its clock, and the ramps are s
 
 ## resumeOnInput
 
-`resumeOnInput(context, { signal })` resumes a context the browser suspended (autoplay rules) on the first `pointerdown`, `keydown` or `touchend` on the page, and again after the system interrupts it (a phone call: the `interrupted` state). A `suspend()` your page asks for once the context has run is left alone: a press doesn't undo it.
+`resumeOnInput(context, { signal })` resumes a context the browser suspended (autoplay rules) on the first `pointerdown`, `keydown` or `touchend` on the page, and again after the system interrupts it (a phone call: the `interrupted` state). A `suspend()` your page asks for once the context has run is left alone: a press doesn't undo it. A context already closed is left alone too: it never runs again.
 
 ## cue and trigger
 
@@ -122,19 +122,28 @@ A cue is a sound event as FMOD and Wwise have one, as a plain value: `cue({ soun
 
 - `sounds`: the takes, whole `AudioBuffer`s or regions of one, `{ buffer, offset, duration }` in ms (a sprite: many sounds in one file).
 - Each `trigger(cue, { when? })` picks a take at random, never the one just played, with a `volume` and a `playbackRate` picked inside `[low, high]` (or fixed numbers), and gives its `Voice`.
-- `voices` caps how many takes sound at once: one more fades out the oldest (10 ms).
+- `voices` caps how many takes sound at once: one more fades out the oldest (10 ms) when it starts, so a take placed ahead with `when` sounds until the next one begins.
 - `cue.sounding` lists what is sounding, oldest first.
 
 ## Decibels
 
 `gainToDecibels(gain)` and `decibelsToGain(decibels)`: 1 is 0 dB, 0.5 about -6 dB, 0 is `-Infinity`.
 
-## Timing: toAudioTime, toPageTime, nextBeat, scheduleAhead
+## Timing: audioClock, toAudioTime, toPageTime, nextBeat, scheduleAhead
 
-- `toAudioTime(context, pageTime)`: a page time (`performance.now()`, an event's `timeStamp`, a frame's time, in ms) as the audio time at which the speakers play it, the `when` that sounds at that moment. It uses the platform's `getOutputTimestamp`, which counts the output's latency. On a context that isn't running the clock stands still, so the match is where it stands.
-- `toPageTime(context, audioTime)`: the other way, to show something when it is heard.
+- `audioClock(context)`: one reading of the two clocks, as the platform's `AudioTimestamp`: `{ contextTime, performanceTime }`, the audio time (seconds) the speakers play at that page time (ms, as `performance.now()`), from the platform's `getOutputTimestamp`, which counts the output's latency. On a context that isn't running the clock stands still, and before its output has played there is no timestamp yet: then the reading is the context's time now with the page's now. Its `toAudioTime(pageTime)` and `toPageTime(audioTime)` convert through that reading, so a time taken one way and back is the time it was (to the last digits of a float). Each call reads the clocks again, and two readings differ a little (the audio clock moves in blocks of samples, the page's smoothly): keep one reading to convert both ways.
+- `toAudioTime(context, pageTime)`: a page time (`performance.now()`, an event's `timeStamp`, a frame's time, in ms) as the audio time at which the speakers play it, the `when` that sounds at that moment, through a new reading.
+- `toPageTime(context, audioTime)`: the other way, to show something when it is heard, through a new reading.
+
+```ts
+const clock = audioClock(context)
+const when = clock.toAudioTime(event.timeStamp + 200)
+trigger(hit, { when })
+const heard = clock.toPageTime(when) // event.timeStamp + 200 again
+```
+
 - `nextBeat(time, { bpm, start?, division? })`: the next beat at or after `time` on a tempo's grid (audio clock seconds, as `when`); `division: 2` for eighth notes in 4/4. Before `start`, the first beat is `start`.
-- `scheduleAhead(context, fn, { lookahead?, signal })`: the two clocks of web.dev's "A tale of two clocks", for music and anything else placed on the beat. A timer wakes about every `lookahead / 2` ms and calls `fn({ from, to })` with the next window of the audio clock, in seconds as `when`, reaching `lookahead` ms past the clock (100 by default); `fn` places the sounds that fall inside it with `when`. The timer is loose, the audio clock exact, and the lookahead covers the difference. The windows follow each other with no gap and no overlap, the first from now: a wake that comes late (a long frame, a garbage collection) gets a window that starts where the last one ended, already in the past, so no beat is skipped (a sound placed in the past plays at once). While the context is suspended its clock stands still, nothing new comes due, and `fn` isn't called. `signal` is required, as nothing else ends it: aborting it stops the timer. The timer runs in a worker made from a `Blob`, as Tone.js's does, because the browser holds a worker's timers back less than the page's, in a background tab above all (it may still slow them, and a context the browser suspends there stops the clock anyway). A page with a Content-Security-Policy must allow it with `worker-src 'self' blob:` (keep's example does): where the policy refuses it, `scheduleAhead` throws, or reports with `reportError` when the engine refuses it later, saying so. A `fn` that aborts the signal in its first window ends the worker too. `fn` itself runs on the page: a busy page delays it, and the next window reaches back to where the last one ended. Tempo, swing, notes and parts are your code: `nextBeat` finds the beats inside a window.
+- `scheduleAhead(context, placeSounds, { lookahead?, signal })`: the two clocks of web.dev's "A tale of two clocks", for music and anything else placed on the beat. A timer wakes as soon as its worker starts, then about every `lookahead / 2` ms and calls `placeSounds({ from, to })` with the next window of the audio clock, in seconds as `when`, reaching `lookahead` ms past the clock (100 by default, a finite number); `placeSounds` places the sounds that fall inside it with `when`. The timer is loose, the audio clock exact, and the lookahead covers the difference. The windows follow each other with no gap and no overlap, the first from now: a wake that comes late (a long frame, a garbage collection) gets a window that starts where the last one ended, already in the past, so no beat is skipped (a sound placed in the past plays at once). While the context is suspended its clock stands still, nothing new comes due, and `placeSounds` isn't called. `signal` is required, as nothing else ends it: aborting it stops the timer. The timer runs in a worker made from a `Blob`, as Tone.js's does, because the browser holds a worker's timers back less than the page's, in a background tab above all (it may still slow them, and a context the browser suspends there stops the clock anyway). A page with a Content-Security-Policy must allow it with `worker-src 'self' blob:` (keep's example does): where the policy refuses it, `scheduleAhead` throws, or reports with `reportError` when the engine refuses it later, saying so, with the engine's own error as its `cause`. A `placeSounds` that aborts the signal in its first window ends the worker too. `placeSounds` itself runs on the page: a busy page delays it, and the next window reaches back to where the last one ended. Tempo, swing, notes and parts are your code: `nextBeat` finds the beats inside a window.
 
 ```ts
 const songStart = context.currentTime + 0.1
@@ -166,16 +175,16 @@ Web Audio's axes: x right, y up, z towards the listener's back; a listener faces
 
 ## Meters: readLevel and readSpectrum
 
-- `readLevel(analyser)`: how loud the analyser's input is now, 0 to 1 (the root mean square of its last `fftSize` samples; a full-scale sine reads about 0.71).
+- `readLevel(analyser, into?)`: how loud the analyser's input is now, 0 to 1 (the root mean square of its last `fftSize` samples; a full-scale sine reads about 0.71), read into `into` (`fftSize` numbers) when given so a frame needn't make an array.
 - `readSpectrum(analyser, into?)`: each band's loudness, low to high, 0 to 1 between the analyser's `minDecibels` and `maxDecibels`, into `into` when given so a frame needn't make an array.
 
 ## microphone
 
-`microphone(context, { signal, constraints? })` asks for the microphone and gives it as a `MediaStreamAudioSourceNode`. When `signal` aborts, the tracks stop (the browser's recording mark goes away) and the node leaves the graph. Not allowed, or no microphone, rejects with `jungle: no microphone could be opened (NotAllowedError): …`, the platform's error as `cause`. It needs a secure page (https or localhost).
+`microphone(context, { signal, constraints? })` asks for the microphone and gives it as a `MediaStreamAudioSourceNode`. When `signal` aborts, the tracks stop (the browser's recording mark goes away) and the node leaves the graph. Not allowed, or no microphone, rejects with `jungle: no microphone could be opened (NotAllowedError): …`, the platform's error as `cause`. A `signal` already aborted rejects with its reason before the visitor is asked. If the node can't be made once the microphone is open (Firefox with a context at another sample rate), the tracks stop at once and it rejects with `jungle: the microphone opened, but its node couldn't be made (NotSupportedError): …`, the platform's error as `cause`. It needs a secure page (https or localhost).
 
 ## tone
 
-`tone(context, destination, { frequency, type, duration?, envelope?, volume?, when?, signal? })` plays a synthesized note: an oscillator through an envelope `{ attack, decay, sustain, release }` (ms, and `sustain` 0 to 1), held for `duration` ms with its release after. It gives a `Voice` whose `source` is the `OscillatorNode`. Without an envelope: 5 ms up, held, 20 ms down, so it doesn't click.
+`tone(context, destination, { frequency, type, duration?, envelope?, volume?, when?, signal? })` plays a synthesized note: an oscillator through an envelope `{ attack, decay, sustain, release }` (ms, and `sustain` 0 to 1; a time below 0 or a sustain outside 0 to 1 is an error, before any node is made), held for `duration` ms with its release after. It gives a `Voice` whose `source` is the `OscillatorNode`. Without an envelope: 5 ms up, held, 20 ms down, so it doesn't click.
 
 - **Held:** without `duration`, the note is held at `sustain` until `signal` aborts, then released: a key held down, an engine's hum. `signal` is then required, as nothing else would end it (the type says so, as `play`'s `loop` does).
 - **Released early:** with both, aborting `signal` releases the note before its `duration` is up. Aborted after its own release has started, it changes nothing.
@@ -197,7 +206,7 @@ key.abort()
 
 `noise(context, destination, { color, duration?, envelope?, volume?, when?, signal? })` plays noise through the same envelope as `tone`, held and released by the same rules: for `duration` ms, or until `signal` aborts. `color` is `'white'` (as loud low as high: a hiss, a snare), `'pink'` (3 dB down each octave: rain, wind) or `'brown'` (6 dB: surf, a rumble). It gives a `Voice` whose `source` is an `AudioBufferSourceNode`.
 
-Each context makes one buffer of each colour (5 seconds, at its rate, its loudest sample at full scale) on its first use, and keeps it; every voice loops it from a random place, so two hits in a row don't sound alike. Shape it with the platform's `BiquadFilterNode` (see recipes): a high-pass for a hi-hat, a low-pass for wind.
+Each context makes one buffer of each colour (5 seconds, at its rate, its loudest sample at full scale; pink and brown end where they start, so the loop has no jump) on its first use, and keeps it; every voice loops it from a random place, so two hits in a row don't sound alike. Shape it with the platform's `BiquadFilterNode` (see recipes): a high-pass for a hi-hat, a low-pass for wind.
 
 ```ts
 noise(context, effects, {

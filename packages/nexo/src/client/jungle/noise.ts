@@ -75,7 +75,8 @@ export function noise(
  * White is a random number each sample; pink is white through Paul
  * Kellet's filter (within 0.05 dB of -3 dB an octave at 44.1 kHz);
  * brown is white summed with a slight leak, so it drifts instead of
- * jumping.
+ * jumping. Pink and brown end where they start, so they loop with no
+ * jump.
  */
 export function noiseSamples(
   color: NoiseColor,
@@ -100,6 +101,15 @@ export function noiseSamples(
       last = (last + 0.02 * white) / 1.02
       data[i] = last
     }
+  }
+  if (color !== 'white') {
+    // the loop closes on itself: a slow slope, level around the middle so
+    // the noise stays centred, meets the last sample with the first, so the
+    // turn back to the start is no jump (white drifts nowhere: any sample
+    // may follow any other)
+    const drift = data[length - 1]! - data[0]!
+    for (let i = 0; i < length; i++)
+      data[i] = data[i]! - drift * (i / (length - 1) - 0.5)
   }
   let loudest = 0
   for (const v of data) loudest = Math.max(loudest, Math.abs(v))

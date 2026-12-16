@@ -14,7 +14,8 @@ export interface Voice<
   readonly ended: Promise<void>
 }
 
-interface OneShot {
+/** What every play takes, a loop's too. */
+interface EveryPlay {
   /** The voice's gain: 1 as recorded, 0.5 about 6 dB down. */
   readonly volume?: number
   /** 2 plays an octave up, in half the time. */
@@ -34,7 +35,7 @@ interface OneShot {
   readonly when?: number
 }
 
-export type PlayOptions = OneShot &
+export type PlayOptions = EveryPlay &
   (
     | {
         readonly loop?: false
@@ -53,7 +54,7 @@ export type PlayOptions = OneShot &
   )
 
 /** How long a stop fades out, in ms: short enough to be a stop, long enough not to click. */
-const STOP_FADE = 10
+export const STOP_FADE_MS = 10
 
 /**
  * Plays `buffer` into `destination` (a bus, a `GainNode`, or
@@ -88,8 +89,8 @@ export function play(
   const seconds = duration === undefined ? undefined : duration / 1000
   source.start(when, offset / 1000, seconds)
   const stop = () => {
-    rampTo(context, gain.gain, 0, { duration: STOP_FADE })
-    source.stop(context.currentTime + STOP_FADE / 1000) // before `when`: it never sounds
+    rampTo(context, gain.gain, 0, { duration: STOP_FADE_MS })
+    source.stop(context.currentTime + STOP_FADE_MS / 1000) // before `when`: it never sounds
   }
   if (signal?.aborted) stop()
   else signal?.addEventListener('abort', stop, { once: true })

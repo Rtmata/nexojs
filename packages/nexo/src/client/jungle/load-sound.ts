@@ -53,6 +53,7 @@ async function decoded(
   const buffer = await context.decodeAudioData(bytes).catch((error: Error) => {
     throw new Error(
       `jungle: ${url} can't be decoded here (${error.name}); this browser may not play this format: offer another`,
+      { cause: error },
     )
   })
   if (signal.aborted) throw signal.reason // given up on while it was decoded

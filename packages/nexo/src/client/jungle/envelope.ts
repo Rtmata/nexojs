@@ -32,9 +32,10 @@ export type Ending =
 
 /**
  * Throws, before any node is made, unless `duration` is a finite number
- * of ms above 0, or left out with a `signal` to end the note, and the
- * envelope's times are finite ms from 0: what would otherwise leave a
- * source started and never stopped. `owner` names the piece.
+ * of ms above 0, or left out with a `signal` to end the note, the
+ * envelope's times are finite ms from 0 and its sustain is from 0 to 1:
+ * what would otherwise sound wrong without a word, or leave a source
+ * started and never stopped. `owner` names the piece.
  */
 export function checkNote(
   owner: string,
@@ -57,6 +58,11 @@ export function checkNote(
         `jungle: ${owner}'s envelope ${time} is ${ms}; it's ms from 0`,
       )
   }
+  const { sustain } = envelope
+  if (!(sustain >= 0 && sustain <= 1))
+    throw new Error(
+      `jungle: ${owner}'s envelope sustain is ${sustain}; it's from 0 to 1`,
+    )
 }
 
 /**

@@ -2,6 +2,7 @@
 import { assets, loadBundle } from '../line/index'
 import { cubicOut } from '../theater/pieces/easing'
 import {
+  audioClock,
   cue,
   loadSound,
   microphone,
@@ -112,8 +113,12 @@ function constantThrough(context: BaseAudioContext, start: number) {
 
   async failures() {
     const context = offline()
+    const undecoded: Error = await loadSound(context, '/noise.ogg', life).catch(
+      (error) => error,
+    )
     return {
-      undecodable: await message(loadSound(context, '/noise.ogg', life)),
+      undecodable: undecoded.message,
+      browserSaid: undecoded.cause !== undefined,
       missing: await message(loadSound(context, '/missing.wav', life)),
     }
   },
@@ -392,6 +397,21 @@ function constantThrough(context: BaseAudioContext, start: number) {
     return counts
   },
 
+  /** A context already closed: a press would only make it reject. */
+  closedLeftAlone() {
+    const fake = Object.assign(new EventTarget(), {
+      state: 'closed',
+      resumes: 0,
+      resume() {
+        this.resumes++
+        return Promise.reject(new DOMException('closed', 'InvalidStateError'))
+      },
+    })
+    resumeOnInput(fake as unknown as AudioContext, life)
+    document.dispatchEvent(new Event('pointerdown'))
+    return fake.resumes
+  },
+
   picks() {
     const context = offline()
     const takes = [steady(1), steady(1), steady(1)]
@@ -460,10 +480,29 @@ function constantThrough(context: BaseAudioContext, start: number) {
     return { sounding, at500: at(data, 0.5), at1ms: at(data, 0.001) }
   },
 
+  /** One voice, two hits placed ahead at 40 and 80 ms: the first sounds until the second starts. */
+  async voiceLimitAhead() {
+    const context = offline()
+    const hat = cue({
+      sounds: [steady(1)],
+      destination: context.destination,
+      voices: 1,
+    })
+    trigger(hat, { when: 0.04 })
+    trigger(hat, { when: 0.08 })
+    const data = (await context.startRendering()).getChannelData(0)
+    return [0.03, 0.06, 0.1].map((s) => at(data, s))
+  },
+
   async timeMatch(skipNow: boolean) {
     const context = await running()
     const page = performance.now() + 500
-    const roundTrip = toPageTime(context, toAudioTime(context, page)) - page
+    const clock = audioClock(context)
+    const roundTrip = clock.toPageTime(clock.toAudioTime(page)) - page
+    const atReading =
+      clock.toAudioTime(clock.performanceTime) === clock.contextTime
+    const shorthandsTrip =
+      toPageTime(context, toAudioTime(context, page)) - page
     const nowAhead = skipNow
       ? null
       : toAudioTime(context, performance.now()) - context.currentTime
@@ -471,7 +510,7 @@ function constantThrough(context: BaseAudioContext, start: number) {
     const stillAhead =
       toAudioTime(context, performance.now() + 500) - context.currentTime
     await context.close()
-    return { roundTrip, nowAhead, stillAhead }
+    return { roundTrip, atReading, shorthandsTrip, nowAhead, stillAhead }
   },
 
   async placed() {
@@ -525,6 +564,8 @@ function constantThrough(context: BaseAudioContext, start: number) {
     const loudest = bands.indexOf(Math.max(...bands))
     const result = {
       level: readLevel(analyser),
+      levelInto: readLevel(analyser, new Float32Array(analyser.fftSize)),
+      wrongLevel: thrown(() => readLevel(analyser, new Float32Array(3))),
       same,
       loudest,
       expected: Math.round(1000 / (context.sampleRate / analyser.fftSize)),
@@ -554,6 +595,47 @@ function constantThrough(context: BaseAudioContext, start: number) {
     )
     await context.close()
     return { before, after: track.readyState, none }
+  },
+
+  /** An already aborted signal: is the visitor asked at all? */
+  async microphoneGivenUp() {
+    const context = new AudioContext()
+    const platform = navigator.mediaDevices.getUserMedia
+    let asked = 0
+    navigator.mediaDevices.getUserMedia = (constraints) => {
+      asked++
+      return platform.call(navigator.mediaDevices, constraints)
+    }
+    const stop = new AbortController()
+    stop.abort()
+    const said = await message(microphone(context, { signal: stop.signal }))
+    navigator.mediaDevices.getUserMedia = platform
+    await context.close()
+    return { asked, said }
+  },
+
+  /** The microphone opened, but its node can't be made (as Firefox's at another sample rate): its tracks. */
+  async microphoneNodeFails() {
+    const context = new AudioContext()
+    const platform = navigator.mediaDevices.getUserMedia
+    let stream: MediaStream | undefined
+    navigator.mediaDevices.getUserMedia = async (constraints) =>
+      (stream = await platform.call(navigator.mediaDevices, constraints))
+    const Node = window.MediaStreamAudioSourceNode
+    window.MediaStreamAudioSourceNode = class {
+      constructor() {
+        throw new DOMException('another sample rate', 'NotSupportedError')
+      }
+    } as unknown as typeof MediaStreamAudioSourceNode
+    const failed: Error = await microphone(context, life).catch((e) => e)
+    window.MediaStreamAudioSourceNode = Node
+    navigator.mediaDevices.getUserMedia = platform
+    await context.close()
+    return {
+      said: failed.message,
+      platformSaid: (failed.cause as Error | undefined)?.name,
+      tracks: stream!.getTracks().map((track) => track.readyState),
+    }
   },
 
   /** A note of 400 ms, with a signal never aborted or none: its peaks at `times` (0.05 … 0.6 s by default). */
@@ -752,7 +834,8 @@ function constantThrough(context: BaseAudioContext, start: number) {
       signal: ownWindow.signal,
     })
     window.Worker = Platform
-    await wait(300)
+    const enough = performance.now() + 2000 // the timer is loose, the more so on a busy machine
+    while (given.length < 4 && performance.now() < enough) await wait(10)
     const beforeBlock = given.length
     const until = performance.now() + 250
     while (performance.now() < until); // jank: the main thread busy
@@ -760,11 +843,13 @@ function constantThrough(context: BaseAudioContext, start: number) {
     stop.abort()
     const whenStopped = given.length
     await wait(200)
+    // the clock may move on between two reads in a task, by as much as a buffer of the output
+    const margin = context.baseLatency + 0.01
     await context.close()
     return {
-      startsNow: Math.abs(given[0]!.from - startedAt) < 0.01,
+      startsNow: Math.abs(given[0]!.from - startedAt) < margin,
       contiguous: given.every((w, i) => i === 0 || w.from === given[i - 1]!.to),
-      ahead: given.every((w) => w.to - w.now >= 0.1 - 0.01), // the clock may move on within a task
+      ahead: given.every((w) => w.to - w.now >= 0.1 - margin),
       notFurther: given.every((w) => w.to - w.now <= 0.1 + 0.03),
       lateCovered: given.slice(beforeBlock).some((w) => w.from < w.now),
       wakes: beforeBlock,
@@ -775,16 +860,43 @@ function constantThrough(context: BaseAudioContext, start: number) {
     }
   },
 
+  /** How long after scheduleAhead its worker's timer first wakes, with a lookahead of a second, in ms. */
+  async firstWake() {
+    const context = await running()
+    const wakes: number[] = []
+    const Platform = window.Worker
+    window.Worker = class extends Platform {
+      constructor(...args: ConstructorParameters<typeof Worker>) {
+        super(...args)
+        this.addEventListener('message', () => wakes.push(performance.now()))
+      }
+    }
+    const stop = new AbortController()
+    const called = performance.now()
+    scheduleAhead(context, () => {}, { lookahead: 1000, signal: stop.signal })
+    window.Worker = Platform
+    const enough = called + 2000
+    while (wakes.length === 0 && performance.now() < enough) await wait(10)
+    stop.abort()
+    await context.close()
+    return wakes[0]! - called
+  },
+
   /** scheduleAhead on a page whose CSP refuses a worker from a blob: what it says, thrown or reported. */
   async refusedWorker() {
     const context = await running()
-    const said: string[] = []
+    const said: { message: string; withCause: boolean }[] = []
+    const hear = (error: Error) =>
+      said.push({
+        message: error.message,
+        withCause: error.cause !== undefined,
+      })
     const original = window.reportError
-    window.reportError = (error) => said.push((error as Error).message)
+    window.reportError = (error) => hear(error as Error)
     try {
       scheduleAhead(context, () => {}, { signal: new AbortController().signal })
     } catch (error) {
-      said.push((error as Error).message)
+      hear(error as Error)
     }
     await wait(300)
     window.reportError = original
