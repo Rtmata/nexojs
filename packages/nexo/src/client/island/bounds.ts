@@ -5,6 +5,8 @@ import { IDENTITY, local, moved, scaleOf, times, type Matrix } from './matrix'
 import { smoothTrianglesOf } from './vector/smooth'
 import type { Node } from './nodes'
 import { drawScaleOf, type Renderer } from './renderer'
+import { boxOfRect, grown, outToWhole } from './filter-area'
+import { paddingOf, plansOf } from './filter-plan'
 import { particleCorners } from './particles-draw'
 import { boxOf, cornersOf, sizeOf } from './shapes'
 import { flat } from './strip'
@@ -111,15 +113,23 @@ function measured(node: Node, world: Matrix, view: Renderer | undefined): Rect {
  * a draw at `scale` real pixels per scene pixel cuts them, `tolerance`
  * real pixels from the curve at most: measured in those pixels, then
  * brought back. A renderer's draw, or a texture drawn at its own
- * resolution (a cache, `generateTexture`).
+ * resolution (a cache, `generateTexture`). With `filtersInside`, each
+ * node inside with enabled filters covers what they draw (`filterRoom`):
+ * what a cache's texture must hold.
  */
 export function boundsAsDrawn(
   node: Node,
   world: Matrix,
-  options: { readonly scale: number; readonly tolerance: number },
+  options: {
+    readonly scale: number
+    readonly tolerance: number
+    readonly filtersInside?: boolean
+  },
 ): Rect {
-  const { scale: k, tolerance } = options
-  const drawn = boundsThrough(node, times([k, 0, 0, k, 0, 0], world), tolerance)
+  const { scale: k, tolerance, filtersInside = false } = options
+  const filtersAt = filtersInside ? k : null
+  const scaled = times([k, 0, 0, k, 0, 0], world)
+  const drawn = boundsThrough(node, scaled, tolerance, filtersAt)
   return rectOf(drawn.map((side) => side / k) as Box)
 }
 
@@ -128,11 +138,36 @@ type Box = [number, number, number, number]
 
 const EMPTY = (): Box => [Infinity, Infinity, -Infinity, -Infinity]
 
-/** What `node` covers, placed in its parent at `parent`: nothing when hidden. */
-function covered(node: Node, parent: Matrix, tolerance: number): Box {
-  return node.visible
-    ? boundsThrough(node, times(parent, local(node)), tolerance)
-    : EMPTY()
+/** What `node` covers, placed in its parent at `parent`: nothing when hidden; with `filtersAt`, what its filters draw too. */
+function covered(
+  node: Node,
+  parent: Matrix,
+  tolerance: number,
+  filtersAt: number | null = null,
+): Box {
+  if (!node.visible) return EMPTY()
+  const world = times(parent, local(node))
+  const box = boundsThrough(node, world, tolerance, filtersAt)
+  return filtersAt === null ? box : filterRoom(node, world, box, filtersAt)
+}
+
+/**
+ * What a node's enabled filters draw, as a draw lends them room: its
+ * area (its `filterArea`, or `box`, what it covers) out to whole
+ * pixels, grown by their padding at `resolution`; `box` itself when it
+ * has none.
+ */
+function filterRoom(
+  node: Node,
+  world: Matrix,
+  box: Box,
+  resolution: number,
+): Box {
+  const filters = node.filters.filter((f) => f.enabled)
+  if (filters.length === 0) return box
+  const area = node.filterArea ? boxOfRect(node.filterArea, world) : box
+  const padding = paddingOf(plansOf(filters), resolution)
+  return outToWhole(grown(outToWhole(area), padding))
 }
 
 /**
@@ -140,14 +175,17 @@ function covered(node: Node, parent: Matrix, tolerance: number): Box {
  * own shape or its children, cut by its mask. An inverse mask hides only
  * inside its shape, so it cuts nothing off the outside. A draw tests it
  * to skip what is off the target. Curves stray from the shape by
- * `tolerance` screen pixels at most, unless a node says its own.
+ * `tolerance` real pixels at most, unless a node says its own. With
+ * `filtersAt`, the resolution they are drawn at, the nodes inside cover
+ * what their filters draw too (`filterRoom`).
  */
 export function boundsThrough(
   node: Node,
   world: Matrix,
   tolerance: number,
+  filtersAt: number | null = null,
 ): Box {
-  const box = ownOrChildren(node, world, tolerance)
+  const box = ownOrChildren(node, world, tolerance, filtersAt)
   const mask = node.mask
   if (!mask || mask.inverse) return box
   const shape = covered(mask.node, world, tolerance) // the mask sits in the node's own space
@@ -160,12 +198,17 @@ export function boundsThrough(
 }
 
 /** A leaf by what it draws (as the hit test and the GPU see it), a group by its children. */
-function ownOrChildren(node: Node, world: Matrix, tolerance: number): Box {
+function ownOrChildren(
+  node: Node,
+  world: Matrix,
+  tolerance: number,
+  filtersAt: number | null,
+): Box {
   const box = EMPTY()
   switch (node.kind) {
     case 'group':
       for (const child of node.children) {
-        const inner = covered(child, world, tolerance)
+        const inner = covered(child, world, tolerance, filtersAt)
         if (inner[0] <= inner[2] && inner[1] <= inner[3]) grow(box, inner) // its two corners, as points
       }
       return box

@@ -75,7 +75,7 @@ export function paddingOf(plans: readonly FilterPlan[], resolution: number) {
 }
 
 /** How much smaller the filters work than the renderer draws: the lowest `resolution` asked (none: the renderer's). */
-export function scaleOf(filters: readonly Filter[], resolution: number) {
+export function filterScaleOf(filters: readonly Filter[], resolution: number) {
   const asked = filters.map((f) =>
     f.resolution === 'inherit' ? resolution : f.resolution,
   )

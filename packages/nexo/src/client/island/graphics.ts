@@ -3,7 +3,7 @@ import { checkPlacing, type FillStyle, type Paint } from './fills'
 import { IDENTITY } from './matrix'
 import type { ColorSource, TextureLike } from '../line/nodes'
 import { COMMON, type Common } from './nodes'
-import { arcCurves, sweepOf, type Command } from './vector/path'
+import { arcCurves, penAfter, type Command } from './vector/path'
 import type { FillRule } from './vector/crossing'
 import type { StrokeStyle } from './vector/stroke'
 
@@ -45,8 +45,8 @@ export interface Graphics extends Common {
   drawn: Drawn[]
   version: number
   /**
-   * How far its curves' segments may stray from them on screen, in
-   * screen pixels: circles, ellipses, arcs, round corners and Bézier
+   * How far its curves' segments may stray from them on screen, in real
+   * pixels (the target's): circles, ellipses, arcs, round corners and Bézier
    * curves alike. Smaller is rounder and costs more triangles (0.03 is
    * about as fine as Pixi's circles). `null`, the default, takes the
    * renderer's `curveTolerance`. A change makes its triangles again.
@@ -77,8 +77,8 @@ export interface Graphics extends Common {
  * smooth batch each draw, with the smooth nodes around it, or recorded
  * once for each size its curves are made at (and each resolution, for a
  * `pixelLine`) and drawn under its matrix and tint. A stroke's
- * `pixelLine` keeps its `width` in screen pixels whatever the node's
- * scale, with its joins and caps.
+ * `pixelLine` keeps its `width` in CSS pixels (scene pixels at the
+ * draw's `resolution`) whatever the node's scale, with its joins and caps.
  */
 export interface SmoothGraphics extends Common {
   readonly kind: 'smoothGraphics'
@@ -156,12 +156,12 @@ export function graphics(
   }
 }
 
-/** Adds commands to the path being written: what every path function does (and `svgPath`). */
+/** Adds commands to the path being written: what every path function does (and `svgPath`). A list, not spread: a path of a million points is one too. */
 export function write(
   g: Graphics | SmoothGraphics,
-  ...commands: Command[]
+  commands: readonly Command[],
 ): void {
-  g.path.push(...commands)
+  for (const command of commands) g.path.push(command)
   g.version++
 }
 
@@ -171,7 +171,7 @@ export function moveTo(
   x: number,
   y: number,
 ): void {
-  write(g, { op: 'move', x, y })
+  write(g, [{ op: 'move', x, y }])
 }
 
 /** A straight line to (x, y). */
@@ -180,7 +180,7 @@ export function lineTo(
   x: number,
   y: number,
 ): void {
-  write(g, { op: 'line', x, y })
+  write(g, [{ op: 'line', x, y }])
 }
 
 /** A curve to (x, y) bent towards one control point. */
@@ -191,7 +191,7 @@ export function quadraticTo(
   x: number,
   y: number,
 ): void {
-  write(g, { op: 'quadratic', cx, cy, x, y })
+  write(g, [{ op: 'quadratic', cx, cy, x, y }])
 }
 
 /** A curve to (x, y) bent by two control points. */
@@ -204,7 +204,7 @@ export function bezierTo(
   x: number,
   y: number,
 ): void {
-  write(g, { op: 'bezier', c1x, c1y, c2x, c2y, x, y })
+  write(g, [{ op: 'bezier', c1x, c1y, c2x, c2y, x, y }])
 }
 
 /** An arc round (x, y), from `start` to `end` in radians, clockwise unless `anticlockwise` (y down, as Canvas 2D). */
@@ -217,12 +217,12 @@ export function arc(
   end: number,
   anticlockwise = false,
 ): void {
-  write(g, { op: 'arc', x, y, radius, start, end, anticlockwise })
+  write(g, [{ op: 'arc', x, y, radius, start, end, anticlockwise }])
 }
 
 /** Back to where the run started: the run closes on itself. */
 export function closePath(g: Graphics | SmoothGraphics): void {
-  write(g, { op: 'close' })
+  write(g, [{ op: 'close' }])
 }
 
 /** A rectangle, as its own closed run. */
@@ -244,7 +244,7 @@ export function circle(
   radius: number,
 ): void {
   const round = turn(x, y, radius, 0, 2 * Math.PI)
-  write(g, { op: 'move', x: x + radius, y }, round, { op: 'close' })
+  write(g, [{ op: 'move', x: x + radius, y }, round, { op: 'close' }])
 }
 
 /** An arc round (x, y) from `from` to `to`, clockwise. */
@@ -266,7 +266,7 @@ export function ellipse(
   rx: number,
   ry: number,
 ): void {
-  write(g, { op: 'ellipse', x, y, rx, ry })
+  write(g, [{ op: 'ellipse', x, y, rx, ry }])
 }
 
 /** A run through `points` (`[x0, y0, x1, y1, …]`), closed unless `close` is false. */
@@ -276,15 +276,11 @@ export function poly(
   close = true,
 ): void {
   const [x, y] = points as [number, number]
-  const lines: Command[] = []
+  const run: Command[] = [{ op: 'move', x, y }]
   for (let i = 2; i + 1 < points.length; i += 2)
-    lines.push({ op: 'line', x: points[i]!, y: points[i + 1]! })
-  write(
-    g,
-    { op: 'move', x, y },
-    ...lines,
-    ...(close ? [{ op: 'close' } as const] : []),
-  )
+    run.push({ op: 'line', x: points[i]!, y: points[i + 1]! })
+  if (close) run.push({ op: 'close' })
+  write(g, run)
 }
 
 /** A rectangle with round corners of `radius` (no more than half its sides). */
@@ -300,9 +296,9 @@ export function roundRect(
   const [right, bottom, q] = [x + width, y + height, Math.PI / 2]
   const corner = (cx: number, cy: number, from: number) =>
     turn(cx, cy, r, from, from + q)
-  write(g, { op: 'move', x: x + r, y }, corner(right - r, y + r, -q))
-  write(g, corner(right - r, bottom - r, 0), corner(x + r, bottom - r, q))
-  write(g, corner(x + r, y + r, Math.PI), { op: 'close' })
+  write(g, [{ op: 'move', x: x + r, y }, corner(right - r, y + r, -q)])
+  write(g, [corner(right - r, bottom - r, 0), corner(x + r, bottom - r, q)])
+  write(g, [corner(x + r, y + r, Math.PI), { op: 'close' }])
 }
 
 /**
@@ -579,15 +575,7 @@ function penOf(g: Graphics | SmoothGraphics): readonly [number, number] | null {
     }
     return null
   }
-  if (last.op === 'arc') {
-    const end = last.start + sweepOf(last)
-    return [
-      last.x + last.radius * Math.cos(end),
-      last.y + last.radius * Math.sin(end),
-    ]
-  }
-  if (last.op === 'ellipse') return [last.x + last.rx, last.y]
-  return [last.x, last.y]
+  return penAfter(last)
 }
 
 /**
@@ -653,7 +641,7 @@ export function arcToSvg(
   const from = penOf(g) ?? [0, 0]
   write(
     g,
-    ...arcCurves(from, [x, y], {
+    arcCurves(from, [x, y], {
       rx,
       ry,
       turn: xAxisRotation,
@@ -813,7 +801,7 @@ function keptStyle(
   const placed = Object.freeze({
     kind: 'texture' as const,
     texture,
-    matrix,
+    matrix: Object.freeze([...matrix] as const),
     textureSpace,
   })
   const tint = color === undefined ? white : premultiplied(color, 'island')

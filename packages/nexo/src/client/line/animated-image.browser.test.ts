@@ -82,7 +82,7 @@ for (const [name, launch, skip] of glEngines) {
     for (const [kind, url] of [
       ['an animated WebP', '/rgb.webp'],
       ['an animated PNG', '/rgb.png'],
-    ])
+    ] as const)
       test(`${kind} the same way`, async () => {
         expect(await play(page, 'loaded', url)).toMatchObject({
           frames: [

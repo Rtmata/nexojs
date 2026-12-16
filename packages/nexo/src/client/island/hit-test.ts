@@ -167,7 +167,8 @@ function inTexture(
   if (!shown) return null
   const settings = cache.node.cacheAsTexture!
   const r = checkedResolution(settings.resolution ?? shown.root[0]) // the resolution where it is shown, as the draw's own
-  const frame = boundsAsDrawn(cache.node, IDENTITY, { scale: r, tolerance })
+  const asDrawn = { scale: r, tolerance, filtersInside: true }
+  const frame = boundsAsDrawn(cache.node, IDENTITY, asDrawn)
   const width = Math.ceil(frame.width * r)
   const height = Math.ceil(frame.height * r)
   if (width <= 0 || height <= 0) return null
@@ -252,7 +253,7 @@ function containsPoint(
   drawn: {
     readonly grid: PixelGrid | undefined
     readonly tolerance: number
-    /** Units of `world`'s space per screen pixel: how wide a smooth `pixelLine` is there. */
+    /** Units of `world`'s space per CSS pixel: how wide a smooth `pixelLine` is there. */
     readonly pixel: number
   },
 ): boolean {

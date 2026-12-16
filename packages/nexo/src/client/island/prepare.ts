@@ -1,4 +1,10 @@
-import { DRAWERS, prepareKept, prepareRenderGroup, prepareSmooth } from './draw'
+import {
+  DRAWERS,
+  drawnLive,
+  prepareKept,
+  prepareSmooth,
+  renderGroupOf,
+} from './draw'
 import { WHITE } from './tint'
 import { plansDrawn } from './filtered'
 import { local, times, type Matrix } from './matrix'
@@ -114,46 +120,58 @@ function workOf(renderer: Renderer, node: Node): (() => void)[] {
   /**
    * `parentBlend`: what `inherit` gives the node, as a draw passes it
    * down; `chain`: as a layer's draw passes it (through no filter of a
-   * parent); `shape`: inside a shape mask, written into the stencil, so
-   * nothing in it is drawn apart.
+   * parent); `where`: inside a shape mask (written into the stencil, so
+   * nothing in it is drawn apart), or inside a render group's recording
+   * (so its graphics are recorded there, and keep none of their own).
    */
   const walk = (
     at: Node,
     parent: Matrix,
     parentBlend: Blend,
     chain: Blend,
-    shape: boolean,
+    where: { readonly inShapeMask: boolean; readonly inRecording: boolean },
   ) => {
+    const { inShapeMask } = where
     const world = times(parent, local(at))
     const blend = at.blendMode === 'inherit' ? parentBlend : at.blendMode
     const own = at.blendMode === 'inherit' ? chain : at.blendMode
     const filters = at.filters.filter((f) => f.enabled)
     const soft = at.mask?.soft === true
-    const drawn = shape ? null : plansDrawn(probe, filters, blend, soft)
+    const drawn = inShapeMask ? null : plansDrawn(probe, filters, blend, soft)
     const plans = drawn
       ? [drawn.filters, drawn.mask ?? [], drawn.blend ?? []].flat()
       : []
-    const mask = shape ? null : at.mask // a mask inside a shape mask is not drawn
-    if (mask && !mask.soft) walk(mask.node, world, 'normal', 'normal', true)
+    const recorded = where.inRecording && at.layer === null && !drawnLive(at) // as a render group records it: in its run, not drawn live
+    const mask = inShapeMask ? null : at.mask // a mask inside a shape mask is not drawn
+    if (mask && !mask.soft)
+      walk(mask.node, world, 'normal', 'normal', SHAPE_MASK)
     if (at.kind === 'group') {
       const inside = plans.length > 0 ? 'normal' : blend // drawn apart, its children are drawn in normal into its picture
+      const inRecording = !inShapeMask && (recorded || at.renderGroup)
       for (const child of at.children)
-        walk(child, world, child.layer === null ? inside : own, own, shape)
-      if (at.renderGroup && !shape)
-        work.push(() => prepareRenderGroup(recorder, at, world)) // its leaves really added, into its recording on the GPU
+        walk(child, world, child.layer === null ? inside : own, own, {
+          inShapeMask,
+          inRecording,
+        })
+      if (at.renderGroup && !inShapeMask)
+        work.push(() => renderGroupOf(recorder, at, world)) // its leaves really added, into its recording on the GPU
     } else {
       work.push(() => DRAWERS[at.kind](probe, at as never, world, WHITE)) // opaque: one that fades in later is made now
       if (at.kind === 'tiling' && at.frame)
         work.push(() => real.prepareTiling(view.gpu)) // a tiling of a frame is drawn apart, by the backend's own shader
       const curves = probe.curveTolerance
-      if (at.kind === 'graphics')
+      if (at.kind === 'graphics' && !recorded)
         work.push(() => prepareKept(view, at, world, curves)) // by the renderer itself, not the probe: its recording is copied to the GPU now
-      if (at.kind === 'smoothGraphics' && !shape)
+      if (at.kind === 'smoothGraphics' && !inShapeMask && !recorded)
         work.push(() => prepareSmooth(view, at, world, curves, k)) // recorded by the renderer itself, at the draw's resolution
     }
-    if (mask?.soft) walk(mask.node, world, 'normal', 'normal', false)
+    if (mask?.soft) walk(mask.node, world, 'normal', 'normal', DRAWN)
     if (plans.length > 0) work.push(() => real.prepareFilters(view.gpu, plans)) // compiling one is the longest stall of a first draw
   }
-  walk(node, [k, 0, 0, k, 0, 0], 'normal', 'normal', false)
+  walk(node, [k, 0, 0, k, 0, 0], 'normal', 'normal', DRAWN)
   return work
 }
+
+/** Where a walk is: drawn as it is, or inside a shape mask's node. */
+const DRAWN = { inShapeMask: false, inRecording: false } as const
+const SHAPE_MASK = { inShapeMask: true, inRecording: false } as const

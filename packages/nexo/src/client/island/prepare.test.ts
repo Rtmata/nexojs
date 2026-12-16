@@ -7,10 +7,10 @@ import type { QuadBackend } from './backend'
 import { draw } from './draw'
 import type { BitmapFont } from './font/bitmap-font'
 import { bitmapText } from './font/bitmap-text'
-import { circle, fill, graphics } from './graphics'
+import { circle, fill, graphics, smoothGraphics } from './graphics'
 import { group, sprite, tiling } from './nodes'
 import { prepare, prepareInSteps } from './prepare'
-import { renderer } from './renderer'
+import { renderer, resourcesOf } from './renderer'
 import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
 
 const life = { signal: new AbortController().signal }
@@ -292,4 +292,19 @@ test('prepareInSteps throws once the renderer has ended, and on a step with no t
   expect(() => job.step({ ms: 8 })).toThrow(
     'island: prepareInSteps: the renderer has ended (its signal aborted); prepare with a renderer that is still running',
   )
+})
+
+test('graphics inside a render group are prepared as part of its recording, not in recordings of their own that its draw never replays', () => {
+  const { view } = recording()
+  const node = group({ renderGroup: true })
+  const disc = graphics({ batchMode: 'no-batch' })
+  circle(disc, 0, 0, 10)
+  fill(disc, [1, 0, 0, 1])
+  const smooth = smoothGraphics({ batchMode: 'no-batch' })
+  circle(smooth, 0, 0, 10)
+  fill(smooth, [1, 0, 0, 1])
+  add(node, disc, life)
+  add(node, smooth, life)
+  prepare(view, node)
+  expect(resourcesOf(view).recordings).toBe(2) // the group's run of plain leaves and its run of smooth ones
 })

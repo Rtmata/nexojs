@@ -63,10 +63,30 @@ function step(contours: Contour[], command: Command, tolerance: number): void {
   if (command.op === 'move')
     return void contours.push({ points: [command.x, command.y], closed: false })
   if (command.op === 'close') return closeLast(contours)
-  if (command.op === 'ellipse')
-    return void contours.push(ellipsePoints(command, tolerance))
+  if (command.op === 'ellipse') {
+    // a run of its own, closed; what follows starts where the pen is after it
+    contours.push(ellipsePoints(command, tolerance))
+    return void contours.push({ points: penAfter(command), closed: false })
+  }
   const current = openContour(contours, command)
   current.points.push(...segmentPoints(current.points, command, tolerance))
+}
+
+/**
+ * Where the pen is after `command`: where it ends, an arc at its end
+ * angle, an ellipse where it starts and ends, `(x + rx, y)`, as Canvas
+ * 2D's. A close's is where its run began, which only its caller knows.
+ */
+export function penAfter(
+  command: Exclude<Command, { op: 'close' }>,
+): [number, number] {
+  if (command.op === 'ellipse') return [command.x + command.rx, command.y]
+  if (command.op !== 'arc') return [command.x, command.y]
+  const end = command.start + sweepOf(command)
+  return [
+    command.x + command.radius * Math.cos(end),
+    command.y + command.radius * Math.sin(end),
+  ]
 }
 
 /** Closing ends the contour: whatever comes next starts a new one at the same place. */
@@ -77,14 +97,11 @@ function closeLast(contours: Contour[]): void {
   contours.push({ points: last.points.slice(0, 2), closed: false })
 }
 
-/** The contour a segment continues: the last open one, or a new one where the segment starts. */
+/** The contour a segment continues: the last one (a close or an ellipse leaves one open after it), or a new one where the segment starts. */
 function openContour(contours: Contour[], command: Segment): Contour {
   const last = contours.at(-1)
-  if (last && !last.closed) return last
-  const fresh = {
-    points: last ? last.points.slice(-2) : startOf(command),
-    closed: false,
-  }
+  if (last) return last
+  const fresh = { points: startOf(command), closed: false }
   return (contours.push(fresh), fresh)
 }
 

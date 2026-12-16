@@ -104,14 +104,14 @@ test('an animation shows the frame its time falls on; it loops, or stays at the 
   const frames = grid(sheet, { width: 16, height: 16 }).slice(0, 4)
   const hero = sprite(sheet)
   const walking = animation(hero, frames, { fps: 10 })
-  expect(hero.frame).toEqual(frames[0])
+  expect(hero.frame).toEqual(frames[0]!)
   advance(walking, 250)
-  expect(hero.frame).toEqual(frames[2])
+  expect(hero.frame).toEqual(frames[2]!)
   advance(walking, 200)
-  expect(hero.frame).toEqual(frames[0])
+  expect(hero.frame).toEqual(frames[0]!)
   const once = animation(hero, frames, { fps: 10, loop: false })
   advance(once, 10_000)
-  expect(hero.frame).toEqual(frames[3])
+  expect(hero.frame).toEqual(frames[3]!)
 })
 
 test("a time on a frame's start shows that frame, though 1000 / fps isn't exact", () => {
@@ -121,13 +121,13 @@ test("a time on a frame's start shows that frame, though 1000 / fps isn't exact"
   for (const k of [31, 62, 65, 124]) {
     playing.time = 0
     advance(playing, (k * 1000) / 60)
-    expect(hero.frame).toEqual(frames[k])
+    expect(hero.frame).toEqual(frames[k]!)
   }
   for (let k = 0; k < 100; k++) {
     playing.time = 0
     advance(playing, (k * 1000) / 60)
     advance(playing, 1000)
-    expect(hero.frame).toEqual(frames[k + 60])
+    expect(hero.frame).toEqual(frames[k + 60]!)
   }
 })
 
@@ -136,14 +136,14 @@ test('before its start (a negative time), a looping animation wraps round from i
   const hero = sprite(sheet)
   const looping = animation(hero, frames, { fps: 10 })
   advance(looping, -50) // half a frame before the start: the last frame
-  expect(hero.frame).toEqual(frames[3])
+  expect(hero.frame).toEqual(frames[3]!)
   advance(looping, -400) // four and a half frames before: round once, the last again
-  expect(hero.frame).toEqual(frames[3])
+  expect(hero.frame).toEqual(frames[3]!)
   advance(looping, -100)
-  expect(hero.frame).toEqual(frames[2])
+  expect(hero.frame).toEqual(frames[2]!)
   const once = animation(hero, frames, { fps: 10, loop: false })
   advance(once, -250)
-  expect(hero.frame).toEqual(frames[0])
+  expect(hero.frame).toEqual(frames[0]!)
 })
 
 test("durations give each frame its own ms, as a GIF's: it loops, or stays at the end", () => {
@@ -157,24 +157,24 @@ test("durations give each frame its own ms, as a GIF's: it loops, or stays at th
     return hero.frame
   }
   expect([at(0), at(99), at(100), at(299), at(300), at(399)]).toEqual([
-    frames[0],
-    frames[0],
-    frames[1],
-    frames[1],
-    frames[2],
-    frames[2],
+    frames[0]!,
+    frames[0]!,
+    frames[1]!,
+    frames[1]!,
+    frames[2]!,
+    frames[2]!,
   ])
-  expect(at(400)).toEqual(frames[0]) // round again: the whole run is 400 ms
+  expect(at(400)).toEqual(frames[0]!) // round again: the whole run is 400 ms
   const tenths = animation(hero, frames, { durations: [0.1, 0.1, 0.4] })
   advance(tenths, 0.6) // the run adds up to 0.6000000000000001: 0.6 is in it, after subtractions that round
-  expect(hero.frame).toEqual(frames[2])
-  expect(at(550)).toEqual(frames[1])
+  expect(hero.frame).toEqual(frames[2]!)
+  expect(at(550)).toEqual(frames[1]!)
   const once = animation(hero, frames, {
     durations: [100, 200, 100],
     loop: false,
   })
   advance(once, 10_000)
-  expect(hero.frame).toEqual(frames[2])
+  expect(hero.frame).toEqual(frames[2]!)
 })
 
 test('with durations, before its start a looping animation wraps round from its end; one that stops stays on its first frame', () => {
@@ -182,15 +182,15 @@ test('with durations, before its start a looping animation wraps round from its 
   const hero = sprite(sheet)
   const looping = animation(hero, frames, { durations: [100, 200, 100] })
   advance(looping, -50) // 350 ms into the run: the last frame
-  expect(hero.frame).toEqual(frames[2])
+  expect(hero.frame).toEqual(frames[2]!)
   advance(looping, -100) // 250 ms into it: the second
-  expect(hero.frame).toEqual(frames[1])
+  expect(hero.frame).toEqual(frames[1]!)
   const once = animation(hero, frames, {
     durations: [100, 200, 100],
     loop: false,
   })
   advance(once, -250)
-  expect(hero.frame).toEqual(frames[0])
+  expect(hero.frame).toEqual(frames[0]!)
 })
 
 test('an animation takes fps or durations, one duration per frame, each more than 0 ms', () => {
@@ -214,6 +214,14 @@ test('an animation takes fps or durations, one duration per frame, each more tha
   for (const wrong of [0, -10, Number.NaN, Infinity])
     expect(make({ durations: [100, wrong] })).toThrow(
       `island: a frame's duration is ms more than 0; got ${wrong}`,
+    )
+})
+
+test('fps is frames a second, more than 0: a wrong one throws instead of showing no frame', () => {
+  const frames = grid(sheet, { width: 16, height: 16 }).slice(0, 2)
+  for (const fps of [0, -10, Number.NaN, Infinity])
+    expect(() => animation(sprite(sheet), frames, { fps })).toThrow(
+      `island: an animation's fps is frames a second, more than 0; got ${fps}`,
     )
 })
 
@@ -332,24 +340,24 @@ describe('a tiling and a nine-slice of a frame', () => {
     )
     const pieces = piecesOf(box)
     expect(inPixels(pieces[0]!.uv)).toEqual([
-      pixiU[0],
-      pixiV[0],
-      pixiU[1],
-      pixiV[0],
-      pixiU[1],
-      pixiV[1],
-      pixiU[0],
-      pixiV[1],
+      pixiU[0]!,
+      pixiV[0]!,
+      pixiU[1]!,
+      pixiV[0]!,
+      pixiU[1]!,
+      pixiV[1]!,
+      pixiU[0]!,
+      pixiV[1]!,
     ])
     expect(inPixels(pieces[8]!.uv)).toEqual([
-      pixiU[2],
-      pixiV[2],
-      pixiU[3],
-      pixiV[2],
-      pixiU[3],
-      pixiV[3],
-      pixiU[2],
-      pixiV[3],
+      pixiU[2]!,
+      pixiV[2]!,
+      pixiU[3]!,
+      pixiV[2]!,
+      pixiU[3]!,
+      pixiV[3]!,
+      pixiU[2]!,
+      pixiV[3]!,
     ])
     // the whole box, from 0: no see-through border left around it
     expect(pieces[0]!.rect).toEqual([0, 0, 4, 4])

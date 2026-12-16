@@ -54,7 +54,7 @@ for (const [name, launch, skip] of glEngines) {
       expect(partial).toBeGreaterThan(50)
     })
 
-    test('a pixel line keeps its width in screen pixels in a node scaled 4', async () => {
+    test('a pixel line keeps its width in CSS pixels in a node scaled 4', async () => {
       expect(await play('pixelLineRows')).toEqual([29, 30]) // y 10 + 5 × 4 = 30, one pixel either side of the middle
     })
 
@@ -88,13 +88,13 @@ for (const [name, launch, skip] of glEngines) {
       expect(lit[1] / lit[0]).toBeGreaterThan(1.4) // 8 of 10 against 4 of 8
     })
 
-    test("a pixel line's dashes are in screen pixels in a node scaled 4", async () => {
+    test("a pixel line's dashes are in CSS pixels in a node scaled 4", async () => {
       const runs = await play('dashedPixelLine')
-      expect(runs.length).toBe(10) // 80 screen pixels, a dash every 8
+      expect(runs.length).toBe(10) // 80 CSS pixels, a dash every 8
       for (const run of runs) expect(Math.abs(run - 4)).toBeLessThanOrEqual(1)
     })
 
-    test("the node's dash draws what erasing and drawing again with the dashes draws, batched or kept, a pixel line's dashes in screen pixels at any resolution", async () => {
+    test("the node's dash draws what erasing and drawing again with the dashes draws, batched or kept, a pixel line's dashes in CSS pixels at any resolution", async () => {
       for (const mode of ['batch', 'no-batch'])
         for (const resolution of [1, 2]) {
           const { differ, lit } = await play('dashFieldLikeRedrawn', {

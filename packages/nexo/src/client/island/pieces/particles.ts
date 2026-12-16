@@ -3,6 +3,7 @@ export {
   addParticle,
   particles,
   removeParticle,
+  removeParticles,
   updateParticles,
 } from '../particles'
 export type {

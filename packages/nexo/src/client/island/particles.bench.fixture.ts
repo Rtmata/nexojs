@@ -85,7 +85,9 @@ function spread(times: number[]) {
     }
     const stage = group()
     add(stage, sparks, life)
-    const [update, drawn, total] = [[], [], []] as number[][]
+    const update: number[] = []
+    const drawn: number[] = []
+    const total: number[] = []
     for (let frame = 0; frame < frames; frame++) {
       await new Promise(requestAnimationFrame)
       const start = performance.now()

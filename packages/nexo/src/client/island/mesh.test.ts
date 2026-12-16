@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import type { TextureLike } from './backend'
 import { homography, pinCorners } from './perspective'
-import { stripOf } from './strip'
+import { flat, stripOf } from './strip'
 import { alongPath, bendable, triangles } from './triangles'
 
 const image: TextureLike = { width: 8, height: 4 }
@@ -93,3 +93,14 @@ function intersect(
   const t = ((x1! - x3!) * (y3! - y4!) - (y1! - y3!) * (x3! - x4!)) / den
   return [x1! + t * (x2! - x1!), y1! + t * (y2! - y1!)]
 }
+
+test('a mesh cut short after it was made, an index past its points, throws when drawn instead of drawing nothing', () => {
+  const cell = bendable(image, { width: 10, height: 10, columns: 1, rows: 1 })
+  cell.positions.length = 4 // two points left; the indices still reach the fourth
+  cell.uvs.length = 4
+  expect(() => flat(cell)).toThrow(
+    new RangeError(
+      "island: a mesh's index 2 points past its 2 points; its positions and uvs were cut after it was made",
+    ),
+  )
+})

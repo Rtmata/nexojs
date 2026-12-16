@@ -81,7 +81,10 @@ export function mixedText({ space, components, alpha }: Mixed): string {
   return space === 'srgb' ? `color(srgb ${shown})` : `${space}(${shown})`
 }
 
-function componentsIn(color: Rgb, space: MixSpace): (number | null)[] {
+function componentsIn(
+  color: Rgb,
+  space: MixSpace,
+): [number, number, number | null] {
   if (space === 'srgb') return [color.red, color.green, color.blue]
   const lab = rgbToOklab(color)
   if (space === 'oklab') return [lab.lightness, lab.a, lab.b]

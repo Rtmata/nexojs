@@ -128,8 +128,8 @@ export type Paint =
  * stripes stay square to the line in its own space: a stretch or a
  * slant leans them with it. Frozen: changing it throws, so a renderer
  * can keep the picture it paints of it. A new one each frame to move it
- * costs no new picture; each new set of stops is one a renderer keeps
- * until it ends.
+ * costs no new picture; each new set of stops paints a new one, and a
+ * renderer keeps the 256 it used last.
  *
  *   const sky = linearGradient({ start: [0, 0], end: [0, 1], colorStops: [{ offset: 0, color: 'navy' }, { offset: 1, color: 'orange' }] })
  *   rect(g, 0, 0, 800, 300); fill(g, sky)
@@ -469,19 +469,19 @@ function spread(t: number, wrapMode: 'clamp' | 'repeat' | 'mirror'): number {
  * linear gradient gives how far along its line, 0 to 1 (and 0.5: its
  * strip's middle row); a radial one, the point in the space it is worked
  * out in (`radialSpaceOf`); a texture, where in it, 0 to 1. A `local`
- * paint spans `box` (`[left, top, width, height]`), the shape's.
+ * paint spans `rect` (`[x, y, width, height]`), the shape's.
  */
 export function uvsOf(
   positions: readonly number[],
   paint: Paint,
-  box: readonly [number, number, number, number],
+  rect: readonly [number, number, number, number],
 ): number[] {
   const uvs = new Array<number>(positions.length)
-  // the paint's space: the shape's box as 0 to 1 (local), or the node's pixels as they are
+  // the paint's space: the shape's rectangle as 0 to 1 (local), or the node's pixels as they are
   const local = paint.textureSpace === 'local'
-  const [left, top] = local ? box : [0, 0]
-  const width = local ? box[2] || 1 : 1 // a flat shape has no area to paint
-  const height = local ? box[3] || 1 : 1
+  const [left, top] = local ? rect : [0, 0]
+  const width = local ? rect[2] || 1 : 1 // a flat shape has no area to paint
+  const height = local ? rect[3] || 1 : 1
   // the paint's matrix places it in that space: going back finds where in the gradient or the texture, and a radial one goes on into its own space
   const back =
     paint.kind === 'radialGradient'

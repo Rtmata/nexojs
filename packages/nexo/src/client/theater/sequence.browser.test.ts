@@ -971,7 +971,8 @@ describe.skipIf(!chrome)('sequences in Chrome', () => {
     )
     const seen = await page.evaluate(() => {
       const w = window as any
-      const [a, b] = ['a', 'b'].map((id) => document.getElementById(id)!)
+      const a = document.getElementById('a')!
+      const b = document.getElementById('b')!
       const easing = 'cubic-bezier(0.34, 1.56, 0.64, 1)'
       w.room = w.theater.animate([
         [

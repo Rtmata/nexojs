@@ -312,7 +312,7 @@ export interface ReplayOptions extends Omit<FlushOptions, 'uniforms'> {
 /**
  * Dashes `dash` long, `gap` apart, given to every stroke of smooth
  * shapes over their own, at the draw: in the shapes' own pixels, scaled
- * with them; a `pixelLine`'s in screen pixels, `resolution` target
+ * with them; a `pixelLine`'s in CSS pixels, `resolution` target
  * pixels each, as its width.
  */
 export interface StrokeDash {

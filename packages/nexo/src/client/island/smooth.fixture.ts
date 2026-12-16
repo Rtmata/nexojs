@@ -370,7 +370,7 @@ function square(make: () => Graphics | SmoothGraphics) {
     }
   },
 
-  /** A pixel line dashed 4 and 4 in a node scaled 4: the lengths of its lit runs along it, in screen pixels. */
+  /** A pixel line dashed 4 and 4 in a node scaled 4: the lengths of its lit runs along it, in CSS pixels. */
   dashedPixelLine() {
     const { gpu, view } = start(100)
     const g = smoothGraphics({ x: 5, y: 10, scaleX: 4, scaleY: 4 })

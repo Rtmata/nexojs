@@ -20,6 +20,7 @@ const play = (page: Page, name: string, ...args: unknown[]) =>
   )
 
 type Rgb = [number, number, number]
+type Channel = 0 | 1 | 2
 
 /** The fixture's backdrop, bytes 51, 153, 204, opaque. */
 const BACKDROP: Rgb = [0.2, 0.6, 0.8]
@@ -39,8 +40,8 @@ const setLum = (c: Rgb, l: number) =>
   clipColor(c.map((v) => v + l - lum(c)) as Rgb)
 const sat = (c: Rgb) => Math.max(...c) - Math.min(...c)
 function setSat(c: Rgb, s: number): Rgb {
-  const order = [0, 1, 2].sort((a, b) => c[a]! - c[b]!)
-  const [min, mid, max] = order as [number, number, number]
+  const channels: [Channel, Channel, Channel] = [0, 1, 2]
+  const [min, mid, max] = channels.sort((a, b) => c[a] - c[b])
   const out: Rgb = [0, 0, 0]
   if (c[max] > c[min]) {
     out[mid] = ((c[mid] - c[min]) * s) / (c[max] - c[min])

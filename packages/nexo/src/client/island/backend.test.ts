@@ -1,6 +1,9 @@
 /** What island holds of a backend: its own values as handles of their kind, checked by TypeScript (`bunx tsc --noEmit`). */
 import { expect, test } from 'bun:test'
-import type { Handle, HeldBackend } from './backend'
+import type { Handle, HeldBackend, TextureLike } from './backend'
+import { draw } from './draw'
+import type { Node } from './nodes'
+import type { Renderer } from './renderer'
 
 test("island holds a batch, a recording and a pool as kinds of their own: one can't be passed where another goes", () => {
   const mixUps = (
@@ -21,4 +24,17 @@ test("island holds a batch, a recording and a pool as kinds of their own: one ca
     }) // a recording being filled takes quads as a batch does
   }
   expect(mixUps).toBeFunction()
+})
+
+test("draw's target is something with a texture, as the backend's targets are: a texture alone doesn't compile", () => {
+  const targets = (
+    view: Renderer,
+    node: Node,
+    sharp: { readonly texture: TextureLike },
+  ) => {
+    // @ts-expect-error a framebuffer's texture isn't where to draw: the framebuffer is
+    draw(view, node, { target: sharp.texture })
+    draw(view, node, { target: sharp })
+  }
+  expect(targets).toBeFunction()
 })

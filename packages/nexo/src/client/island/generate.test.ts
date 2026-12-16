@@ -9,6 +9,7 @@ import { group, sprite, tiling } from './nodes'
 import { draw } from './draw'
 import { renderer } from './renderer'
 import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
+import { filter } from '../glass/filter'
 
 const life = { signal: new AbortController().signal }
 const box = { width: 10, height: 20 }
@@ -92,6 +93,15 @@ test("by default a curved node's frame is the box of its triangles as drawn into
     width: Math.ceil(Math.max(...xs) - 1e-9),
     height: Math.ceil(Math.max(...ys) - 1e-9),
   })
+})
+
+test("by default a filtered node inside takes its filters' room in the frame, as a cache's texture does: what its filter spreads past it isn't cut off", () => {
+  const { view, made } = recording()
+  const node = group()
+  const glow = filter({ fragment: 'void main() {}', padding: 4 })
+  add(node, sprite({ width: 10, height: 10 }, { filters: [glow] }), life)
+  generateTexture(view, node, life)
+  expect(made[0].texture).toEqual({ width: 18, height: 18 }) // 10 and 4 each side
 })
 
 test('a frame given is drawn instead, at the resolution given, over the clear colour given', () => {

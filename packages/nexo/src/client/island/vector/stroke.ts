@@ -11,13 +11,14 @@ export interface StrokeStyle {
   /** A miter longer than this many half-widths becomes a bevel: 10 by default, as Canvas 2D. */
   readonly miterLimit?: number
   /**
-   * One screen pixel wide at any size, as Pixi's: `width`, `join`, `cap`
-   * and `miterLimit` are left out. False by default.
+   * One real pixel wide at any size, as Pixi's: `width`, `join`, `cap`
+   * and `miterLimit` are left out (a smoothGraphics' keeps its `width`,
+   * joins and caps, in CSS pixels). False by default.
    */
   readonly pixelLine?: boolean
   /**
    * Dashes along the line: `dash` long, `gap` apart, in the node's own
-   * pixels (a `pixelLine`'s in screen pixels, as its width), starting
+   * pixels (a `pixelLine`'s in CSS pixels, as its width), starting
    * again at each run of the path, as Pixi's DashLineShader. Drawn by
    * `smoothGraphics` alone, its edges smooth as the rest; a `dash` of 0
    * draws nothing, a `gap` of 0 the whole line.

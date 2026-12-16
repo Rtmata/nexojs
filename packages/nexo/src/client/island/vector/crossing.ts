@@ -138,7 +138,7 @@ export function filledShapes(
   }
 
   // each hole, and each cut, goes in the smallest outline around it
-  const size = outlines.map((o) => Math.abs(areaOf(o)))
+  const size = outlines.map((o) => Math.abs(signedArea(o)))
   const shapes = outlines.map((outline) => ({
     outline,
     holes: [] as Point[][],
@@ -291,18 +291,18 @@ function windingLeftOf(
 /** A point as a key: its coordinates. */
 const keyOf = (p: Point) => `${p[0]},${p[1]}`
 
-/** Twice the signed area. */
-function areaOf(ring: readonly Point[]): number {
+/** Twice the signed area: positive one way round, negative the other. */
+export function signedArea(ring: readonly Point[]): number {
   let sum = 0
-  for (let k = 0; k < ring.length; k++) {
-    const [p, q] = [ring[k]!, ring[(k + 1) % ring.length]!]
-    sum += p[0] * q[1] - q[0] * p[1]
+  for (let i = 0; i < ring.length; i++) {
+    const [a, b] = [ring[i]!, ring[(i + 1) % ring.length]!]
+    sum += a[0] * b[1] - b[0] * a[1]
   }
   return sum
 }
 
 /** Whether p is inside the ring, by counting the edges a ray going right from it crosses. */
-function encloses(ring: readonly Point[], p: Point): boolean {
+export function encloses(ring: readonly Point[], p: Point): boolean {
   let inside = false
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const [a, b] = [ring[i]!, ring[j]!]
@@ -366,7 +366,7 @@ class PieceGraph {
 
   /** Twice the signed area of a region: positive for one closed off, not for the outside. */
   area(region: readonly string[]): number {
-    return areaOf(region.map((k) => this.byKey.get(k)!))
+    return signedArea(region.map((k) => this.byKey.get(k)!))
   }
 
   /** The keys of every point joined to `p` by pieces. */

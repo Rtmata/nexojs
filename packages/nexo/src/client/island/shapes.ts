@@ -1,4 +1,4 @@
-import type { PixelGrid, Quad, TextureLike, TilingRenderer } from './backend'
+import type { PixelGrid, Quad, TextureLike, TilingDraw } from './backend'
 import type { Matrix } from './matrix'
 import type { Frame, NineSlice, Sprite, Tiling } from './nodes'
 
@@ -150,7 +150,7 @@ const READS = UX.flatMap((_, turn) =>
  * texture, its uv are the texture's own, repeated by the GPU; of a frame,
  * they count tiles, which `framedTilingOf` maps into the frame.
  */
-function tilingPiece(node: Tiling): Piece {
+export function tilingPiece(node: Tiling): Piece {
   const r = node.texture.resolution ?? 1
   const picture = pictureOf(node.texture, node.frame)
   const width = (picture.sourceWidth / r) * node.tileScale[0]
@@ -174,7 +174,7 @@ function tilingPiece(node: Tiling): Piece {
  */
 export function framedTilingOf(
   node: Tiling,
-): Pick<TilingRenderer, 'map' | 'trim' | 'frame'> {
+): Pick<TilingDraw, 'map' | 'trim' | 'frame'> {
   const texture = node.texture
   const picture = pictureOf(texture, node.frame)
   const { sourceWidth, sourceHeight, width, height, trimX, trimY } = picture

@@ -960,6 +960,58 @@ void main() { color = vec4(1); }`,
     }
   },
   /**
+   * Paths with no commands (`d=""`), first in a file and after a stroked
+   * rect: each file drawn (or what it threw), and pixels of the shapes
+   * around them.
+   */
+  svgEmptyPaths() {
+    const drawn = (file: string) => {
+      const { gpu, view } = start()
+      const g = graphics()
+      try {
+        svg(g, file)
+      } catch (error) {
+        return (error as Error).message
+      }
+      draw(view, g)
+      return [pixel(gpu.gl, 5, 5), pixel(gpu.gl, 15, 15)]
+    }
+    const open =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">'
+    return {
+      first: drawn(
+        `${open}<path d="" fill="lime"/><rect width="10" height="10" fill="red"/><rect x="10" y="10" width="10" height="10" fill="white"/></svg>`,
+      ),
+      afterStroke: drawn(
+        `${open}<rect width="10" height="10" fill="red" stroke="blue" stroke-width="0.5"/><path d="" fill="lime"/><rect x="10" y="10" width="10" height="10" fill="white"/></svg>`,
+      ),
+    }
+  },
+  /**
+   * Lengths and opacities written in ways svg doesn't read as numbers: a
+   * rect of 100%, a stroke-width of inherit, an opacity of 50% (a
+   * fraction, as CSS reads it). What is reported, and the pixels.
+   */
+  svgUnreadNumbers() {
+    const { gpu, view } = start()
+    const reported: string[] = []
+    const original = window.reportError
+    window.reportError = (error) => reported.push((error as Error).message)
+    const g = graphics()
+    svg(
+      g,
+      `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">
+        <rect width="100%" height="100%" fill="red"/>
+        <rect x="10" width="10" height="10" fill="white" opacity="50%"/>
+        <rect x="2" y="12" width="6" height="6" fill="lime" stroke="blue" stroke-width="inherit"/>
+      </svg>`,
+    )
+    window.reportError = original
+    draw(view, g)
+    const at = (x: number, y: number) => pixel(gpu.gl, x, y)
+    return { empty: at(5, 5), half: at(15, 5), lime: at(5, 15), reported }
+  },
+  /**
    * The same scene drawn with every graphics batched, then kept on the
    * GPU: sprites under and over the shapes, a gradient, a stroke, a
    * turned, scaled, tinted and faded parent, a shape mask, an `add` blend

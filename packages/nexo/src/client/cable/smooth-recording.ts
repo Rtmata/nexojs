@@ -302,7 +302,7 @@ export function addSmooth(
     const alpha = shape.tint[3] * tint[3]
     const miterLimit = shape.miterLimit
     const [ua, ub, uc, ud, utx, uty] = shape.uv
-    // which dashes, scaled to target pixels once the GPU's matrix has scaled them (a batch's has none: scaled here): a stroke's own, or the ones given over every stroke's; a pixel line's own are in target pixels already, and the ones given in screen pixels, `resolution` target pixels each
+    // which dashes, scaled to target pixels once the GPU's matrix has scaled them (a batch's has none: scaled here): a stroke's own, or the ones given over every stroke's; a pixel line's own are in target pixels already, and the ones given in CSS pixels, `resolution` target pixels each
     const along = shape.travel
     const usesOverride = dashOverride !== null && shape.width > 0
     const ownScale = shape.pixelLine ? 1 : widthScale

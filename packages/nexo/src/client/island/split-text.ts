@@ -6,7 +6,7 @@ import {
   context2d,
   fontOf,
   laidOut,
-  spaced,
+  setLetterSpacing,
   text,
   textSize,
   type Text,
@@ -54,7 +54,7 @@ export function splitText(
     )
   const ctx = context2d(1, 1)
   ctx.font = fontOf(node.style)
-  spaced(ctx, node.style)
+  setLetterSpacing(ctx, node.style)
   const layout = laidOut(node)
   return assembled(node, options, {
     block: textSize(node),
@@ -161,31 +161,32 @@ function assembled<C extends Text | BitmapText>(
     const lineGroup = group({ x: left + lx * line.width, y: top + ly * height })
     let start = 0 // where each word starts in the line, in its characters
     for (const word of line.content.split(' ')) {
-      if (word) {
-        // a part starts where the run through it ends less its own width: the kerning before it counted
-        const wordLeft =
-          measure(line.content.slice(0, start + word.length)) - measure(word)
-        const width = measure(word)
-        const wordGroup = group({
-          x: wordLeft - lx * line.width + wx * width,
-          y: (wy - ly) * height,
-        })
-        let at = start
-        for (const character of word) {
-          // the character's own block starts its pad before the glyph, as the text's does
-          const through = line.content.slice(0, at + character.length)
-          const charLeft =
-            measure(through) - measure(character) - wordLeft - pad
-          const { node: made, size } = laid.char(character, [cx, cy])
-          made.x = charLeft - wx * width + cx * size.width
-          made.y = -pad - wy * height + cy * size.height
-          add(wordGroup, made, { signal })
-          chars.push(made)
-          at += character.length
-        }
-        add(lineGroup, wordGroup, { signal })
-        words.push(wordGroup)
+      if (!word) {
+        start += 1 // a space after a space: no word between
+        continue
       }
+      // a part starts where the run through it ends less its own width: the kerning before it counted
+      const wordLeft =
+        measure(line.content.slice(0, start + word.length)) - measure(word)
+      const width = measure(word)
+      const wordGroup = group({
+        x: wordLeft - lx * line.width + wx * width,
+        y: (wy - ly) * height,
+      })
+      let at = start
+      for (const character of word) {
+        // the character's own block starts its pad before the glyph, as the text's does
+        const through = line.content.slice(0, at + character.length)
+        const charLeft = measure(through) - measure(character) - wordLeft - pad
+        const { node: made, size } = laid.char(character, [cx, cy])
+        made.x = charLeft - wx * width + cx * size.width
+        made.y = -pad - wy * height + cy * size.height
+        add(wordGroup, made, { signal })
+        chars.push(made)
+        at += character.length
+      }
+      add(lineGroup, wordGroup, { signal })
+      words.push(wordGroup)
       start += word.length + 1 // the word and the space after it
     }
     add(whole, lineGroup, { signal })

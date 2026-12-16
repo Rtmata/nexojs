@@ -21,6 +21,7 @@ import {
 import { apply, IDENTITY, scaleOf, times, type Matrix } from './matrix'
 import { pathCommands } from './svg-path'
 import { flatten, sweepOf, type Command } from './vector/path'
+import { rectOfContours } from './vector/mesh'
 import { strokeTriangles, type Cap, type Join } from './vector/stroke'
 
 /** What an element and the groups around it say about how it is painted. */
@@ -111,10 +112,14 @@ export function svg(g: Graphics | SmoothGraphics, text: string): void {
       return [r, g, b, a * opacity]
     }
     // in its own units, its curves within a hundredth of a pixel as drawn (a shape squashed flat draws nothing: any tolerance does)
-    const box = boxOf(shape, BOX_TOLERANCE / (scaleOf(matrix) || 1))
-    const key = `${named[1]} ${opacity} ${matrix.join(' ')} ${box.join(' ')}`
+    const contours = flatten(
+      shape.flat(),
+      BOX_TOLERANCE / (scaleOf(matrix) || 1),
+    )
+    const rect = rectOfContours(contours) // its geometry's, without a stroke
+    const key = `${named[1]} ${opacity} ${matrix.join(' ')} ${rect.join(' ')}`
     if (!gradients.has(key))
-      gradients.set(key, gradientOf(file, named[1]!, opacity, matrix, box))
+      gradients.set(key, gradientOf(file, named[1]!, opacity, matrix, rect))
     return gradients.get(key)!
   }
   const visit = (element: Element, outer: Look, around: Matrix) => {
@@ -149,6 +154,7 @@ export function svg(g: Graphics | SmoothGraphics, text: string): void {
     }
     const read = shapeOf(element)
     if (!read) return report(`<${name}> isn't read; it is skipped`)
+    if (read.length === 0) return // a path with nothing in it (d=""), as a browser draws it: nothing
     const shape = read.map((commands) => placed(commands, matrix))
     // a gradient over the box spans the whole element as its own units have it, before its transform
     const filled =
@@ -157,7 +163,7 @@ export function svg(g: Graphics | SmoothGraphics, text: string): void {
         : paintOf(look.fill, look.fillOpacity * look.opacity, matrix, read)
     if (filled !== null) {
       // the subpaths together, as a browser fills a path: fill fills shapes that overlap by the rule
-      write(g, ...shape.flat())
+      write(g, shape.flat())
       fill(g, filled, look.fillRule === 'evenodd' ? 'evenodd' : 'nonzero')
     }
     const stroked = paintOf(
@@ -190,7 +196,7 @@ export function svg(g: Graphics | SmoothGraphics, text: string): void {
         report(
           `a <${name}>'s stroke-miterlimit is ${look.strokeMiterlimit}; it's a number from 1: its corners are drawn with 4`,
         )
-      write(g, ...shape.flat())
+      write(g, shape.flat())
       stroke(g, { ...line, fill: stroked })
     }
     if (viewport && (filled !== null || stroked !== null)) {
@@ -235,7 +241,7 @@ const TRANSFORM_ARITY: Record<string, readonly number[]> = {
  *   transformOf('translate(10 0) scale(2)') // [2, 0, 0, 2, 10, 0]
  */
 export function transformOf(text: string): Matrix | null {
-  const number = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/g
+  const number = new RegExp(NUMBER, 'g')
   const call = /\s*(\w+)\s*\(([^)]*)\)\s*,?/y
   let matrix: Matrix = IDENTITY
   while (call.lastIndex < text.length) {
@@ -245,7 +251,9 @@ export function transformOf(text: string): Matrix | null {
     const [, name = '', inside = ''] = found
     const n = (inside.match(number) ?? []).map(Number)
     const allNumbers = inside.replace(number, '').replace(/[\s,]/g, '') === ''
-    if (!allNumbers || !TRANSFORM_ARITY[name]?.includes(n.length)) return null
+    const known = Object.hasOwn(TRANSFORM_ARITY, name) // a name every object has (constructor) is no transform function
+    if (!allNumbers || !known || !TRANSFORM_ARITY[name]!.includes(n.length))
+      return null
     // this function's own matrix, angles in degrees
     const [first = 0, second, third = 0] = n
     const radians = (first * Math.PI) / 180
@@ -441,29 +449,59 @@ function valueOf(element: Element, name: string): string | null {
   return element.getAttribute(name)
 }
 
-/** The element's own look over its groups': fill, stroke and width are inherited, opacity multiplies. */
+/**
+ * The element's own look over its groups': fill, stroke and width are
+ * inherited, opacity multiplies. A number written otherwise than it reads
+ * one (a width of `inherit`, a percentage) is reported and the inherited
+ * one used; an opacity may be a percentage, as CSS reads it.
+ */
 function lookOf(element: Element, outer: Look): Look {
-  const number = (name: string, inherited: number) => {
+  const number = (name: string, inherited: number, written: RegExp) => {
     const value = valueOf(element, name)
-    return value === null ? inherited : Number.parseFloat(value)
+    if (value === null) return inherited
+    if (written.test(value.trim())) return amount(value, inherited)
+    report(
+      `<${element.localName} ${name}="${value}"> isn't read; it is drawn with ${inherited}`,
+    )
+    return inherited
   }
   return {
     fill: valueOf(element, 'fill') ?? outer.fill,
     stroke: valueOf(element, 'stroke') ?? outer.stroke,
-    strokeWidth: number('stroke-width', outer.strokeWidth),
-    fillOpacity: number('fill-opacity', outer.fillOpacity),
-    strokeOpacity: number('stroke-opacity', outer.strokeOpacity),
-    opacity: outer.opacity * number('opacity', 1),
+    strokeWidth: number('stroke-width', outer.strokeWidth, PLAIN_LENGTH),
+    fillOpacity: number('fill-opacity', outer.fillOpacity, FRACTION),
+    strokeOpacity: number('stroke-opacity', outer.strokeOpacity, FRACTION),
+    opacity: outer.opacity * number('opacity', 1, FRACTION),
     fillRule: valueOf(element, 'fill-rule') ?? outer.fillRule,
     strokeLinecap: valueOf(element, 'stroke-linecap') ?? outer.strokeLinecap,
     strokeLinejoin: valueOf(element, 'stroke-linejoin') ?? outer.strokeLinejoin,
-    strokeMiterlimit: number('stroke-miterlimit', outer.strokeMiterlimit),
+    strokeMiterlimit: number(
+      'stroke-miterlimit',
+      outer.strokeMiterlimit,
+      PLAIN_NUMBER,
+    ),
   }
 }
 
-/** One element's shape as its subpaths, each a list of path commands; nothing for an element that isn't a shape. */
+/** A number as SVG writes one: `-1.5`, `.5`, `2e3`. */
+const NUMBER = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.source
+const PLAIN_NUMBER = new RegExp(`^${NUMBER}$`)
+/** A length svg reads: a number of user units, or of px, which are the same. */
+const PLAIN_LENGTH = new RegExp(`^${NUMBER}(?:px)?$`)
+/** An opacity: a number, or a percentage. */
+const FRACTION = new RegExp(`^${NUMBER}%?$`)
+
+/** One element's shape as its subpaths, each a list of path commands; nothing for an element that isn't a shape. A length that isn't a plain number (a percentage) is reported and read as 0. */
 function shapeOf(element: Element): Command[][] | null {
-  const n = (name: string) => Number.parseFloat(valueOf(element, name) ?? '0')
+  const n = (name: string) => {
+    const value = valueOf(element, name)
+    if (value === null) return 0
+    if (PLAIN_LENGTH.test(value.trim())) return Number.parseFloat(value)
+    report(
+      `<${element.localName} ${name}="${value}"> isn't read; it is read as 0`,
+    )
+    return 0
+  }
   const made = graphics() // the shape functions write its path, read back here
   switch (element.localName) {
     case 'path': {
@@ -512,22 +550,6 @@ function shapeOf(element: Element): Command[][] | null {
 /** How far inside a curve's own box the box of its cut corners may be, in pixels: a hundredth. */
 const BOX_TOLERANCE = 0.01
 
-/** The box around every point of an element's subpaths, `[left, top, width, height]`, its curves within `tolerance`: its geometry, without a stroke. */
-function boxOf(
-  shape: Command[][],
-  tolerance: number,
-): [number, number, number, number] {
-  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity]
-  for (const { points } of flatten(shape.flat(), tolerance))
-    for (let i = 0; i < points.length; i += 2) {
-      left = Math.min(left, points[i]!)
-      right = Math.max(right, points[i]!)
-      top = Math.min(top, points[i + 1]!)
-      bottom = Math.max(bottom, points[i + 1]!)
-    }
-  return [left, top, right - left, bottom - top]
-}
-
 /** A number, or a percentage as a fraction. */
 function amount(value: string | null, otherwise: number): number {
   if (value === null) return otherwise
@@ -541,9 +563,9 @@ function amount(value: string | null, otherwise: number): number {
  * names, and so on down, as SVG says: its stops, units, transform and
  * spread from any gradient, its line or circles only from one of its
  * own kind. Its points are placed as SVG places them, all in one matrix: through
- * its `gradientTransform`, then over `box` (objectBoundingBox, the
- * default: the whole element's box in its own units, `[left, top,
- * width, height]`, all its subpaths, without its stroke's width, as a
+ * its `gradientTransform`, then over `rect` (objectBoundingBox, the
+ * default: the whole element's box in its own units, `[x, y, width,
+ * height]`, all its subpaths, without its stroke's width, as a
  * browser's) or not (userSpaceOnUse), then through the shape's `matrix`.
  * No stops paint nothing, and a line of no length or a radius of 0 the
  * last stop's colour, as SVG says. A focal circle equal to the circle
@@ -559,7 +581,7 @@ function gradientOf(
   id: string,
   opacity: number,
   matrix: Matrix,
-  box: readonly [number, number, number, number],
+  rect: readonly [number, number, number, number],
 ): FillStyle | null {
   const element = file.getElementById(id)
   const name = element?.localName
@@ -571,17 +593,17 @@ function gradientOf(
   }
   // the gradient and those its href names, in order, each once: what one leaves out, the next one says
   const chain: Element[] = []
-  for (let at: Element | null = element; at && !chain.includes(at);) {
-    chain.push(at)
+  for (let link: Element | null = element; link && !chain.includes(link);) {
+    chain.push(link)
     const href: string | null =
-      at.getAttribute('href') ?? at.getAttribute('xlink:href')
+      link.getAttribute('href') ?? link.getAttribute('xlink:href')
     const named: Element | null = href?.startsWith('#')
       ? file.getElementById(href.slice(1))
       : null
     const gradient: boolean =
       named?.localName === 'linearGradient' ||
       named?.localName === 'radialGradient'
-    at = gradient ? named : null
+    link = gradient ? named : null
   }
   const anyKind = (attribute: string) =>
     chain.find((e) => e.hasAttribute(attribute))?.getAttribute(attribute) ??
@@ -623,7 +645,7 @@ function gradientOf(
   // where its points go: through its own transform, over the box (objectBoundingBox) or in the file's units (userSpaceOnUse), then as the shape goes
   let placing = matrix
   if (anyKind('gradientUnits') !== 'userSpaceOnUse') {
-    const [left, top, width, height] = box
+    const [left, top, width, height] = rect
     if (width === 0 || height === 0) {
       report(
         `the gradient #${id} spans its shape's box, which has no width or no height: a browser paints nothing with it; it is skipped`,
@@ -648,7 +670,7 @@ function gradientOf(
     )
     return null
   }
-  const placed = {
+  const gradientFields = {
     colorStops,
     textureSpace: 'global',
     matrix: placing,
@@ -666,7 +688,7 @@ function gradientOf(
       start: [x1, y1],
       end: [x2, y2],
       wrapMode,
-      ...placed,
+      ...gradientFields,
     })
   }
   const [cx, cy, r] = [at('cx', 0.5), at('cy', 0.5), at('r', 0.5)]
@@ -693,12 +715,12 @@ function gradientOf(
     for (const stop of colorStops) {
       const to = Math.max(from, stop.offset)
       const color = stop.color as readonly number[]
-      for (let i = 0; i < 4; i++)
+      for (const i of [0, 1, 2, 3] as const)
         average[i] += ((to - from) * (before[i]! + color[i]!)) / 2
       from = to
       before = color
     }
-    for (let i = 0; i < 4; i++) average[i] += (1 - from) * before[i]!
+    for (const i of [0, 1, 2, 3] as const) average[i] += (1 - from) * before[i]!
     return average
   }
   return radialGradient({
@@ -707,6 +729,6 @@ function gradientOf(
     outerCenter: [cx, cy],
     outerRadius: r,
     wrapMode,
-    ...placed,
+    ...gradientFields,
   })
 }

@@ -387,6 +387,19 @@ test("a path of two shapes lays a local paint over each one's own box, as Pixi's
   expect(Math.max(...second)).toBeCloseTo(33 / 34, 9)
 })
 
+test("a texture fill's matrix is copied and frozen, as a gradient's: a later change to the caller's array doesn't reach the shape", () => {
+  const matrix: [number, number, number, number, number, number] = [
+    1, 0, 0, 1, 0, 0,
+  ]
+  const g = graphics()
+  rect(g, 0, 0, 10, 10)
+  fill(g, { texture: { width: 10, height: 10 }, matrix })
+  matrix[4] = 50
+  const paint = g.drawn[0]!.paint as { matrix: readonly number[] }
+  expect(paint.matrix).toEqual([1, 0, 0, 1, 0, 0])
+  expect(() => ((paint.matrix as any)[4] = 1)).toThrow(TypeError)
+})
+
 test('fill and stroke keep a gradient as it is over white, a texture fill copied, a colour with no paint', () => {
   const sky = linearGradient({ start: [0, 0], end: [0, 1], colorStops: stops })
   const g = graphics()

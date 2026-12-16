@@ -38,3 +38,13 @@ test('transformOf gives null for text that is no transform list', () => {
   ])
     expect(transformOf(text)).toBeNull()
 })
+
+test('transformOf gives null for a name every object has (constructor, toString), as for any other it has no function for', () => {
+  for (const text of [
+    'constructor(1)',
+    'toString(1)',
+    'valueOf(1)',
+    'hasOwnProperty(1)',
+  ])
+    expect(transformOf(text)).toBeNull()
+})

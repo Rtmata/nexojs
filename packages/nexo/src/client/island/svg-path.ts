@@ -11,7 +11,7 @@ import { arcCurves, type Command } from './vector/path'
  *   fill(icon, 'gold')
  */
 export function svgPath(g: Graphics | SmoothGraphics, d: string): void {
-  write(g, ...pathCommands(d))
+  write(g, pathCommands(d))
 }
 
 /** How many numbers each command takes; the arc's two flags count. */
@@ -51,32 +51,32 @@ export function pathCommands(d: string): Command[] {
       const [dx, dy] = relative ? [x, y] : [0, 0]
       const kind = name === 'm' && !first ? 'l' : name
       const n = ARITY[kind]!
-      const v = Array.from({ length: n }, (_, i) =>
+      const numbers = Array.from({ length: n }, (_, i) =>
         kind === 'a' && (i === 3 || i === 4) ? scan.flag() : scan.number(),
       )
       if (kind === 'm') {
-        ;[x, y] = [v[0]! + dx, v[1]! + dy]
+        ;[x, y] = [numbers[0]! + dx, numbers[1]! + dy]
         ;[startX, startY] = [x, y]
         commands.push({ op: 'move', x, y })
       } else if (kind === 'l') {
-        ;[x, y] = [v[0]! + dx, v[1]! + dy]
+        ;[x, y] = [numbers[0]! + dx, numbers[1]! + dy]
         commands.push({ op: 'line', x, y })
       } else if (kind === 'h') {
-        x = v[0]! + dx
+        x = numbers[0]! + dx
         commands.push({ op: 'line', x, y })
       } else if (kind === 'v') {
-        y = v[0]! + dy
+        y = numbers[0]! + dy
         commands.push({ op: 'line', x, y })
       } else if (kind === 'c' || kind === 's') {
         // S's first control point is the last curve's second, mirrored round the current point
         const smooth = previous === 'c' || previous === 's'
         const [c1x, c1y] =
           kind === 'c'
-            ? [v[0]! + dx, v[1]! + dy]
+            ? [numbers[0]! + dx, numbers[1]! + dy]
             : smooth
               ? [2 * x - lastCx, 2 * y - lastCy]
               : [x, y]
-        const rest = kind === 'c' ? v.slice(2) : v
+        const rest = kind === 'c' ? numbers.slice(2) : numbers
         const [c2x, c2y] = [rest[0]! + dx, rest[1]! + dy]
         ;[x, y] = [rest[2]! + dx, rest[3]! + dy]
         ;[lastCx, lastCy] = [c2x, c2y]
@@ -86,23 +86,23 @@ export function pathCommands(d: string): Command[] {
         const smooth = previous === 'q' || previous === 't'
         const [cx, cy] =
           kind === 'q'
-            ? [v[0]! + dx, v[1]! + dy]
+            ? [numbers[0]! + dx, numbers[1]! + dy]
             : smooth
               ? [2 * x - lastCx, 2 * y - lastCy]
               : [x, y]
-        const end = kind === 'q' ? v.slice(2) : v
+        const end = kind === 'q' ? numbers.slice(2) : numbers
         ;[x, y] = [end[0]! + dx, end[1]! + dy]
         ;[lastCx, lastCy] = [cx, cy]
         commands.push({ op: 'quadratic', cx, cy, x, y })
       } else if (kind === 'a') {
-        const [rx, ry, turn, large, sweep] = v as [
+        const [rx, ry, turn, large, sweep] = numbers as [
           number,
           number,
           number,
           number,
           number,
         ]
-        const [toX, toY] = [v[5]! + dx, v[6]! + dy]
+        const [toX, toY] = [numbers[5]! + dx, numbers[6]! + dy]
         commands.push(
           ...arcCurves([x, y], [toX, toY], { rx, ry, turn, large, sweep }),
         )

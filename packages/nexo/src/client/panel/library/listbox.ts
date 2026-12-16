@@ -209,10 +209,11 @@ class Listbox {
   private rangeFrom(from: HTMLElement, to: HTMLElement): void {
     const enabled = this.options.enabled()
     const start = enabled.includes(from) ? from : to
-    const [a, b] = [enabled.indexOf(start), enabled.indexOf(to)].sort(
-      (x, y) => x - y,
+    const [startAt, toAt] = [enabled.indexOf(start), enabled.indexOf(to)]
+    const span = enabled.slice(
+      Math.min(startAt, toAt),
+      Math.max(startAt, toAt) + 1,
     )
-    const span = enabled.slice(a, b + 1)
     this.choose([...new Set([...this.selected(), ...span])], to)
   }
 

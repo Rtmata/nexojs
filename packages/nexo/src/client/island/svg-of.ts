@@ -6,8 +6,14 @@ import type { Color, Drawn, Graphics, SmoothGraphics } from './graphics'
 import { times, type Matrix } from './matrix'
 import { edgesMeet } from './vector/crossing'
 import { crossedShapes, fillGroups, holesInside } from './vector/fill'
-import { boxOf, ownTolerance } from './vector/mesh'
-import { flatten, sweepOf, type Command, type Contour } from './vector/path'
+import { ownTolerance, rectOfContours } from './vector/mesh'
+import {
+  flatten,
+  penAfter,
+  sweepOf,
+  type Command,
+  type Contour,
+} from './vector/path'
 
 /**
  * A graphics node's shapes as the text of an SVG file, as Pixi's
@@ -50,8 +56,8 @@ export function svgOf(
   for (const drawn of g.drawn) {
     if (drawn.kind === 'stroke') {
       for (const run of runsOf(drawn.path, tolerance)) {
-        const box = paintBox(drawn, [run.contour])
-        const paint = paintOf(drawn, box, defs, { n, href, id: defs.length })
+        const rect = paintRect(drawn, [run.contour])
+        const paint = paintOf(drawn, rect, defs, { n, href, id: defs.length })
         elements.push(
           `<path d="${dOf(run.commands, n)}" fill="none" stroke="${paint.ref}"${paint.opacity('stroke')}${strokeAttributes(drawn, n)}${paint.filter}/>`,
         )
@@ -59,8 +65,8 @@ export function svgOf(
       continue
     }
     for (const { runs, d, evenOdd } of fillPaths(drawn, tolerance, n)) {
-      const box = paintBox(drawn, runs)
-      const paint = paintOf(drawn, box, defs, { n, href, id: defs.length })
+      const rect = paintRect(drawn, runs)
+      const paint = paintOf(drawn, rect, defs, { n, href, id: defs.length })
       elements.push(
         `<path d="${d}" fill="${paint.ref}"${paint.opacity('fill')}${evenOdd ? ' fill-rule="evenodd"' : ''}${paint.filter}/>`,
       )
@@ -110,26 +116,12 @@ function runsOf(path: readonly Command[], tolerance: number): Run[] {
       }
       open.push(command)
     }
-    at = penAfter(command, at)
+    at = penAfter(command)
   }
   return runs.flatMap((commands) => {
     const [contour] = flatten(commands, tolerance)
     return contour ? [{ commands: started(commands), contour }] : []
   })
-}
-
-/** Where the pen is after `command`. */
-function penAfter(
-  command: Command,
-  at: [number, number] | null,
-): [number, number] | null {
-  if (command.op === 'close' || command.op === 'ellipse') return at
-  if (command.op !== 'arc') return [command.x, command.y]
-  const end = command.start + sweepOf(command)
-  return [
-    command.x + command.radius * Math.cos(end),
-    command.y + command.radius * Math.sin(end),
-  ]
 }
 
 /** A run that begins with a segment, as Canvas 2D starts it: at the segment's own first point. */
@@ -189,9 +181,9 @@ function fillPaths(
       }
     }
     // shapes that meet with nothing cut among them: the browser reads them by the fill's rule as island does
-    const [left, top, width, height] = boxOf(contours)
+    const [left, top, width, height] = rectOfContours(contours)
     const reaches = (h: Run) => {
-      const [l, t, w, hh] = boxOf([h.contour])
+      const [l, t, w, hh] = rectOfContours([h.contour])
       return (
         l <= left + width && left <= l + w && t <= top + height && top <= t + hh
       )
@@ -270,12 +262,12 @@ function dOf(commands: readonly Command[], n: (v: number) => string): string {
   return parts.join('')
 }
 
-/** The box a `local` paint spans for this shape: a stroke's grown by its width on every side, as island's. */
-function paintBox(
+/** The rectangle a `local` paint spans for this shape, `[x, y, width, height]`: a stroke's grown by its width on every side, as island's. */
+function paintRect(
   drawn: Drawn,
   contours: readonly Contour[],
 ): [number, number, number, number] {
-  const [left, top, width, height] = boxOf(contours)
+  const [left, top, width, height] = rectOfContours(contours)
   const w =
     drawn.kind === 'stroke' && !drawn.style.pixelLine ? drawn.style.width : 0
   return [left - w, top - w, width + 2 * w, height + 2 * w]
@@ -293,7 +285,7 @@ interface Written {
 /** The shape's paint, its gradient or pattern added to `defs`. */
 function paintOf(
   drawn: Drawn,
-  box: readonly [number, number, number, number],
+  rect: readonly [number, number, number, number],
   defs: string[],
   context: {
     readonly n: (v: number) => string
@@ -312,7 +304,7 @@ function paintOf(
     }
   }
   const id = `nexo-paint-${context.id}`
-  const place = placing(drawn.paint, box)
+  const place = placing(drawn.paint, rect)
   if (
     drawn.paint.kind === 'linearGradient' ||
     drawn.paint.kind === 'radialGradient'
@@ -333,7 +325,7 @@ function paintOf(
   const resolution = paint.texture.resolution ?? 1
   const width = paint.texture.width / resolution
   const height = paint.texture.height / resolution
-  // a local texture or pattern spans 0 to 1 of its box: one of its pixels is 1 / its size of it
+  // a local texture or pattern spans 0 to 1 of its rectangle: one of its pixels is 1 / its size of it
   const own: Matrix =
     paint.textureSpace === 'local'
       ? [1 / width, 0, 0, 1 / height, 0, 0]
@@ -346,7 +338,7 @@ function paintOf(
   const tinted = r < 1 || g < 1 || b < 1 || a < 1
   if (tinted)
     defs.push(
-      `<filter id="${id}-tint" filterUnits="userSpaceOnUse" x="${n(box[0])}" y="${n(box[1])}" width="${n(box[2])}" height="${n(box[3])}"><feColorMatrix type="matrix" values="${[r, 0, 0, 0, 0, 0, g, 0, 0, 0, 0, 0, b, 0, 0, 0, 0, 0, a, 0].map(n).join(' ')}"/></filter>`,
+      `<filter id="${id}-tint" filterUnits="userSpaceOnUse" x="${n(rect[0])}" y="${n(rect[1])}" width="${n(rect[2])}" height="${n(rect[3])}"><feColorMatrix type="matrix" values="${[r, 0, 0, 0, 0, 0, g, 0, 0, 0, 0, 0, b, 0, 0, 0, 0, 0, a, 0].map(n).join(' ')}"/></filter>`,
     )
   return {
     ref: `url(#${id})`,
@@ -355,12 +347,12 @@ function paintOf(
   }
 }
 
-/** Where a paint's own space lands in the file's units: through its matrix, then over the box (local). */
+/** Where a paint's own space lands in the file's units: through its matrix, then over the rectangle (local). */
 function placing(
   paint: Paint,
-  box: readonly [number, number, number, number],
+  rect: readonly [number, number, number, number],
 ): Matrix {
-  const [left, top, width, height] = box
+  const [left, top, width, height] = rect
   const over: Matrix =
     paint.textureSpace === 'local'
       ? [width || 1, 0, 0, height || 1, left, top]

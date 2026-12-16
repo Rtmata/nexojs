@@ -63,8 +63,13 @@ test('distances: positive inside, negative outside; a half-covered pixel sits on
     return x >= 3 && x <= 5 && y >= 3 && y <= 5 ? 255 : 0
   })
   const d = coverageDistances(square, 9, 9)
-  const row = (from: Float64Array) => [1, 2, 3, 4].map((x) => from[4 * 9 + x]!)
-  const [far, outside, inside, centre] = row(d)
+  const onRow = (x: number) => d[4 * 9 + x]!
+  const [far, outside, inside, centre] = [
+    onRow(1),
+    onRow(2),
+    onRow(3),
+    onRow(4),
+  ]
   expect(far < outside && outside < 0 && 0 < inside && inside < centre).toBe(
     true,
   )

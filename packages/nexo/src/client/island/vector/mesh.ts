@@ -26,7 +26,7 @@ export interface Mesh {
  * A fill's or stroke's geometry as its triangles were made: its path,
  * holes (as they were then: a cut adds to the fill's own list) and
  * stroke style, and where each run's triangles end in `positions`, with
- * the box a `local` paint spans over it.
+ * the rectangle a `local` paint spans over it (`[x, y, width, height]`).
  */
 interface Shape {
   readonly kind: 'fill' | 'stroke'
@@ -36,21 +36,21 @@ interface Shape {
   readonly style: StrokeStyle | null
   readonly runs: readonly {
     readonly end: number
-    readonly box: readonly [number, number, number, number]
+    readonly rect: readonly [number, number, number, number]
   }[]
 }
 
 /**
- * The furthest a curve's segments stray from it on screen, in surface
+ * The furthest a curve's segments stray from it on screen, in real
  * pixels, unless the renderer or the node says otherwise (`curveTolerance`).
  */
 export const DEFAULT_CURVE_TOLERANCE = 0.25
 
-/** A curve tolerance is screen pixels above 0: checked where it is given, the renderer's, and on each use, the node's (a field that can change). */
+/** A curve tolerance is real pixels above 0: checked where it is given, the renderer's, and on each use, the node's (a field that can change). */
 export function checkedCurveTolerance(tolerance: number): number {
   if (Number.isFinite(tolerance) && tolerance > 0) return tolerance
   throw new RangeError(
-    `island: curveTolerance is ${tolerance}; it's how far a curve's segments may stray from it, in screen pixels above 0 (${DEFAULT_CURVE_TOLERANCE} by default)`,
+    `island: curveTolerance is ${tolerance}; it's how far a curve's segments may stray from it, in real pixels above 0 (${DEFAULT_CURVE_TOLERANCE} by default)`,
   )
 }
 
@@ -71,7 +71,7 @@ const made = new WeakMap<
 /**
  * The node's triangles for its size on screen (`scale`), its curves
  * within the node's `curveTolerance`, or else `tolerance` (the
- * renderer's), in screen pixels. Made once per version, per doubling of
+ * renderer's), in real pixels. Made once per version, per doubling of
  * size and per tolerance, so a still shape costs nothing, a growing one
  * gets finer curves as it grows, and a new tolerance makes them again.
  * Each is kept until the shape changes: a draw at one size and a hit
@@ -119,8 +119,12 @@ export function ownTolerance(
   tolerance: number,
 ): number {
   const onScreen = checkedCurveTolerance(g.curveTolerance ?? tolerance)
-  const bucket = 2 ** Math.ceil(Math.log2(Math.max(scale, 1e-6)))
-  return onScreen / bucket
+  return onScreen / curveScaleOf(scale)
+}
+
+/** The scale curves are cut for when drawn at `scale`: the next doubling up, never down, so every scale between two doublings cuts them the same. */
+export function curveScaleOf(scale: number): number {
+  return 2 ** Math.ceil(Math.log2(Math.max(scale, 1e-6)))
 }
 
 /**
@@ -140,7 +144,7 @@ function meshOf(drawn: Drawn, tolerance: number): Mesh {
   const runs: Shape['runs'][number][] = []
   const pixelLine = drawn.kind === 'stroke' && drawn.style.pixelLine === true
   if (drawn.kind === 'fill') {
-    // shapes that overlap are filled together, by the rule; a local paint is laid over each group's box
+    // shapes that overlap are filled together, by the rule; a local paint is laid over each group's rectangle
     const groups = fillGroups(
       contours.map((c) => c.points),
       holes.map((h) => h.points),
@@ -149,8 +153,8 @@ function meshOf(drawn: Drawn, tolerance: number): Mesh {
     for (const { members, pieces } of groups) {
       for (const { outline, holes, rule } of pieces)
         for (const p of fillTriangles(outline, holes, rule)) positions.push(p)
-      const box = boxOf(members.map((i) => contours[i]!))
-      runs.push({ end: positions.length, box })
+      const rect = rectOfContours(members.map((i) => contours[i]!))
+      runs.push({ end: positions.length, rect })
     }
   } else
     for (const contour of contours) {
@@ -163,11 +167,11 @@ function meshOf(drawn: Drawn, tolerance: number): Mesh {
             tolerance,
           )
       for (const p of own) positions.push(p)
-      // this shape's own box, grown by the width: a local paint is laid over it alone (a pixel line has no width of its own in it)
-      const [left, top, width, height] = boxOf([contour])
+      // this shape's own rectangle, grown by the width: a local paint is laid over it alone (a pixel line has no width of its own in it)
+      const [x, y, width, height] = rectOfContours([contour])
       const w = pixelLine ? 0 : drawn.style.width
-      const box = [left - w, top - w, width + 2 * w, height + 2 * w] as const
-      runs.push({ end: positions.length, box })
+      const rect = [x - w, y - w, width + 2 * w, height + 2 * w] as const
+      runs.push({ end: positions.length, rect })
     }
   const shape: Shape = {
     kind: drawn.kind,
@@ -243,8 +247,8 @@ function repainted(
   if (!paint) return { color, paint, positions, pixelLine, uvs: null, shape }
   const uvs: number[] = []
   let start = 0
-  for (const { end, box } of shape.runs) {
-    for (const uv of uvsOf(positions.slice(start, end), paint, box))
+  for (const { end, rect } of shape.runs) {
+    for (const uv of uvsOf(positions.slice(start, end), paint, rect))
       uvs.push(uv)
     start = end
   }
@@ -294,7 +298,8 @@ function samePath(a: readonly Command[], b: readonly Command[]): boolean {
   if (a === b) return true
   if (a.length !== b.length) return false
   for (let i = 0; i < a.length; i++) {
-    const [x, y] = [a[i]!, b[i]!] as Record<string, unknown>[]
+    const x: Record<string, unknown> = a[i]!
+    const y: Record<string, unknown> = b[i]!
     if (x.op !== y.op) return false
     for (const key in x) if (x[key] !== y[key]) return false
   }
@@ -307,8 +312,8 @@ const banded = (style: StrokeStyle): StrokeStyle => ({
   width: Math.abs(style.width),
 })
 
-/** The box around every point of the contours, `[left, top, width, height]`. */
-export function boxOf(
+/** The rectangle around every point of the contours, `[x, y, width, height]` (not a box's `[left, top, right, bottom]`). */
+export function rectOfContours(
   contours: readonly Contour[],
 ): [number, number, number, number] {
   let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity]
@@ -327,49 +332,6 @@ export function holesOf(
   tolerance: number,
 ): Contour[] {
   return drawn.holes.flatMap((h) => flatten(h, tolerance))
-}
-
-/**
- * The holes with a point inside this contour. Any point, not the first:
- * a hole touching the outline can start on its edge, which reads as
- * outside.
- */
-export function holesIn(outline: Contour, holes: Contour[]): number[][] {
-  const within = ({ points }: Contour) => {
-    for (let i = 0; i + 1 < points.length; i += 2)
-      if (contains(outline.points, points[i]!, points[i + 1]!)) return true
-    return false
-  }
-  return holes.filter(within).map((h) => h.points)
-}
-
-/** Whether (x, y) is inside the polygon, by counting edge crossings. */
-export function contains(
-  points: readonly number[],
-  x: number,
-  y: number,
-): boolean {
-  let inside = false
-  for (let i = 0, j = points.length - 2; i < points.length; j = i, i += 2)
-    if (crossing(points, i, j, x, y)) inside = !inside
-  return inside
-}
-
-/** Whether the edge from point j to point i crosses the ray going right from (x, y). */
-function crossing(
-  points: readonly number[],
-  i: number,
-  j: number,
-  x: number,
-  y: number,
-): boolean {
-  const [xi, yi, xj, yj] = [
-    points[i]!,
-    points[i + 1]!,
-    points[j]!,
-    points[j + 1]!,
-  ]
-  return yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi
 }
 
 export type { Command }

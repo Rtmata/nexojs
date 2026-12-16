@@ -17,8 +17,8 @@ test('parallel rays take the angle as their light; no padding', () => {
   const light = godray({ angle: Math.PI / 2 })
   const plan = light.make(light)
   const uniforms = plan.passes[0]!.uniforms!
-  const [x, y] = uniforms.uLight as number[]
-  expect([x, y].map((v) => Math.round(v * 1e9) / 1e9)).toEqual([0, 1])
+  const toward = uniforms.uLight as number[]
+  expect(toward.map((v) => Math.round(v * 1e9) / 1e9)).toEqual([0, 1])
   expect(uniforms).toMatchObject({
     uParallel: 1,
     uTime: 0,

@@ -142,7 +142,7 @@ export interface QuadBackend<
    */
   render(gpu: Gpu, draw: ShaderMeshDraw<Picture>): void
   /** The matrix from `target`'s pixels, y down, to clip space, its rows as it keeps them: Pixi's `uProjectionMatrix`. */
-  projectionOf(gpu: Gpu, target?: any): number[]
+  projectionOf(gpu: Gpu, target?: Target): number[]
   /** A texture from pixels the browser drew (text, a font atlas, a gradient); `wrap`: how it is read past its edges. */
   texture(
     gpu: Gpu,
@@ -278,7 +278,7 @@ export interface QuadBackend<
    * only repeat a whole texture. Each pixel finds its place in its tile,
    * maps it into the frame and reads half a texel inside it.
    */
-  renderTiling(gpu: Gpu, texture: Picture, tiling: TilingRenderer): void
+  renderTiling(gpu: Gpu, texture: Picture, tiling: TilingDraw): void
   /** Compiles now the shader `renderTiling` compiles on its first draw, drawing nothing: what `prepare` makes ahead. */
   prepareTiling(gpu: Gpu): void
   /** A particle container's own room on the GPU (Pixi's `ParticleBuffer`), for `capacity` particles, freed with `signal`. */
@@ -320,7 +320,7 @@ export interface ParticleDraw extends Flush {
  * (`frame`, 0 to 1), a premultiplied tint; drawn as a flush says, its
  * corners already snapped.
  */
-export interface TilingRenderer extends Omit<Flush, 'pixelGrid'> {
+export interface TilingDraw extends Omit<Flush, 'pixelGrid'> {
   readonly corners: FourPoints
   readonly tiles: FourPoints
   readonly map: readonly [number, number, number, number, number, number]
@@ -379,7 +379,7 @@ export interface Replay extends Flush {
 
 /**
  * Dashes given to every stroke of smooth shapes at the draw: in the
- * shapes' own pixels; a pixel line's in screen pixels, `resolution`
+ * shapes' own pixels; a pixel line's in CSS pixels, `resolution`
  * target pixels each.
  */
 export interface StrokeDash {

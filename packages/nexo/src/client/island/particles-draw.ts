@@ -49,9 +49,9 @@ export function drawParticles(
     made = { buffers, staticVersion: -1, life } // nothing copied yet
     view.made.set(node, made)
   }
-  const fresh = made.staticVersion !== node.staticVersion
+  const staticChanged = made.staticVersion !== node.staticVersion
   const upload = GROUPS.filter(
-    (group) => fresh || node.dynamicProperties[group],
+    (group) => staticChanged || node.dynamicProperties[group],
   ).flatMap((group) => PROPERTY_COLUMNS[group])
   if (upload.includes('frame')) {
     // every particle's frame is in the list: past it, the GPU would read nothing and say nothing

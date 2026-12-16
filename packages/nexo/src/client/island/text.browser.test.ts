@@ -230,6 +230,18 @@ for (const [name, launch, skip] of glEngines) {
       )
     })
 
+    test('a bitmap font whose glyph is wider than its atlas throws, saying to make it smaller, instead of writing over its other glyphs', async () => {
+      expect(await play(page, 'glyphPastAtlas')).toMatch(
+        /^island: bitmapFont: the glyph "█" is \d+ pixels wide with its padding, more than the atlas's 512; make the font with a smaller fontSize: a bitmap text is drawn at any size$/,
+      )
+    })
+
+    test('a text of no runs measures and draws as an empty string', async () => {
+      const { none, empty } = await play(page, 'emptyRuns')
+      expect(none).toEqual(empty)
+      expect(Number.isFinite(none.width + none.height)).toBe(true)
+    })
+
     test('a bitmap text over sprites takes its own batch: two draw calls', async () => {
       expect(await play(page, 'calls')).toBe(2)
     })

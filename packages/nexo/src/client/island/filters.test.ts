@@ -5,13 +5,14 @@ import { filter } from '../glass/filter'
 import { add } from '../line/tree'
 import type { QuadBackend, Quad } from './backend'
 import { draw } from './draw'
-import { group, sprite } from './nodes'
+import { group, sprite, tiling } from './nodes'
 import { renderer } from './renderer'
 import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
 
-/** A backend that keeps the size of every target lent, every quad drawn, and where each filter run's last pass draws. */
+/** A backend that keeps the size of every target lent, every one given back, every quad drawn, and where each filter run's last pass draws. */
 function recording(resolution = 1) {
   const lent: { width: number; height: number }[] = []
+  const given: unknown[] = []
   const quads: Quad[] = []
   const placed: Record<string, unknown>[] = []
   const backend: QuadBackend<null> = {
@@ -24,13 +25,14 @@ function recording(resolution = 1) {
     upload: () => {},
     SDF_FRAGMENT: '',
     borrow: (_p, size) => (lent.push(size), { texture: { ...size } }),
+    giveBack: (_p, target) => void given.push(target),
     applyFilters: (_g, _plans, options) => {
       const { at, area, resolution, targetResolution } = options
       placed.push({ at, area, resolution, targetResolution })
     },
   }
   const view = renderer(null, { ...life, backend, resolution })
-  return { view, lent, quads, placed }
+  return { view, lent, given, quads, placed }
 }
 
 const life = { signal: new AbortController().signal }
@@ -130,7 +132,7 @@ test('off the target, nothing is filtered or drawn; clipToViewport off lends it 
   expect(lent[0]).toEqual({ width: 10, height: 10 })
 })
 
-test('a group measures all it holds; a filtered child inside adds its padding', () => {
+test('a group measures all it holds; a filtered child inside adds its padding to its own box alone', () => {
   const { view, lent } = recording()
   const stage = group({ filters: [filter(shader)] })
   add(stage, sprite(box, { x: 10, y: 10 }), life)
@@ -140,7 +142,7 @@ test('a group measures all it holds; a filtered child inside adds its padding', 
     life,
   )
   draw(view, stage)
-  expect(lent[0]).toEqual({ width: 34, height: 14 }) // 8 to 42 across, 8 to 22 down
+  expect(lent[0]).toEqual({ width: 32, height: 14 }) // 10 to 42 across (the first sprite's left isn't moved out by its sibling's padding), 8 to 22 down
 })
 
 test("a filter's resolution below the renderer's makes it work smaller, its last pass drawn over the whole area at the target's", () => {
@@ -450,4 +452,34 @@ test("a uniform set both in a filter's uniforms and by a screened pass throws", 
   expect(() => draw(view, sprite(box, { filters: [glowing] }))).toThrow(
     "uHalo is set both in a filter's uniforms and by its screened pass 0",
   )
+})
+
+test('a node drawn apart that is set up wrong throws before it borrows a target: every frame it throws, nothing is left lent', () => {
+  const { view, lent, given } = recording(2)
+  const small = filter({ ...shader, resolution: 1 })
+  const reads = sprite(box, { blendMode: 'overlay', filters: [small] })
+  expect(() => draw(view, reads)).toThrow(
+    /island: a node that reads what is below it/,
+  )
+  const mask = { node: sprite(box), soft: true, channel: 'green' as any }
+  expect(() => draw(view, sprite(box, { mask }))).toThrow(
+    "island: a soft mask's channel is green",
+  )
+  expect(given).toHaveLength(lent.length)
+})
+
+test('a child that throws while a node drawn apart draws it gives back what the node borrowed', () => {
+  const { view, lent, given } = recording()
+  const clamped = { width: 4, height: 4, wrapS: 'clamp', wrapT: 'clamp' } // a whole texture not made to repeat: its tiling throws when drawn
+  const area = [0, 0, 10, 10] as const // nothing measured: the throw comes from the drawing
+  const filteredGroup = group({ filterArea: area, filters: [filter(shader)] })
+  add(filteredGroup, tiling(clamped), life)
+  expect(() => draw(view, filteredGroup)).toThrow('island: tiling')
+  const softMasked = sprite(box, {
+    filterArea: area,
+    mask: { node: tiling(clamped), soft: true },
+  })
+  expect(() => draw(view, softMasked)).toThrow('island: tiling')
+  expect(lent).toHaveLength(3) // the group's picture; the sprite's and its mask's
+  expect(given).toHaveLength(3)
 })

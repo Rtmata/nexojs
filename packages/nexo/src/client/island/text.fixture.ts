@@ -656,6 +656,32 @@ const block = () =>
       return (error as Error).message
     }
   },
+  /** A bitmap font of plain pixels so big its glyph is wider than the atlas: what making it throws. */
+  glyphPastAtlas() {
+    try {
+      bitmapFont({
+        fontFamily: 'monospace',
+        characters: '█',
+        fontSize: 1000,
+        distance: false,
+        ...life,
+      })
+      return 'made'
+    } catch (error) {
+      return (error as Error).message
+    }
+  },
+  /** A text of no runs (what tagged('') gives) beside one of an empty string, both outlined: their sizes, drawn. */
+  emptyRuns() {
+    const { view } = start(40, 40)
+    const style = { fontSize: 20, stroke: { color: 'white', width: 4 } }
+    const [none, empty] = [text([], style), text('', style)]
+    const stage = group()
+    add(stage, none, life)
+    add(stage, empty, life)
+    draw(view, stage)
+    return { none: textSize(none), empty: textSize(empty) }
+  },
   /** Sprites under a bitmap text: the text needs its own batch, so two draw calls. */
   calls() {
     const { gpu, view, calls } = start(100, 100)

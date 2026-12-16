@@ -18,7 +18,7 @@ import { premultipliedTint, type Tint } from './tint'
 /** A node's cached texture in one renderer: where it was drawn, what for, and its life. */
 export interface Cached {
   readonly target: Target
-  /** What the texture was drawn for: the node's `cacheVersion`, the resolution, the renderer's curve tolerance, antialias, scale mode and the context's restores (a lost context empties it). */
+  /** What the texture was drawn for: the node's `cacheVersion`, the resolution, the renderer's curve tolerance, antialias, scale mode and the context's restores (a lost context empties it); set once all of it is drawn. */
   key: string
   /** What its framebuffer was made for: size, antialias and scale mode; another needs another framebuffer. */
   readonly shape: string
@@ -54,7 +54,8 @@ export function drawCached(
   let cached = view.caches.get(node)
   if (cached?.key !== key) {
     // its curves as they are drawn into it: at its resolution, the renderer's tolerance
-    const frame = boundsAsDrawn(node, IDENTITY, { scale: r, tolerance: curves })
+    const asDrawn = { scale: r, tolerance: curves, filtersInside: true } // a filter inside spreads past what it covers
+    const frame = boundsAsDrawn(node, IDENTITY, asDrawn)
     const width = Math.ceil(frame.width * r)
     const height = Math.ceil(frame.height * r)
     if (width <= 0 || height <= 0) {
@@ -73,16 +74,16 @@ export function drawCached(
       const options = { antialias, scaleMode, topRowFirst: true, signal }
       const target = backend.framebuffer(gpu, size, options)
       counted(view, 'framebuffers', signal)
-      cached = { target, key, shape, frame, resolution: r, life }
+      cached = { target, key: '', shape, frame, resolution: r, life }
       view.caches.set(node, cached)
     }
-    Object.assign(cached, { key, frame, resolution: r })
+    Object.assign(cached, { frame, resolution: r })
     {
       // what the node holds, drawn alone into it: the frame's corner at the texture's, its own masks starting over
       drawActive(view) // what is batched before goes where it was going, first
       const { target: outer, resolution, grid: outerGrid } = view
       const { viewport: outerViewport, inWhole: outerWhole } = view
-      const { level, inverted } = view
+      const { level, openInverseMasks } = view
       const target = cached.target
       backend.clear(gpu, [0, 0, 0, 0], { target })
       const whole = { size: 1, origin: [0, 0] as const } // whole texture pixels, when the draw snaps at all
@@ -96,13 +97,18 @@ export function drawCached(
         viewport: all,
         inWhole,
       })
-      Object.assign(view, { level: 0, inverted: 0, active: null })
-      content(view, [r, 0, 0, r, -frame.x * r, -frame.y * r])
-      drawActive(view)
+      Object.assign(view, { level: 0, openInverseMasks: 0, active: null })
+      try {
+        content(view, [r, 0, 0, r, -frame.x * r, -frame.y * r])
+      } finally {
+        // after a content that threw too: what it batched goes into the texture, and what is drawn after goes where it was going
+        drawActive(view)
+        Object.assign(view, { target: outer, resolution, grid: outerGrid })
+        Object.assign(view, { viewport: outerViewport, inWhole: outerWhole })
+        Object.assign(view, { level, openInverseMasks, active: null })
+      }
       if (antialias) backend.resolveSamples(gpu, target)
-      Object.assign(view, { target: outer, resolution, grid: outerGrid })
-      Object.assign(view, { viewport: outerViewport, inWhole: outerWhole })
-      Object.assign(view, { level, inverted, active: null })
+      cached.key = key // only once it is all drawn: a content that threw is drawn again by the next draw
     }
   }
   if (tint[3] <= 0) return

@@ -8,6 +8,7 @@ import {
   addParticle,
   particles,
   removeParticle,
+  removeParticles,
   updateParticles,
 } from './particles'
 import { particleCorners } from './particles-draw'
@@ -81,6 +82,23 @@ test('removeParticle moves the later ones down: the order (which is on top) is k
   expect(() => removeParticle(sparks, 2)).toThrow(
     'island: there is no particle 2; there are 2 (0 to 1)',
   )
+})
+
+test('removeParticles takes out every particle it is told is dead in one pass, the order of the rest kept', () => {
+  const sparks = particles(texture, { capacity: 5 })
+  for (const x of [10, 20, 30, 40, 50]) addParticle(sparks, { x, tint: x })
+  const asked: number[] = []
+  removeParticles(sparks, (particle) => {
+    asked.push(particle)
+    return sparks.columns.x[particle]! % 20 === 0 // 20 and 40
+  })
+  expect(asked).toEqual([0, 1, 2, 3, 4]) // each once, by where it was
+  expect(sparks.count).toBe(3)
+  expect([...sparks.columns.x.subarray(0, 3)]).toEqual([10, 30, 50])
+  expect([...sparks.columns.tint.subarray(0, 3)]).toEqual([10, 30, 50])
+  expect(sparks.staticVersion).toBe(6) // five added, then one for the removal
+  removeParticles(sparks, () => false)
+  expect(sparks.staticVersion).toBe(6) // nothing removed, nothing to copy again
 })
 
 test("dynamicProperties are Pixi's: only position unless told", () => {

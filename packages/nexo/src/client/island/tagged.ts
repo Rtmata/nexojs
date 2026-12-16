@@ -47,7 +47,7 @@ export function tagged(
       continue
     }
     const name = tag.trim()
-    const style = tagStyles[name]
+    const style = Object.hasOwn(tagStyles, name) ? tagStyles[name] : undefined // a name every object has (toString) is no tag of tagStyles
     if (!style) {
       current += whole
       continue

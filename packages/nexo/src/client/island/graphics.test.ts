@@ -709,7 +709,7 @@ test('a curveTolerance of 0 or less, or not a number, throws', () => {
   const { view } = counting()
   view.curveTolerance = -1 // the renderer's, changed: refused at the next draw, even with nothing curved
   expect(() => draw(view, graphics())).toThrow(
-    "island: curveTolerance is -1; it's how far a curve's segments may stray from it, in screen pixels above 0 (0.25 by default)",
+    "island: curveTolerance is -1; it's how far a curve's segments may stray from it, in real pixels above 0 (0.25 by default)",
   )
 })
 
@@ -1013,4 +1013,11 @@ test('image takes finite numbers only', () => {
   expect(() => image(graphics(), { width: 4, height: 4 }, { x: NaN })).toThrow(
     'island: image takes finite x, y, width and height, not NaN, 0, 4 and 4',
   )
+})
+
+test('a path of a million points is written whole: the path functions take any number of commands', () => {
+  const points = Array.from({ length: 2_000_000 }, (_, i) => i % 1000)
+  const g = graphics()
+  poly(g, points)
+  expect(g.path).toHaveLength(1_000_001) // a move, the lines, the close
 })

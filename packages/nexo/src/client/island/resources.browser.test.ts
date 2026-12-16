@@ -79,5 +79,15 @@ for (const [name, launch, skip] of glEngines) {
         linearRepeated: 2,
       })
     })
+
+    test('a gradient whose colours change every frame keeps 256 strips at most: the least recently used are freed', async () => {
+      expect(await play(page, 'animatedColours')).toBe(256)
+    })
+
+    test('what reads a gradient without asking for it again (a render group, a kept graphics, a batched smooth node) still draws it after more gradients than the renderer keeps', async () => {
+      const { differ, painted } = await play(page, 'recordedAfterManyGradients')
+      expect(painted).toBeGreaterThan(30)
+      expect(differ).toBe(0)
+    })
   })
 }

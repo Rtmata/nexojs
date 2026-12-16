@@ -63,8 +63,8 @@ export interface Common extends LineCommon {
    * mask or filter of theirs. `null` (the default): drawn in its place.
    */
   layer: string | null
-  /** Moved on by `updateCacheTexture`, so the next draw makes the cached texture again: read, don't set. */
-  cacheVersion: number
+  /** Moved on by `updateCacheTexture`, so the next draw makes the cached texture again: read only. */
+  readonly cacheVersion: number
 }
 
 /**
@@ -122,8 +122,8 @@ export interface Group extends Common {
    * itself. `false` by default.
    */
   renderGroup: boolean
-  /** Moved on by `updateRenderGroup`, so the next draw records the group again: read, don't set. */
-  renderGroupVersion: number
+  /** Moved on by `updateRenderGroup`, so the next draw records the group again: read only. */
+  readonly renderGroupVersion: number
 }
 
 /** A texture, or a frame of it, in the scene. */
@@ -212,7 +212,7 @@ export function updateCacheTexture(node: Node): void {
     throw new Error(
       'island: updateCacheTexture: this node has no cacheAsTexture, so nothing is cached; set node.cacheAsTexture = {} first',
     )
-  node.cacheVersion++
+  ;(node as { cacheVersion: number }).cacheVersion++ // its one writer: read only everywhere else
 }
 
 /**
@@ -230,7 +230,7 @@ export function updateRenderGroup(node: Node): void {
     throw new Error(
       'island: updateRenderGroup: this node is not a render group, so nothing is recorded; set group.renderGroup = true first',
     )
-  node.renderGroupVersion++
+  ;(node as { renderGroupVersion: number }).renderGroupVersion++ // its one writer: read only everywhere else
 }
 
 /** What a leaf starts with: in place, its anchor at the top left, the size of what it shows. */

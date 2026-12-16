@@ -3,6 +3,7 @@ import { linearGradient, pattern } from './fills'
 import {
   circle,
   cut,
+  ellipse,
   fill,
   graphics,
   image,
@@ -14,6 +15,7 @@ import {
 import { svgOf } from './svg-of'
 import { svgPath } from './svg-path'
 import { DEFAULT_CURVE_TOLERANCE, meshesOf } from './vector/mesh'
+import { flatten } from './vector/path'
 
 const red = [1, 0, 0, 1] as const
 
@@ -189,4 +191,14 @@ test("a pattern that doesn't repeat both ways can't be written", () => {
   expect(() => svgOf(g, { href: () => 't.png' })).toThrow(
     "island: svgOf: a pattern repeating repeat-x can't be written: an SVG pattern repeats both ways",
   )
+})
+
+test('after an ellipse the pen is where it starts, (x + rx, y): a line drawn next starts there, in the file as island draws it', () => {
+  const g = graphics()
+  ellipse(g, 50, 50, 20, 10)
+  lineTo(g, 100, 100)
+  stroke(g, { width: 2, fill: red })
+  expect(svgOf(g)).toContain('<path d="M70 50L100 100"')
+  const [, line] = flatten(g.drawn[0]!.path, DEFAULT_CURVE_TOLERANCE)
+  expect(line!.points).toEqual([70, 50, 100, 100])
 })

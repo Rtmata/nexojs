@@ -4,21 +4,23 @@ import type { Matrix } from './matrix'
 import { batchFor, checkedResolution, counted, type Drawing } from './renderer'
 import { premultiplied } from '../color/css'
 import { boxOf, cornersOf, snapped, WHOLE_PIXELS } from './shapes'
-import { laidOut, paintText, type Box, type Layout, type Text } from './text'
+import type { Rect } from '../line/nodes'
+import { laidOut, paintText, type Layout, type Text } from './text'
 import { premultipliedTint, type Tint } from './tint'
 
 /** A browser-drawn text's texture, made again only when what it shows changed. */
 interface Made {
-  key: string
   texture: unknown
   life: AbortController
   size: [number, number]
-  /** The layout it was painted from: another (a web font arrived) paints it again. */
+  /** The layout it was painted from: another (its content or style changed, a web font arrived) paints it again. */
   layout: Layout
+  /** Real pixels per CSS pixel it was painted at. */
+  resolution: number
   /** How the texture is read: a text's `scaleMode` when it was made. */
   scaleMode: Text['scaleMode']
   /** The painted canvas in CSS pixels, and where the text's box is in it. */
-  painted: { width: number; height: number; box: Box }
+  painted: { width: number; height: number; box: Rect }
 }
 
 /** Draws a `text`: painted by the browser when it changed, then one quad. */
@@ -28,7 +30,7 @@ export function drawText(
   world: Matrix,
   tint: Tint,
 ): void {
-  const { texture, painted } = textTexture(view, node)
+  const { texture, painted } = textTexture(view, node) // painted even when it doesn't show: it measures node.width and height, which a hit test reads
   if (tint[3] <= 0) return
   // the box is the letters' (the anchor's); the picture reaches past it, where the shadow and a trimmed line are
   const [left, top] = boxOf(node.anchor, node.width, node.height)
@@ -45,10 +47,13 @@ export function drawText(
 function textTexture(view: Drawing, node: Text): Made {
   const resolution = checkedResolution(node.resolution ?? view.resolution) // the text's own, or the draw's
   const { scaleMode } = node
-  const key = JSON.stringify([node.content, node.style, resolution, scaleMode])
-  const layout = laidOut(node)
+  const layout = laidOut(node) // another when its content or style changed: laidOut keeps one while they are the same
   const made = view.made.get(node) as Made | undefined
-  if (made?.key === key && made.layout === layout) return made
+  const shown =
+    made?.layout === layout &&
+    made.resolution === resolution &&
+    made.scaleMode === scaleMode
+  if (made && shown) return made
   const painted = paintText(node, resolution)
   Object.assign(node, { width: painted.box.width, height: painted.box.height })
   const placed = {
@@ -62,41 +67,31 @@ function textTexture(view: Drawing, node: Text): Made {
     made.size[0] === size[0] &&
     made.size[1] === size[1]
   if (made && same) {
-    reuse(view, made, painted.canvas, key)
-    Object.assign(made, { painted: placed, layout })
+    // the same size: the texture keeps its place and takes the new pixels
+    view.backend.upload(view.gpu, made.texture, painted.canvas)
+    Object.assign(made, { painted: placed, layout, resolution })
     return made
   }
-  return fresh(view, node, painted.canvas, {
-    key,
+  return newTexture(view, node, painted.canvas, {
     size,
     made,
     painted: placed,
     layout,
+    resolution,
   })
 }
 
-/** Same size: the texture keeps its place and takes the new pixels. */
-function reuse(
-  view: Drawing,
-  made: Made,
-  canvas: TexImageSource,
-  key: string,
-): void {
-  view.backend.upload(view.gpu, made.texture, canvas)
-  made.key = key
-}
-
 /** Another size: a new texture; the old one is freed. */
-function fresh(
+function newTexture(
   view: Drawing,
   node: Text,
   canvas: TexImageSource,
   next: {
-    key: string
     size: [number, number]
     made?: Made
     painted: Made['painted']
     layout: Layout
+    resolution: number
   },
 ): Made {
   next.made?.life.abort()
@@ -106,8 +101,8 @@ function fresh(
   const texture = view.backend.texture(view.gpu, canvas, { scaleMode, signal })
   counted(view, 'textures', signal)
   const made = {
-    key: next.key,
     size: next.size,
+    resolution: next.resolution,
     scaleMode,
     texture,
     life,
@@ -146,8 +141,8 @@ function glyphQuad(
   const [r, g, b, a] = premultiplied(node.fill, 'island')
   const [tr, tg, tb, ta] = premultipliedTint(inherited)
   const tint = [r * tr, g * tg, b * tb, a * ta] as const
-  return ({ rect: [l, t, r, b], uv }: Placed) => {
-    const moved = [l - dx, t - dy, r - dx, b - dy] as const
+  return ({ rect: [left, top, right, bottom], uv }: Placed) => {
+    const moved = [left - dx, top - dy, right - dx, bottom - dy] as const
     const placed = cornersOf(moved, world)
     const corners = round ? snapped(placed, WHOLE_PIXELS) : placed
     return { corners, uv, tint }

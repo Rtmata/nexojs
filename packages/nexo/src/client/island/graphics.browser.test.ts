@@ -283,6 +283,34 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
+    test("svg skips a path with nothing in it: the shapes after it draw, and the one before isn't painted again in its colour", async () => {
+      expect(await play(page, 'svgEmptyPaths')).toEqual({
+        first: [
+          [255, 0, 0, 255],
+          [255, 255, 255, 255],
+        ],
+        afterStroke: [
+          [255, 0, 0, 255],
+          [255, 255, 255, 255],
+        ],
+      })
+    })
+
+    test("svg reports a length it doesn't read as a number (a percentage, inherit) and reads an opacity's percentage as a fraction", async () => {
+      const got = await play(page, 'svgUnreadNumbers')
+      expect(Math.abs(got.half[0] - 128)).toBeLessThanOrEqual(1) // white at half over black
+      expect(got).toEqual({
+        empty: [0, 0, 0, 255],
+        half: expect.any(Array),
+        lime: [0, 255, 0, 255],
+        reported: [
+          `island: svg: <rect width="100%"> isn't read; it is read as 0`,
+          `island: svg: <rect height="100%"> isn't read; it is read as 0`,
+          `island: svg: <rect stroke-width="inherit"> isn't read; it is drawn with 1`,
+        ],
+      })
+    })
+
     test('graphics kept on the GPU draw the same pixels as batched: tint, alpha, a turned parent, a gradient, a mask, a blend, a cache, a filter, and sprites before and after', async () => {
       const got = await play(page, 'keptAsBatched')
       expect(got.painted).toBeGreaterThan(20)

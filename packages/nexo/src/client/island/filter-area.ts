@@ -34,19 +34,16 @@ export function areaOf(
   return width > 0 && height > 0 ? { x: left, y: top, width, height } : null
 }
 
-/** Grows `box` by `by` on every side, and gives it back. */
-export function grown(box: Box, by: number): Box {
-  ;[box[0], box[1], box[2], box[3]] = [
-    box[0] - by,
-    box[1] - by,
-    box[2] + by,
-    box[3] + by,
-  ]
-  return box
+/** `box` grown by `by` on every side. */
+export function grown(
+  [left, top, right, bottom]: Readonly<Box>,
+  by: number,
+): Box {
+  return [left - by, top - by, right + by, bottom + by]
 }
 
 /** What the node would draw, gathered as a box instead of drawn. */
-function measured(view: Drawing, world: Matrix, inside: Inside): Box {
+export function measured(view: Drawing, world: Matrix, inside: Inside): Box {
   const box: Box = [Infinity, Infinity, -Infinity, -Infinity]
   const backend = measuring(view.backend, box)
   const probe: Drawing = {
@@ -98,7 +95,7 @@ function clipped(view: Drawing, box: Box): Box {
 }
 
 /** Out to whole pixels. */
-function outToWhole([left, top, right, bottom]: Box): Box {
+export function outToWhole([left, top, right, bottom]: Box): Box {
   return [
     Math.floor(left),
     Math.floor(top),

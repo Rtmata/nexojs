@@ -192,7 +192,7 @@ test('a lost context that came back records it again', () => {
   expect(recorded[0]!.signal!.aborted).toBe(true) // the old one freed
 })
 
-test("a pixel line's width is in screen pixels: recorded for the draw's resolution, again for another", () => {
+test("a pixel line's width is in CSS pixels: recorded for the draw's resolution, again for another", () => {
   const { view, recorded } = counting()
   const g = smoothGraphics({ scaleX: 4, scaleY: 4, batchMode: 'no-batch' })
   rect(g, 0, 0, 10, 10)
@@ -374,7 +374,7 @@ test("dashes are smooth graphics' alone; a dash or gap that isn't a number of 0 
   }
 })
 
-test("a pixel line's dashes are in screen pixels, as its width: recorded at the draw's resolution", () => {
+test("a pixel line's dashes are in CSS pixels, as its width: recorded at the draw's resolution", () => {
   const { view, recorded } = counting()
   view.resolution = 2
   const g = smoothGraphics({ batchMode: 'no-batch' })

@@ -3,7 +3,7 @@
  * for every pixel, the squared distance to the nearest pixel where
  * `seed` is 0. A pass over every row, then over every column.
  */
-export function squaredDistances(
+function squaredDistances(
   seed: Float64Array,
   width: number,
   height: number,

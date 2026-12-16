@@ -67,14 +67,14 @@ export interface Particles extends Common {
   readonly columns: ParticleColumns
   /**
    * Which columns are copied to the GPU on every draw (Pixi's): the rest
-   * are copied on the first draw, and again after `updateParticles`, `addParticle`
-   * or `removeParticle`. `position` is x, y; `vertex` scaleX, scaleY,
+   * are copied on the first draw, and again after `updateParticles`, `addParticle`,
+   * `removeParticle` or `removeParticles`. `position` is x, y; `vertex` scaleX, scaleY,
    * anchorX, anchorY; `uvs` frame (and the `frames` list); `color` tint
    * and alpha. Only `position` by default, as Pixi.
    */
   dynamicProperties: ParticleProperties
-  /** Goes up whenever the columns that aren't dynamic must be copied again: renderers compare it with what they copied. */
-  staticVersion: number
+  /** Goes up whenever the columns that aren't dynamic must be copied again (`addParticle`, `removeParticle`, `removeParticles`, `updateParticles`): renderers compare it with what they copied. Read only. */
+  readonly staticVersion: number
 }
 
 /** A switch per group of columns: `true` copies it to the GPU on every draw. */
@@ -177,14 +177,14 @@ function columnsFor(capacity: number): ParticleColumns {
  *   addParticle(sparks, { x: 120, y: 50, tint: 'gold' })
  */
 export function addParticle(
-  target: Particles,
+  container: Particles,
   fields: Partial<ParticleFields> = {},
 ): void {
-  if (target.count === target.capacity)
+  if (container.count === container.capacity)
     throw new Error(
-      `island: these particles are full (capacity ${target.capacity}); make them with a larger capacity, or remove some first`,
+      `island: these particles are full (capacity ${container.capacity}); make them with a larger capacity, or remove some first`,
     )
-  const at = target.count
+  const at = container.count
   const [r, g, b] = rgb(
     fields.tint ?? PARTICLE_DEFAULTS.tint,
     'island: tint',
@@ -193,30 +193,61 @@ export function addParticle(
   const byte = (channel: number) => Math.round(channel * 255)
   const tint = (byte(r) << 16) | (byte(g) << 8) | byte(b) // as the column keeps it: 0xRRGGBB
   const particle = { ...PARTICLE_DEFAULTS, ...fields, tint }
-  for (const name of FIELDS) target.columns[name][at] = particle[name]
-  target.count++
-  target.staticVersion++
+  for (const name of FIELDS) container.columns[name][at] = particle[name]
+  container.count++
+  movedOn(container)
 }
 
 const FIELDS = Object.keys(PARTICLE_DEFAULTS) as (keyof ParticleFields)[]
 
 /**
  * Removes particle `index`: the ones after it move down one, so the order
- * (which is drawn on top) is kept, as Pixi keeps it. That moves every
- * later particle: removing many, walk backwards.
+ * (which is drawn on top) is kept, as Pixi keeps it. Each call moves
+ * every particle after it: to remove many, `removeParticles`.
  *
- *   for (let i = sparks.count - 1; i >= 0; i--)
- *     if (sparks.columns.alpha[i]! <= 0) removeParticle(sparks, i)
+ *   removeParticle(sparks, 3)
  */
-export function removeParticle(target: Particles, index: number): void {
-  if (!Number.isInteger(index) || index < 0 || index >= target.count)
+export function removeParticle(container: Particles, index: number): void {
+  if (!Number.isInteger(index) || index < 0 || index >= container.count)
     throw new RangeError(
-      `island: there is no particle ${index}; there are ${target.count} (0 to ${target.count - 1})`,
+      `island: there is no particle ${index}; there are ${container.count} (0 to ${container.count - 1})`,
     )
   for (const name of FIELDS)
-    target.columns[name].copyWithin(index, index + 1, target.count)
-  target.count--
-  target.staticVersion++
+    container.columns[name].copyWithin(index, index + 1, container.count)
+  container.count--
+  movedOn(container)
+}
+
+/**
+ * Removes every particle `isDead` says, asked once for each by its index
+ * (read its columns there), in one pass: the rest move down over them in
+ * their order, so what is on top stays on top. Each kept particle moves
+ * once, however many die.
+ *
+ *   removeParticles(sparks, (particle) => sparks.columns.alpha[particle]! <= 0)
+ */
+export function removeParticles(
+  container: Particles,
+  isDead: (particle: number) => boolean,
+): void {
+  const { columns, count } = container
+  // each asked first, where it is now, before anything moves
+  const dead = new Uint8Array(count)
+  let kept = count
+  for (let i = 0; i < count; i++)
+    if (isDead(i)) {
+      dead[i] = 1
+      kept--
+    }
+  if (kept === count) return
+  for (const name of FIELDS) {
+    // a column at a time, the kept ones moved down over the dead (measured: 5000 of 100 000 in 7.8 ms, 147 one by one)
+    const column = columns[name]
+    let to = 0
+    for (let i = 0; i < count; i++) if (!dead[i]) column[to++] = column[i]!
+  }
+  container.count = kept
+  movedOn(container)
 }
 
 /**
@@ -226,6 +257,11 @@ export function removeParticle(target: Particles, index: number): void {
  *   sparks.columns.tint[3] = 0xff0000
  *   updateParticles(sparks)
  */
-export function updateParticles(target: Particles): void {
-  target.staticVersion++
+export function updateParticles(container: Particles): void {
+  movedOn(container)
+}
+
+/** Moves `staticVersion` on: these functions are its only writers, read only everywhere else. */
+function movedOn(container: Particles): void {
+  ;(container as { staticVersion: number }).staticVersion++
 }

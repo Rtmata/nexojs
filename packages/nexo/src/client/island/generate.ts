@@ -33,7 +33,8 @@ export interface GeneratedTexture {
 /**
  * `node` drawn once into a texture of its own, as Pixi's
  * `generateTexture`: `frame` (in the node's own space; by default what
- * it covers, its curves measured as they are drawn into the texture) at
+ * it covers, its curves measured as they are drawn into the texture, and
+ * for a node inside with filters the room they draw in) at
  * `resolution` real pixels per scene pixel (the renderer's by default),
  * over `clearColor` (see-through by default), antialiased as the surface
  * is unless `antialias` says. The node's own place, turn and scale are
@@ -70,8 +71,12 @@ export function generateTexture(
   const view = drawingOf(renderer)
   view.curveTolerance = checkedCurveTolerance(renderer.curveTolerance) // read now, as a draw does: it may have changed
   const r = checkedResolution(options.resolution ?? renderer.resolution)
-  // by default its curves as they are drawn into it: at its resolution, the renderer's tolerance
-  const asDrawn = { scale: r, tolerance: view.curveTolerance }
+  // by default its curves as they are drawn into it (at its resolution, the renderer's tolerance), and the room filters inside draw in
+  const asDrawn = {
+    scale: r,
+    tolerance: view.curveTolerance,
+    filtersInside: true,
+  }
   const frame = options.frame ?? boundsAsDrawn(node, IDENTITY, asDrawn)
   const width = Math.ceil(frame.width * r)
   const height = Math.ceil(frame.height * r)

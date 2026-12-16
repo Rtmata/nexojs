@@ -14,7 +14,13 @@
  * (crossing.ts) into the outlines of what `rule` fills.
  */
 
-import { edgesMeet, filledShapes, type FillRule } from './crossing'
+import {
+  edgesMeet,
+  encloses,
+  filledShapes,
+  signedArea,
+  type FillRule,
+} from './crossing'
 
 type Point = [number, number]
 
@@ -225,16 +231,6 @@ function points(flat: readonly number[]): Point[] {
 
 const same = (a: Point, b: Point) => a[0] === b[0] && a[1] === b[1]
 
-/** Twice the signed area: positive one way round, negative the other. */
-export function signedArea(ring: readonly Point[]): number {
-  let sum = 0
-  for (let i = 0; i < ring.length; i++) {
-    const [a, b] = [ring[i]!, ring[(i + 1) % ring.length]!]
-    sum += a[0] * b[1] - b[0] * a[1]
-  }
-  return sum
-}
-
 /** The ring turning the way `sign` says: outlines one way, holes the other. */
 function oriented(ring: Point[], sign: 1 | -1): Point[] {
   return Math.sign(signedArea(ring)) === sign || ring.length < 3
@@ -242,7 +238,12 @@ function oriented(ring: Point[], sign: 1 | -1): Point[] {
     : [...ring].reverse()
 }
 
-const rightmost = (ring: readonly Point[]) => Math.max(...ring.map((p) => p[0]))
+/** A loop, not Math.max(...): a ring of a million points is too many arguments for a call. */
+function rightmost(ring: readonly Point[]): number {
+  let right = -Infinity
+  for (const [x] of ring) right = Math.max(right, x)
+  return right
+}
 const byRightmost = (a: readonly Point[], b: readonly Point[]) =>
   rightmost(b) - rightmost(a)
 
@@ -318,7 +319,7 @@ function withPointsOn(
   return ring.flatMap((a, i) => {
     const b = ring[(i + 1) % ring.length]!
     const on = other.filter((p) => within(a, b, p))
-    on.sort((p, q) => distance(a, p) - distance(a, q))
+    on.sort((p, q) => distanceSq(a, p) - distanceSq(a, q))
     return [a, ...on]
   })
 }
@@ -358,11 +359,13 @@ function reached(
   }
   const order = ring
     .map((_, i) => i)
-    .sort((a, b) => distance(ring[a]!, from) - distance(ring[b]!, from))
+    .sort((a, b) => distanceSq(ring[a]!, from) - distanceSq(ring[b]!, from))
   return order.find(reaches) ?? order[0]!
 }
 
-const distance = (a: Point, b: Point) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2
+/** The distance squared: `within` compares a dot product with it. */
+const distanceSq = (a: Point, b: Point) =>
+  (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2
 
 /**
  * Whether `towards` lies strictly on the filled side at the ring's corner
@@ -397,7 +400,7 @@ function blocks(ring: readonly Point[], a: Point, b: Point): boolean {
 function within(a: Point, b: Point, p: Point): boolean {
   if (cross(a, b, p) !== 0 || same(p, a) || same(p, b)) return false
   const along = (p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])
-  return along > 0 && along < distance(a, b)
+  return along > 0 && along < distanceSq(a, b)
 }
 
 /** Whether segments ab and cd cross at a point inside both (touching at an end doesn't count). */
@@ -514,20 +517,6 @@ function isEar(ring: readonly Point[], i: number): boolean {
     (triangle[0][1] + triangle[1][1] + triangle[2][1]) / 3,
   ]
   return encloses(ring, middle)
-}
-
-/** Whether p is inside the ring, by counting the edges a ray going right from it crosses. */
-function encloses(ring: readonly Point[], p: Point): boolean {
-  let inside = false
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [a, b] = [ring[i]!, ring[j]!]
-    if (
-      a[1] > p[1] !== b[1] > p[1] &&
-      p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]
-    )
-      inside = !inside
-  }
-  return inside
 }
 
 function inside(a: Point, b: Point, c: Point, p: Point): boolean {

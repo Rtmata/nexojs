@@ -16,6 +16,7 @@ import {
   release,
   renderer,
   resourcesOf,
+  smoothGraphics,
   sprite,
   text,
   type FillStyle,
@@ -268,5 +269,83 @@ function scene(gpu: cable.Cable) {
     }
     end.abort()
     return counts
+  },
+  /** A gradient whose colours change every frame, for 1000 frames: the strips the renderer holds after. */
+  animatedColours() {
+    const { gpu, view, end } = start()
+    const shape = graphics()
+    for (let frame = 0; frame < 1000; frame++) {
+      erase(shape)
+      rect(shape, 0, 0, 64, 64)
+      const pulse = [1, 1, 1, frame / 1000] as const
+      fill(
+        shape,
+        linearGradient({
+          start: [0, 0],
+          end: [1, 0],
+          colorStops: [
+            { offset: 0, color: pulse },
+            { offset: 1, color: 'black' },
+          ],
+        }),
+      )
+      cable.clear(gpu, [0, 0, 0, 1])
+      draw(view, shape)
+    }
+    const held = resourcesOf(view).gradients
+    end.abort()
+    return held
+  },
+  /**
+   * Gradients read by what is drawn without asking for them again: a
+   * render group's recording, a graphics kept on the GPU, a batched
+   * smooth node's shapes. Drawn, then 300 other gradients drawn, more
+   * than the renderer keeps, then drawn again: how many bytes differ,
+   * and how many were painted.
+   */
+  recordedAfterManyGradients() {
+    const { gpu, view, end } = start()
+    const across = (from: string, to: string) =>
+      linearGradient({
+        start: [0, 0],
+        end: [1, 0],
+        colorStops: [
+          { offset: 0, color: from },
+          { offset: 1, color: to },
+        ],
+      })
+    const stage = group()
+    const recorded = group({ renderGroup: true })
+    const inGroup = graphics()
+    rect(inGroup, 0, 0, 64, 20)
+    fill(inGroup, across('red', 'blue'))
+    add(recorded, inGroup, life)
+    const kept = graphics({ y: 22, batchMode: 'no-batch' })
+    rect(kept, 0, 0, 64, 20)
+    fill(kept, across('lime', 'red'))
+    const smooth = smoothGraphics({ y: 44 })
+    rect(smooth, 0, 0, 64, 20)
+    fill(smooth, across('blue', 'yellow'))
+    add(stage, recorded, life)
+    add(stage, kept, life)
+    add(stage, smooth, life)
+    const shown = () => {
+      cable.clear(gpu, [0, 0, 0, 1])
+      draw(view, stage)
+      return [...readPixels(gpu)]
+    }
+    const first = shown()
+    const passing = graphics()
+    for (let i = 0; i < 300; i++) {
+      erase(passing)
+      rect(passing, 0, 0, 1, 1)
+      fill(passing, across(`rgb(${i % 256} 0 ${i >> 8})`, 'white'))
+      draw(view, passing)
+    }
+    const again = shown()
+    end.abort()
+    const differ = first.filter((byte, i) => byte !== again[i]).length
+    const painted = new Set(first.join().match(/\d+,\d+,\d+,\d+/g)).size
+    return { differ, painted }
   },
 }

@@ -4,7 +4,7 @@ import { add } from '../line/tree'
 import type { QuadBackend } from './backend'
 import { draw } from './draw'
 import { group, sprite, tiling, updateRenderGroup } from './nodes'
-import { graphics, lineTo, moveTo, stroke } from './graphics'
+import { circle, fill, graphics, lineTo, moveTo, stroke } from './graphics'
 import { release, renderer, resourcesOf } from './renderer'
 import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
 
@@ -180,4 +180,20 @@ test("a tiling of a frame is drawn live between the recorded children, by the ba
   draw(view, node)
   expect(recordings[0]!.quads).toEqual([[0, 0, 10, 0, 10, 10, 0, 10]]) // in the group's own space, replayed under its place
   expect(tilings).toEqual([[50, 0, 60, 0, 60, 10, 50, 10]])
+})
+
+test('a render group grown past the size its curves were cut for is recorded again; within the same doubling it is not', () => {
+  const { view, recordings } = counting()
+  const node = group({ renderGroup: true })
+  const disc = graphics()
+  circle(disc, 0, 0, 10)
+  fill(disc, [1, 0, 0, 1])
+  add(node, disc, life)
+  draw(view, node)
+  node.scaleX = node.scaleY = 0.6 // curves cut for up to 1 hold
+  draw(view, node)
+  expect(recordings).toHaveLength(1)
+  node.scaleX = node.scaleY = 100
+  draw(view, node)
+  expect(recordings).toHaveLength(2)
 })

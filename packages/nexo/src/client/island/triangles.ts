@@ -43,12 +43,12 @@ export interface PathStrip extends Common {
  */
 export function triangles(
   texture: TextureLike,
-  options: Data & Partial<Common>,
+  options: TrianglePoints & Partial<Common>,
 ): Triangles {
   const { positions, uvs, indices, ...fields } = options
-  const data = { positions, uvs, indices }
-  checkData(data)
-  return { ...COMMON(), ...fields, ...data, kind: 'triangles', texture }
+  const mesh = { positions, uvs, indices }
+  checkTrianglePoints(mesh)
+  return { ...COMMON(), ...fields, ...mesh, kind: 'triangles', texture }
 }
 
 /**
@@ -88,28 +88,29 @@ export function alongPath(
   return { ...COMMON(), ...fields, points, width, kind: 'pathStrip', texture }
 }
 
-type Data = { positions: number[]; uvs: number[]; indices?: number[] }
+/** A mesh's points, uvs and indices, as `triangles` takes them. */
+type TrianglePoints = { positions: number[]; uvs: number[]; indices?: number[] }
 
-function checkData(data: Data): void {
-  const points = data.positions.length / 2
-  if (data.positions.length % 2) throw new Error(ODD)
-  if (data.uvs.length !== data.positions.length)
+function checkTrianglePoints(mesh: TrianglePoints): void {
+  const points = mesh.positions.length / 2
+  if (mesh.positions.length % 2) throw new Error(ODD)
+  if (mesh.uvs.length !== mesh.positions.length)
     throw new Error(
-      `island: ${points} points need ${points} uv pairs, and ${data.uvs.length / 2} were given`,
+      `island: ${points} points need ${points} uv pairs, and ${mesh.uvs.length / 2} were given`,
     )
-  checkIndices(data, points)
+  checkIndices(mesh, points)
 }
 
 const ODD = 'island: positions are x, y pairs; an odd count is missing a number'
 
-function checkIndices(data: Data, points: number): void {
-  const count = data.indices?.length ?? points
+function checkIndices(mesh: TrianglePoints, points: number): void {
+  const count = mesh.indices?.length ?? points
   if (count % 3)
     throw new Error(
       `island: triangles take points three by three; ${count} isn't a multiple of 3`,
     )
   const outside = (i: number) => !Number.isInteger(i) || i < 0 || i >= points
-  if (data.indices?.some(outside))
+  if (mesh.indices?.some(outside))
     throw new Error(`island: an index points past the ${points} points`)
 }
 

@@ -10,7 +10,7 @@ import {
   simpleTriangles,
 } from './fill'
 import {
-  boxOf,
+  rectOfContours,
   holesOf,
   meshesOf,
   ownTolerance,
@@ -32,7 +32,7 @@ import { moved, scaleOf, type Matrix } from '../matrix'
  * SmoothSegmentPacker): every point a joint the GPU places where it
  * lands, with one pixel of coverage worked out across each edge. Each
  * run of a fill or stroke (a contour) is one part, so a `local` paint
- * spans its own box, as graphics' do.
+ * spans its own rectangle, as graphics' do.
  */
 export interface SmoothPart {
   /** Nine numbers a vertex: previous point, the segment's two, next point (or a fill edge's bisector), and Pixi's `16 × joint + vertex number`. */
@@ -40,7 +40,7 @@ export interface SmoothPart {
   /** One number a vertex: how far along its run (in the node's own pixels) its segment starts, as Pixi's packer counts it; what dashes are measured by. */
   readonly travel: number[]
   readonly indices: number[]
-  /** A stroke's dashes, in its own pixels (a pixel line's in screen pixels); `null` for a fill or a solid line. */
+  /** A stroke's dashes, in its own pixels (a pixel line's in CSS pixels); `null` for a fill or a solid line. */
   readonly dash: { readonly dash: number; readonly gap: number } | null
   /** A stroke's width, sign dropped (the same band either way, as graphics'); 0 for a fill. */
   readonly width: number
@@ -50,8 +50,8 @@ export interface SmoothPart {
   readonly paint: Paint | null
   /** Where a point of the node's own pixels reads its paint, `[a, b, c, d, tx, ty]`: what `uvsOf` gives, which is affine. */
   readonly uv: readonly [number, number, number, number, number, number]
-  /** The box a `local` paint is laid over: this run's, a stroke's grown by its width. */
-  readonly box: readonly [number, number, number, number]
+  /** The rectangle a `local` paint is laid over, `[x, y, width, height]`: this run's, a stroke's grown by its width. */
+  readonly rect: readonly [number, number, number, number]
 }
 
 /** Pixi's joint types (graphics-smooth const.ts): what the vertex shader does with a vertex. */
@@ -130,7 +130,7 @@ export function smoothPartsOf(
 
 /** A part with its joints kept and its colour, paint and dashes taken from `drawn`. */
 function restyled(part: SmoothPart, drawn: Drawn): SmoothPart {
-  const uv = drawn.paint ? affineUv(drawn.paint, part.box) : NO_UV
+  const uv = drawn.paint ? affineUv(drawn.paint, part.rect) : NO_UV
   const dash = drawn.kind === 'stroke' ? (drawn.style.dash ?? null) : null
   return { ...part, color: drawn.color, paint: drawn.paint, uv, dash }
 }
@@ -163,10 +163,10 @@ function partsOf(drawn: Drawn, tolerance: number): SmoothPart[] {
     const style = drawn.kind === 'stroke' ? drawn.style : null
     const width = style ? Math.abs(style.width) : 0
     const pixelLine = style?.pixelLine === true
-    // this run's own box: a local paint is laid over it alone, a stroke's grown by its width (a pixel line's is on screen, not in it)
-    const [left, top, w, h] = boxOf(run.contours)
+    // this run's own rectangle: a local paint is laid over it alone, a stroke's grown by its width (a pixel line's is on screen, not in it)
+    const [x, y, w, h] = rectOfContours(run.contours)
     const grow = style && !pixelLine ? style.width : 0
-    const box = [left - grow, top - grow, w + 2 * grow, h + 2 * grow] as const
+    const rect = [x - grow, y - grow, w + 2 * grow, h + 2 * grow] as const
     parts.push({
       vertices,
       travel,
@@ -177,8 +177,8 @@ function partsOf(drawn: Drawn, tolerance: number): SmoothPart[] {
       miterLimit: style?.miterLimit ?? 10,
       color: drawn.color,
       paint: drawn.paint,
-      uv: drawn.paint ? affineUv(drawn.paint, box) : NO_UV,
-      box,
+      uv: drawn.paint ? affineUv(drawn.paint, rect) : NO_UV,
+      rect,
     })
   }
   return parts
@@ -187,9 +187,9 @@ function partsOf(drawn: Drawn, tolerance: number): SmoothPart[] {
 /** `uvsOf` at three points: it is affine, so they give its matrix. */
 function affineUv(
   paint: Paint,
-  box: readonly [number, number, number, number],
+  rect: readonly [number, number, number, number],
 ): SmoothPart['uv'] {
-  const [u0, v0, u1, v1, u2, v2] = uvsOf([0, 0, 1, 0, 0, 1], paint, box) as [
+  const [u0, v0, u1, v1, u2, v2] = uvsOf([0, 0, 1, 0, 0, 1], paint, rect) as [
     number,
     number,
     number,
@@ -306,8 +306,8 @@ function lineJoints(
   }
 }
 
-/** Pixi's removeDuplicatePoints: no point repeated next to itself, nor the first at the end. */
-function withoutRepeats(points: number[]): number[] {
+/** Pixi's removeDuplicatePoints, in place: no point repeated next to itself, nor the first at the end. Gives `points` back. */
+function removeRepeats(points: number[]): number[] {
   let n = 0
   for (let i = 0; i < points.length; i += 2) {
     const [x, y] = [points[i]!, points[i + 1]!]
@@ -344,12 +344,11 @@ function orientationOf(points: readonly number[]): 1 | -1 {
 }
 
 /** The points in the other order, in place. */
-function reversed(points: number[]): number[] {
+function reverseInPlace(points: number[]): void {
   for (let i = 0, j = points.length - 2; i < j; i += 2, j -= 2) {
     ;[points[i], points[j]] = [points[j]!, points[i]!]
     ;[points[i + 1], points[j + 1]] = [points[j + 1]!, points[i + 1]!]
   }
-  return points
 }
 
 /**
@@ -368,11 +367,11 @@ function fillJoints(
   out: Joints,
   rule: FillRule,
 ): void {
-  withoutRepeats(outline)
+  removeRepeats(outline)
   if (outline.length < 6) return
   // the holes in its box (copies: they are turned round below); for one that doesn't cross itself, those inside it
   const near = holes
-    .map((h) => withoutRepeats([...h]))
+    .map((h) => removeRepeats([...h]))
     .filter((h) => h.length >= 6)
   const rings = holesInside(outline, near) as number[][]
   if (rings.length === 0 && isConvex(outline, EPS)) {
@@ -394,8 +393,8 @@ function fillJoints(
     return
   }
   // outlines turning one way, holes the other: every edge's outward normal is then (dy, -dx)
-  if (orientationOf(outline) === 1) reversed(outline)
-  for (const hole of rings) if (orientationOf(hole) === -1) reversed(hole)
+  if (orientationOf(outline) === 1) reverseInPlace(outline)
+  for (const hole of rings) if (orientationOf(hole) === -1) reverseInPlace(hole)
   const all = [outline, ...rings]
   const n = all.reduce((sum, ring) => sum + ring.length / 2, 0)
   const points: number[] = all.flat()
@@ -492,7 +491,7 @@ function fanJoints(
   points: number[],
   { verts, joints }: Joints,
 ): void {
-  if (orientationOf(points) > 0) reversed(points)
+  if (orientationOf(points) > 0) reverseInPlace(points)
   const len = points.length
   let [x1, y1] = [points[len - 2]!, points[len - 1]!]
   let [nx1, ny1] = [y1 - points[len - 3]!, points[len - 4]! - x1]
@@ -538,7 +537,7 @@ const FILL_BASES = [
   [1, 2, 1],
 ]
 
-/** Pixi's packInterleavedGeometry, without the distance along the line (no dashes yet): nine numbers a vertex, and the triangles over them. */
+/** Pixi's packInterleavedGeometry: nine numbers a vertex, how far along its run each segment starts (`travel`, what dashes are measured by), and the triangles over them. */
 function packed({ verts, joints }: Joints): {
   vertices: number[]
   travel: number[]
@@ -602,7 +601,7 @@ function packed({ verts, joints }: Joints): {
  * that space: its fills' and strokes' shapes as graphics' are, without
  * the coverage at their edges (Pixi measures and hits them so too). A
  * `pixelLine` stroke is `width × pixel` wide there, its joins and caps
- * as drawn: `pixel` is how many units of that space a screen pixel is
+ * as drawn: `pixel` is how many units of that space a CSS pixel is
  * (a hit test's target pixels, or 1). What a mask writes into the
  * stencil, a filter measures, the hit test and the bounds read.
  */

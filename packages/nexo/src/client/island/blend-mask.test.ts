@@ -5,6 +5,7 @@ import { group, sprite } from './nodes'
 import { renderer } from './renderer'
 import { add } from '../line/tree'
 import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
+import { filter } from '../glass/filter'
 
 /** A backend that keeps, per flush, how many quads it held and how it was asked to draw (the batch's `draw`). */
 function recording() {
@@ -101,4 +102,23 @@ test('a mask is written with normal blend, whatever the masked node mixes with',
     'add',
     'normal',
   ])
+})
+
+test('a draw that throws inside a mask leaves none open: the next draw draws without the stencil, and masks again', () => {
+  const { view, flushes } = recording()
+  const broken = {
+    ...filter({ fragment: 'void main() {}' }),
+    make: () => {
+      throw new Error('broken')
+    },
+  }
+  for (const inverse of [false, true]) {
+    const masked = group({ mask: { node: sprite(box), inverse } })
+    add(masked, sprite(box, { filters: [broken] }), life)
+    expect(() => draw(view, masked)).toThrow('broken')
+    flushes.length = 0
+    draw(view, sprite(box))
+    expect(steps(flushes)).toEqual([null])
+    draw(view, sprite(box, { mask: { node: sprite(box) } })) // after an inverse mask too: no mask is inside one
+  }
 })

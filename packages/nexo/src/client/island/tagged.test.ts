@@ -35,3 +35,12 @@ test('with no tag styles, or no tag, the whole text is one run', () => {
   expect(tagged('<bold>x</bold>', {})).toEqual([{ text: '<bold>x</bold>' }])
   expect(tagged('plain', tags)).toEqual([{ text: 'plain' }])
 })
+
+test('a name every object has (toString, constructor) is a tag only when tagStyles names it: else it stays as text', () => {
+  expect(tagged('<toString>x</toString>', {})).toEqual([
+    { text: '<toString>x</toString>' },
+  ])
+  expect(tagged('<constructor>hola</constructor>', tags)).toEqual([
+    { text: '<constructor>hola</constructor>' },
+  ])
+})

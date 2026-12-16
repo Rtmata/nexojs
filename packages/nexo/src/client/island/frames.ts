@@ -77,6 +77,10 @@ export function animation(
         throw new Error(
           `island: a frame's duration is ms more than 0; got ${ms}`,
         )
+    if (fps !== null && !(fps > 0 && Number.isFinite(fps)))
+      throw new Error(
+        `island: an animation's fps is frames a second, more than 0; got ${fps}`,
+      )
   }
   const made = {
     sprite,
@@ -94,9 +98,9 @@ export function animation(
  *
  *   ticker(({ dt }) => { advance(walking, dt); draw(view, stage) }, { signal })
  */
-export function advance(target: Animation, dt: number): void {
-  target.time += dt
-  show(target)
+export function advance(animation: Animation, dt: number): void {
+  animation.time += dt
+  show(animation)
 }
 
 /**
@@ -104,21 +108,21 @@ export function advance(target: Animation, dt: number): void {
  * played backwards past it) a looping one wraps round from its end, and
  * one that stops stays on its first frame, as it stays on its last.
  */
-function show(target: Animation): void {
-  const { frames, durations, loop, time } = target
+function show(animation: Animation): void {
+  const { frames, durations, loop, time } = animation
   const count = frames.length
   if (!durations) {
     // every frame alike: the step its time falls on. 1000 / fps isn't exact,
     // so a time meant to land on a step's start can come a hair short of it
     // (k * 1000 / 60 * 60 / 1000 < k): within a billionth of a step counts as on it
-    const step = Math.floor((time * target.fps!) / 1000 + 1e-9)
+    const step = Math.floor((time * animation.fps!) / 1000 + 1e-9)
     const at = loop
       ? ((step % count) + count) % count
       : Math.min(Math.max(step, 0), count - 1)
-    target.sprite.frame = frames[at]!
+    animation.sprite.frame = frames[at]!
     return
   }
-  if (target.fps !== null)
+  if (animation.fps !== null)
     throw new Error(
       'island: this animation is paced by its durations; fps set on it would change nothing (make a new animation with fps)',
     )
@@ -127,11 +131,11 @@ function show(target: Animation): void {
     let total = 0
     for (const ms of durations) total += ms
     if (!loop && time >= total)
-      return void (target.sprite.frame = frames[count - 1]!)
+      return void (animation.sprite.frame = frames[count - 1]!)
     let left = loop ? time % total : Math.max(time, 0)
     if (left < 0) left += total // before the start, a looping one wraps round from its end
     let at = 0
     while (at < count - 1 && left >= durations[at]!) left -= durations[at++]! // the last takes what rounding leaves
-    target.sprite.frame = frames[at]!
+    animation.sprite.frame = frames[at]!
   }
 }

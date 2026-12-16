@@ -5,7 +5,7 @@ import { add } from '../line/tree'
 import type { QuadBackend } from './backend'
 import { draw } from './draw'
 import { circle, fill, graphics } from './graphics'
-import { group, sprite, updateCacheTexture } from './nodes'
+import { group, sprite, tiling, updateCacheTexture } from './nodes'
 import { renderer } from './renderer'
 import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
 
@@ -213,4 +213,32 @@ test('updateCacheTexture on a node with nothing cached is refused with what to d
   expect(() => updateCacheTexture(group())).toThrow(
     'island: updateCacheTexture: this node has no cacheAsTexture, so nothing is cached; set node.cacheAsTexture = {} first',
   )
+})
+
+test("a filtered node inside takes its filters' room in the texture: what its filter spreads past it isn't cut off", () => {
+  const { view, made } = recording()
+  const node = group({ cacheAsTexture: {} })
+  const glow = filter({ fragment: 'void main() {}', padding: 4 })
+  add(node, sprite(box, { filters: [glow] }), {
+    signal: new AbortController().signal,
+  })
+  draw(view, node)
+  expect(made[0]!.texture).toEqual({ width: 18, height: 18 }) // 10 and 4 each side
+})
+
+test('a cache whose content throws is drawn again by the next draw, and what is drawn after it goes where it was going', () => {
+  const { view, made, quads } = recording()
+  const node = hud()
+  const texture = { width: 10, height: 10, wrapS: 'clamp', wrapT: 'clamp' }
+  add(node, tiling(texture, { x: 20 }), {
+    signal: new AbortController().signal,
+  })
+  expect(() => draw(view, node)).toThrow('island: tiling')
+  quads.length = 0
+  draw(view, sprite(box))
+  expect(quads.map((q) => q.target)).toEqual([undefined]) // the surface, not the cache's texture
+  Object.assign(texture, { wrapS: 'repeat', wrapT: 'repeat' })
+  quads.length = 0
+  draw(view, node)
+  expect(quads.filter((q) => q.target === made[0])).toHaveLength(3) // its two sprites and the tiling, drawn into it again
 })

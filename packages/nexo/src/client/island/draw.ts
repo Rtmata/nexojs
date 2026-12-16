@@ -10,6 +10,7 @@ import {
   type Drawing,
   type RecordingNow,
   type Renderer,
+  type Strip,
 } from './renderer'
 import {
   blendDrawnStraight,
@@ -17,6 +18,7 @@ import {
   poolOf,
   type BasicBlend,
   type SoftMask,
+  type Target,
 } from './filtered'
 import { boxOfRect } from './filter-area'
 import { boundsThrough } from './bounds'
@@ -25,6 +27,7 @@ import { framingOf } from './pixel-perfect'
 import type {
   Handle,
   PixelGrid,
+  SmoothShape,
   StencilStep,
   TriangleSet,
   Wrap,
@@ -33,11 +36,17 @@ import { drawBitmapText, drawText } from './text-draw'
 import { drawParticles } from './particles-draw'
 import { IDENTITY, local, moved, scaleOf, times, type Matrix } from './matrix'
 import type { Graphics, SmoothGraphics } from './graphics'
-import { gradientStrip, radialSpaceOf, type Paint } from './fills'
+import {
+  gradientStrip,
+  radialSpaceOf,
+  type ColorStop,
+  type Paint,
+} from './fills'
 import { straight } from '../color/css'
 import type { BlendMode, Group, Mask, Node, Tiling } from './nodes'
 import {
   checkedCurveTolerance,
+  curveScaleOf,
   meshesOf,
   placed,
   placedUvs,
@@ -49,6 +58,7 @@ import {
   piecesOf,
   type Leaf,
   snapped,
+  tilingPiece,
   WHOLE_PIXELS,
 } from './shapes'
 import type { ShaderMesh } from './shader-mesh'
@@ -81,7 +91,7 @@ export function draw(
   renderer: Renderer,
   node: Node,
   options: {
-    readonly target?: unknown
+    readonly target?: Target
     readonly layer?: string
     readonly resolution?: number
   } = {},
@@ -111,20 +121,23 @@ export function draw(
     // drawn apart into a lent target, at its top-left corner as filters' are, then upscaled onto the real one
     const [backend, pool, area] = [view.backend, poolOf(view), apart.size]
     const lent = backend.borrow(pool, area)
-    backend.clear(view.gpu, [0, 0, 0, 0], { target: lent })
-    drawFramed(view, node, [k, 0, 0, k, x, y], {
-      target: lent,
-      layer,
-    })
-    const { rect, filterMode } = apart
-    backend.upscale(view.gpu, {
-      input: lent.texture,
-      area,
-      target,
-      rect,
-      filterMode,
-    })
-    backend.giveBack(pool, lent)
+    try {
+      backend.clear(view.gpu, [0, 0, 0, 0], { target: lent })
+      drawFramed(view, node, [k, 0, 0, k, x, y], {
+        target: lent,
+        layer,
+      })
+      const { rect, filterMode } = apart
+      backend.upscale(view.gpu, {
+        input: lent.texture,
+        area,
+        target,
+        rect,
+        filterMode,
+      })
+    } finally {
+      backend.giveBack(pool, lent) // a draw that throws every frame doesn't take a target every frame
+    }
   }
 }
 
@@ -141,7 +154,7 @@ export function drawFramed(
   node: Node,
   root: Matrix,
   options: {
-    readonly target: unknown
+    readonly target: Target | undefined
     readonly parent?: Matrix
     readonly layer?: string
   },
@@ -167,13 +180,16 @@ export function drawFramed(
       inWhole,
     })
   }
-  if (layer === undefined) visit(view, node, parent, WHITE, 'normal')
-  else drawLayer(view, node, parent, layer)
-  drawActive(view)
-  Object.assign(view, {
-    ...{ active: null, level: 0, inverted: 0, uncullable: 0 },
-    grid: undefined,
-  })
+  try {
+    if (layer === undefined) visit(view, node, parent, WHITE, 'normal')
+    else drawLayer(view, node, parent, layer)
+  } finally {
+    // a draw that threw too: what was batched goes where its run said (left in the batch, the next draw would draw it with its own state), and no mask is left open
+    drawActive(view)
+    Object.assign(view, { active: null, level: 0, openInverseMasks: 0 })
+    Object.assign(view, { uncullableGroupsAround: 0, masking: undefined })
+    view.grid = undefined
+  }
 }
 
 /**
@@ -200,7 +216,7 @@ function visit(
 ): void {
   if (!node.visible) return
   const world = times(parent, local(node))
-  if (node.cullable && view.uncullable === 0 && !view.measuring) {
+  if (node.cullable && view.uncullableGroupsAround === 0 && !view.measuring) {
     // skipped, with all it holds, when what it covers is wholly off the target; a filter measuring itself, or prepare, sees it all
     const [left, top, right, bottom] = node.cullArea
       ? boxOfRect(node.cullArea, world)
@@ -293,10 +309,10 @@ function drawNode(
       kept.life.abort()
       view.made.delete(node)
     }
-    if (!node.cullableChildren) view.uncullable++
+    if (!node.cullableChildren) view.uncullableGroupsAround++
     for (const child of byZ(node.children))
       if (child.layer === null) visit(view, child, world, tint, blend) // one in a layer is drawn with its layer
-    if (!node.cullableChildren) view.uncullable--
+    if (!node.cullableChildren) view.uncullableGroupsAround--
     return
   }
   view.wanted.blend = blend
@@ -317,7 +333,7 @@ function drawRenderGroup(
   blend: BasicBlend,
 ): void {
   const { parts } = renderGroupOf(view, node, world)
-  if (!node.cullableChildren) view.uncullable++
+  if (!node.cullableChildren) view.uncullableGroupsAround++
   const shade = premultipliedTint(tint)
   const [r, g, b, a] = tint
   for (const part of parts) {
@@ -334,18 +350,19 @@ function drawRenderGroup(
     // its parent's place and tint were recorded in the group's space: the group's now go over them
     const [pr, pg, pb, pa] = part.tint
     const parentTint: Tint = [r * pr, g * pg, b * pb, a * pa]
-    if (part.uncullable) view.uncullable++
+    if (part.uncullable) view.uncullableGroupsAround++
     visit(view, part.live, times(world, part.parent), parentTint, blend)
-    if (part.uncullable) view.uncullable--
+    if (part.uncullable) view.uncullableGroupsAround--
   }
-  if (!node.cullableChildren) view.uncullable--
+  if (!node.cullableChildren) view.uncullableGroupsAround--
 }
 
 /**
  * A render group's recording in one renderer: the runs of recorded
  * leaves and the children drawn live between them, in draw order; what
  * it was recorded for (the group's version, the context's restores, the
- * draw's resolution and curve tolerance), and its life: ended by
+ * draw's resolution and curve tolerance, the doubling of size its curves
+ * were cut for), and its life: ended by
  * `release`, by `renderGroup = false`, when what the renderer made for a
  * leaf in it is freed, or when a bitmap font it draws from ends.
  */
@@ -373,15 +390,17 @@ type RenderGroupPart =
  * The group's recording, made when there is none or it is stale: its
  * children walked once in the group's own space, leaves added to a
  * recording, cut where a child must be drawn live. `world` is where the
- * group is now: curves inside are rounded for that size.
+ * group is now: curves inside are rounded for that size. `prepare`
+ * records one ahead with it, so its first draw only replays it.
  */
-function renderGroupOf(
+export function renderGroupOf(
   view: Drawing,
   node: Group,
   world: Matrix,
 ): RenderGroupKept {
   const restores = view.backend.contextRestoresOf(view.gpu)
-  const key = `${node.renderGroupVersion} ${restores} ${view.resolution} ${view.curveTolerance}`
+  const curves = curveScaleOf(scaleOf(world)) // grown past the size its curves were cut for, it is recorded again
+  const key = `${node.renderGroupVersion} ${restores} ${view.resolution} ${view.curveTolerance} ${curves}`
   const kept = view.made.get(node) as RenderGroupKept | undefined
   if (kept?.key === key && !kept.life.signal.aborted) return kept
   kept?.life.abort() // stale: freed now, and gone even if recording it again throws
@@ -458,7 +477,7 @@ const CULLABLE_INSIDE =
  * with a pixel line (a pixel wide where it lands, so it can't be
  * recorded in the group's space and moved with it).
  */
-function drawnLive(node: Node): boolean {
+export function drawnLive(node: Node): boolean {
   if (node.mask || node.cacheAsTexture || node.blendMode !== 'inherit')
     return true
   for (const filter of node.filters) if (filter.enabled) return true
@@ -473,18 +492,6 @@ function drawnLive(node: Node): boolean {
 }
 
 /**
- * Records `node`, a render group, ahead with `view` (as a draw under
- * `world` would), so its first draw only replays it: what `prepare` makes.
- */
-export function prepareRenderGroup(
-  view: Drawing,
-  node: Group,
-  world: Matrix,
-): void {
-  renderGroupOf(view, node, world)
-}
-
-/**
  * Draws `inside` through a mask: its shape raises the stencil a level
  * where it covers, `inside` is drawn where the level is the one shown
  * (the next one; the same one, outside the shape, for an inverse mask),
@@ -496,12 +503,12 @@ function masked(
   world: Matrix,
   inside: () => void,
 ): void {
-  if (view.inverted > 0) throw new Error(INSIDE_INVERSE)
+  if (view.openInverseMasks > 0) throw new Error(INSIDE_INVERSE)
   const shown = view.level
   writeMask(view, mask.node, world, { mode: 'increment', level: shown })
-  mask.inverse ? view.inverted++ : view.level++
+  mask.inverse ? view.openInverseMasks++ : view.level++
   inside()
-  mask.inverse ? view.inverted-- : view.level--
+  mask.inverse ? view.openInverseMasks-- : view.level--
   writeMask(view, mask.node, world, { mode: 'decrement', level: shown + 1 })
 }
 
@@ -594,8 +601,8 @@ function renderTiling(
     return drawLeaf(view, node, world, tint)
   }
   if (tint[3] <= 0) return
-  const [{ rect, uv }] = piecesOf(node)
-  const placed = cornersOf(rect!, world)
+  const { rect, uv } = tilingPiece(node)
+  const placed = cornersOf(rect, world)
   const grid = view.grid ?? (node.roundPixels ? WHOLE_PIXELS : undefined) // snapped as the batch snaps a quad
   const corners = grid ? snapped(placed, grid) : placed
   if (view.measuring) {
@@ -607,7 +614,7 @@ function renderTiling(
   const { blend, stencil } = view.wanted
   view.backend.renderTiling(view.gpu, node.texture, {
     corners,
-    tiles: uv!,
+    tiles: uv,
     ...framedTilingOf(node),
     tint: premultipliedTint(tint),
     ...{ target: view.target, blend, stencil },
@@ -628,8 +635,8 @@ function drawGraphics(
 ): void {
   if (tint[3] <= 0) return
   const recording = view.recording
-  const size = recording ? times(recording.outer, world) : world // inside a render group, `world` is the group's space: curves are rounded for where the group is
-  const meshes = meshesOf(node, scaleOf(size), view.curveTolerance)
+  const onScreen = recording ? times(recording.outer, world) : world // inside a render group, `world` is the group's space: curves are rounded for where the group is
+  const meshes = meshesOf(node, scaleOf(onScreen), view.curveTolerance)
   const shade = premultipliedTint(tint)
   // a measure, or prepare, only needs the triangles where they land, and a render group keeps its own: those are batched
   if (!view.measuring && !recording && keptOnGpu(node, meshes)) {
@@ -644,15 +651,16 @@ function drawGraphics(
     })
     return
   }
+  const readUntil = recording?.signal ?? null // a render group's recording draws the strips it reads until it ends
   for (const mesh of meshes) {
     const { color, paint } = mesh
     const uvs = placedUvs(mesh)
-    const colour = color.map((c, i) => c * shade[i]!) as unknown as Tint // both premultiplied: their product is too
-    const { texture, gradient } = paintOf(view, paint)
+    const tinted = color.map((c, i) => c * shade[i]!) as unknown as Tint // both premultiplied: their product is too
+    const { texture, gradient } = paintOf(view, paint, readUntil)
     view.backend.addTriangles(batchFor(view, 'plain'), texture, {
       positions: placed(mesh, world),
       ...(uvs && { uvs }),
-      tint: colour,
+      tint: tinted,
       ...(gradient && { gradient }),
     })
   }
@@ -709,6 +717,8 @@ interface Kept {
 interface KeptRecording {
   readonly recording: Handle<'recording'>
   readonly life: AbortController
+  /** When it ends: what frees it, and the strips it reads. */
+  readonly signal: AbortSignal
 }
 
 /**
@@ -755,11 +765,11 @@ function recordingOf(
         kept.life.signal,
         life.signal,
       ])
-      recorded = { recording: backend.recording(gpu, { signal }), life }
+      recorded = { recording: backend.recording(gpu, { signal }), life, signal }
       counted(view, 'recordings', signal)
     }
     for (const { positions, color, paint, uvs } of meshes) {
-      const { texture, gradient } = paintOf(view, paint)
+      const { texture, gradient } = paintOf(view, paint, recorded.signal) // replayed without asking for its strips again: they stay until it ends
       backend.addTriangles(recorded.recording, texture, {
         positions,
         ...(uvs && { uvs }),
@@ -807,8 +817,8 @@ function drawSmooth(
     return
   }
   const recording = view.recording
-  const size = recording ? times(recording.outer, world) : world // inside a render group, `world` is the group's space: curves are rounded for where the group is
-  const parts = smoothPartsOf(node, scaleOf(size), view.curveTolerance)
+  const onScreen = recording ? times(recording.outer, world) : world // inside a render group, `world` is the group's space: curves are rounded for where the group is
+  const parts = smoothPartsOf(node, scaleOf(onScreen), view.curveTolerance)
   // the node's dashes, given at the draw as the tint is: no shape built or recorded again
   if (node.dash) {
     const { dash, gap } = node.dash
@@ -840,18 +850,11 @@ function drawSmooth(
     })
     return
   }
-  const shapes = smoothShapesOf(view, parts, view.resolution)
-  const matrix = world as unknown as [
-    number,
-    number,
-    number,
-    number,
-    number,
-    number,
-  ]
+  const readUntil = recording?.signal ?? null // a render group's recording draws the strips it reads until it ends
+  const shapes = smoothShapesOf(view, parts, view.resolution, readUntil)
   const kind = dashes ? 'dashedSmooth' : 'smooth'
   view.backend.addSmooth(batchFor(view, kind), shapes, {
-    matrix,
+    matrix: world,
     tint: shade,
     dash,
   })
@@ -923,7 +926,7 @@ interface SmoothKept {
  * `smoothPartsOf`), recorded on the GPU: made on their first draw,
  * kept while the node is unchanged and the context isn't lost, every
  * size drawn kept, all freed by a change. A `pixelLine` is recorded for
- * the draw's `resolution` too (its width is in screen pixels, the
+ * the draw's `resolution` too (its width is in CSS pixels, the
  * recording's in target pixels), so a cache drawn at another one has
  * its own. With `dashes` it is recorded with them: a solid node given a
  * `dash` is recorded once more, and keeps both.
@@ -960,7 +963,7 @@ function smoothRecordingOf(
   let recorded = both[which]
   if (recorded === undefined) {
     const signal = AbortSignal.any([view.signal, kept.life.signal])
-    const shapes = smoothShapesOf(view, parts, resolution)
+    const shapes = smoothShapesOf(view, parts, resolution, signal) // replayed without asking for its strips again: they stay until it ends
     recorded = backend.recordSmooth(gpu, shapes, { signal, dashes })
     counted(view, 'recordings', signal)
     both[which] = recorded
@@ -968,7 +971,7 @@ function smoothRecordingOf(
   return recorded
 }
 
-/** The resolution a node's shapes depend on: only a pixel line's width does (it is in screen pixels, the shapes' in target pixels), so 0 for the rest. */
+/** The resolution a node's shapes depend on: only a pixel line's width does (it is in CSS pixels, the shapes' in target pixels), so 0 for the rest. */
 function pixelLineAt(parts: readonly SmoothPart[], resolution: number): number {
   return parts.some((part) => part.pixelLine) ? resolution : 0
 }
@@ -978,40 +981,53 @@ function pixelLineAt(parts: readonly SmoothPart[], resolution: number): number {
  * its width in target pixels: made once per set of parts (and draw
  * resolution, for a pixel line), so a batched node makes no objects per
  * frame. Kept with the parts, which `smoothPartsOf` keeps per version.
+ * The gradient strips they read are asked for on every call, as a
+ * batched graphics node's are: among the most recently used, kept until
+ * `readUntil` for a recording, and one freed since is painted again,
+ * the shapes made again with it.
  */
 function smoothShapesOf(
   view: Drawing,
   parts: readonly SmoothPart[],
   resolution: number,
-) {
-  let byResolution = view.made.get(parts) as Map<number, unknown[]> | undefined
+  readUntil: AbortSignal | null,
+): readonly SmoothShape<unknown>[] {
+  let byResolution = view.made.get(parts) as
+    Map<number, readonly SmoothShape<unknown>[]> | undefined
   if (!byResolution) {
     byResolution = new Map()
     view.made.set(parts, byResolution)
   }
   const at = pixelLineAt(parts, resolution)
-  let shapes = byResolution.get(at)
-  if (!shapes) {
-    shapes = parts.map((part) => {
-      const { texture, gradient } = paintOf(view, part.paint)
-      // a pixel line's width and dashes are in screen pixels; the shapes' in target pixels
-      const width = part.pixelLine ? part.width * resolution : part.width
-      const k = part.pixelLine ? resolution : 1
-      const dash = part.dash && {
-        dash: part.dash.dash * k,
-        gap: part.dash.gap * k,
+  const kept = byResolution.get(at)
+  if (kept) {
+    let strips = true // whether every strip they read is still the one they were made with
+    for (let i = 0; i < parts.length; i++)
+      if (kept[i]!.gradient) {
+        const now = paintOf(view, parts[i]!.paint, readUntil)
+        if (now.texture !== kept[i]!.texture) strips = false
       }
-      return {
-        ...{ vertices: part.vertices, indices: part.indices, width },
-        ...{ travel: part.travel, dash },
-        ...{ pixelLine: part.pixelLine, miterLimit: part.miterLimit },
-        ...{ tint: part.color, texture, uv: part.uv },
-        ...(gradient && { gradient }),
-      }
-    })
-    byResolution.set(at, shapes)
+    if (strips) return kept
   }
-  return shapes as never
+  const shapes = parts.map((part) => {
+    const { texture, gradient } = paintOf(view, part.paint, readUntil)
+    // a pixel line's width and dashes are in CSS pixels; the shapes' in target pixels
+    const width = part.pixelLine ? part.width * resolution : part.width
+    const k = part.pixelLine ? resolution : 1
+    const dash = part.dash && {
+      dash: part.dash.dash * k,
+      gap: part.dash.gap * k,
+    }
+    return {
+      ...{ vertices: part.vertices, indices: part.indices, width },
+      ...{ travel: part.travel, dash },
+      ...{ pixelLine: part.pixelLine, miterLimit: part.miterLimit },
+      ...{ tint: part.color, texture, uv: part.uv },
+      ...(gradient && { gradient }),
+    }
+  })
+  byResolution.set(at, shapes)
+  return shapes
 }
 
 /** What a fill reads besides its colour: a texture, and how it reads it when that is a gradient's strip. */
@@ -1023,51 +1039,107 @@ interface Painted {
 /** A colour alone: no texture. */
 const NO_PAINT: Painted = { texture: null, gradient: null }
 
+/** What a gradient paint reads, worked out once per paint: the key of its strip (its stops) and how the GPU reads the strip. */
+interface GradientRead {
+  readonly key: string
+  readonly gradient: NonNullable<TriangleSet['gradient']>
+}
+
 /**
- * What a fill reads besides its colour, worked out once per paint (frozen,
- * a paint can't go stale): a pattern's or texture fill's texture, or a
- * gradient's strip and how the GPU reads it. The strip is painted once
- * per renderer for each set of stops, and freed with the renderer:
- * gradients with equal stops share it, linear or radial, wherever each
- * is placed, so a gradient made anew each frame to move, turn or grow
- * keeps one strip.
+ * Gradient strips a renderer keeps: past them, the least recently used
+ * that no recording reads is freed (made again if it comes back). Each
+ * is 1024 × 1 pixels, 4 KB: 256 hold 1 MB of the GPU, and a gradient
+ * whose colours animate makes a new one every frame.
  */
-function paintOf(view: Drawing, paint: Paint | null): Painted {
+const GRADIENT_STRIPS_KEPT = 256
+
+/**
+ * What a fill reads besides its colour: a pattern's or texture fill's
+ * texture, worked out once per paint (frozen, a paint can't go stale),
+ * or a gradient's strip and how the GPU reads it. The strip is painted
+ * once per renderer for each set of stops and kept while it is among
+ * the most recently used (`stripOf`), or while a recording that reads it
+ * lives (`readUntil`, its signal): gradients with equal stops share it,
+ * linear or radial, wherever each is placed, so a gradient made anew
+ * each frame to move, turn or grow keeps one strip.
+ */
+function paintOf(
+  view: Drawing,
+  paint: Paint | null,
+  readUntil: AbortSignal | null = null,
+): Painted {
   if (!paint) return NO_PAINT
-  let painted = view.made.get(paint) as Painted | undefined
-  if (painted) return painted
   if (paint.kind !== 'linearGradient' && paint.kind !== 'radialGradient') {
-    painted = { texture: paint.texture, gradient: null }
-    view.made.set(paint, painted)
+    let painted = view.made.get(paint) as Painted | undefined
+    if (!painted) {
+      painted = { texture: paint.texture, gradient: null }
+      view.made.set(paint, painted)
+    }
     return painted
   }
-  // each colour as its numbers: 'red' and '#f00' are one gradient
-  const stops = paint.colorStops.map(({ offset, color }) => [
-    offset,
-    ...straight(color, 'island'),
-  ])
-  const key = JSON.stringify(stops)
-  let strip = view.gradients.get(key)
-  if (!strip) {
-    const options = { scaleMode: 'linear', signal: view.signal } as const
-    const pixels = gradientStrip(paint.colorStops) // straight bytes: the upload premultiplies them, as a picture's
-    strip = view.backend.texture(
-      view.gpu,
-      new ImageData(pixels, pixels.length / 4, 1),
-      options,
-    )
-    counted(view, 'gradients', view.signal)
-    view.gradients.set(key, strip)
+  let read = view.made.get(paint) as GradientRead | undefined
+  if (!read) {
+    // each colour as its numbers: 'red' and '#f00' are one gradient
+    const stops = paint.colorStops.map(({ offset, color }) => [
+      offset,
+      ...straight(color, 'island'),
+    ])
+    const key = JSON.stringify(stops)
+    const spread = paint.wrapMode
+    if (paint.kind === 'linearGradient')
+      read = { key, gradient: { kind: 'linear', spread } }
+    else {
+      const { kind, r0, dr } = radialSpaceOf(paint)
+      read = { key, gradient: { kind, spread, r0, dr } }
+    }
+    view.made.set(paint, read)
   }
-  const spread = paint.wrapMode
-  if (paint.kind === 'linearGradient')
-    painted = { texture: strip, gradient: { kind: 'linear', spread } }
-  else {
-    const { kind, r0, dr } = radialSpaceOf(paint)
-    painted = { texture: strip, gradient: { kind, spread, r0, dr } }
+  const strip = stripOf(view, read.key, paint.colorStops)
+  if (readUntil && !readUntil.aborted) {
+    // read by a recording, which draws it without asking for it again: kept until the recording ends
+    strip.pins++
+    const unpin = () => strip.pins--
+    readUntil.addEventListener('abort', unpin, { once: true })
   }
-  view.made.set(paint, painted)
-  return painted
+  return { texture: strip.texture, gradient: read.gradient }
+}
+
+/**
+ * The strip of the stops `key` names, now the most recently used:
+ * painted when it isn't kept (never painted, or freed since). Past
+ * `GRADIENT_STRIPS_KEPT`, the least recently used that no recording
+ * reads is freed.
+ */
+function stripOf(
+  view: Drawing,
+  key: string,
+  colorStops: readonly ColorStop[],
+): Strip {
+  const { gradients } = view
+  let strip = gradients.get(key)
+  if (strip) {
+    gradients.delete(key) // back in at the end: the most recently used
+    gradients.set(key, strip)
+    return strip
+  }
+  const life = new AbortController()
+  const signal = AbortSignal.any([view.signal, life.signal])
+  const pixels = gradientStrip(colorStops) // straight bytes: the upload premultiplies them, as a picture's
+  const texture = view.backend.texture(
+    view.gpu,
+    new ImageData(pixels, pixels.length / 4, 1),
+    { scaleMode: 'linear', signal },
+  )
+  counted(view, 'gradients', signal)
+  strip = { texture, life, pins: 0 }
+  gradients.set(key, strip)
+  for (const [oldKey, old] of gradients) {
+    if (gradients.size <= GRADIENT_STRIPS_KEPT || old === strip) break
+    if (old.pins > 0) continue
+    old.life.abort()
+    gradients.delete(oldKey)
+  }
+  return strip
 }
 
 /**

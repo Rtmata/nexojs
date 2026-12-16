@@ -8,6 +8,7 @@ import type {
   StencilStep,
 } from './backend'
 import type { Cached } from './cache'
+import type { Target } from './filtered'
 import type { Matrix } from './matrix'
 import type { Node } from './nodes'
 import { framingOf, type PixelPerfect } from './pixel-perfect'
@@ -28,7 +29,7 @@ export interface Renderer {
    */
   resolution: number
   /**
-   * How far curves' segments may stray from them on screen, in screen
+   * How far curves' segments may stray from them on screen, in real
    * pixels, for every graphics node whose own `curveTolerance` is `null`.
    * A plain field read on every draw, as `resolution`: a change makes
    * those nodes' triangles again at the next draw, and going back finds
@@ -70,9 +71,11 @@ export interface Drawing {
   /**
    * Gradients' painted strips, by their stops (as JSON): gradients with
    * the same stops share one, linear or radial, wherever each is placed.
-   * Kept until the renderer ends, as those stops may come again.
+   * In the order they were last used, the least recent first: past
+   * `GRADIENT_STRIPS_KEPT`, the least recent that no recording reads is
+   * freed.
    */
-  readonly gradients: Map<string, unknown>
+  readonly gradients: Map<string, Strip>
   /**
    * The textures of nodes with `cacheAsTexture`, by node: a map, not
    * weak, so each draw can free those whose node turned theirs off.
@@ -80,8 +83,8 @@ export interface Drawing {
   readonly caches: Map<Node, Cached>
   /** The batch drawn into now; another kind draws it first, so the order holds. */
   active: BatchKind | null
-  /** Where the draw under way goes. */
-  target: unknown
+  /** Where the draw under way goes: the surface when `undefined`. */
+  target: Target | undefined
   /**
    * The draw's whole target, `[left, top, right, bottom]` in the pixels
    * of the target drawn into now: inside a filter's lent target, moved
@@ -107,11 +110,12 @@ export interface Drawing {
   readonly wanted: DrawState
   /** How what the active batch holds will be drawn: written field by field, as `wanted`. */
   readonly held: DrawState
-  /** The stencil level shown now (0: no mask), and how many inverse masks are open. */
+  /** The stencil level shown now (0: no mask). */
   level: number
-  inverted: number
+  /** How many inverse masks are open around what is drawn now. */
+  openInverseMasks: number
   /** How many groups the draw is inside of that say `cullableChildren: false`: inside any, nothing is skipped. */
-  uncullable: number
+  uncullableGroupsAround: number
   /** While a mask's shape is written into the stencil: how. */
   masking: StencilStep | undefined
   /**
@@ -132,6 +136,13 @@ export interface Drawing {
   pool: Handle<'pool'> | undefined
   /** How many of each resource it holds now: one more as each is made, one less as its signal frees it. */
   readonly counts: Resources
+}
+
+/** A gradient's painted strip: its texture, freed by `life`, and how many recordings read it now (one they read is kept: they draw it without asking for it again). */
+export interface Strip {
+  readonly texture: unknown
+  readonly life: AbortController
+  pins: number
 }
 
 /** A render group's recording under way (see `Drawing.recording`). */
@@ -159,7 +170,7 @@ export interface Resources {
   framebuffers: number
   /** Particle containers' buffers, one set per container. */
   particleBuffers: number
-  /** Gradient strips painted, one for each set of stops. */
+  /** Gradient strips painted, one for each set of stops: 256 at most, unless recordings read more. */
   gradients: number
 }
 
@@ -190,7 +201,7 @@ export interface RendererOptions<Gpu> {
   readonly pixelPerfect?: PixelPerfect
   /**
    * How far curves' segments may stray from them on screen to start
-   * with (the renderer's `curveTolerance` field, changeable), in screen
+   * with (the renderer's `curveTolerance` field, changeable), in real
    * pixels, for every graphics node whose own `curveTolerance` is `null`:
    * circles, ellipses, arcs, round corners and Bézier curves. 0.25 by
    * default; smaller is rounder and costs more triangles.
@@ -243,11 +254,13 @@ function nothingYet() {
     batches: new Map(),
     made: new WeakMap<object, unknown>(),
     caches: new Map<Node, Cached>(),
-    gradients: new Map<string, unknown>(),
-    ...{ active, target: undefined, wanted: plain(), held: plain() },
+    gradients: new Map<string, Strip>(),
+    ...{ active, target: undefined as Target | undefined },
+    ...{ wanted: plain(), held: plain() },
     viewport: [0, 0, 0, 0] as Box, // each draw sets it
     inWhole: { x: 0, y: 0, scale: 1, width: 0, height: 0 } as InWhole, // each draw sets it
-    ...{ level: 0, inverted: 0, uncullable: 0, masking: undefined },
+    ...{ level: 0, openInverseMasks: 0, uncullableGroupsAround: 0 },
+    masking: undefined,
     ...{ measuring: null as Box | null, pool: undefined },
     recording: null as RecordingNow | null,
     grid: undefined as PixelGrid | undefined,
@@ -278,9 +291,9 @@ export function resourcesOf(view: Renderer): Resources {
  * `cacheAsTexture` textures. Without it, what the renderer made for a
  * node you drop stays until the renderer ends: release it as you remove
  * it. Drawn again, the node gets all of it made again, and a render
- * group that recorded it records itself again. Gradients stay
- * (equal ones share theirs; freed with the renderer), and so do bitmap
- * fonts' atlases (freed with the font).
+ * group that recorded it records itself again. Gradients' strips stay
+ * (equal ones share theirs; the least recently used are freed past
+ * 256), and so do bitmap fonts' atlases (freed with the font).
  *
  *   add(stage, enemy, { signal })
  *   signal.addEventListener('abort', () => release(view, enemy), { once: true })
@@ -388,7 +401,7 @@ function madeBatch(view: Drawing, kind: BatchKind): HeldBatch {
 /** Writing a mask, how; inside masks, test the level shown; else no stencil at all. */
 export function stencilNow(view: Drawing): StencilStep | undefined {
   if (view.masking) return view.masking
-  const open = view.level > 0 || view.inverted > 0
+  const open = view.level > 0 || view.openInverseMasks > 0
   return open ? { mode: 'test', level: view.level } : undefined
 }
 

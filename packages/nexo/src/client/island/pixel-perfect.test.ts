@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import type { Flush, Quad, QuadBackend } from './backend'
 import { filter } from '../glass/filter'
 import { draw } from './draw'
-import { group, sprite } from './nodes'
+import { group, sprite, tiling } from './nodes'
 import { framingOf, type PixelPerfect } from './pixel-perfect'
 import { renderer } from './renderer'
 import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
@@ -92,6 +92,7 @@ function recording() {
     quads: [] as Quad[],
     lent: [] as { width: number; height: number }[],
     upscaled: [] as unknown[],
+    given: [] as unknown[],
   }
   const backend: QuadBackend<null, { draw: Flush }> = {
     ...WITHOUT_GPU_FILTERS,
@@ -104,6 +105,7 @@ function recording() {
     SDF_FRAGMENT: '',
     targetSize: () => target,
     borrow: (_p, size) => (asked.lent.push(size), { texture: { ...size } }),
+    giveBack: (_p, lent) => void asked.given.push(lent),
     upscale: (_gpu, options) => void asked.upscaled.push(options),
   }
   return { backend, asked }
@@ -181,4 +183,16 @@ test('a reference resolution that is not whole pixels above 0 is refused', () =>
   expect(() => renderer(null, { ...life, backend, pixelPerfect })).toThrow(
     'island: pixelPerfect.referenceResolution is [10,0.5]',
   )
+})
+
+test('a scene drawn apart that throws gives back the target it was lent', () => {
+  const { backend, asked } = recording()
+  const pixelPerfect = {
+    referenceResolution: [10, 10],
+    cropFrame: 'windowbox',
+  } as const
+  const view = renderer(null, { ...life, backend, pixelPerfect })
+  const clamped = { width: 4, height: 4, wrapS: 'clamp', wrapT: 'clamp' }
+  expect(() => draw(view, tiling(clamped))).toThrow('island: tiling')
+  expect(asked.given).toHaveLength(asked.lent.length)
 })

@@ -217,11 +217,15 @@ function packed(
   return ctx.canvas
 }
 
-/** Shelf packing: left to right, a new row when the next doesn't fit; returns the height used. */
+/** Shelf packing: left to right, a new row when the next doesn't fit; returns the height used. A cell wider than a row would be written over the next row's: it throws. */
 function place(cells: Cell[]): number {
   let [x, y, row] = [0, 0, 0]
   for (const cell of [...cells].sort((a, b) => b.rect[3] - a.rect[3])) {
     const [, , width, height] = cell.rect
+    if (width > ATLAS_WIDTH)
+      throw new Error(
+        `island: bitmapFont: the glyph "${cell.character}" is ${width} pixels wide with its padding, more than the atlas's ${ATLAS_WIDTH}; make the font with a smaller fontSize: a bitmap text is drawn at any size`,
+      )
     if (x + width > ATLAS_WIDTH) [x, y, row] = [0, y + row, 0]
     cell.rect = [x, y, width, height]
     ;[x, row] = [x + width + 1, Math.max(row, height)]
