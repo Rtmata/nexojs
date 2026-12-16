@@ -12,14 +12,6 @@ export interface Framebuffer {
    * smoothed into `texture` by `resolveSamples`. `null` when it is not.
    */
   multisampled: WebGLFramebuffer | null
-  /**
-   * Whether its top row is stored first, as an uploaded image's is, so
-   * its texture is upright wherever it is drawn as a picture (a sprite).
-   * Otherwise its rows run bottom up, as the surface's do. Draws into it
-   * (a batch, particles, `upscale`), `copyToTexture` and `readPixels`
-   * follow it.
-   */
-  readonly topRowFirst: boolean
 }
 
 /**
@@ -31,7 +23,10 @@ export interface Framebuffer {
  * option does: draws go to a multisampled twin (4 samples, or fewer if
  * the GPU has fewer), and `resolveSamples` turns them into the texture.
  * `topRowFirst` stores the top row first, as an image: what is drawn into
- * it is upright when its texture is drawn as a picture. `resolution` is
+ * it is upright when its texture is drawn as a picture (a sprite).
+ * Without it its rows run bottom up, as the surface's do: its texture's
+ * `rowsBottomUp` says which, and what draws into it, copies it or reads
+ * it follows that. `resolution` is
  * its texture's, as `texture`'s: how many of its pixels make one scene
  * pixel (1 by default), for a picture drawn into it at that density.
  * `wrap`, `wrapS` and `wrapT` are its texture's too, as `texture`'s:
@@ -57,9 +52,8 @@ export function framebuffer(
 ): Framebuffer {
   const { gl } = gpu
   const { FRAMEBUFFER: F, COLOR_ATTACHMENT0, STENCIL_ATTACHMENT: STENCIL } = gl
-  const topRowFirst = options.topRowFirst ?? false
-  const color = madeTexture(gpu, size, options, { topRowFirst })
-  if (!topRowFirst) gpu.kept.bottomUp.add(color)
+  const rowsBottomUp = !(options.topRowFirst ?? false)
+  const color = madeTexture(gpu, size, options, { rowsBottomUp })
   let renderbuffers: WebGLRenderbuffer[] = [] // what `parts` made, freed with it
   const parts = () => {
     current(gpu, color) // attached below: made again first, when it is stale
@@ -99,7 +93,7 @@ export function framebuffer(
     gl.bindFramebuffer(F, null)
     return { handle, multisampled }
   }
-  const made: Framebuffer = { ...parts(), texture: color, topRowFirst }
+  const made: Framebuffer = { ...parts(), texture: color }
   keep(gpu, made, {
     remake: () => Object.assign(made, parts()),
     free: () => {
@@ -227,19 +221,18 @@ export function copyToTexture(gpu: Cable, options: CopyOptions): void {
   gl.bindFramebuffer(gl.FRAMEBUFFER, source?.handle ?? null)
   gl.bindTexture(gl.TEXTURE_2D, destination.handle)
   const fromBottom = targetSize(gpu, source).height - y - height // where `rect` starts among rows that run bottom up
-  const sourceTopFirst = source?.topRowFirst ?? false
-  const destinationTopFirst = !rowsBottomUp(gpu, destination)
-  if (sourceTopFirst === destinationTopFirst) {
+  const sourceBottomUp = source?.texture.rowsBottomUp ?? true // the surface's do
+  if (sourceBottomUp === destination.rowsBottomUp) {
     // the same order: one copy
-    const from = sourceTopFirst ? y : fromBottom
+    const from = sourceBottomUp ? fromBottom : y
     gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, x, from, width, height)
     return
   }
   // opposite orders: copied one row at a time, turned over
   for (let row = 0; row < height; row++) {
-    const from = sourceTopFirst
-      ? y + height - 1 - row
-      : fromBottom + height - 1 - row
+    const from = sourceBottomUp
+      ? fromBottom + height - 1 - row
+      : y + height - 1 - row
     gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, row, x, from, width, 1)
   }
 }
@@ -269,12 +262,12 @@ export function readPixels(
   if (gl.isContextLost()) return out
   if (target) current(gpu, target)
   if (target?.multisampled) resolveSamples(gpu, target)
-  const topRowFirst = target?.topRowFirst ?? false
+  const rowsBottomUp = target?.texture.rowsBottomUp ?? true // the surface's do
   gl.bindFramebuffer(gl.FRAMEBUFFER, target?.handle ?? null)
-  const row = topRowFirst ? y : size.height - y - height
+  const row = rowsBottomUp ? size.height - y - height : y
   gl.readPixels(x, row, width, height, gl.RGBA, gl.UNSIGNED_BYTE, out)
   gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-  if (topRowFirst) return out
+  if (!rowsBottomUp) return out
   {
     // WebGL gives the bottom row first here: turned over
     const stride = width * 4
@@ -286,9 +279,4 @@ export function readPixels(
       )
     return turned
   }
-}
-
-/** Whether `texture`'s rows run bottom up: a framebuffer's made without `topRowFirst`. Images and `topRowFirst` framebuffers' textures have their top row first. */
-export function rowsBottomUp(gpu: Cable, texture: Texture): boolean {
-  return gpu.kept.bottomUp.has(texture)
 }

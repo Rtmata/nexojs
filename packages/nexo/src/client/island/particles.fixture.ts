@@ -231,7 +231,8 @@ const strip = (gpu: any) =>
       const pixelGrid = roundPixels
         ? { size: 1, origin: [0, 0] as const }
         : undefined
-      flush(quads, { pixelGrid })
+      quads.draw = { pixelGrid }
+      flush(quads)
     }
     const cpuPath = everyPixel(gpu.gl)
     let [differing, lit] = [0, 0]

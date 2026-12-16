@@ -1,18 +1,24 @@
 import { current, keep, type Cable } from './cable'
 import type { Color } from './clear'
 import {
+  batchFields,
+  BYTES_PER_NUMBER,
+  checkedCapacity,
   checkedDash,
   fragmentHeader,
   free,
-  room,
+  INDICES_PER_QUAD,
+  RECORDED_QUADS,
   roomFor,
   seal,
-  slotOf,
+  staleRecording,
   UNITS,
+  unitOf,
+  VERTICES_PER_QUAD,
   whitePixel,
-  type Batch,
+  type BatchFields,
+  type FlushOptions,
   type Recorded,
-  type Recording,
   type StrokeDash,
   type TrianglesOptions,
 } from './batch'
@@ -64,6 +70,41 @@ const FLOATS = 23
 const DASHED_FLOATS = 26
 
 /**
+ * Where each attribute starts in a vertex, in numbers (`LAYOUT`): the
+ * first nine are a `SmoothShape` vertex's own, in its order.
+ */
+const PREV_AT = 0
+const POINT1_AT = 2
+const POINT2_AT = 4
+const NEXT_AT = 6
+const JOINT_AT = 8
+const WIDTH_AT = 9
+const SCALE_MODE_AT = 10
+const MITER_LIMIT_AT = 11
+const TINT_AT = 12
+const UNIT_AT = 16
+const UV_U_AT = 17
+const UV_V_AT = 20
+const TRAVEL_AT = 23
+const DASH_AT = 24
+/** Numbers in a `SmoothShape` vertex: the joint's. */
+const SHAPE_FLOATS = 9
+
+/** Room for many small smooth shapes moved on the CPU, drawn with `flush`: what `smoothBatch` makes. */
+export interface SmoothBatch extends BatchFields {
+  readonly recorded: null
+  readonly floats: typeof FLOATS | typeof DASHED_FLOATS
+  /** How its flushes draw, as a batch's `draw`. */
+  draw: FlushOptions
+}
+
+/** Smooth shapes recorded once and kept on the GPU, drawn with `replay`: what `recordSmooth` and `smoothRecording` make. */
+export interface SmoothRecording extends BatchFields {
+  readonly recorded: Recorded
+  readonly floats: typeof FLOATS | typeof DASHED_FLOATS
+}
+
+/**
  * Whether a smooth batch or recording draws dashes: with them, each
  * vertex carries three numbers more and its pixels work dashes out;
  * without, a stroke with dashes (or `dash` given) throws. Solid by
@@ -104,7 +145,7 @@ export function recordSmooth(
   gpu: Cable,
   shapes: readonly SmoothShape[],
   options: SmoothOptions = {},
-): Recording {
+): SmoothRecording {
   const made = smoothRecording(gpu, options)
   addSmooth(made, shapes)
   seal(made)
@@ -120,9 +161,9 @@ export function recordSmooth(
 export function smoothRecording(
   gpu: Cable,
   options: SmoothOptions = {},
-): Recording {
+): SmoothRecording {
   const dashes = options.dashes ?? false
-  const { program: shader, white } = smoothParts(gpu, dashes)
+  const { program: shaderProgram, white } = smoothParts(gpu, dashes)
   const recorded: Recorded = {
     start: { indices: 0, vertices: 0 },
     draws: [],
@@ -130,17 +171,25 @@ export function smoothRecording(
     bytes: { vertices: 0, indices: 0 },
   }
   const floats = dashes ? DASHED_FLOATS : FLOATS
-  const parts = buffers(gpu, shader.attributes, 0, floats) // empty: `seal` fills them
+  const parts = buffers(gpu, shaderProgram.attributes, 0, floats) // empty: `seal` fills them
   const sizes = { capacity: RECORDED_QUADS, vertices: 256, indices: 512 } // to start with: they double as they fill
-  const made = room(gpu, shader, white, parts, sizes, recorded, floats)
+  const made = batchFields<SmoothRecording>(
+    gpu,
+    shaderProgram,
+    white,
+    parts,
+    sizes,
+    recorded,
+    floats,
+  )
   keep(gpu, made, {
     remake: () => {
-      throw staleSmooth()
+      throw staleRecording(made)
     },
     free: () => free(gpu.gl, made),
     signal: options.signal,
   })
-  return made as Recording
+  return made
 }
 
 /**
@@ -160,14 +209,26 @@ export function smoothRecording(
 export function smoothBatch(
   gpu: Cable,
   options: SmoothOptions & { readonly capacity: number },
-): Batch {
+): SmoothBatch {
+  const capacity = checkedCapacity(options.capacity, 'smoothBatch')
   const dashes = options.dashes ?? false
-  const { program: shader, white } = smoothParts(gpu, dashes)
-  const { capacity } = options
+  const { program: shaderProgram, white } = smoothParts(gpu, dashes)
   const floats = dashes ? DASHED_FLOATS : FLOATS
-  const parts = () => buffers(gpu, shader.attributes, capacity, floats)
-  const sizes = { capacity, vertices: capacity * 4, indices: capacity * 6 }
-  const made = room(gpu, shader, white, parts(), sizes, null, floats)
+  const parts = () => buffers(gpu, shaderProgram.attributes, capacity, floats)
+  const sizes = {
+    capacity,
+    vertices: capacity * VERTICES_PER_QUAD,
+    indices: capacity * INDICES_PER_QUAD,
+  }
+  const made = batchFields<SmoothBatch>(
+    gpu,
+    shaderProgram,
+    white,
+    parts(),
+    sizes,
+    null,
+    floats,
+  )
   keep(gpu, made, {
     remake: () => Object.assign(made, parts()),
     free: () => free(gpu.gl, made),
@@ -186,7 +247,7 @@ export function smoothBatch(
  * so does a stroke with dashes, or `dash`, in one made without `dashes`.
  */
 export function addSmooth(
-  target: Batch,
+  target: SmoothBatch | SmoothRecording,
   shapes: readonly SmoothShape[],
   place: SmoothPlace = {},
 ): void {
@@ -198,35 +259,41 @@ export function addSmooth(
   const dashed = floats === DASHED_FLOATS
   const [a, b, c, d, tx, ty] = place.matrix ?? IDENTITY
   const tint = place.tint ?? WHITE
-  const over = place.dash ? checkedDash(place.dash, 'addSmooth') : null
-  if (over && !dashed) throw undashed()
-  {
-    // the matrix's inverse, for where a landed point reads its paint; none when it is flat (the GPU reads the paint's corner then too)
-    const det = a * d - b * c
-    inverse[0] = det === 0 ? 0 : d / det
-    inverse[1] = det === 0 ? 0 : -b / det
-    inverse[2] = det === 0 ? 0 : -c / det
-    inverse[3] = det === 0 ? 0 : a / det
-    inverse[4] = det === 0 ? 0 : (c * ty - d * tx) / det
-    inverse[5] = det === 0 ? 0 : (b * tx - a * ty) / det
-  }
+  const dashOverride = place.dash ? checkedDash(place.dash, 'addSmooth') : null
+  if (dashOverride && !dashed) throw undashed()
+  // the matrix's inverse, for where a landed point reads its paint; none when it is flat (the GPU reads the paint's corner then too)
+  const det = a * d - b * c
+  const ia = det === 0 ? 0 : d / det
+  const ib = det === 0 ? 0 : -b / det
+  const ic = det === 0 ? 0 : -c / det
+  const id = det === 0 ? 0 : a / det
+  const itx = det === 0 ? 0 : (c * ty - d * tx) / det
+  const ity = det === 0 ? 0 : (b * tx - a * ty) / det
   const widthScale = Math.sqrt(((a + c) ** 2 + (b + d) ** 2) * 0.5) // the vertex shader's getScale, so a width moved here is the one it would have made
-  const [ia, ib, ic, id, itx, ity] = inverse
   for (const shape of shapes) {
     checked(shape)
     if (shape.dash && !dashed) throw undashed()
-    const count = shape.vertices.length / 9
-    if (target.recorded === null && count > target.capacity * 4)
-      throw new Error(
-        `cable: addSmooth: a shape of ${count} vertices is larger than this batch (${target.capacity * 4}); record it with recordSmooth instead`,
+    const count = shape.vertices.length / SHAPE_FLOATS
+    {
+      // a batch holds at most its capacity: more doesn't fit even after it draws what it has
+      const vertexRoom = target.capacity * VERTICES_PER_QUAD
+      const indexRoom = target.capacity * INDICES_PER_QUAD
+      const indexCount = shape.indices.length
+      if (
+        target.recorded === null &&
+        (count > vertexRoom || indexCount > indexRoom)
       )
+        throw new Error(
+          `cable: addSmooth: a shape of ${count} vertices and ${indexCount} indices is larger than this batch (${vertexRoom} vertices, ${indexRoom} indices); record it with recordSmooth instead`,
+        )
+    }
     roomFor(target, count, shape.indices.length)
-    const slot = slotOf(
+    const unit = unitOf(
       target,
       shape.texture ?? target.white,
       shape.gradient ?? null,
     ) // a full set of units draws (or, recording, cuts a draw call) first
-    const base = target.vertices
+    const base = target.vertexCount
     const width = shape.pixelLine ? shape.width : shape.width * widthScale
     const scaleMode = shape.pixelLine ? 0 : 1
     const red = shape.tint[0] * tint[0]
@@ -235,13 +302,15 @@ export function addSmooth(
     const alpha = shape.tint[3] * tint[3]
     const miterLimit = shape.miterLimit
     const [ua, ub, uc, ud, utx, uty] = shape.uv
-    // how far along, and the dashes, in target pixels once the GPU's matrix has scaled them (a batch's has none: scaled here); a pixel line's dashes are already
+    // which dashes, scaled to target pixels once the GPU's matrix has scaled them (a batch's has none: scaled here): a stroke's own, or the ones given over every stroke's; a pixel line's own are in target pixels already, and the ones given in screen pixels, `resolution` target pixels each
     const along = shape.travel
-    const stroked = shape.width > 0
-    const own = shape.pixelLine ? 1 : widthScale // a shape's own pixel line dashes are in target pixels already
-    const given = shape.pixelLine ? (over?.resolution ?? 1) : widthScale
-    const dashes = over && stroked ? over : shape.dash
-    const dashScale = over && stroked ? given : own
+    const usesOverride = dashOverride !== null && shape.width > 0
+    const ownScale = shape.pixelLine ? 1 : widthScale
+    const overrideScale = shape.pixelLine
+      ? (dashOverride?.resolution ?? 1)
+      : widthScale
+    const dashes = usesOverride ? dashOverride : shape.dash
+    const dashScale = usesOverride ? overrideScale : ownScale
     const dash = dashes ? dashes.dash * dashScale : -1 // below 0: solid
     const gap = dashes ? dashes.gap * dashScale : 0
     // where a landed point reads its paint: the shape's uv after the inverse
@@ -251,22 +320,22 @@ export function addSmooth(
     const vA = ub * ia + ud * ib
     const vC = ub * ic + ud * id
     const vT = ub * itx + ud * ity + uty
-    const v = shape.vertices
-    const o = target.data
+    const shapeVertices = shape.vertices
+    const out = target.vertexData
     for (let i = 0; i < count; i++) {
-      const k = i * 9
-      const w = (base + i) * floats
-      const joint = v[k + 8]!
-      // the four points, moved; a fill edge's "next" is its bisector, a direction: turned, its length kept, as the shader does
-      for (let p = 0; p < 6; p += 2) {
-        const x = v[k + p]!
-        const y = v[k + p + 1]!
-        o[w + p] = a * x + c * y + tx
-        o[w + p + 1] = b * x + d * y + ty
+      const readAt = i * SHAPE_FLOATS
+      const writeAt = (base + i) * floats
+      const joint = shapeVertices[readAt + JOINT_AT]!
+      // the previous point and the segment's two, moved; a fill edge's "next" is its bisector, a direction: turned, its length kept, as the shader does
+      for (let p = PREV_AT; p < NEXT_AT; p += 2) {
+        const x = shapeVertices[readAt + p]!
+        const y = shapeVertices[readAt + p + 1]!
+        out[writeAt + p] = a * x + c * y + tx
+        out[writeAt + p + 1] = b * x + d * y + ty
       }
-      const nx = v[k + 6]!
-      const ny = v[k + 7]!
-      if (fillExpand(joint)) {
+      const nx = shapeVertices[readAt + NEXT_AT]!
+      const ny = shapeVertices[readAt + NEXT_AT + 1]!
+      if (isFillFringe(joint)) {
         let mx = a * nx + c * ny
         let my = b * nx + d * ny
         const length = Math.sqrt(nx * nx + ny * ny)
@@ -275,52 +344,59 @@ export function addSmooth(
           mx = (mx / turned) * length
           my = (my / turned) * length
         }
-        o[w + 6] = mx
-        o[w + 7] = my
+        out[writeAt + NEXT_AT] = mx
+        out[writeAt + NEXT_AT + 1] = my
       } else {
-        o[w + 6] = a * nx + c * ny + tx
-        o[w + 7] = b * nx + d * ny + ty
+        out[writeAt + NEXT_AT] = a * nx + c * ny + tx
+        out[writeAt + NEXT_AT + 1] = b * nx + d * ny + ty
       }
-      o[w + 8] = joint
-      o[w + 9] = width
-      o[w + 10] = scaleMode
-      o[w + 11] = miterLimit
-      o[w + 12] = red
-      o[w + 13] = green
-      o[w + 14] = blue
-      o[w + 15] = alpha
-      o[w + 16] = slot
-      o[w + 17] = uA
-      o[w + 18] = uC
-      o[w + 19] = uT
-      o[w + 20] = vA
-      o[w + 21] = vC
-      o[w + 22] = vT
+      out[writeAt + JOINT_AT] = joint
+      out[writeAt + WIDTH_AT] = width
+      out[writeAt + SCALE_MODE_AT] = scaleMode
+      out[writeAt + MITER_LIMIT_AT] = miterLimit
+      out[writeAt + TINT_AT] = red
+      out[writeAt + TINT_AT + 1] = green
+      out[writeAt + TINT_AT + 2] = blue
+      out[writeAt + TINT_AT + 3] = alpha
+      out[writeAt + UNIT_AT] = unit
+      out[writeAt + UV_U_AT] = uA
+      out[writeAt + UV_U_AT + 1] = uC
+      out[writeAt + UV_U_AT + 2] = uT
+      out[writeAt + UV_V_AT] = vA
+      out[writeAt + UV_V_AT + 1] = vC
+      out[writeAt + UV_V_AT + 2] = vT
       if (dashed) {
-        o[w + 23] = along[i]! * widthScale
-        o[w + 24] = dash
-        o[w + 25] = gap
+        out[writeAt + TRAVEL_AT] = along[i]! * widthScale
+        out[writeAt + DASH_AT] = dash
+        out[writeAt + DASH_AT + 1] = gap
       }
     }
-    const at = target.indices
+    const at = target.indexCount
     const indices = shape.indices
     for (let i = 0; i < indices.length; i++)
       target.indexData[at + i] = base + indices[i]!
-    target.vertices += count
-    target.indices += indices.length
+    target.vertexCount += count
+    target.indexCount += indices.length
   }
 }
 
 const IDENTITY = [1, 0, 0, 1, 0, 0] as const
 const WHITE: Color = [1, 1, 1, 1]
-/** The matrix's inverse, written in place per call: no array per call. */
-const inverse = [1, 0, 0, 1, 0, 0]
 
-/** Whether a joint is a fill edge's fringe, whose "next" is a direction: decoded as the vertex shader does. */
-function fillExpand(joint: number): boolean {
-  let type = Math.floor(joint / 16)
-  type -= Math.floor(type / 32) * 32
-  return type >= 24 && type < 31.5
+/**
+ * Pixi's joint number, as the vertex shader decodes `a_joint`: 16 × (32
+ * × cap + joint type) + vertex number. A fill edge's fringe is joint
+ * types `FILL_EXPAND` to `FILL_EXPAND` + 7, its "next" a direction.
+ */
+const VERTEX_NUMBERS = 16
+const JOINT_TYPES = 32
+const FILL_EXPAND = 24
+
+/** Whether a joint is a fill edge's fringe, decoded as the vertex shader does. */
+function isFillFringe(joint: number): boolean {
+  let type = Math.floor(joint / VERTEX_NUMBERS)
+  type -= Math.floor(type / JOINT_TYPES) * JOINT_TYPES
+  return type >= FILL_EXPAND && type < FILL_EXPAND + 7.5
 }
 
 const undashed = () =>
@@ -345,11 +421,8 @@ function smoothParts(gpu: Cable, dashes: boolean) {
   return parts
 }
 
-/** One draw call's room in a smooth recording, as a recording's (`RECORDED_QUADS` in batch). */
-const RECORDED_QUADS = 16_384
-
 function checked(shape: SmoothShape): void {
-  if (shape.vertices.length % 9 !== 0)
+  if (shape.vertices.length % SHAPE_FLOATS !== 0)
     throw new Error(
       `cable: addSmooth got ${shape.vertices.length} vertex numbers; a smooth shape's vertices come nine by nine`,
     )
@@ -357,7 +430,7 @@ function checked(shape: SmoothShape): void {
     throw new Error(
       `cable: addSmooth got ${shape.indices.length} indices; triangles come three by three`,
     )
-  const count = shape.vertices.length / 9
+  const count = shape.vertices.length / SHAPE_FLOATS
   if (shape.travel.length !== count)
     throw new Error(
       `cable: addSmooth got ${shape.travel.length} travel numbers for ${count} vertices; one a vertex`,
@@ -376,11 +449,6 @@ function checked(shape: SmoothShape): void {
       )
 }
 
-const staleSmooth = () =>
-  new Error(
-    'cable: this smooth recording was made before the context was lost, and it keeps no copy to make again; make another with recordSmooth()',
-  )
-
 /** The vertex array, with each attribute's place in a vertex, and its two buffers: empty for a recording (`seal` fills them), room for `capacity` quads' worth for a batch, rewritten on each flush. */
 function buffers(
   gpu: Cable,
@@ -393,44 +461,40 @@ function buffers(
   gl.bindVertexArray(vertexArray)
   const vertexBuffer = gl.createBuffer()!
   gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer)
-  if (capacity > 0)
-    gl.bufferData(gl.ARRAY_BUFFER, capacity * 4 * floats * 4, gl.DYNAMIC_DRAW)
+  const vertexBytes = capacity * VERTICES_PER_QUAD * floats * BYTES_PER_NUMBER
+  if (capacity > 0) gl.bufferData(gl.ARRAY_BUFFER, vertexBytes, gl.DYNAMIC_DRAW)
   for (const [name, size, offset] of LAYOUT) {
     const location = attributes.get(name)
     if (location === undefined) continue // one the shader leaves unread (the dashes', without them) is left out of the program
     gl.enableVertexAttribArray(location)
-    gl.vertexAttribPointer(
-      location,
-      size,
-      gl.FLOAT,
-      false,
-      floats * 4,
-      offset * 4,
-    )
+    const stride = floats * BYTES_PER_NUMBER
+    const start = offset * BYTES_PER_NUMBER
+    gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, start)
   }
   const indexBuffer = gl.createBuffer()!
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer)
+  const indexBytes = capacity * INDICES_PER_QUAD * BYTES_PER_NUMBER
   if (capacity > 0)
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, capacity * 6 * 4, gl.DYNAMIC_DRAW)
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indexBytes, gl.DYNAMIC_DRAW)
   gl.bindVertexArray(null)
   return { vertexArray, vertexBuffer, indexBuffer }
 }
 
 const LAYOUT: [name: string, size: number, offset: number][] = [
-  ['a_prev', 2, 0],
-  ['a_point1', 2, 2],
-  ['a_point2', 2, 4],
-  ['a_next', 2, 6],
-  ['a_joint', 1, 8],
-  ['a_width', 1, 9],
-  ['a_scaleMode', 1, 10],
-  ['a_miterLimit', 1, 11],
-  ['a_tint', 4, 12],
-  ['a_texture', 1, 16],
-  ['a_uvU', 3, 17],
-  ['a_uvV', 3, 20],
-  ['a_travel', 1, 23],
-  ['a_dash', 2, 24],
+  ['a_prev', 2, PREV_AT],
+  ['a_point1', 2, POINT1_AT],
+  ['a_point2', 2, POINT2_AT],
+  ['a_next', 2, NEXT_AT],
+  ['a_joint', 1, JOINT_AT],
+  ['a_width', 1, WIDTH_AT],
+  ['a_scaleMode', 1, SCALE_MODE_AT],
+  ['a_miterLimit', 1, MITER_LIMIT_AT],
+  ['a_tint', 4, TINT_AT],
+  ['a_texture', 1, UNIT_AT],
+  ['a_uvU', 3, UV_U_AT],
+  ['a_uvV', 3, UV_V_AT],
+  ['a_travel', 1, TRAVEL_AT],
+  ['a_dash', 2, DASH_AT],
 ]
 
 /**
@@ -441,7 +505,11 @@ const LAYOUT: [name: string, size: number, offset: number][] = [
  * matrix (`a_scaleMode` 1) or stays in target pixels (0). The stroke
  * is centred on its path (Pixi's alignment 0.5); its miter limit is the
  * stroke's own. The uv is worked out from where the vertex lands, back
- * in the shape's own pixels, as Pixi's textured smooth graphics.
+ * in the shape's own pixels, as Pixi's textured smooth graphics. The
+ * rest is kept line for line with Pixi's source, its fixed values
+ * included (`lineAlignment` 0, `resolution` and `expand` 1, so `shift`
+ * is always 0), to diff against it; so are the fragment's `v_type`
+ * numbers.
  */
 const VERTEX = `#version 300 es
 precision highp float;
@@ -452,7 +520,7 @@ const float ROUND = 12.0;
 const float JOINT_CAP_BUTT = 16.0;
 const float JOINT_CAP_SQUARE = 18.0;
 const float JOINT_CAP_ROUND = 20.0;
-const float FILL_EXPAND = 24.0;
+const float FILL_EXPAND = ${FILL_EXPAND}.0;
 const float CAP_BUTT = 1.0;
 const float CAP_SQUARE = 2.0;
 const float CAP_ROUND = 3.0;

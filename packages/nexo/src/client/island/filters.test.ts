@@ -267,8 +267,8 @@ function recordingAll(resolution = 1) {
       plans.push(given)
       blends.push(options.blend ?? 'normal')
     },
-    flush: (_b: unknown, options: { blend?: string } = {}) =>
-      void blends.push(options.blend),
+    flush: (batch: { draw: { blend?: string } }) =>
+      void blends.push(batch.draw.blend),
   })
   return { ...made, copies, plans, blends }
 }

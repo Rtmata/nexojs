@@ -183,16 +183,16 @@ describe('island: hitTestOf, curves hit as a renderer draws them', () => {
     let corners: number[] = []
     const backend = {
       ...WITHOUT_GPU_FILTERS,
-      batch: () => ({}),
+      batch: () => ({ draw: {} }),
       addQuad: (_b: unknown, _t: unknown, quad: { corners: number[] }) => {
         const [ax, ay, bx, by, cx, cy, dx, dy] = quad.corners as number[]
         corners.push(ax!, ay!, bx!, by!, cx!, cy!, ax!, ay!, cx!, cy!, dx!, dy!)
       },
       addTriangles: (_b: unknown, _t: unknown, t: { positions: number[] }) =>
         void corners.push(...t.positions),
-      flush: (_b: unknown, flush: Flush) => {
-        const target = flush.target as Flushed['target']
-        flushes.push({ corners, grid: flush.pixelGrid, target })
+      flush: (batch: { draw: Flush }) => {
+        const target = batch.draw.target as Flushed['target']
+        flushes.push({ corners, grid: batch.draw.pixelGrid, target })
         corners = []
       },
       targetSize: () => ({ width: 400, height: 400 }),

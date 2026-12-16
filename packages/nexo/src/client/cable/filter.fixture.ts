@@ -67,7 +67,20 @@ uniform sampler2D uFilterInput;
 out vec4 finalColor;
 void main() { finalColor = texture(uFilterInput, vTextureCoord); }`
 
+/** The input as it is. */
+const COPY = `${HEAD}void main() { finalColor = texture(uTexture, vTextureCoord); }`
+
 const life = () => ({ signal: new AbortController().signal })
+
+/** What `run` throws, or null when it doesn't. */
+function said(run: () => void): string | null {
+  try {
+    run()
+    return null
+  } catch (error) {
+    return (error as Error).message
+  }
+}
 
 function start() {
   const canvas = document.createElement('canvas')
@@ -88,11 +101,7 @@ function stripTarget(gpu: any) {
     { width: 2, height: 1 },
     { topRowFirst: true },
   )
-  pass(gpu, {
-    fragment: `${HEAD}void main() { finalColor = texture(uTexture, vTextureCoord); }`,
-    input: strip(gpu),
-    target,
-  })
+  pass(gpu, { fragment: COPY, input: strip(gpu), target })
   return target
 }
 
@@ -280,19 +289,11 @@ function filteredStrip(filters: any[]) {
       { ...life(), topRowFirst: true },
     )
     const plain = framebuffer(gpu, { width: 2, height: 1 }, life())
-    const said = (run: () => void) => {
-      try {
-        run()
-        return null
-      } catch (error) {
-        return (error as Error).message
-      }
-    }
     return {
       marks: [
-        upright.texture.topRowFirst,
-        plain.texture.topRowFirst,
-        strip(gpu).topRowFirst,
+        upright.texture.rowsBottomUp,
+        plain.texture.rowsBottomUp,
+        strip(gpu).rowsBottomUp,
       ],
       passInput: said(() =>
         pass(gpu, { fragment: INVERT, input: plain.texture, target: upright }),
@@ -332,7 +333,6 @@ function filteredStrip(filters: any[]) {
     const picture = texture(gpu, new ImageData(data, 1, 2), {
       scaleMode: 'nearest',
     })
-    const COPY = `${HEAD}void main() { finalColor = texture(uTexture, vTextureCoord); }`
     const size = { width: 1, height: 2 }
     const column = (target?: any) =>
       Array.from(
@@ -372,6 +372,92 @@ function filteredStrip(filters: any[]) {
       filterMode: 'point',
     })
     return { passes, copies, upscaled: column() }
+  },
+  /**
+   * A filter of two passes, the last reading uFilterInput, over the left
+   * half (2 × 1) of a 4 × 1 input, red, blue, green, green: its last pass
+   * reads a framebuffer lent for that half, and what the filter received
+   * at the same points.
+   */
+  receivedOtherSize() {
+    const gpu = start()
+    const four = new Uint8ClampedArray([
+      ...[255, 0, 0, 255, 0, 0, 255, 255],
+      ...[0, 255, 0, 255, 0, 255, 0, 255],
+    ])
+    const picture = texture(gpu, new ImageData(four, 4, 1), {
+      scaleMode: 'nearest',
+    })
+    const input = framebuffer(
+      gpu,
+      { width: 4, height: 1 },
+      { ...life(), topRowFirst: true, scaleMode: 'nearest' },
+    )
+    pass(gpu, { fragment: COPY, input: picture, target: input })
+    const out = framebuffer(gpu, { width: 2, height: 1 })
+    const plan = {
+      passes: [{ fragment: INVERT }, { fragment: RECEIVED }],
+      padding: 0,
+    }
+    applyFilters(gpu, [plan], {
+      ...{ input, target: out, pool: pool(gpu, life()) },
+      area: { width: 2, height: 1 },
+    })
+    return row(gpu, out)
+  },
+  /**
+   * A filter whose last pass doesn't compile, drawn on three frames: what
+   * each says, and how many framebuffers they made between them.
+   */
+  brokenPassGivesBack() {
+    const gpu = start()
+    const input = stripTarget(gpu)
+    const out = framebuffer(gpu, { width: 2, height: 1 })
+    const spare = pool(gpu, life())
+    let made = 0
+    const create = gpu.gl.createFramebuffer.bind(gpu.gl)
+    gpu.gl.createFramebuffer = () => (made++, create())
+    const broken = {
+      passes: [{ fragment: REDDEN }, { fragment: 'not GLSL' }],
+      padding: 0,
+    }
+    const frames = [0, 1, 2].map(() =>
+      said(() =>
+        applyFilters(gpu, [broken], { input, target: out, pool: spare }),
+      ),
+    )
+    return {
+      compiles: frames.map((message) => !message?.includes("doesn't compile")),
+      made,
+    }
+  },
+  /** A pass given a resolution of 0, and a targetResolution that is not a number: what each says. */
+  resolutionMistakes() {
+    const gpu = start()
+    return {
+      resolution: said(() =>
+        pass(gpu, { fragment: INVERT, input: strip(gpu), resolution: 0 }),
+      ),
+      targetResolution: said(() =>
+        pass(gpu, {
+          fragment: INVERT,
+          input: strip(gpu),
+          targetResolution: NaN,
+        }),
+      ),
+    }
+  },
+  /** A lent framebuffer given back twice, and one the pool never lent given to it: what each says. */
+  giveBackMistakes() {
+    const gpu = start()
+    const spare = pool(gpu, life())
+    const lent = borrow(spare, { width: 2, height: 2 })
+    giveBack(spare, lent)
+    const own = framebuffer(gpu, { width: 2, height: 2 }, { topRowFirst: true })
+    return {
+      twice: said(() => giveBack(spare, lent)),
+      notLent: said(() => giveBack(spare, own)),
+    }
   },
   pooled() {
     const gpu = start()

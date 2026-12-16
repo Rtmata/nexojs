@@ -1,5 +1,5 @@
 import type { Rect } from '../line/nodes'
-import type { Handle, HeldBackend } from './backend'
+import type { HeldBackend, HeldBatch } from './backend'
 import type { Matrix } from './matrix'
 import type { Node } from './nodes'
 import type { Box, Drawing } from './renderer'
@@ -63,7 +63,7 @@ function measured(view: Drawing, world: Matrix, inside: Inside): Box {
 function measuring(real: HeldBackend, box: Box): HeldBackend {
   return {
     ...real,
-    batch: () => null as unknown as Handle<'batch'>, // nothing is drawn: no batch is ever flushed
+    batch: () => ({ draw: {} }) as unknown as HeldBatch, // nothing is drawn: island only sets where its flushes would go
     flush: () => {},
     addQuad: (_batch, _texture, quad) => void covers(box, quad.corners),
     addTriangles: (_batch, _texture, set) => void covers(box, set.positions),

@@ -6,16 +6,16 @@ import { renderer } from './renderer'
 import { add } from '../line/tree'
 import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
 
-/** A backend that keeps, per flush, how many quads it held and how it was asked to draw. */
+/** A backend that keeps, per flush, how many quads it held and how it was asked to draw (the batch's `draw`). */
 function recording() {
   const flushes: { quads: number; options: Flush }[] = []
   let quads = 0
-  const backend: QuadBackend<null> = {
-    batch: () => ({}),
+  const backend: QuadBackend<null, { draw: Flush }> = {
+    batch: () => ({ draw: {} }),
     addQuad: () => void quads++,
     addTriangles: () => {},
-    flush: (_batch, options = {}) => {
-      flushes.push({ quads, options })
+    flush: (batch) => {
+      flushes.push({ quads, options: batch.draw })
       quads = 0
     },
     texture: () => ({ width: 1, height: 1 }),

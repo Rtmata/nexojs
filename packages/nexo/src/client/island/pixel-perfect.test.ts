@@ -93,12 +93,12 @@ function recording() {
     lent: [] as { width: number; height: number }[],
     upscaled: [] as unknown[],
   }
-  const backend: QuadBackend<null> = {
+  const backend: QuadBackend<null, { draw: Flush }> = {
     ...WITHOUT_GPU_FILTERS,
-    batch: () => ({}),
+    batch: () => ({ draw: {} }),
     addQuad: (_b, _t, quad) => void asked.quads.push(quad),
     addTriangles: () => {},
-    flush: (_b, options) => void asked.flushes.push(options!),
+    flush: (batch) => void asked.flushes.push(batch.draw),
     texture: () => ({ width: 1, height: 1 }),
     upload: () => {},
     SDF_FRAGMENT: '',

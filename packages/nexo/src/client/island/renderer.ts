@@ -3,6 +3,7 @@ import type {
   Flush,
   Handle,
   HeldBackend,
+  HeldBatch,
   PixelGrid,
   StencilStep,
 } from './backend'
@@ -59,7 +60,7 @@ export interface Drawing {
   curveTolerance: number
   /** The grid the draw under way snaps vertices to, if any. */
   grid: PixelGrid | undefined
-  readonly batches: Map<BatchKind, Handle<'batch'>>
+  readonly batches: Map<BatchKind, HeldBatch>
   /**
    * What the renderer made itself, by the node or source it is for:
    * textures (text, font atlases), particles' buffers, what a paint reads.
@@ -312,7 +313,7 @@ export function counted(
 export function batchFor(
   view: Drawing,
   kind: BatchKind,
-): Handle<'batch'> | Handle<'recording'> {
+): HeldBatch | Handle<'recording'> {
   const now = view.recording
   if (now) {
     // a render group's leaves go into its recording, drawn later under the group's blend and mask; smooth shapes into one of their own, a run apart
@@ -339,13 +340,17 @@ export function batchFor(
     drawActive(view)
     held.blend = wanted.blend
     held.stencil = wanted.stencil
+    // a new run: every flush of it, the one a full batch makes by itself too, draws where and how it was started
+    const { blend, stencil } = held
+    const draw = { target: view.target, blend, stencil, pixelGrid: view.grid }
+    batchOf(view, kind).draw = draw
   }
   view.active = kind
   return batchOf(view, kind)
 }
 
 /** The renderer's batch of `kind`, made (with its shader) the first time it is asked for. */
-export function batchOf(view: Drawing, kind: BatchKind): Handle<'batch'> {
+export function batchOf(view: Drawing, kind: BatchKind): HeldBatch {
   return view.batches.get(kind) ?? madeBatch(view, kind)
 }
 
@@ -356,15 +361,13 @@ function same(a: DrawState, b: DrawState): boolean {
   return a.blend === b.blend && stencils
 }
 
-/** Draws what the batch in use holds, into the draw's target. */
+/** Draws what the batch in use holds, where its run was started (its `draw`). */
 export function drawActive(view: Drawing): void {
   if (view.active === null) return
-  const { blend, stencil } = view.held
-  const options = { target: view.target, blend, stencil, pixelGrid: view.grid }
-  view.backend.flush(view.batches.get(view.active)!, options)
+  view.backend.flush(view.batches.get(view.active)!)
 }
 
-function madeBatch(view: Drawing, kind: BatchKind): Handle<'batch'> {
+function madeBatch(view: Drawing, kind: BatchKind): HeldBatch {
   const { capacity, signal } = view
   if (kind === 'smooth' || kind === 'dashedSmooth') {
     const dashes = kind === 'dashedSmooth'

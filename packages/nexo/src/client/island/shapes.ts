@@ -1,4 +1,4 @@
-import type { PixelGrid, TextureLike } from './backend'
+import type { PixelGrid, Quad, TextureLike, TilingRenderer } from './backend'
 import type { Matrix } from './matrix'
 import type { Frame, NineSlice, Sprite, Tiling } from './nodes'
 
@@ -172,11 +172,9 @@ function tilingPiece(node: Tiling): Piece {
  * bottom]`, 0 to 1; outside it, a trimmed frame's see-through border);
  * and `frame`, its rectangle in the texture, 0 to 1.
  */
-export function framedTilingOf(node: Tiling): {
-  map: number[]
-  trim: number[]
-  frame: number[]
-} {
+export function framedTilingOf(
+  node: Tiling,
+): Pick<TilingRenderer, 'map' | 'trim' | 'frame'> {
   const texture = node.texture
   const picture = pictureOf(texture, node.frame)
   const { sourceWidth, sourceHeight, width, height, trimX, trimY } = picture
@@ -338,7 +336,7 @@ export function uvOfRect(
 }
 
 /** A rectangle's four corners, top-left first, through the node's world transform. */
-export function cornersOf(rect: Piece['rect'], world: Matrix): number[] {
+export function cornersOf(rect: Piece['rect'], world: Matrix): Quad['corners'] {
   const [left, top, right, bottom] = rect
   const [a, b, c, d, tx, ty] = world
   // written out, not through `apply`: a pair per corner, for every quad every frame, is most of a sprite's draw
@@ -360,15 +358,17 @@ export const WHOLE_PIXELS: PixelGrid = { size: 1, origin: [0, 0] }
 /**
  * Every point (`[x0, y0, x1, y1, …]`) moved to the nearest corner of
  * `grid`, as the backend snaps vertices (`Flush.pixelGrid`): halves go
- * up, as cable's shader's `floor(v + 0.5)` does.
+ * up, as cable's shader's `floor(v + 0.5)` does. As many numbers as it
+ * is given: a quad's corners stay a quad's.
  */
-export function snapped(
-  positions: readonly number[],
+export function snapped<Points extends readonly number[]>(
+  positions: Points,
   grid: PixelGrid,
-): number[] {
+): { -readonly [K in keyof Points]: number } {
   const { size, origin } = grid
-  return positions.map((v, i) => {
+  const moved = positions.map((v, i) => {
     const o = origin[i % 2]!
     return Math.floor((v - o) / size + 0.5) * size + o
   })
+  return moved as { -readonly [K in keyof Points]: number } // map keeps the length: a tuple stays one
 }

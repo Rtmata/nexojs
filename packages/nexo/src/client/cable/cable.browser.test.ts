@@ -263,6 +263,37 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
+    test("a cable on a canvas whose earlier cable ended throws, saying to draw on a new canvas: that canvas's context stays lost", async () => {
+      expect(await play(page, 'reusedCanvas')).toBe(
+        "cable: this canvas's context was ended by an earlier cable; draw on a new canvas",
+      )
+    })
+
+    test('particles drawn the first time copy every column and the frames, whatever upload says', async () => {
+      const RED = [255, 0, 0, 255]
+      expect(await play(page, 'particlesFirstDraw')).toEqual({
+        covered: [RED, RED],
+        beside: [0, 0, 0, 255],
+      })
+    })
+
+    test("a texture is its source's own size: an image's natural one, not the size it is shown at; a video with no frame yet, none; a measured box, an empty texture of that size", async () => {
+      expect(await play(page, 'sourceSizes')).toEqual({
+        image: [2, 2],
+        video: [0, 0],
+        box: [3, 2],
+      })
+    })
+
+    test('a draw that throws partway leaves no state behind: the next draw reads its attribute per vertex, and the next clear paints colour', async () => {
+      expect(await play(page, 'renderLeavesNoState')).toEqual({
+        typo: 'cable: the program has no uniform "u_colour" (it has: u_color)',
+        afterTypo: [255, 0, 0, 255],
+        fewIndices: 'cable: render reads 6 indices; the indices hold 3',
+        afterIndices: [0, 0, 255, 255],
+      })
+    })
+
     test('cable given a signal that had already aborted throws, saying so, with its reason as the cause, and leaves the canvas without a context', async () => {
       expect(await play(page, 'startedWithAbortedSignal')).toEqual({
         message:

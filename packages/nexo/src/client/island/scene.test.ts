@@ -9,7 +9,7 @@ import { add } from '../line/tree'
 import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
 
 const texture = { width: 10, height: 20 } as TextureLike
-const round = (list: number[]) =>
+const round = (list: readonly number[]) =>
   list.map((n) => Math.round(n * 1000) / 1000 + 0)
 
 test('a sprite is plain data, the texture size by default', () => {

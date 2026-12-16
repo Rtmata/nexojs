@@ -9,7 +9,9 @@ import {
   clear,
   contextRestoresOf,
   copyToTexture,
+  drawParticles,
   framebuffer,
+  particleBuffers,
   pass,
   program,
   readPixels,
@@ -686,6 +688,116 @@ const scenarios = {
       textureDeleted:
         madeTextures.length === 1 && !gl.isTexture(madeTextures[0]!),
     }
+  },
+  /** A cable on a canvas whose earlier cable ended: what the second says. */
+  reusedCanvas() {
+    const canvas = document.createElement('canvas')
+    const first = new AbortController()
+    cable(canvas, { signal: first.signal })
+    first.abort()
+    return caught(() => cable(canvas, { signal: new AbortController().signal }))
+  },
+  /**
+   * One particle, red, scaled 2 at (1, 1), drawn the first time with only
+   * x and y asked to be copied: the pixels it covers and one beside it.
+   */
+  particlesFirstDraw() {
+    const gpu = start()
+    const white = texture(
+      gpu,
+      new ImageData(new Uint8ClampedArray([255, 255, 255, 255]), 1, 1),
+    )
+    const room = particleBuffers(gpu, { capacity: 1 })
+    const floats = (value: number) => new Float32Array([value])
+    const columns = {
+      ...{ x: floats(1), y: floats(1), rotation: floats(0) },
+      ...{ scaleX: floats(2), scaleY: floats(2) },
+      ...{ anchorX: floats(0), anchorY: floats(0), alpha: floats(1) },
+      ...{ tint: new Uint32Array([0xff0000]), frame: new Uint32Array([0]) },
+    }
+    clear(gpu, [0, 0, 0, 1])
+    drawParticles(room, white, {
+      ...{ columns, count: 1, upload: ['x', 'y'] },
+      ...{ frames: [[0, 0, 1, 1]], matrix: [1, 0, 0, 1, 0, 0] },
+    })
+    const at = (x: number, y: number) => [
+      ...readPixels(gpu, { rect: { x, y, width: 1, height: 1 } }),
+    ]
+    return { covered: [at(1, 1), at(2, 2)], beside: at(3, 3) }
+  },
+  /**
+   * The size a texture takes from an <img> drawn on the page at half its
+   * 2 × 2 pixels, from a <video> with a width and height but no frame
+   * yet, and from a canvas's measured box (a size alone, as
+   * `{ width, height }` is): each one's, or what making it threw.
+   */
+  async sourceSizes() {
+    const gpu = start()
+    const sized = (make: () => { width: number; height: number }) => {
+      try {
+        const { width, height } = make()
+        return [width, height]
+      } catch (error) {
+        return (error as Error).message
+      }
+    }
+    const picture = document.createElement('canvas')
+    Object.assign(picture, { width: 2, height: 2 })
+    const image = new Image()
+    image.src = picture.toDataURL()
+    image.style.width = '1px'
+    document.body.append(image)
+    await image.decode()
+    const video = document.createElement('video')
+    Object.assign(video, { width: 640, height: 480 })
+    const box = document.createElement('canvas')
+    box.style.cssText = 'display:block;width:3px;height:2px'
+    document.body.append(box)
+    return {
+      image: sized(() => texture(gpu, image)),
+      video: sized(() => texture(gpu, video)),
+      box: sized(() => texture(gpu, box.getBoundingClientRect())),
+    }
+  },
+  /**
+   * Two draws that throw after they started setting the GPU up: one with
+   * an attribute read per instance and a uniform's name mistyped, one
+   * writing a mask with fewer indices than it reads. What each says, and
+   * the pixel a plain draw and a clear give after each.
+   */
+  renderLeavesNoState() {
+    const gpu = start()
+    const shader = program(gpu, { vertex: VERTEX, fragment: SOLID })
+    const position = { buffer: buffer(gpu, FULL), size: 2 as const }
+    const red = { u_color: [1, 0, 0, 1] }
+    const typo = caught(() =>
+      render(gpu, {
+        program: shader,
+        attributes: { a_position: { ...position, instance: true } },
+        uniforms: { u_colour: [1, 0, 0, 1] },
+        vertices: 6,
+      }),
+    )
+    clear(gpu, [0, 0, 0, 1])
+    render(gpu, {
+      program: shader,
+      attributes: { a_position: position },
+      uniforms: red,
+      vertices: 6,
+    })
+    const afterTypo = pixel(gpu.gl, 1, 1)
+    const fewIndices = caught(() =>
+      render(gpu, {
+        program: shader,
+        attributes: { a_position: position },
+        uniforms: red,
+        indices: indices(gpu, new Uint32Array([0, 1, 2])),
+        vertices: 6,
+        stencil: { mode: 'increment', level: 0 },
+      }),
+    )
+    clear(gpu, [0, 0, 1, 1])
+    return { typo, afterTypo, fewIndices, afterIndices: pixel(gpu.gl, 1, 1) }
   },
   /**
    * cable given a signal that had already aborted: it throws, with the

@@ -33,9 +33,9 @@ function recording(resolution = 1) {
     ) => void pending.push({ texture, corners: quad.corners, tint: quad.tint }),
     addTriangles: (_b: unknown, _t: unknown, t: { positions: number[] }) =>
       void triangles.push(...t.positions),
-    flush: (_b: unknown, options: { target?: unknown }) =>
+    flush: (batch: { draw: { target?: unknown } }) =>
       void quads.push(
-        ...pending.splice(0).map((q) => ({ ...q, target: options.target })),
+        ...pending.splice(0).map((q) => ({ ...q, target: batch.draw.target })),
       ),
     texture: () => box,
     upload: () => {},

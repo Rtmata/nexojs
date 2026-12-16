@@ -58,21 +58,14 @@ export interface Kept {
     object,
     { made: number; readonly remake: () => void }
   >
-  /** Programs that didn't compile when made again after a loss, and why: every draw with one says so again. */
-  readonly brokenPrograms: WeakMap<Program, Error>
+  /** Programs that didn't compile when made again after a loss, and why: every draw with one says so again (`current`). */
+  readonly brokenPrograms: WeakMap<object, Error>
   /** The programs passes draw with, by their shaders: each compiled on its first pass. */
   readonly passPrograms: Map<string, Program>
   /** The square passes draw, two triangles from 0 to 1, made on the first pass; `null` before. */
   passQuad: Buffer | null
   /** What each texture shows when `upload` gave it new pixels since it was made: what it is uploaded from again after a loss. */
   readonly textureSources: WeakMap<Texture, TextureSource>
-  /**
-   * The textures of framebuffers made without `topRowFirst`, whose rows
-   * run bottom up: every other texture (an image, a `topRowFirst`
-   * framebuffer's) has its top row first. What reads rows (a pass,
-   * `upscale`, `copyToTexture`) asks here.
-   */
-  readonly bottomUp: WeakSet<Texture>
 }
 
 /**
@@ -134,16 +127,15 @@ export function cable(surface: Surface, options: CableOptions): Cable {
   const gl = contextOf(surface, options)
   setUp(gl)
   const kept: Kept = {
-    ...{ recordingParts: null, contextRestores: 0, remakes: new WeakMap() },
+    recordingParts: null,
     smoothRecordingParts: null,
     dashedSmoothRecordingParts: null,
-    ...{
-      brokenPrograms: new WeakMap(),
-      passPrograms: new Map(),
-      passQuad: null,
-      textureSources: new WeakMap(),
-      bottomUp: new WeakSet(),
-    },
+    contextRestores: 0,
+    remakes: new WeakMap(),
+    brokenPrograms: new WeakMap(),
+    passPrograms: new Map(),
+    passQuad: null,
+    textureSources: new WeakMap(),
   }
   const gpu: Cable = { gl, surface, signal, kept }
   {
@@ -176,11 +168,15 @@ function contextOf(
   }
   surface.addEventListener('webglcontextcreationerror', heard)
   // asked again at once: Chromium reports a transient failure while its GPU process is still settling, and the second ask gets a context
-  const gl =
-    surface.getContext('webgl2', attributes) ??
-    surface.getContext('webgl2', attributes)
+  const gl = (surface.getContext('webgl2', attributes) ??
+    surface.getContext('webgl2', attributes)) as WebGL2RenderingContext | null
   surface.removeEventListener('webglcontextcreationerror', heard)
-  if (gl) return gl as WebGL2RenderingContext
+  // an earlier cable on this canvas lost its context on purpose when it ended, and the canvas gives that one again: it never comes back
+  if (gl?.isContextLost())
+    throw new Error(
+      "cable: this canvas's context was ended by an earlier cable; draw on a new canvas",
+    )
+  if (gl) return gl
   if (reason)
     throw new Error(
       `cable: no WebGL2 context here (${reason}); asked twice, the browser gave none, so the page shows its HTML`,
@@ -268,9 +264,11 @@ export function stale(gpu: Cable, resource: object): boolean {
 /**
  * Makes `resource`'s GL objects again if they are stale. Marked made
  * first: a remake that throws (a closed `ImageBitmap` to upload) throws
- * once, not on every frame. Every draw asks this of what it uses, so a
- * resource freed by its signal (forgotten by `keep`) throws here, saying
- * so: bound anyway, it would draw nothing, or the wrong thing, silently.
+ * once, not on every frame; but a program whose shaders didn't compile
+ * again throws that on every call, as it has nothing to draw with. Every
+ * draw asks this of what it uses, so a resource freed by its signal
+ * (forgotten by `keep`) throws here, saying so: bound anyway, it would
+ * draw nothing, or the wrong thing, silently.
  */
 export function current(gpu: Cable, resource: object): void {
   const entry = gpu.kept.remakes.get(resource)
@@ -278,7 +276,10 @@ export function current(gpu: Cable, resource: object): void {
     throw new Error(
       'cable: this was freed when its signal aborted, and something still draws with it; take the nodes that use it out of the scene, or make it again (load the texture again)',
     )
-  if (entry.made === gpu.kept.contextRestores) return
-  entry.made = gpu.kept.contextRestores
-  entry.remake()
+  if (entry.made !== gpu.kept.contextRestores) {
+    entry.made = gpu.kept.contextRestores
+    entry.remake()
+  }
+  const broken = gpu.kept.brokenPrograms.get(resource)
+  if (broken) throw broken
 }

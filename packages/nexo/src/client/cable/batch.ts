@@ -4,6 +4,7 @@ import { aim, type Framebuffer } from './framebuffer'
 import { program, type Program } from './program'
 import { setUniformValues, type UniformValue } from './render'
 import { SHARP_UV } from './sharp'
+import type { SmoothBatch, SmoothRecording } from './smooth-recording'
 import {
   resetState,
   useBlend,
@@ -15,11 +16,17 @@ import { texture, type Texture } from './texture'
 
 /** Floats per vertex: x, y, u, v, the tint's r, g, b, a, and which texture. */
 const FLOATS = 9
-const VERTICES_PER_QUAD = 4
-const INDICES_PER_QUAD = 6
+export const VERTICES_PER_QUAD = 4
+export const INDICES_PER_QUAD = 6
+/** Bytes in each number a buffer holds: a 32-bit float, or a 32-bit index. */
+export const BYTES_PER_NUMBER = 4
 
-/** Many textured quads and triangles, drawn in as few calls as their textures allow. */
-export interface Batch {
+/**
+ * What a batch, a recording and their smooth kinds all hold: one shape
+ * at runtime (see `batchFields`); `recorded` and `floats` tell them
+ * apart, each kind its own type.
+ */
+export interface BatchFields {
   readonly gpu: Cable
   /** Room for this many quads: `capacity × 4` vertices and `capacity × 6` indices. */
   readonly capacity: number
@@ -28,8 +35,8 @@ export interface Batch {
   vertexArray: WebGLVertexArrayObject
   vertexBuffer: WebGLBuffer
   indexBuffer: WebGLBuffer
-  /** What was added since the last draw; a recording's grows. */
-  data: Float32Array
+  /** What was added since the last draw, `floats` numbers a vertex; a recording's grows. */
+  vertexData: Float32Array
   indexData: Uint32Array
   /** The textures in this draw, each in its own unit, by its index in the shader. */
   readonly textures: Texture[]
@@ -42,13 +49,33 @@ export interface Batch {
   readonly units: number
   /** A 1×1 white texture: what `addTriangles` draws with when given no texture. */
   readonly white: Texture
-  vertices: number
-  indices: number
+  /** How many vertices and indices were written since the last draw (a recording: since it was emptied). */
+  vertexCount: number
+  indexCount: number
   /** A recording's own state (`recording`); `null` in a batch. */
   readonly recorded: Recorded | null
   /** Numbers per vertex: 9 for quads and triangles, more for smooth shapes (`smoothBatch`), which only `addSmooth` writes. */
   readonly floats: number
 }
+
+/** Many textured quads and triangles, drawn in as few calls as their textures allow. */
+export interface Batch extends BatchFields {
+  readonly recorded: null
+  readonly floats: typeof FLOATS
+  /**
+   * How its flushes draw: into what (`target`), mixed and masked how,
+   * snapped to what grid, with what values for its own fragment's
+   * uniforms. Every flush reads it, the one a full batch makes by itself
+   * too, so set it before adding what goes there. `{}` at first: the
+   * surface, plainly.
+   *
+   *   sprites.draw = { target: layer, blend: 'add' }
+   */
+  draw: FlushOptions
+}
+
+/** Any of the four: what the code they share (`roomFor`, `unitOf`) takes. */
+export type BatchOrRecording = Batch | Recording | SmoothBatch | SmoothRecording
 
 export interface BatchOptions {
   readonly capacity: number
@@ -73,8 +100,9 @@ export interface BatchOptions {
  * draw call only for a 17th texture or past `RECORDED_QUADS` quads' room.
  * Its fields are a batch's: one shape for both (see `room`).
  */
-export interface Recording extends Batch {
+export interface Recording extends BatchFields {
   readonly recorded: Recorded
+  readonly floats: typeof FLOATS
 }
 
 /** What a recording holds besides a batch's fields. */
@@ -95,13 +123,13 @@ export interface Recorded {
 }
 
 /**
- * One draw call's room in a recording: 16 384 quads, 65 536 vertices, as
- * a static batch in Unity holds (whose indices are 16 bits). A recording's
- * are 32 bits, so this isn't a limit of the indices: it keeps each draw
- * call as large as a big batch's, not one call of every vertex a huge
- * shape has.
+ * One draw call's room in a recording, a smooth one's too: 16 384 quads,
+ * 65 536 vertices, as a static batch in Unity holds (whose indices are
+ * 16 bits). A recording's are 32 bits, so this isn't a limit of the
+ * indices: it keeps each draw call as large as a big batch's, not one
+ * call of every vertex a huge shape has.
  */
-const RECORDED_QUADS = 16_384
+export const RECORDED_QUADS = 16_384
 
 /**
  * An empty recording on `gpu`: `addQuad` and `addTriangles` write into it
@@ -125,9 +153,9 @@ export function recording(
     program: program(gpu, shaders(UNITS)),
     white: whitePixel(gpu),
   }
-  const { program: shader, white } = gpu.kept.recordingParts
-  current(gpu, shader) // made again first if the context came back since: made while it was gone, it knew none of its attributes
-  const parts = buffers(gpu, shader, 0) // empty: `seal` fills them
+  const { program: shaderProgram, white } = gpu.kept.recordingParts
+  current(gpu, shaderProgram) // made again first if the context came back since: made while it was gone, it knew none of its attributes
+  const parts = buffers(gpu, shaderProgram, 0) // empty: `seal` fills them
   const recorded: Recorded = {
     start: { indices: 0, vertices: 0 },
     draws: [],
@@ -135,10 +163,18 @@ export function recording(
     bytes: { vertices: 0, indices: 0 },
   }
   const sizes = { capacity: RECORDED_QUADS, vertices: 1024, indices: 2048 } // to start with: they double as they fill
-  const made = room(gpu, shader, white, parts, sizes, recorded) as Recording
+  const made = batchFields<Recording>(
+    gpu,
+    shaderProgram,
+    white,
+    parts,
+    sizes,
+    recorded,
+    FLOATS,
+  )
   keep(gpu, made, {
     remake: () => {
-      throw staleRecording()
+      throw staleRecording(made)
     },
     free: () => free(gpu.gl, made),
     signal: options.signal,
@@ -151,16 +187,14 @@ export function recording(
  * of it on the CPU. Adding to it after throws, until `rerecord`. What
  * fits in its buffers is written over them (`bufferSubData`), as Pixi
  * updates a buffer; only more than they hold makes them larger
- * (`bufferData`): on a first seal, exactly its size and static; after a
- * `rerecord`, half again its size and dynamic, so a shape that grows a
- * little each frame doesn't take new memory each frame.
+ * (`bufferData`), to exactly its size.
  *
  *   seal(star)
  */
-export function seal(recording: Recording): void {
+export function seal(recording: Recording | SmoothRecording): void {
   const { recorded, gpu } = recording
   if (recorded.sealed) throw sealedAlready()
-  if (stale(gpu, recording)) throw staleRecording() // its buffers went with a lost context
+  if (stale(gpu, recording)) throw staleRecording(recording) // its buffers went with a lost context
   cut(recording, recorded) // the last draw call
   {
     // into the buffers its vertex array reads: over what they hold when it fits, into larger ones when not
@@ -170,13 +204,16 @@ export function seal(recording: Recording): void {
       {
         target: gl.ARRAY_BUFFER,
         buffer: recording.vertexBuffer,
-        data: recording.data.subarray(0, recording.vertices * recording.floats),
+        data: recording.vertexData.subarray(
+          0,
+          recording.vertexCount * recording.floats,
+        ),
         which: 'vertices',
       },
       {
         target: gl.ELEMENT_ARRAY_BUFFER,
         buffer: recording.indexBuffer,
-        data: recording.indexData.subarray(0, recording.indices),
+        data: recording.indexData.subarray(0, recording.indexCount),
         which: 'indices',
       },
     ] as const
@@ -192,7 +229,7 @@ export function seal(recording: Recording): void {
     gl.bindVertexArray(null)
   }
   recorded.sealed = true
-  recording.data = new Float32Array(0) // no copy kept: other triangles are recorded anew (`rerecord`)
+  recording.vertexData = new Float32Array(0) // no copy kept: other triangles are recorded anew (`rerecord`)
   recording.indexData = new Uint32Array(0)
 }
 
@@ -215,33 +252,45 @@ const sealedAlready = () =>
  *   addTriangles(star, null, { positions, tint })
  *   seal(star)
  */
-export function rerecord(recording: Recording): void {
+export function rerecord(recording: Recording | SmoothRecording): void {
   const { recorded, gpu } = recording
+  const { kind, maker } = madeBy(recording)
   if (!recorded.sealed)
     throw new Error(
-      "cable: rerecord: this recording isn't sealed; record into it as it is, or seal it first",
+      `cable: rerecord: this ${kind} isn't sealed; record into it as it is, or seal it first`,
     )
   if (!gpu.kept.remakes.has(recording))
     throw new Error(
-      'cable: rerecord: this recording was freed when its signal aborted; make another with recording()',
+      `cable: rerecord: this ${kind} was freed when its signal aborted; make another with ${maker}`,
     )
   if (stale(gpu, recording))
     throw new Error(
-      'cable: rerecord: this recording was made before the context was lost, and its buffers went with it; make another with recording()',
+      `cable: rerecord: this ${kind} was made before the context was lost, and its buffers went with it; make another with ${maker}`,
     )
   recorded.sealed = false
   recorded.draws.length = 0
   recorded.start = { indices: 0, vertices: 0 }
-  recording.data = new Float32Array(recording.vertices * recording.floats)
-  recording.indexData = new Uint32Array(recording.indices)
-  recording.vertices = 0
-  recording.indices = 0
+  recording.vertexData = new Float32Array(
+    recording.vertexCount * recording.floats,
+  )
+  recording.indexData = new Uint32Array(recording.indexCount)
+  recording.vertexCount = 0
+  recording.indexCount = 0
 }
 
-const staleRecording = () =>
-  new Error(
-    'cable: this recording was made before the context was lost, and it keeps no copy to make again; make another with recording()',
+export const staleRecording = (recording: Recording | SmoothRecording) => {
+  const { kind, maker } = madeBy(recording)
+  return new Error(
+    `cable: this ${kind} was made before the context was lost, and it keeps no copy to make again; make another with ${maker}`,
   )
+}
+
+/** What a recording is called in a message, and the call that makes another: a smooth one's vertices hold more numbers. */
+function madeBy(recording: Recording | SmoothRecording) {
+  return recording.floats === FLOATS
+    ? { kind: 'recording', maker: 'recording()' }
+    : { kind: 'smooth recording', maker: 'recordSmooth()' }
+}
 
 export interface ReplayOptions extends Omit<FlushOptions, 'uniforms'> {
   /**
@@ -284,7 +333,7 @@ export interface StrokeDash {
  */
 export function replay(
   gpu: Cable,
-  recording: Recording,
+  recording: Recording | SmoothRecording,
   options: ReplayOptions = {},
 ): void {
   if (!recording.recorded.sealed)
@@ -293,25 +342,26 @@ export function replay(
     throw new Error(
       "cable: replay: this recording was made on another gpu, whose buffers this one can't read; replay it there, or record it on this one",
     )
-  if (stale(gpu, recording)) throw staleRecording()
+  if (stale(gpu, recording)) throw staleRecording(recording)
+  current(gpu, recording) // one freed by its signal throws, saying so: its buffers are gone
   const { gl } = gpu
   if (gl.isContextLost()) return
-  const shader = recording.program // its gpu's, shared by all its recordings
+  const shaderProgram = recording.program // its gpu's, shared by all its recordings
   aim(gpu, options.target)
-  current(gpu, shader)
-  gl.useProgram(shader.handle)
-  targetUniforms(gl, gpu, shader, options)
+  current(gpu, shaderProgram)
+  gl.useProgram(shaderProgram.handle)
+  targetUniforms(gl, gpu, shaderProgram, options)
   {
     // where its points go, and the tint over them
     const [a, b, c, d, tx, ty] = options.matrix ?? [1, 0, 0, 1, 0, 0]
-    const matrix = shader.uniforms.get('u_matrix')!.location
+    const matrix = shaderProgram.uniforms.get('u_matrix')!.location
     gl.uniformMatrix3fv(matrix, false, [a, b, 0, c, d, 0, tx, ty, 1])
     gl.uniform4fv(
-      shader.uniforms.get('u_tint')!.location,
+      shaderProgram.uniforms.get('u_tint')!.location,
       options.tint ?? WHITE,
     )
   }
-  const dashes = shader.uniforms.get('u_dash')?.location ?? null
+  const dashes = shaderProgram.uniforms.get('u_dash')?.location ?? null
   if (options.dash) {
     if (!dashes)
       throw new Error(
@@ -325,8 +375,9 @@ export function replay(
   gl.bindVertexArray(recording.vertexArray)
   for (const { textures, gradients, first, count } of recording.recorded
     .draws) {
-    bindUnits(gl, gpu, shader, textures, gradients)
-    gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, first * 4) // bytes into the indices
+    bindUnits(gl, gpu, shaderProgram, textures, gradients)
+    const offset = first * BYTES_PER_NUMBER // in bytes into the indices
+    gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, offset)
   }
   gl.bindVertexArray(null)
   // the program is shared with smooth batches, which read their dashes from their vertices: off again
@@ -349,11 +400,11 @@ export function checkedDash(dash: StrokeDash, use: string): StrokeDash {
 }
 
 /** Closes the draw call being recorded, if it holds anything; the next starts with no textures. */
-export function cut(target: Batch, recorded: Recorded): void {
+export function cut(target: BatchOrRecording, recorded: Recorded): void {
   const { start, draws } = recorded
-  const { indices, vertices, textures, gradients } = target
-  if (indices > start.indices) {
-    const count = indices - start.indices
+  const { indexCount, vertexCount, textures, gradients } = target
+  if (indexCount > start.indices) {
+    const count = indexCount - start.indices
     const first = start.indices
     draws.push({
       textures: [...textures],
@@ -364,40 +415,52 @@ export function cut(target: Batch, recorded: Recorded): void {
   }
   textures.length = 0
   gradients.length = 0
-  recorded.start = { indices, vertices }
+  recorded.start = { indices: indexCount, vertices: vertexCount }
 }
 
 /**
- * A batch's or a recording's fields, always in this order: one shape for
- * both, so the code they share (`addQuad`, `addTriangles`) reads either
- * as fast. Measured: with two shapes, a forest of 1000 batched graphics
- * drew in 2.7 ms instead of 2.3 once recordings had been made.
+ * A batch's or a recording's fields, smooth or not, always in this
+ * order: one shape for all four, so the code they share (`roomFor`,
+ * `unitOf`) reads any as fast. Measured: with two shapes, a forest of
+ * 1000 batched graphics drew in 2.7 ms instead of 2.3 once recordings
+ * had been made. A recording's `draw` is never read (`replay` takes its
+ * own options): it is there for the shape.
  */
-export function room(
+export function batchFields<Made extends BatchOrRecording>(
   gpu: Cable,
-  shader: Program,
+  shaderProgram: Program,
   white: Texture,
   parts: ReturnType<typeof buffers>,
   sizes: { capacity: number; vertices: number; indices: number },
-  recorded: Recorded | null,
-  floats = FLOATS,
-): Batch {
-  return {
+  recorded: Made['recorded'],
+  floats: Made['floats'],
+): Made {
+  const made: BatchFields & { draw: FlushOptions } = {
     gpu,
-    program: shader,
+    program: shaderProgram,
     units: UNITS,
     white,
     ...parts,
     capacity: sizes.capacity,
-    data: new Float32Array(sizes.vertices * floats),
+    vertexData: new Float32Array(sizes.vertices * floats),
     indexData: new Uint32Array(sizes.indices),
     textures: [],
     gradients: [],
-    vertices: 0,
-    indices: 0,
+    vertexCount: 0,
+    indexCount: 0,
+    draw: {},
     recorded,
     floats,
   }
+  return made as Made // the kind its `recorded` and `floats` make it
+}
+
+/** `capacity` checked: a whole number of quads, 1 or more (0 would never make room, and would loop for ever). */
+export function checkedCapacity(capacity: number, call: string): number {
+  if (Number.isInteger(capacity) && capacity >= 1) return capacity
+  throw new RangeError(
+    `cable: ${call}: capacity is ${capacity}; it's how many quads it holds, a whole number of 1 or more`,
+  )
 }
 
 /**
@@ -410,16 +473,24 @@ export function room(
  *   const sprites = batch(gpu, { capacity: 10_000, signal })
  */
 export function batch(gpu: Cable, options: BatchOptions): Batch {
-  const shader = program(gpu, shaders(UNITS, options.fragment), options)
+  const capacity = checkedCapacity(options.capacity, 'batch')
+  const shaderProgram = program(gpu, shaders(UNITS, options.fragment), options)
   const white = whitePixel(gpu, options.signal)
-  const { capacity } = options
-  const parts = () => buffers(gpu, shader, capacity)
+  const parts = () => buffers(gpu, shaderProgram, capacity)
   const sizes = {
     capacity,
     vertices: capacity * VERTICES_PER_QUAD,
     indices: capacity * INDICES_PER_QUAD,
   }
-  const made = room(gpu, shader, white, parts(), sizes, null)
+  const made = batchFields<Batch>(
+    gpu,
+    shaderProgram,
+    white,
+    parts(),
+    sizes,
+    null,
+    FLOATS,
+  )
   keep(gpu, made, {
     remake: () => Object.assign(made, parts()),
     free: () => free(gpu.gl, made),
@@ -440,16 +511,28 @@ export function whitePixel(gpu: Cable, signal?: AbortSignal): Texture {
   return texture(gpu, pixel, { scaleMode: 'nearest', signal })
 }
 
+/** Four points, `[x0, y0, … x3, y3]`. */
+type FourPoints = readonly [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+]
+
 /** What `addQuad` takes: the four corners in surface pixels, and how much of the texture. */
 export interface QuadOptions {
   /** Top-left, top-right, bottom-right, bottom-left, as `[x0, y0, … x3, y3]`; y grows downwards. */
-  readonly corners: readonly number[]
+  readonly corners: FourPoints
   /**
    * Where each corner reads the texture, from 0 to 1, in the corners'
    * order (`[u0, v0, … u3, v3]`): the whole texture, upright, by default.
    * Corners that read a turned or mirrored rectangle draw it so.
    */
-  readonly uv?: readonly number[]
+  readonly uv?: FourPoints
   /** Multiplies the texture, premultiplied as every colour: white by default. */
   readonly tint?: Color
 }
@@ -462,34 +545,34 @@ export interface QuadOptions {
  *   addQuad(sprites, image, { corners: [0, 0, 32, 0, 32, 32, 0, 32] })
  */
 export function addQuad(
-  target: Batch,
+  target: Batch | Recording,
   texture: Texture,
   quad: QuadOptions,
 ): void {
   if (target.floats !== FLOATS) throw smoothOnly('addQuad')
   roomFor(target, VERTICES_PER_QUAD, INDICES_PER_QUAD)
-  const slot = slotOf(target, texture, null)
+  const unit = unitOf(target, texture, null)
   const uv = quad.uv ?? WHOLE
   const c = quad.corners
   const tint = quad.tint ?? WHITE
-  const base = target.vertices
+  const base = target.vertexCount
   {
     // The four corners straight into the vertex data: this runs once per sprite, every frame (measured: arrays made here were most of a 100k-particle frame)
-    vertex(target, base, c[0]!, c[1]!, uv[0]!, uv[1]!, tint, slot)
-    vertex(target, base + 1, c[2]!, c[3]!, uv[2]!, uv[3]!, tint, slot)
-    vertex(target, base + 2, c[4]!, c[5]!, uv[4]!, uv[5]!, tint, slot)
-    vertex(target, base + 3, c[6]!, c[7]!, uv[6]!, uv[7]!, tint, slot)
-    target.vertices += VERTICES_PER_QUAD
+    vertex(target, base, c[0], c[1], uv[0], uv[1], tint, unit)
+    vertex(target, base + 1, c[2], c[3], uv[2], uv[3], tint, unit)
+    vertex(target, base + 2, c[4], c[5], uv[4], uv[5], tint, unit)
+    vertex(target, base + 3, c[6], c[7], uv[6], uv[7], tint, unit)
+    target.vertexCount += VERTICES_PER_QUAD
   }
   {
     // Two triangles over them: 0 1 2 and 0 2 3
-    const at = target.indices
+    const at = target.indexCount
     const ix = target.indexData
     ix[at] = ix[at + 3] = base
     ix[at + 1] = base + 1
     ix[at + 2] = ix[at + 4] = base + 2
     ix[at + 5] = base + 3
-    target.indices += INDICES_PER_QUAD
+    target.indexCount += INDICES_PER_QUAD
   }
 }
 
@@ -499,16 +582,16 @@ const WHITE: Color = [1, 1, 1, 1]
 
 /** One vertex written at `at`: position, texture coordinate, tint and texture unit. */
 function vertex(
-  target: Batch,
+  target: Batch | Recording,
   at: number,
   x: number,
   y: number,
   u: number,
   v: number,
   tint: Color,
-  slot: number,
+  unit: number,
 ): void {
-  const d = target.data // plain consts, not a destructured pair: this runs four times per quad
+  const d = target.vertexData // plain consts, not a destructured pair: this runs four times per quad
   const o = at * FLOATS
   d[o] = x
   d[o + 1] = y
@@ -518,7 +601,7 @@ function vertex(
   d[o + 5] = tint[1]
   d[o + 6] = tint[2]
   d[o + 7] = tint[3]
-  d[o + 8] = slot
+  d[o + 8] = unit
 }
 
 /** What `addTriangles` takes: the corners of every triangle, three by three. */
@@ -566,13 +649,18 @@ type Gradient = NonNullable<TrianglesOptions['gradient']>
  *   addTriangles(shapes, null, { positions: [0, 0, 10, 0, 0, 10], tint: [1, 0, 0, 1] })
  */
 export function addTriangles(
-  target: Batch,
+  target: Batch | Recording,
   texture: Texture | null,
   triangles: TrianglesOptions,
 ): void {
   if (target.floats !== FLOATS) throw smoothOnly('addTriangles')
   const points = triangles.positions.length / 2
   if (points % 3 !== 0) throw notTriangles(points)
+  const { uvs } = triangles
+  if (uvs && uvs.length !== triangles.positions.length)
+    throw new Error(
+      `cable: addTriangles got ${uvs.length} uv numbers for ${points} points; one [u, v] a point`,
+    )
   const step = Math.floor((target.capacity * VERTICES_PER_QUAD) / 3) * 3 // the most points one draw holds
   const picture = texture ?? target.white
   const { gradient } = triangles
@@ -602,28 +690,29 @@ const notTriangles = (points: number) =>
 
 /** Points `first` to `first + count` of the triangles, in one draw's room. */
 function addChunk(
-  target: Batch,
+  target: Batch | Recording,
   texture: Texture,
   triangles: TrianglesOptions,
   [first, count]: [number, number],
 ): void {
   roomFor(target, count, count)
-  const slot = slotOf(target, texture, triangles.gradient ?? null)
+  const unit = unitOf(target, texture, triangles.gradient ?? null)
   const { positions, uvs } = triangles
   const tint = triangles.tint ?? WHITE
-  const base = target.vertices
+  const base = target.vertexCount
   // read in place, not sliced into arrays: a shape's every point passes here every frame (measured: the copies were most of a large SVG's frame)
   for (let i = 0; i < count; i++) {
     const p = (first + i) * 2
     const u = uvs ? uvs[p]! : 0
     const v = uvs ? uvs[p + 1]! : 0
-    vertex(target, base + i, positions[p]!, positions[p + 1]!, u, v, tint, slot)
-    target.indexData[target.indices + i] = base + i
+    vertex(target, base + i, positions[p]!, positions[p + 1]!, u, v, tint, unit)
+    target.indexData[target.indexCount + i] = base + i
   }
-  target.vertices += count
-  target.indices += count
+  target.vertexCount += count
+  target.indexCount += count
 }
 
+/** How a batch's flushes draw: its `draw` field. */
 export interface FlushOptions {
   /** A framebuffer to draw into; the surface when left out. */
   readonly target?: Framebuffer
@@ -650,55 +739,70 @@ export interface PixelGrid {
 }
 
 /**
- * Draws what was added, into the surface or `target`, and empties the
- * batch. While the context is lost it only empties it.
+ * Draws what was added, as `batch.draw` says (plainly into the surface
+ * by default), and empties the batch, also when the draw throws (a
+ * texture freed while the batch held it): what it held would throw
+ * again on every flush after. While the context is lost it only
+ * empties it.
+ *
+ *   flush(sprites)
  */
-export function flush(source: Batch, options: FlushOptions = {}): void {
-  if (source.recorded)
+export function flush(batch: Batch | SmoothBatch): void {
+  if (batch.recorded)
     throw new Error('cable: flush: this is a recording; draw it with replay')
-  if (source.indices === 0) return
-  const { gpu } = source
-  if (!gpu.gl.isContextLost()) {
-    // made again first if the context came back since its last draw, then drawn
-    aim(gpu, options.target)
-    current(gpu, source.program)
-    current(gpu, source)
-    upload(gpu.gl, source)
-    draw(gpu.gl, source, options)
+  if (batch.indexCount === 0) return
+  const { gpu } = batch
+  const { gl } = gpu
+  try {
+    if (!gl.isContextLost()) {
+      // made again first if the context came back since its last draw, then drawn
+      aim(gpu, batch.draw.target)
+      current(gpu, batch.program)
+      current(gpu, batch)
+      upload(gl, batch)
+      draw(gl, batch)
+    }
+  } finally {
+    // emptied, and the plain state back, whether the draw threw or not
+    gl.bindVertexArray(null)
+    resetState(gl)
+    batch.vertexCount = 0
+    batch.indexCount = 0
+    batch.textures.length = 0
+    batch.gradients.length = 0
   }
-  Object.assign(source, { vertices: 0, indices: 0 })
-  source.textures.length = 0
-  source.gradients.length = 0
 }
 
 /**
- * A batch draws what is there first when `vertices` and `indices` more
- * wouldn't fit. A recording starts another draw call past one call's
- * room, and grows (doubling) to hold them.
+ * A batch draws what is there first when `verticesNeeded` and
+ * `indicesNeeded` more wouldn't fit. A recording starts another draw
+ * call past one call's room, and grows (doubling) to hold them.
  */
 export function roomFor(
-  target: Batch,
-  vertices: number,
-  indices: number,
+  target: BatchOrRecording,
+  verticesNeeded: number,
+  indicesNeeded: number,
 ): void {
-  const { recorded } = target
-  if (recorded === null) {
+  if (target.recorded === null) {
     const full =
-      target.vertices + vertices > target.capacity * VERTICES_PER_QUAD
-    if (full || target.indices + indices > target.indexData.length)
+      target.vertexCount + verticesNeeded > target.capacity * VERTICES_PER_QUAD
+    if (full || target.indexCount + indicesNeeded > target.indexData.length)
       flush(target)
     return
   }
+  const { recorded } = target
   if (recorded.sealed) throw sealedAlready()
-  const inCall = target.vertices - recorded.start.vertices + vertices
+  const inCall = target.vertexCount - recorded.start.vertices + verticesNeeded
   if (inCall > target.capacity * VERTICES_PER_QUAD) cut(target, recorded)
-  const floats = (target.vertices + vertices) * target.floats
-  if (floats > target.data.length) {
-    const data = new Float32Array(Math.max(floats, 2 * target.data.length))
-    data.set(target.data)
-    target.data = data
+  const floatsNeeded = (target.vertexCount + verticesNeeded) * target.floats
+  if (floatsNeeded > target.vertexData.length) {
+    const vertexData = new Float32Array(
+      Math.max(floatsNeeded, 2 * target.vertexData.length),
+    )
+    vertexData.set(target.vertexData)
+    target.vertexData = vertexData
   }
-  const count = target.indices + indices
+  const count = target.indexCount + indicesNeeded
   if (count > target.indexData.length) {
     const size = Math.max(count, 2 * target.indexData.length)
     const indexData = new Uint32Array(size)
@@ -711,8 +815,8 @@ export function roomFor(
  * The unit of the texture read this way in this draw: already there, a
  * free one, or after drawing (a recording: another call) to free them all.
  */
-export function slotOf(
-  target: Batch,
+export function unitOf(
+  target: BatchOrRecording,
   texture: Texture,
   gradient: Gradient | null,
 ): number {
@@ -736,77 +840,70 @@ export function slotOf(
     if (there.kind === 'linear' || kept.kind === 'linear') return unit
     if (there.r0 === kept.r0 && there.dr === kept.dr) return unit
   }
-  if (textures.length === target.units)
-    target.recorded ? cut(target, target.recorded) : flush(target)
+  if (textures.length === target.units) {
+    if (target.recorded) cut(target, target.recorded)
+    else flush(target)
+  }
   gradients.push(kept)
-  return textures.push(texture) - 1
+  textures.push(texture)
+  return textures.length - 1
 }
 
-function upload(gl: WebGL2RenderingContext, source: Batch): void {
-  const vertices = source.data.subarray(0, source.vertices * source.floats)
-  gl.bindBuffer(gl.ARRAY_BUFFER, source.vertexBuffer)
-  gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices)
-  const indices = source.indexData.subarray(0, source.indices)
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, source.indexBuffer)
+function upload(gl: WebGL2RenderingContext, batch: Batch | SmoothBatch): void {
+  const floats = batch.vertexCount * batch.floats
+  gl.bindBuffer(gl.ARRAY_BUFFER, batch.vertexBuffer)
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, batch.vertexData.subarray(0, floats))
+  const indices = batch.indexData.subarray(0, batch.indexCount)
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, batch.indexBuffer)
   gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, indices)
 }
 
-function draw(
-  gl: WebGL2RenderingContext,
-  source: Batch,
-  options: FlushOptions,
-): void {
-  const shader = source.program
-  gl.useProgram(shader.handle)
-  targetUniforms(gl, source.gpu, shader, options)
+function draw(gl: WebGL2RenderingContext, batch: Batch | SmoothBatch): void {
+  const shaderProgram = batch.program
+  const options = batch.draw
+  gl.useProgram(shaderProgram.handle)
+  targetUniforms(gl, batch.gpu, shaderProgram, options)
   {
     // a batch's points are where they are drawn already: no matrix, no tint over them (a recording's replay sets them)
-    const matrix = shader.uniforms.get('u_matrix')!.location
+    const matrix = shaderProgram.uniforms.get('u_matrix')!.location
     gl.uniformMatrix3fv(matrix, false, [1, 0, 0, 0, 1, 0, 0, 0, 1])
-    const tint = shader.uniforms.get('u_tint') // a fragment of its own that reads no v_tint leaves it out of the program
+    const tint = shaderProgram.uniforms.get('u_tint') // a fragment of its own that reads no v_tint leaves it out of the program
     if (tint) gl.uniform4fv(tint.location, WHITE)
   }
-  setUniformValues(gl, shader, options.uniforms ?? {})
-  bindUnits(gl, source.gpu, shader, source.textures, source.gradients)
-  drawWith(gl, source, options)
+  setUniformValues(gl, shaderProgram, options.uniforms ?? {})
+  bindUnits(gl, batch.gpu, shaderProgram, batch.textures, batch.gradients)
+  {
+    // the draw call, under the blend and stencil asked for (flush puts the plain state back)
+    useBlend(gl, options.blend)
+    useStencil(gl, options.stencil)
+    gl.bindVertexArray(batch.vertexArray)
+    gl.drawElements(gl.TRIANGLES, batch.indexCount, gl.UNSIGNED_INT, 0)
+  }
 }
 
 /** The target's size and which way its rows run, and the pixel grid: what a flush and a replay set alike. */
 function targetUniforms(
   gl: WebGL2RenderingContext,
   gpu: Cable,
-  shader: Program,
+  shaderProgram: Program,
   options: Omit<FlushOptions, 'uniforms'>,
 ): void {
   const { width, height } = options.target?.texture ?? gpu.surface
-  const resolution = shader.uniforms.get('u_resolution')!
+  const resolution = shaderProgram.uniforms.get('u_resolution')!
   gl.uniform2f(resolution.location, width, height)
-  const rows = shader.uniforms.get('u_ySign')!
-  gl.uniform1f(rows.location, options.target?.topRowFirst ? 1 : -1) // y down onto rows bottom up, or top down
+  const rows = shaderProgram.uniforms.get('u_ySign')!
+  const rowsBottomUp = options.target?.texture.rowsBottomUp ?? true // the surface's do
+  gl.uniform1f(rows.location, rowsBottomUp ? -1 : 1) // y down onto rows bottom up, or top down
   // the pixel grid's corner and cell side; a side of 0 tells the shader not to snap
   const [x, y] = options.pixelGrid?.origin ?? [0, 0]
-  const grid = shader.uniforms.get('u_grid') // a smooth recording's program has none: its edges are worked out where they land, not snapped
+  const grid = shaderProgram.uniforms.get('u_grid') // a smooth recording's program has none: its edges are worked out where they land, not snapped
   if (grid) gl.uniform3f(grid.location, x, y, options.pixelGrid?.size ?? 0)
-}
-
-/** The draw call, under the blend and stencil asked for, then back to the plain state. */
-function drawWith(
-  gl: WebGL2RenderingContext,
-  source: Batch,
-  options: FlushOptions,
-): void {
-  useBlend(gl, options.blend)
-  useStencil(gl, options.stencil)
-  gl.bindVertexArray(source.vertexArray)
-  gl.drawElements(gl.TRIANGLES, source.indices, gl.UNSIGNED_INT, 0)
-  gl.bindVertexArray(null)
-  resetState(gl)
 }
 
 function bindUnits(
   gl: WebGL2RenderingContext,
   gpu: Cable,
-  shader: Program,
+  shaderProgram: Program,
   textures: readonly Texture[],
   gradients: readonly (Gradient | null)[],
 ): void {
@@ -815,14 +912,18 @@ function bindUnits(
     current(gpu, texture) // a texture made again is bound as it is made: in its own unit, not over another's
     gl.bindTexture(gl.TEXTURE_2D, texture.handle)
   })
+  // a fragment of its own that never calls sampleTexture leaves its three uniforms out of the program: each is set only where it is
+  const { uniforms } = shaderProgram
   // samplers past this draw's textures read unit 0: another unit may still hold a texture drawn into now (a pass's), and reading it is a feedback loop that drops the draw
   const used = textures.length
   const units = Int32Array.from({ length: UNITS }, (_, i) => (i < used ? i : 0))
-  gl.uniform1iv(shader.uniforms.get('u_textures')!.location, units)
+  const samplers = uniforms.get('u_textures')
+  if (samplers) gl.uniform1iv(samplers.location, units)
   const sharp = Int32Array.from({ length: UNITS }, (_, i) =>
     textures[i]?.scaleMode === 'sharp' ? 1 : 0,
   )
-  gl.uniform1iv(shader.uniforms.get('u_sharp')!.location, sharp)
+  const sharpUniform = uniforms.get('u_sharp')
+  if (sharpUniform) gl.uniform1iv(sharpUniform.location, sharp)
   // how each unit is read, as the shader's u_paint: kind 0 a picture, 1 linear, 2 radial, 3 concentric; then the spread, r0 and dr
   const paint = new Float32Array(UNITS * 4)
   gradients.forEach((gradient, unit) => {
@@ -833,7 +934,8 @@ function bindUnits(
       gradient.kind === 'linear' ? [0, 0] : [gradient.r0, gradient.dr]
     paint.set([kind, spread, r0, dr], unit * 4)
   })
-  gl.uniform4fv(shader.uniforms.get('u_paint')!.location, paint)
+  const paintUniform = uniforms.get('u_paint')
+  if (paintUniform) gl.uniform4fv(paintUniform.location, paint)
 }
 
 /** Each kind as the shader's number for it, less one (0 is a picture). */
@@ -843,21 +945,24 @@ const KINDS: readonly Gradient['kind'][] = ['linear', 'radial', 'concentric']
 const SPREADS: readonly Spread[] = ['clamp', 'repeat', 'mirror']
 
 /** The vertex array: where each attribute is in a vertex, and the index buffer. */
-function buffers(gpu: Cable, shader: Program, capacity: number) {
+function buffers(gpu: Cable, shaderProgram: Program, capacity: number) {
   const { gl } = gpu
   const vertexArray = gl.createVertexArray()!
   gl.bindVertexArray(vertexArray)
-  const vertexBuffer = vertices(gl, capacity)
-  layout(gl, shader)
-  const indexBuffer = indices(gl, capacity)
+  const vertexBuffer = emptyVertexBuffer(gl, capacity)
+  layout(gl, shaderProgram)
+  const indexBuffer = emptyIndexBuffer(gl, capacity)
   gl.bindVertexArray(null)
   return { vertexArray, vertexBuffer, indexBuffer }
 }
 
 /** An empty vertex buffer with room for `capacity` quads, rewritten on every flush. */
-function vertices(gl: WebGL2RenderingContext, capacity: number): WebGLBuffer {
+function emptyVertexBuffer(
+  gl: WebGL2RenderingContext,
+  capacity: number,
+): WebGLBuffer {
   const handle = gl.createBuffer()!
-  const bytes = capacity * VERTICES_PER_QUAD * FLOATS * 4
+  const bytes = capacity * VERTICES_PER_QUAD * FLOATS * BYTES_PER_NUMBER
   gl.bindBuffer(gl.ARRAY_BUFFER, handle)
   gl.bufferData(gl.ARRAY_BUFFER, bytes, gl.DYNAMIC_DRAW)
   return handle
@@ -870,22 +975,26 @@ const LAYOUT: [name: string, size: number, offset: number][] = [
   ['a_texture', 1, 8],
 ]
 
-function layout(gl: WebGL2RenderingContext, shader: Program): void {
+function layout(gl: WebGL2RenderingContext, shaderProgram: Program): void {
   for (const [name, size, offset] of LAYOUT) {
-    const location = shader.attributes.get(name)!
-    const [stride, start] = [FLOATS * 4, offset * 4] // in bytes
+    const location = shaderProgram.attributes.get(name)!
+    const stride = FLOATS * BYTES_PER_NUMBER
+    const start = offset * BYTES_PER_NUMBER
     gl.enableVertexAttribArray(location)
     gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, start)
   }
 }
 
 /** An empty index buffer with room for `capacity` quads' indices, rewritten on every flush. */
-function indices(gl: WebGL2RenderingContext, capacity: number): WebGLBuffer {
+function emptyIndexBuffer(
+  gl: WebGL2RenderingContext,
+  capacity: number,
+): WebGLBuffer {
   const handle = gl.createBuffer()!
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, handle)
   gl.bufferData(
     gl.ELEMENT_ARRAY_BUFFER,
-    capacity * INDICES_PER_QUAD * 4,
+    capacity * INDICES_PER_QUAD * BYTES_PER_NUMBER,
     gl.DYNAMIC_DRAW,
   )
   return handle
@@ -945,52 +1054,6 @@ void main() {
 }`
 
 /**
- * Everything before a fragment's own part: inputs, output, and the
- * texture read. The uv is high precision: in medium (half floats, as
- * WebKit keeps them) its derivative is too coarse to tell 3 pixels per
- * texel from 2.9, and a gradient's place in it too coarse for 1024
- * colours. A `sharp` texture's unit (`u_sharp`) reads it where
- * sharp-bilinear says, with its size from `textureSize`. A gradient's
- * unit (`u_paint`, see `addTriangles`) reads its strip at the t the
- * pixel's uv gives, worked out in `GRADIENT_T`.
- */
-export function fragmentHeader(units: number): string {
-  const pick = Array.from(
-    { length: units },
-    (_, i) =>
-      `${i ? 'else ' : ''}if (v_texture == ${i}) return texture(u_textures[${i}], u_sharp[${i}] ? sharpUv(uv, vec2(textureSize(u_textures[${i}], 0)), uvPerPixel) : uv);`,
-  ).join('\n  ')
-  return HEADER.replaceAll('UNITS', String(units))
-    .replace('SHARP_UV', SHARP_UV)
-    .replace('GRADIENT_T', GRADIENT_T)
-    .replace('PICK', pick)
-}
-
-const HEADER = `#version 300 es
-precision mediump float;
-uniform sampler2D u_textures[UNITS];
-uniform bool u_sharp[UNITS];
-uniform highp vec4 u_paint[UNITS];
-in highp vec2 v_uv;
-in vec4 v_tint;
-flat in int v_texture;
-out vec4 color;
-SHARP_UV
-GRADIENT_T
-vec4 sampleTexture(highp vec2 uv) {
-  highp vec2 uvPerPixel = fwidth(uv); // before the branch: see SHARP_UV
-  highp vec4 paint = u_paint[v_texture];
-  if (paint.x > 0.0) {
-    highp float t;
-    if (!gradientT(uv, paint, t)) return vec4(0.0);
-    uv = vec2(t, 0.5);
-  }
-  PICK
-  return vec4(0.0);
-}
-`
-
-/**
  * Where along a unit's gradient (`paint`: kind, spread, r0, dr, as
  * `bindUnits` writes it) the point p is, its spread applied: false where
  * it paints nothing. Radial as Canvas 2D's: the t of the largest circle,
@@ -1032,5 +1095,49 @@ const GRADIENT_T = `bool gradientT(highp vec2 p, highp vec4 paint, out highp flo
   else if (paint.y < 1.5) t = fract(t);
   else t = 1.0 - abs(mod(t, 2.0) - 1.0);
   return true;
+}
+`
+
+/**
+ * Everything before a fragment's own part: inputs, output, and the
+ * texture read. The uv is high precision: in medium (half floats, as
+ * WebKit keeps them) its derivative is too coarse to tell 3 pixels per
+ * texel from 2.9, and a gradient's place in it too coarse for 1024
+ * colours. A `sharp` texture's unit (`u_sharp`) reads it where
+ * sharp-bilinear says, with its size from `textureSize`. A gradient's
+ * unit (`u_paint`, see `addTriangles`) reads its strip at the t the
+ * pixel's uv gives, worked out in `gradientT`.
+ */
+export function fragmentHeader(units: number): string {
+  const pick = Array.from(
+    { length: units },
+    (_, i) =>
+      `${i ? 'else ' : ''}if (v_texture == ${i}) return texture(u_textures[${i}], u_sharp[${i}] ? sharpUv(uv, vec2(textureSize(u_textures[${i}], 0)), uvPerPixel) : uv);`,
+  ).join('\n  ')
+  // the two that depend on how many units it reads, filled in here
+  return HEADER.replaceAll('UNITS', String(units)).replace('PICK', pick)
+}
+
+const HEADER = `#version 300 es
+precision mediump float;
+uniform sampler2D u_textures[UNITS];
+uniform bool u_sharp[UNITS];
+uniform highp vec4 u_paint[UNITS];
+in highp vec2 v_uv;
+in vec4 v_tint;
+flat in int v_texture;
+out vec4 color;
+${SHARP_UV}
+${GRADIENT_T}
+vec4 sampleTexture(highp vec2 uv) {
+  highp vec2 uvPerPixel = fwidth(uv); // before the branch: see sharpUv
+  highp vec4 paint = u_paint[v_texture];
+  if (paint.x > 0.0) {
+    highp float t;
+    if (!gradientT(uv, paint, t)) return vec4(0.0);
+    uv = vec2(t, 0.5);
+  }
+  PICK
+  return vec4(0.0);
 }
 `

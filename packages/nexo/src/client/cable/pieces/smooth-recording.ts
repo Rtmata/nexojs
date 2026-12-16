@@ -6,7 +6,9 @@ export {
   smoothRecording,
 } from '../smooth-recording'
 export type {
+  SmoothBatch,
   SmoothOptions,
   SmoothPlace,
+  SmoothRecording,
   SmoothShape,
 } from '../smooth-recording'

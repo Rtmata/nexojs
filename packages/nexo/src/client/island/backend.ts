@@ -25,10 +25,17 @@ export type AnyBackend<Gpu = any> = QuadBackend<
   any
 >
 
+/**
+ * A batch as island holds it: a handle, and how its flushes draw
+ * (`draw`), which island sets as a run of leaves under one target,
+ * blend, mask and grid starts.
+ */
+export type HeldBatch = Handle<'batch'> & { draw: Flush }
+
 /** A backend as island holds it: batches, recordings, pools and particle buffers each a handle of its own kind. */
 export type HeldBackend = QuadBackend<
   any,
-  Handle<'batch'>,
+  HeldBatch,
   any,
   any,
   Handle<'recording'>,
@@ -69,10 +76,11 @@ export interface QuadBackend<
     triangles: TriangleSet,
   ): void
   /**
-   * `target`: wherever the backend can draw instead of the surface (cable's
-   * framebuffer); `blend`: how it mixes; `stencil`: its part in a mask.
+   * Draws what the batch holds as its `draw` says (`Flush`: where, mixed
+   * and masked how, snapped to what grid), and empties it; the draw a
+   * full batch makes by itself reads the same `draw`.
    */
-  flush(batch: Batch, options?: Flush): void
+  flush(batch: Batch): void
   /**
    * Room to record triangles once and keep them on the GPU: filled with
    * `addTriangles` as a batch is, then `seal`ed, then drawn with `replay`
@@ -297,8 +305,8 @@ export interface ParticleDraw extends Flush {
   readonly columns: ParticleColumns
   readonly count: number
   readonly upload: readonly (keyof ParticleColumns)[]
-  readonly frames: readonly (readonly number[])[]
-  readonly matrix: readonly number[]
+  readonly frames: readonly (readonly [number, number, number, number])[]
+  readonly matrix: readonly [number, number, number, number, number, number]
   readonly tint?: readonly [number, number, number, number]
 }
 
@@ -313,18 +321,18 @@ export interface ParticleDraw extends Flush {
  * corners already snapped.
  */
 export interface TilingRenderer extends Omit<Flush, 'pixelGrid'> {
-  readonly corners: readonly number[]
-  readonly tiles: readonly number[]
-  readonly map: readonly number[]
-  readonly trim: readonly number[]
-  readonly frame: readonly number[]
+  readonly corners: FourPoints
+  readonly tiles: FourPoints
+  readonly map: readonly [number, number, number, number, number, number]
+  readonly trim: readonly [number, number, number, number]
+  readonly frame: readonly [number, number, number, number]
   readonly tint?: readonly [number, number, number, number]
 }
 
 /**
- * How a flush draws, as island asks it: where, mixed how (`none`
- * replaces what is there: a picture already mixed with its backdrop),
- * and its part in a mask.
+ * How a flush draws, as island asks it (a batch's `draw`): where, mixed
+ * how (`none` replaces what is there: a picture already mixed with its
+ * backdrop), and its part in a mask.
  */
 export interface Flush {
   readonly target?: unknown
@@ -396,11 +404,23 @@ export interface StencilStep {
   readonly level: number
 }
 
+/** Four points, `[x0, y0, … x3, y3]`. */
+type FourPoints = readonly [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+]
+
 /** One quad as the backend draws it: corners in surface pixels (y down), and a premultiplied tint. */
 export interface Quad {
-  readonly corners: readonly number[]
+  readonly corners: FourPoints
   /** Where each corner reads the texture, `[u, v]` from 0 to 1 in the corners' order: all of it, upright, by default. */
-  readonly uv?: readonly number[]
+  readonly uv?: FourPoints
   readonly tint?: readonly [number, number, number, number]
 }
 

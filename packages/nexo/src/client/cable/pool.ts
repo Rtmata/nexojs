@@ -6,12 +6,12 @@ import type { Size } from './pass'
 export interface Pool {
   readonly gpu: Cable
   readonly signal: AbortSignal
-  /** The ones given back, by size and whether antialiased. */
-  readonly free: Map<string, Framebuffer[]>
-  /** What frees each one alone, when the surface changes size. */
+  /** The ones given back, waiting to be lent again, by size and whether antialiased. */
+  readonly waiting: Map<string, Framebuffer[]>
+  /** What frees each one it made alone, when the surface changes size. */
   readonly lives: WeakMap<Framebuffer, AbortController>
-  /** The surface's size when the free ones were made. */
-  surface: string
+  /** The surface's size (`width×height`) when the waiting ones were made. */
+  surfaceSizeKey: string
 }
 
 /**
@@ -23,13 +23,12 @@ export function pool(
   gpu: Cable,
   options: { readonly signal: AbortSignal },
 ): Pool {
-  const free = new Map<string, Framebuffer[]>()
   return {
     gpu,
     signal: options.signal,
-    free,
+    waiting: new Map(),
     lives: new WeakMap(),
-    surface: '',
+    surfaceSizeKey: '',
   }
 }
 
@@ -53,17 +52,39 @@ export function borrow(
   forgetIfResized(from)
   const fitted = fittedSize(size, from.gpu.surface)
   const antialias = options.antialias ?? false
-  const waiting = from.free.get(keyOf(fitted, antialias))?.pop()
-  return waiting ?? made(from, fitted, antialias)
+  const givenBack = from.waiting.get(keyOf(fitted, antialias))?.pop()
+  return givenBack ?? newFramebuffer(from, fitted, antialias)
 }
 
-/** Gives `target` back for the next `borrow` that fits it. */
+/** The size `borrow` lends for `size` now, without lending one: to know whether a texture already has it. */
+export function lentSize(from: Pool, size: Size): Size {
+  return fittedSize(size, from.gpu.surface)
+}
+
+/**
+ * Gives `target` back for the next `borrow` that fits it. One this pool
+ * didn't lend, or one given back already, throws: lent twice, two
+ * passes would draw into it at once.
+ */
 export function giveBack(to: Pool, target: Framebuffer): void {
+  if (!to.lives.has(target))
+    throw new Error(
+      "cable: giveBack: this pool didn't lend this framebuffer; give back only what borrow gave",
+    )
   const key = keyOf(target.texture, target.multisampled !== null)
-  to.free.set(key, [...(to.free.get(key) ?? []), target])
+  const waiting = to.waiting.get(key) ?? []
+  if (waiting.includes(target))
+    throw new Error(
+      'cable: giveBack: this framebuffer was given back already; borrow it again before giving it back',
+    )
+  to.waiting.set(key, [...waiting, target])
 }
 
-function made(from: Pool, size: Size, antialias: boolean): Framebuffer {
+function newFramebuffer(
+  from: Pool,
+  size: Size,
+  antialias: boolean,
+): Framebuffer {
   const life = new AbortController()
   const signal = AbortSignal.any([from.signal, life.signal])
   const target = framebuffer(from.gpu, size, {
@@ -78,12 +99,12 @@ function made(from: Pool, size: Size, antialias: boolean): Framebuffer {
 /** The surface changed size: the framebuffers waiting were fitted to the old one. */
 function forgetIfResized(from: Pool): void {
   const { width, height } = from.gpu.surface
-  const surface = `${width}×${height}`
-  if (surface === from.surface) return
-  for (const waiting of from.free.values())
+  const surfaceSizeKey = `${width}×${height}`
+  if (surfaceSizeKey === from.surfaceSizeKey) return
+  for (const waiting of from.waiting.values())
     for (const target of waiting) from.lives.get(target)?.abort()
-  from.free.clear()
-  from.surface = surface
+  from.waiting.clear()
+  from.surfaceSizeKey = surfaceSizeKey
 }
 
 function fittedSize(size: Size, surface: Size): Size {

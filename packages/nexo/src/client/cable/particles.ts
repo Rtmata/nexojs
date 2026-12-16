@@ -1,5 +1,5 @@
 import type { PixelGrid } from './batch'
-import { current, keep, stale, type Cable } from './cable'
+import { current, keep, type Cable } from './cable'
 import type { Color } from './clear'
 import { aim, type Framebuffer } from './framebuffer'
 import { program, type Program } from './program'
@@ -52,6 +52,8 @@ export interface ParticleBuffers {
   columns: Readonly<Record<ParticleColumn, WebGLBuffer>>
   /** `[x, y, width, height]` in texture pixels, a texel per frame. */
   frames: WebGLTexture
+  /** Whether a draw has copied every column and the frames into these buffers: until one has, a draw copies them all, whatever `upload` says. */
+  filled: boolean
 }
 
 /**
@@ -66,19 +68,24 @@ export function particleBuffers(
 ): ParticleBuffers {
   const { gl } = gpu
   const { capacity, signal } = options
-  const shader = program(gpu, { vertex: VERTEX, fragment: FRAGMENT }, options)
+  const shaderProgram = program(
+    gpu,
+    { vertex: VERTEX, fragment: FRAGMENT },
+    options,
+  )
   const parts = () => {
-    current(gpu, shader) // its attributes' places are read below
+    current(gpu, shaderProgram) // its attributes' places are read below
     const vertexArray = gl.createVertexArray()!
-    const columns = {} as Record<ParticleColumn, WebGLBuffer>
+    const columns = {} as Record<ParticleColumn, WebGLBuffer> // filled below, one for each of COLUMN_NAMES: every column
     {
       // a buffer per column, read once per particle: whole numbers as whole numbers
       gl.bindVertexArray(vertexArray)
-      for (const [name, integer] of COLUMNS) {
+      for (const name of COLUMN_NAMES) {
+        const integer = COLUMNS[name]
         const handle = gl.createBuffer()!
         gl.bindBuffer(gl.ARRAY_BUFFER, handle)
         gl.bufferData(gl.ARRAY_BUFFER, capacity * 4, gl.DYNAMIC_DRAW)
-        const at = shader.attributes.get(`a_${name}`)!
+        const at = shaderProgram.attributes.get(`a_${name}`)!
         gl.enableVertexAttribArray(at)
         if (integer) gl.vertexAttribIPointer(at, 1, gl.UNSIGNED_INT, 0, 0)
         else gl.vertexAttribPointer(at, 1, gl.FLOAT, false, 0, 0)
@@ -94,9 +101,9 @@ export function particleBuffers(
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
     }
-    return { vertexArray, columns, frames }
+    return { vertexArray, columns, frames, filled: false } // new and empty: the next draw copies everything
   }
-  const made = { gpu, capacity, program: shader, ...parts() }
+  const made = { gpu, capacity, program: shaderProgram, ...parts() }
   keep(gpu, made, {
     remake: () => Object.assign(made, parts()),
     free: () => {
@@ -109,19 +116,21 @@ export function particleBuffers(
   return made
 }
 
-/** Every column, and whether it holds whole numbers. */
-const COLUMNS: readonly [ParticleColumn, boolean][] = [
-  ['x', false],
-  ['y', false],
-  ['rotation', false],
-  ['scaleX', false],
-  ['scaleY', false],
-  ['anchorX', false],
-  ['anchorY', false],
-  ['tint', true],
-  ['alpha', false],
-  ['frame', true],
-]
+/** Every column, and whether it holds whole numbers: one for each of `ParticleColumns`' fields, or it doesn't compile. */
+const COLUMNS = {
+  x: false,
+  y: false,
+  rotation: false,
+  scaleX: false,
+  scaleY: false,
+  anchorX: false,
+  anchorY: false,
+  tint: true,
+  alpha: false,
+  frame: true,
+} as const satisfies Record<ParticleColumn, boolean>
+
+const COLUMN_NAMES = Object.keys(COLUMNS) as ParticleColumn[] // COLUMNS' keys: every column, as `satisfies` checks
 
 /** What `drawParticles` takes: the columns, which to copy now, where to draw and how. */
 export interface DrawParticlesOptions {
@@ -131,9 +140,9 @@ export interface DrawParticlesOptions {
   /** The columns copied to the GPU before this draw; the others keep what an earlier draw copied. */
   readonly upload: readonly ParticleColumn[]
   /** `[x, y, width, height]` in texture pixels, by the `frame` column's index; copied when `frame` is. */
-  readonly frames: readonly (readonly number[])[]
+  readonly frames: readonly (readonly [number, number, number, number])[]
   /** From the particles' space to target pixels (y down): `[a, b, c, d, tx, ty]`. */
-  readonly matrix: readonly number[]
+  readonly matrix: readonly [number, number, number, number, number, number]
   /** Multiplies every particle, premultiplied as every colour: white by default. */
   readonly tint?: Color
   /** A framebuffer to draw into; the surface when left out. */
@@ -151,31 +160,30 @@ export interface DrawParticlesOptions {
  * around its anchor and placed at its x, y, worked out on the GPU from
  * the columns, then put through `matrix`. A particle with no alpha
  * covers nothing, not even a mask's stencil. While the context is lost
- * it draws nothing; the first draw after it comes back copies every
- * column and the frames, whatever `upload` says.
+ * it draws nothing; the first draw, and the first after it comes back,
+ * copy every column and the frames, whatever `upload` says.
  *
  *   drawParticles(room, spark, { columns, count, upload: ['x', 'y'], frames, matrix: [1, 0, 0, 1, 0, 0] })
  */
 export function drawParticles(
-  source: ParticleBuffers,
+  particles: ParticleBuffers,
   texture: Texture,
   options: DrawParticlesOptions,
 ): void {
   const { count, columns } = options
-  if (count > source.capacity)
+  if (count > particles.capacity)
     throw new RangeError(
-      `cable: drawParticles got ${count} particles for room for ${source.capacity}; make the buffers with a larger capacity`,
+      `cable: drawParticles got ${count} particles for room for ${particles.capacity}; make the buffers with a larger capacity`,
     )
-  const { gpu, program } = source
+  const { gpu, program } = particles
   const { gl } = gpu
   if (count === 0 || gl.isContextLost()) return
-  const remade = stale(gpu, source) // its buffers are new and empty: everything is copied
-  current(gpu, source)
-  const upload = remade ? COLUMNS.map(([name]) => name) : options.upload
+  current(gpu, particles) // buffers made again come back empty: not filled
+  const upload = particles.filled ? options.upload : COLUMN_NAMES
   {
     // the columns asked for, as they are: a copy of the first `count` entries each
     for (const name of upload) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, source.columns[name])
+      gl.bindBuffer(gl.ARRAY_BUFFER, particles.columns[name])
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, columns[name], 0, count)
     }
   }
@@ -186,14 +194,25 @@ export function drawParticles(
       throw new RangeError(
         `cable: drawParticles got ${options.frames.length} frames; this GPU holds ${most} at most`,
       )
-    const data = new Float32Array(options.frames.length * 4)
-    options.frames.forEach((frame, i) => data.set(frame, i * 4))
-    gl.bindTexture(gl.TEXTURE_2D, source.frames)
+    const frameCount = options.frames.length
+    const frameTexels = new Float32Array(frameCount * 4)
+    options.frames.forEach((frame, i) => frameTexels.set(frame, i * 4))
+    gl.bindTexture(gl.TEXTURE_2D, particles.frames)
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
-    const [n, F] = [options.frames.length, gl.FLOAT]
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, n, 1, 0, gl.RGBA, F, data)
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA32F,
+      frameCount,
+      1,
+      0,
+      gl.RGBA,
+      gl.FLOAT,
+      frameTexels,
+    )
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
   }
+  particles.filled = true
   aim(gpu, options.target)
   current(gpu, program)
   gl.useProgram(program.handle)
@@ -204,8 +223,8 @@ export function drawParticles(
     const grid = options.pixelGrid
     setUniformValues(gl, program, {
       u_resolution: [width, height],
-      u_ySign: options.target?.topRowFirst ? 1 : -1, // y down onto rows bottom up, or top down
-      u_matrix: [a!, b!, 0, c!, d!, 0, tx!, ty!, 1],
+      u_ySign: (options.target?.texture.rowsBottomUp ?? true) ? -1 : 1, // y down onto rows bottom up (the surface's), or top down
+      u_matrix: [a, b, 0, c, d, 0, tx, ty, 1],
       u_grid: [...(grid?.origin ?? [0, 0]), grid?.size ?? 0], // a side of 0: no snapping
       u_tint: options.tint ?? [1, 1, 1, 1],
       u_textureSize: [texture.width, texture.height],
@@ -218,14 +237,14 @@ export function drawParticles(
     current(gpu, texture) // made again, if it must be, in its own unit
     gl.bindTexture(gl.TEXTURE_2D, texture.handle)
     gl.activeTexture(gl.TEXTURE1)
-    gl.bindTexture(gl.TEXTURE_2D, source.frames)
+    gl.bindTexture(gl.TEXTURE_2D, particles.frames)
     gl.activeTexture(gl.TEXTURE0)
   }
   {
     // the draw call: four corners per particle, under the blend and stencil asked for, then back to the plain state
     useBlend(gl, options.blend)
     useStencil(gl, options.stencil)
-    gl.bindVertexArray(source.vertexArray)
+    gl.bindVertexArray(particles.vertexArray)
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count)
     gl.bindVertexArray(null)
     resetState(gl)

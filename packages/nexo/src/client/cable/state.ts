@@ -101,14 +101,20 @@ export function useBlend(
     throw new Error(
       `cable: blend "${mode}" is not one of ${Object.keys(BLENDS).join(', ')}`,
     )
-  const [sourceColor, destinationColor, sourceAlpha, destinationAlpha] = blend
+  const [
+    sourceColor,
+    destinationColor,
+    sourceAlpha,
+    destinationAlpha,
+    equation,
+  ] = blend
   gl.blendFuncSeparate(
     gl[sourceColor],
     gl[destinationColor],
     gl[sourceAlpha],
     gl[destinationAlpha],
   )
-  gl.blendEquation(gl[blend[4]])
+  gl.blendEquation(gl[equation])
 }
 
 /** Sets the stencil for the next draws, or turns it off when there is none. */
@@ -116,12 +122,15 @@ export function useStencil(
   gl: WebGL2RenderingContext,
   stencil?: Stencil,
 ): void {
-  if (!stencil) return void gl.disable(gl.STENCIL_TEST)
+  if (!stencil) {
+    gl.disable(gl.STENCIL_TEST)
+    return
+  }
   gl.enable(gl.STENCIL_TEST)
   gl.stencilFunc(gl.EQUAL, stencil.level, 0xff)
   gl.stencilOp(gl.KEEP, gl.KEEP, gl[OPS[stencil.mode]])
-  const colour = stencil.mode === 'test' // writing a mask draws no colour
-  gl.colorMask(colour, colour, colour, colour)
+  const drawsColour = stencil.mode === 'test' // writing a mask draws no colour
+  gl.colorMask(drawsColour, drawsColour, drawsColour, drawsColour)
 }
 
 const OPS = { increment: 'INCR', decrement: 'DECR', test: 'KEEP' } as const

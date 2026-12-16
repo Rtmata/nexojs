@@ -35,7 +35,7 @@ for (const [name, launch, skip] of glEngines) {
 
     test("a pass and applyFilters read top row first, as Pixi's filters: a framebuffer whose rows run bottom up is refused, saying what to do", async () => {
       const said = await play(page, 'refusedBottomUp')
-      expect(said.marks).toEqual([true, false, false])
+      expect(said.marks).toEqual([false, true, false]) // which rows run bottom up: only the plain framebuffer's
       const pass = (name: string) =>
         `cable: pass: passes read their ${name} top row first, as Pixi's filters do (vTextureCoord y 0 at the top); this is a framebuffer made without topRowFirst: make it with topRowFirst, or draw its texture with a sprite into one that is`
       expect(said.passInput).toBe(pass('input'))
@@ -101,6 +101,35 @@ for (const [name, launch, skip] of glEngines) {
         RED,
         [255, 0, 255, 255],
       ])
+    })
+
+    test('a later pass reads uFilterInput at its own points even when the filter received a picture of another size than the framebuffers lent', async () => {
+      expect(await play(page, 'receivedOtherSize')).toEqual([RED, BLUE])
+    })
+
+    test('a pass that throws gives back the framebuffers its filters borrowed: a broken filter on every frame makes no new ones', async () => {
+      expect(await play(page, 'brokenPassGivesBack')).toEqual({
+        compiles: [false, false, false],
+        made: 1,
+      })
+    })
+
+    test('a resolution or targetResolution that is not a number above 0 throws, saying so', async () => {
+      expect(await play(page, 'resolutionMistakes')).toEqual({
+        resolution:
+          "cable: pass: resolution is 0; it's real pixels per unit, a number above 0",
+        targetResolution:
+          "cable: pass: targetResolution is NaN; it's real pixels per unit, a number above 0",
+      })
+    })
+
+    test('a framebuffer given back twice, or never lent by the pool, throws, saying so', async () => {
+      expect(await play(page, 'giveBackMistakes')).toEqual({
+        twice:
+          'cable: giveBack: this framebuffer was given back already; borrow it again before giving it back',
+        notLent:
+          "cable: giveBack: this pool didn't lend this framebuffer; give back only what borrow gave",
+      })
     })
 
     test('with no plans, the input is copied', async () => {

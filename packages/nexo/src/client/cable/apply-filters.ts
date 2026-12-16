@@ -3,7 +3,7 @@ import type { Cable } from './cable'
 import { clear } from './clear'
 import type { Framebuffer } from './framebuffer'
 import { pass, programFor, type Size } from './pass'
-import { borrow, giveBack, type Pool } from './pool'
+import { borrow, giveBack, lentSize, type Pool } from './pool'
 import type { BlendMode, Stencil } from './state'
 import type { Texture } from './texture'
 
@@ -42,7 +42,11 @@ export interface ApplyFiltersOptions {
  * last pass where the picture ends up. Every pass of a plan also gets
  * what that filter received, as `uFilterInput` when its shader declares
  * it: a bloom adds the node back over its blur, a drop shadow draws it
- * over its shadow. With no passes, `input` is copied as it is.
+ * over its shadow; read at the points the pass reads its own input, so
+ * an `input` of another size than the framebuffers lent for `area` is
+ * first copied into one. With no passes, `input` is copied as it is.
+ * When a pass throws (a shader that doesn't compile), what was borrowed
+ * is given back before the error goes on.
  *
  *   applyFilters(gpu, plans, { input: scene, target: out, pool: spare })
  */
@@ -51,7 +55,7 @@ export function applyFilters(
   plans: readonly FilterPlan<Texture>[],
   options: ApplyFiltersOptions,
 ): void {
-  if (!options.input.topRowFirst)
+  if (options.input.texture.rowsBottomUp)
     throw new Error(
       "cable: applyFilters: filters read their input top row first, as Pixi's do; make the input framebuffer with topRowFirst (borrowed ones are)",
     )
@@ -62,22 +66,52 @@ export function applyFilters(
   const { resolution, globalFrame } = options
   const { target, at, targetResolution, blend, stencil } = options
   const straight = { target, at, targetResolution, blend, stencil } // the last pass's: where the picture ends up
-  let source = options.input
-  for (const steps of all) {
-    const received = source // kept until the filter's last pass: any of them may read it
-    for (const step of steps) {
-      const textures = { input: source.texture, filterInput: received.texture }
-      const drawn = { ...step, ...textures, area, resolution, globalFrame }
-      const lent = step === last ? null : borrow(options.pool, area)
-      if (lent) {
-        clear(gpu, [0, 0, 0, 0], { target: lent })
-        pass(gpu, { ...drawn, target: lent })
-      } else pass(gpu, { ...drawn, ...straight })
-      if (source !== options.input && source !== received)
-        giveBack(options.pool, source)
-      if (lent) source = lent
+  const lentNow = new Set<Framebuffer>() // borrowed and not given back yet: given back if a pass throws
+  const lend = () => {
+    const lent = borrow(options.pool, area)
+    lentNow.add(lent)
+    return lent
+  }
+  const giveBackLent = (lent: Framebuffer) => {
+    lentNow.delete(lent)
+    giveBack(options.pool, lent)
+  }
+  try {
+    let source = options.input
+    for (const steps of all) {
+      if (source === options.input && steps.length > 1) {
+        // a later pass reads uFilterInput where it reads its own input, a lent framebuffer: an input of another size is copied into one first
+        const { width, height } = lentSize(options.pool, area)
+        if (
+          width !== source.texture.width ||
+          height !== source.texture.height
+        ) {
+          const lent = lend()
+          clear(gpu, [0, 0, 0, 0], { target: lent })
+          pass(gpu, { ...COPY, input: source.texture, area, target: lent })
+          source = lent
+        }
+      }
+      const received = source // kept until the filter's last pass: any of them may read it
+      for (const step of steps) {
+        const textures = {
+          input: source.texture,
+          filterInput: received.texture,
+        }
+        const drawn = { ...step, ...textures, area, resolution, globalFrame }
+        const lent = step === last ? null : lend()
+        if (lent) {
+          clear(gpu, [0, 0, 0, 0], { target: lent })
+          pass(gpu, { ...drawn, target: lent })
+        } else pass(gpu, { ...drawn, ...straight })
+        if (source !== options.input && source !== received)
+          giveBackLent(source)
+        if (lent) source = lent
+      }
+      if (received !== options.input) giveBackLent(received)
     }
-    if (received !== options.input) giveBack(options.pool, received)
+  } finally {
+    for (const lent of lentNow) giveBack(options.pool, lent)
   }
 }
 

@@ -214,7 +214,7 @@ function aroundAnchor(
   anchor: [number, number],
   size: { readonly width: number; readonly height: number },
   world: Matrix,
-): number[] {
+): readonly number[] {
   return cornersOf(boxOf(anchor, size.width, size.height), world)
 }
 

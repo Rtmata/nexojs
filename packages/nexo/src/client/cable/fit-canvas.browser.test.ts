@@ -72,6 +72,42 @@ for (const [name, engine] of engines) {
       await context.close()
     })
 
+    for (const [box, css, started, later] of [
+      [
+        'a border, padding and a transform',
+        'display:block;width:100px;height:50px;border:5px solid;padding:3px;transform:scale(0.5)',
+        [200, 100],
+        [300, 150],
+      ],
+      [
+        'box-sizing: border-box',
+        'display:block;box-sizing:border-box;width:100px;height:50px;border:5px solid;padding:3px',
+        [168, 68],
+        [252, 102],
+      ],
+    ] as const)
+      test(`with ${box}, the buffer is the content box times the density from the start, sized once, and after a change of density`, async () => {
+        const context = await browser.newContext({ deviceScaleFactor: 2 })
+        const page = await context.newPage()
+        await page.setContent(
+          '<!doctype html><title>fit</title><body style="margin:0">',
+        )
+        await page.addScriptTag({ content: code })
+        expect(
+          await page.evaluate(
+            (css) => (window as any).fitTest.startedBoxed(css),
+            css,
+          ),
+        ).toEqual([...started])
+        expect(await sizeOf(page)).toEqual([...started])
+        expect(
+          await page.evaluate(() => (window as any).fitTest.resized().length),
+        ).toBe(1)
+        await page.evaluate(() => (window as any).fitTest.density(3))
+        expect(await sizeOf(page)).toEqual([...later])
+        await context.close()
+      })
+
     test('onResize is called with the size and density on the first sizing and after each change of either, and only then', async () => {
       const context = await browser.newContext({ deviceScaleFactor: 2 })
       const page = await context.newPage()

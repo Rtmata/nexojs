@@ -11,7 +11,8 @@ import { checkedResolution, drawingOf, type Renderer } from './renderer'
 /**
  * What `generateTexture` gives: the framebuffer the backend made, as cable
  * shapes one, so cable's `readPixels` and `sprite` take it as it is. Its
- * picture is `texture`; `topRowFirst` is always true here.
+ * picture is `texture`; its `rowsBottomUp` is always false here (its top
+ * row is stored first).
  */
 export interface GeneratedTexture {
   readonly handle: WebGLFramebuffer
@@ -24,10 +25,9 @@ export interface GeneratedTexture {
     readonly scaleMode: 'nearest' | 'linear' | 'sharp'
     readonly wrapS: Wrap
     readonly wrapT: Wrap
-    readonly topRowFirst: boolean
+    readonly rowsBottomUp: boolean
   }
   readonly multisampled: WebGLFramebuffer | null
-  readonly topRowFirst: boolean
 }
 
 /**

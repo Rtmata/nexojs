@@ -33,9 +33,9 @@ const RULES: Record<string, (devicePixelRatio: number) => number> = {
 }
 
 ;(window as any).fitTest = {
-  start(rule?: string) {
+  start(rule?: string, css = 'display:block;width:100px;height:50px') {
     const canvas = document.createElement('canvas')
-    canvas.style.cssText = 'display:block;width:100px;height:50px'
+    canvas.style.cssText = css
     document.body.append(canvas)
     ;(window as any).canvas = canvas
     ;(window as any).stop = new AbortController()
@@ -75,6 +75,11 @@ const RULES: Record<string, (devicePixelRatio: number) => number> = {
       (window as any).canvas.height,
       view.resolution,
     ]
+  },
+  /** The buffer read in the same task as fitCanvas, for a canvas styled `css`. */
+  startedBoxed(css: string) {
+    ;(window as any).fitTest.start(undefined, css)
+    return [(window as any).canvas.width, (window as any).canvas.height]
   },
   size: () => [(window as any).canvas.width, (window as any).canvas.height],
   resolution: () => view.resolution,

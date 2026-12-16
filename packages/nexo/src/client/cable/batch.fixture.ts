@@ -1,20 +1,25 @@
 /** cable's batches on a test page: draws counted, pixels read back. */
 import {
   addQuad,
+  addSmooth,
   addTriangles,
   batch,
   cable,
   clear,
   flush,
+  framebuffer,
   readPixels,
+  recordSmooth,
   recording,
   replay,
   rerecord,
   seal,
+  smoothBatch,
   texture,
   type Cable,
   type Recorded,
   type ScaleMode,
+  type SmoothShape,
   type Texture,
 } from './index'
 
@@ -53,7 +58,11 @@ function pixel(
 }
 
 /** A square [x, y, size] as four corners, top-left first. */
-const square = (x: number, y: number, s: number) => [
+const square = (
+  x: number,
+  y: number,
+  s: number,
+): [number, number, number, number, number, number, number, number] => [
   x,
   y,
   x + s,
@@ -101,6 +110,43 @@ function canvasT(
             .map((sign) => (b + sign * Math.sqrt(b * b - a * c)) / a)
             .sort((m, n) => n - m)
   return roots.find((w) => Number.isFinite(w) && r0 + w * dr > 0) ?? null
+}
+
+/** What `run` throws, or 'nothing'. */
+function thrown(run: () => void): string {
+  try {
+    run()
+    return 'nothing'
+  } catch (error) {
+    return (error as Error).message
+  }
+}
+
+/** Resolves a task after `gpu`'s surface fires `type`: a restore is allowed only once the loss's event is over. */
+const fired = (gpu: Cable, type: string) =>
+  new Promise((done) =>
+    gpu.surface.addEventListener(type, () => setTimeout(done), { once: true }),
+  )
+
+/** A batch's own fragment that reads no texture: the tint alone. */
+const TINT_ONLY = 'void main() { color = v_tint; }\n'
+
+/** A smooth fill of one triangle, (0, 0), (8, 0), (0, 8): white, no texture. */
+function smoothTriangle(): SmoothShape {
+  const FILL = 16 // Pixi's joint number for a fill's vertex
+  const corner = (x: number, y: number) => [0, 0, x, y, x, y, 0, 0, FILL]
+  return {
+    vertices: [...corner(0, 0), ...corner(8, 0), ...corner(0, 8)],
+    travel: [0, 0, 0],
+    indices: [0, 1, 2],
+    dash: null,
+    width: 0,
+    pixelLine: false,
+    miterLimit: 10,
+    tint: [1, 1, 1, 1],
+    texture: null,
+    uv: [1, 0, 0, 1, 0, 0],
+  }
 }
 
 const scenarios = {
@@ -202,7 +248,7 @@ const scenarios = {
       pixel(gpu.gl, 6, 6, 8),
     ]
   },
-  /** A batch with its own fragment shader, reading the texture through sampleTexture and a uniform given at flush. */
+  /** A batch with its own fragment shader, reading the texture through sampleTexture and a uniform given in its draw options. */
   ownFragment() {
     const gpu = start()
     const fragment = `uniform float u_level;
@@ -212,8 +258,115 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
     addQuad(shaded, solid(gpu, [255, 255, 255, 255]), {
       corners: square(0, 0, 8),
     })
-    flush(shaded, { uniforms: { u_level: 0.5 } })
+    shaded.draw = { uniforms: { u_level: 0.5 } }
+    flush(shaded)
     return pixel(gpu.gl, 4, 4, 8)
+  },
+  /** A batch whose own fragment reads no texture, only the tint: what its flush says, and the pixel it draws. */
+  texturelessFragment() {
+    const gpu = start()
+    const tinted = batch(gpu, { capacity: 4, fragment: TINT_ONLY })
+    clear(gpu, [0, 0, 0, 1])
+    addTriangles(tinted, null, {
+      positions: [0, 0, 8, 0, 0, 8],
+      tint: [1, 0, 0, 1],
+    })
+    return { said: thrown(() => flush(tinted)), drawn: pixel(gpu.gl, 1, 1, 8) }
+  },
+  /**
+   * Seventeen textures, one more than the units, added to a batch told to
+   * draw into a framebuffer, added to what is there, through a stencil
+   * mask over its top row: the batch draws its first sixteen by itself at
+   * the seventeenth, and they go where the seventeenth goes. The colours
+   * of the framebuffer's two rows and of the canvas, which nothing is
+   * drawn into.
+   */
+  drawnWhereTold() {
+    const gpu = start(17, 2)
+    const target = framebuffer(
+      gpu,
+      { width: 17, height: 2 },
+      { topRowFirst: true },
+    )
+    clear(gpu, [0.2, 0.2, 0.2, 1])
+    clear(gpu, [0, 0.2, 0, 1], { target })
+    const sprites = batch(gpu, { capacity: 100 })
+    {
+      // the mask: the top row's level raised to 1
+      sprites.draw = { target, stencil: { mode: 'increment', level: 0 } }
+      const topRow = [0, 0, 17, 0, 17, 1, 0, 1] as const
+      addQuad(sprites, solid(gpu, [255, 255, 255, 255]), { corners: topRow })
+      flush(sprites)
+    }
+    sprites.draw = {
+      target,
+      blend: 'add',
+      stencil: { mode: 'test', level: 1 },
+    }
+    for (let x = 0; x < 17; x++)
+      addQuad(sprites, solid(gpu, [0, 0, 255, 255]), {
+        corners: [x, 0, x + 1, 0, x + 1, 2, x, 2],
+      })
+    flush(sprites)
+    const colours = (pixels: Uint8Array) => [
+      ...new Set(
+        Array.from({ length: pixels.length / 4 }, (_, i) =>
+          pixels.slice(i * 4, i * 4 + 4).join(' '),
+        ),
+      ),
+    ]
+    const row = (y: number) =>
+      colours(
+        readPixels(gpu, { target, rect: { x: 0, y, width: 17, height: 1 } }),
+      )
+    return { top: row(0), bottom: row(1), canvas: colours(readPixels(gpu)) }
+  },
+  /** A batch's capacity of 0, of 1.5, and a smooth batch's of 0: what each says. */
+  capacityMistakes() {
+    const gpu = start()
+    return {
+      zero: thrown(() => batch(gpu, { capacity: 0 })),
+      fraction: thrown(() => batch(gpu, { capacity: 1.5 })),
+      smoothZero: thrown(() => smoothBatch(gpu, { capacity: 0 })),
+    }
+  },
+  /** Triangles given fewer uvs than points: what addTriangles says. */
+  shortUvs() {
+    const shapes = batch(start(), { capacity: 2 })
+    return thrown(() =>
+      addTriangles(shapes, null, {
+        positions: [0, 0, 1, 0, 0, 1],
+        uvs: [0, 0, 1, 0],
+      }),
+    )
+  },
+  /** A smooth shape of 3 vertices and 9 indices into a smooth batch with room for 4 and 6: what addSmooth says. */
+  smoothIndicesMistake() {
+    const smooth = smoothBatch(start(), { capacity: 1 })
+    const shape = { ...smoothTriangle(), indices: [0, 1, 2, 0, 1, 2, 0, 1, 2] }
+    return thrown(() => addSmooth(smooth, [shape]))
+  },
+  /**
+   * A batch with a fragment in GLSL ES 1.00 made while the context is
+   * lost, where nothing compiles; then, once it is back, a quad added and
+   * flushed twice: what each flush says.
+   */
+  async brokenFragmentAfterLoss() {
+    const gpu = start()
+    const lose = gpu.gl.getExtension('WEBGL_lose_context')!
+    lose.loseContext()
+    await fired(gpu, 'webglcontextlost')
+    const old = batch(gpu, {
+      capacity: 4,
+      fragment: 'void main() { gl_FragColor = sampleTexture(v_uv); }\n',
+    })
+    lose.restoreContext()
+    await fired(gpu, 'webglcontextrestored')
+    const red = solid(gpu, [255, 0, 0, 255])
+    return [0, 1].map(() => {
+      addQuad(old, red, { corners: square(0, 0, 8) })
+      return thrown(() => flush(old))
+    })
   },
   /**
    * A row of four texels, black and white in turn, drawn `scale` times
@@ -260,11 +413,11 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
       matrix[0] * x + matrix[2] * y + matrix[4],
       matrix[1] * x + matrix[3] * y + matrix[5],
     ]
-    const moved = (points: number[]) =>
+    const moved = (points: readonly number[]) =>
       points.flatMap((_, i) => (i % 2 ? [] : at(points[i]!, points[i + 1]!)))
     const quad = {
       corners: square(1, 1, 10),
-      uv: [0, 0, 1, 0, 1, 1, 0, 1],
+      uv: [0, 0, 1, 0, 1, 1, 0, 1] as const,
     }
     const shape = {
       positions: [12, 2, 18, 2, 12, 14],
@@ -280,7 +433,9 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
     // batched, where they land
     clear(gpu, [0, 0, 0, 1])
     const sprites = batch(gpu, { capacity: 4 })
-    addQuad(sprites, strip, { ...quad, corners: moved(quad.corners), tint })
+    const [x0, y0, x1, y1, x2, y2, x3, y3] = moved(quad.corners)
+    const corners = [x0!, y0!, x1!, y1!, x2!, y2!, x3!, y3!] as const
+    addQuad(sprites, strip, { ...quad, corners, tint })
     addTriangles(sprites, null, {
       positions: moved(shape.positions),
       tint: times(shape.tint),
@@ -431,14 +586,6 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
   recordedMistakes() {
     const gpu = start()
     const red = solid(gpu, [255, 0, 0, 255])
-    const thrown = (run: () => void) => {
-      try {
-        run()
-        return 'nothing'
-      } catch (error) {
-        return (error as Error).message
-      }
-    }
     const open = recording(gpu)
     const notSealed = thrown(() => replay(gpu, open))
     const done = recording(gpu)
@@ -453,6 +600,7 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
       twice: thrown(() => seal(done)),
       rerecordOpen: thrown(() => rerecord(open)),
       rerecordFreed: thrown(() => rerecord(freed)),
+      replayFreed: thrown(() => replay(gpu, freed)),
     }
   },
   /**
@@ -464,23 +612,22 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
     const own = new AbortController()
     const blue = new ImageData(new Uint8ClampedArray([0, 0, 255, 255]), 1, 1)
     const freed = texture(gpu, blue, { signal: own.signal })
-    const thrown = (run: () => void) => {
-      try {
-        run()
-        return 'nothing'
-      } catch (error) {
-        return (error as Error).message
-      }
-    }
     const sprites = batch(gpu, { capacity: 4 })
     addQuad(sprites, freed, { corners: square(0, 0, 1) })
     const kept = recording(gpu)
     addQuad(kept, freed, { corners: square(0, 0, 1) })
     seal(kept)
     own.abort()
-    return {
+    const said = {
       flush: thrown(() => flush(sprites)),
       replay: thrown(() => replay(gpu, kept)),
+    }
+    clear(gpu, [0, 0, 0, 1])
+    addQuad(sprites, solid(gpu, [0, 255, 0, 255]), { corners: square(0, 0, 8) })
+    return {
+      ...said,
+      again: thrown(() => flush(sprites)),
+      drawn: pixel(gpu.gl, 1, 1, 8),
     }
   },
   /**
@@ -532,45 +679,32 @@ void main() { color = vec4(sampleTexture(v_uv).rgb * u_level, 1.0); }
    */
   async recordedLost() {
     const gpu = start()
-    const fired = (type: string) =>
-      new Promise((done) =>
-        gpu.surface.addEventListener(type, () => setTimeout(done), {
-          once: true,
-        }),
-      )
     const shape = { positions: [0, 0, 8, 0, 0, 8], tint: [1, 0, 0, 1] as const }
     const before = recording(gpu)
     addTriangles(before, null, shape)
     seal(before)
+    const smooth = recordSmooth(gpu, [smoothTriangle()])
     const lose = gpu.gl.getExtension('WEBGL_lose_context')!
     lose.loseContext()
-    await fired('webglcontextlost')
-    let whileLost = 'nothing'
-    try {
-      replay(gpu, before)
-    } catch (error) {
-      whileLost = (error as Error).message
-    }
+    await fired(gpu, 'webglcontextlost')
+    const whileLost = thrown(() => replay(gpu, before))
     lose.restoreContext()
-    await fired('webglcontextrestored')
-    let after = 'nothing'
-    try {
-      replay(gpu, before)
-    } catch (error) {
-      after = (error as Error).message
-    }
-    let rerecorded = 'nothing'
-    try {
-      rerecord(before)
-    } catch (error) {
-      rerecorded = (error as Error).message
-    }
+    await fired(gpu, 'webglcontextrestored')
+    const after = thrown(() => replay(gpu, before))
+    const rerecorded = thrown(() => rerecord(before))
+    const smoothAfter = thrown(() => replay(gpu, smooth))
     clear(gpu, [0, 0, 0, 1])
     const again = recording(gpu)
     addTriangles(again, null, shape)
     seal(again)
     replay(gpu, again)
-    return { whileLost, after, rerecorded, drawn: pixel(gpu.gl, 1, 1, 8) }
+    return {
+      whileLost,
+      after,
+      rerecorded,
+      smoothAfter,
+      drawn: pixel(gpu.gl, 1, 1, 8),
+    }
   },
   /**
    * A row of 16 pixels over a 2-texel strip, red to blue, read as a

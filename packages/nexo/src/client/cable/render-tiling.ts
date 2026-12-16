@@ -6,23 +6,35 @@ import { SHARP_UV } from './sharp'
 import type { BlendMode, Stencil } from './state'
 import type { Texture } from './texture'
 
+/** Four points, `[x0, y0, … x3, y3]`. */
+type FourPoints = readonly [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+]
+
 /** One tiling of a frame, as `renderTiling` draws it. */
 export interface RenderTilingOptions {
   /** Its four corners in the target's pixels, y down: top-left, top-right, bottom-right, bottom-left. */
-  readonly corners: readonly number[]
+  readonly corners: FourPoints
   /** Where each corner falls in the pattern, `[u, v]` in tiles (1 is one whole tile), in the corners' order. */
-  readonly tiles: readonly number[]
+  readonly tiles: FourPoints
   /**
    * `[a, b, c, d, tx, ty]`: from a point of one tile (0 to 1 across and
    * down: the picture upright and before trimming) to where the texture
    * holds it (0 to 1 of the texture). It turns, mirrors and moves: a
    * turned frame's picture lies on its side in its rectangle.
    */
-  readonly map: readonly number[]
+  readonly map: readonly [number, number, number, number, number, number]
   /** `[left, top, right, bottom]` of a tile (0 to 1) the frame holds: outside it, a trimmed frame's see-through border, nothing is drawn. `[0, 0, 1, 1]` untrimmed. */
-  readonly trim: readonly number[]
+  readonly trim: readonly [number, number, number, number]
   /** `[left, top, right, bottom]` of the frame's rectangle in the texture, 0 to 1: reads stay half a texel inside it. */
-  readonly frame: readonly number[]
+  readonly frame: readonly [number, number, number, number]
   /** Premultiplied; white by default. */
   readonly tint?: readonly [number, number, number, number]
   /** A framebuffer to draw into; the surface when left out. */
@@ -54,11 +66,11 @@ export function renderTiling(
     attributes: {}, // the corners are uniforms, picked by gl_VertexID
     uniforms: {
       uProjectionMatrix: projectionOf(gpu, options.target),
-      uCornersX: [p[0]!, p[2]!, p[4]!, p[6]!],
-      uCornersY: [p[1]!, p[3]!, p[5]!, p[7]!],
-      uTilesX: [t[0]!, t[2]!, t[4]!, t[6]!],
-      uTilesY: [t[1]!, t[3]!, t[5]!, t[7]!],
-      uMap: [m[0]!, m[1]!, 0, m[2]!, m[3]!, 0, m[4]!, m[5]!, 1],
+      uCornersX: [p[0], p[2], p[4], p[6]],
+      uCornersY: [p[1], p[3], p[5], p[7]],
+      uTilesX: [t[0], t[2], t[4], t[6]],
+      uTilesY: [t[1], t[3], t[5], t[7]],
+      uMap: [m[0], m[1], 0, m[2], m[3], 0, m[4], m[5], 1],
       uTrim: options.trim,
       uFrame: options.frame,
       uTint: options.tint ?? [1, 1, 1, 1],
@@ -111,7 +123,7 @@ uniform vec4 uTint;
 uniform bool uSharp;
 in vec2 vTile;
 out vec4 finalColor;
-SHARP_UV
+${SHARP_UV}
 void main() {
   highp vec2 pattern = (uMap * vec3(vTile, 1.0)).xy; // not cut into tiles: smooth, for the mip level
   highp vec2 alongX = dFdx(pattern);
@@ -127,4 +139,4 @@ void main() {
   highp vec2 uv = clamp((uMap * vec3(inTile, 1.0)).xy, uFrame.xy + inside, uFrame.zw - inside);
   if (uSharp) uv = sharpUv(uv, size, uvPerPixel);
   finalColor = textureGrad(uTexture, uv, alongX, alongY) * uTint;
-}`.replace('SHARP_UV', SHARP_UV)
+}`

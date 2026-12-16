@@ -11,7 +11,8 @@ type SizeMessage = {
 /**
  * Sets the canvas's buffer to its size on screen times the display's
  * density now, and keeps it so until `signal` aborts: sharp on a HiDPI screen, after a zoom,
- * on another monitor. Its CSS size × `devicePixelRatio`, rounded, as
+ * on another monitor. Its CSS size (its content box: inside any border
+ * and padding, before transforms) × `devicePixelRatio`, rounded, as
  * Pixi does, in every browser: one way, the same in all (the device-pixel
  * box isn't in Safari, and can't be checked under a test's emulated
  * density). Size the canvas with CSS; read `canvas.width` for the pixels
@@ -98,21 +99,36 @@ export function fitCanvas(
     fitted = { width, height, resolution }
     if (!same) onResize?.(fitted)
   }
+  // the content box, in CSS pixels before any transform, as the observer measures it: what every fit is from
+  let css: { width: number; height: number }
   {
-    // sized now, from the box it has now: the observer first answers a frame later, and until then the canvas would be 300 × 150
-    const { width, height } = canvas.getBoundingClientRect()
-    fit(width, height)
+    // measured now: the observer first answers a frame later, and until then the canvas would be 300 × 150
+    const style = getComputedStyle(canvas)
+    const px = (value: string) => parseFloat(value) || 0 // a canvas not shown is 'auto' wide: 0, as the observer says
+    const borderBox = style.boxSizing === 'border-box' // its width and height count the padding and borders: taken off
+    const across =
+      px(style.paddingLeft) +
+      px(style.paddingRight) +
+      px(style.borderLeftWidth) +
+      px(style.borderRightWidth)
+    const down =
+      px(style.paddingTop) +
+      px(style.paddingBottom) +
+      px(style.borderTopWidth) +
+      px(style.borderBottomWidth)
+    css = {
+      width: px(style.width) - (borderBox ? across : 0),
+      height: px(style.height) - (borderBox ? down : 0),
+    }
   }
+  fit(css.width, css.height)
   const observer = new ResizeObserver(([entry]) => {
-    const css = entry!.contentBoxSize[0]!
-    fit(css.inlineSize, css.blockSize)
+    const box = entry!.contentBoxSize[0]!
+    css = { width: box.inlineSize, height: box.blockSize }
+    fit(css.width, css.height)
   })
   observer.observe(canvas)
-  onDensityChange(() => {
-    // a density change alone doesn't resize the CSS box: measure again
-    const { width, height } = canvas.getBoundingClientRect()
-    fit(width, height)
-  }, signal)
+  onDensityChange(() => fit(css.width, css.height), signal) // a density change alone doesn't resize the CSS box: the last one measured
   signal.addEventListener('abort', () => observer.disconnect(), {
     once: true,
   })
@@ -121,7 +137,11 @@ export function fitCanvas(
 /** Calls `changed` each time `devicePixelRatio` changes (zoom, another monitor), until `signal` aborts. */
 function onDensityChange(changed: () => void, signal: AbortSignal): void {
   const query = matchMedia(`(resolution: ${devicePixelRatio}dppx)`)
-  const next = () => (changed(), onDensityChange(changed, signal))
+  const next = () => {
+    changed()
+    // the query is fixed to the ratio it was made with: a new one for the new ratio
+    onDensityChange(changed, signal)
+  }
   query.addEventListener('change', next, { once: true, signal })
 }
 

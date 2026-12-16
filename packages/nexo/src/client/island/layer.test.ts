@@ -29,8 +29,8 @@ function recording() {
         alpha: quad.tint[3]!,
       }),
     addTriangles: () => {},
-    flush: (_b: unknown, options: { stencil?: unknown }) =>
-      void stencils.push(options.stencil),
+    flush: (batch: { draw: { stencil?: unknown } }) =>
+      void stencils.push(batch.draw.stencil),
     texture: () => ({ width: 1, height: 1 }),
     upload: () => {},
     SDF_FRAGMENT: '',

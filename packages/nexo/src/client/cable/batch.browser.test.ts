@@ -70,10 +70,53 @@ for (const [name, launch, skip] of glEngines) {
       ])
     })
 
-    test('a batch takes its own fragment shader, and uniforms at flush', async () => {
+    test('a batch takes its own fragment shader, and uniforms in its draw options', async () => {
       const [r, g, b, a] = await play(page, 'ownFragment')
       expect([r, g, b].every((c: number) => Math.abs(c - 128) <= 1)).toBe(true)
       expect(a).toBe(255)
+    })
+
+    test('a fragment of its own that reads no texture draws its tint', async () => {
+      expect(await play(page, 'texturelessFragment')).toEqual({
+        said: 'nothing',
+        drawn: [255, 0, 0, 255],
+      })
+    })
+
+    test('the draw a full batch makes by itself goes where its draw options say: its target, blend and stencil', async () => {
+      expect(await play(page, 'drawnWhereTold')).toEqual({
+        top: ['0 51 255 255'], // added over green, inside the mask
+        bottom: ['0 51 0 255'], // outside the mask: as cleared
+        canvas: ['51 51 51 255'], // nothing drawn here
+      })
+    })
+
+    test('a capacity that is not a whole number of 1 or more throws, saying so', async () => {
+      const said = (call: string, capacity: number) =>
+        `cable: ${call}: capacity is ${capacity}; it's how many quads it holds, a whole number of 1 or more`
+      expect(await play(page, 'capacityMistakes')).toEqual({
+        zero: said('batch', 0),
+        fraction: said('batch', 1.5),
+        smoothZero: said('smoothBatch', 0),
+      })
+    })
+
+    test('triangles given fewer uvs than points throw, saying so', async () => {
+      expect(await play(page, 'shortUvs')).toBe(
+        'cable: addTriangles got 4 uv numbers for 3 points; one [u, v] a point',
+      )
+    })
+
+    test('a smooth shape with more indices than a smooth batch holds throws, saying to record it', async () => {
+      expect(await play(page, 'smoothIndicesMistake')).toBe(
+        'cable: addSmooth: a shape of 3 vertices and 9 indices is larger than this batch (4 vertices, 6 indices); record it with recordSmooth instead',
+      )
+    })
+
+    test("a batch's own fragment that no longer compiles once the context is back says so on every flush, not only the first", async () => {
+      const flushes: string[] = await play(page, 'brokenFragmentAfterLoss')
+      for (const message of flushes)
+        expect(message).toContain('gl_FragColor becomes an out vec4')
     })
 
     test('sharp at a whole scale is nearest', async () => {
@@ -134,7 +177,7 @@ for (const [name, launch, skip] of glEngines) {
       ])
     })
 
-    test('a recording refuses additions once sealed, a second seal, a replay before its seal, and a rerecord before its seal or once freed', async () => {
+    test('a recording refuses additions once sealed, a second seal, a replay before its seal, and a rerecord or a replay once freed', async () => {
       expect(await play(page, 'recordedMistakes')).toEqual({
         notSealed: "cable: replay: this recording isn't sealed; seal it first",
         added:
@@ -145,15 +188,19 @@ for (const [name, launch, skip] of glEngines) {
           "cable: rerecord: this recording isn't sealed; record into it as it is, or seal it first",
         rerecordFreed:
           'cable: rerecord: this recording was freed when its signal aborted; make another with recording()',
+        replayFreed:
+          'cable: this was freed when its signal aborted, and something still draws with it; take the nodes that use it out of the scene, or make it again (load the texture again)',
       })
     })
 
-    test('a texture freed by its signal while a batch and a recording still hold it: the flush and the replay throw, saying so', async () => {
+    test('a texture freed by its signal while a batch and a recording still hold it: the flush and the replay throw, saying so; the batch is emptied, and draws what is added after', async () => {
       const freed =
         'cable: this was freed when its signal aborted, and something still draws with it; take the nodes that use it out of the scene, or make it again (load the texture again)'
       expect(await play(page, 'drawnFreed')).toEqual({
         flush: freed,
         replay: freed,
+        again: 'nothing',
+        drawn: [0, 255, 0, 255],
       })
     })
 
@@ -172,13 +219,15 @@ for (const [name, launch, skip] of glEngines) {
       )
     })
 
-    test('a recording draws nothing while the context is lost, throws once it is back, replayed or rerecorded, and a new one draws', async () => {
+    test('a recording draws nothing while the context is lost, throws once it is back, replayed or rerecorded, saying which call makes another, and a new one draws', async () => {
       expect(await play(page, 'recordedLost')).toEqual({
         whileLost: 'nothing',
         after:
           'cable: this recording was made before the context was lost, and it keeps no copy to make again; make another with recording()',
         rerecorded:
           'cable: rerecord: this recording was made before the context was lost, and its buffers went with it; make another with recording()',
+        smoothAfter:
+          'cable: this smooth recording was made before the context was lost, and it keeps no copy to make again; make another with recordSmooth()',
         drawn: [255, 0, 0, 255],
       })
     })

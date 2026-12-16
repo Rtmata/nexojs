@@ -392,7 +392,7 @@ describe('a tiling and a nine-slice of a frame', () => {
   })
 
   test('a tiling of a frame maps a point of its tile into the frame: upright, turned as a sprite reads it, trimmed', () => {
-    const through = (map: number[], px: number, py: number) => [
+    const through = (map: readonly number[], px: number, py: number) => [
       map[0]! * px + map[2]! * py + map[4]!,
       map[1]! * px + map[3]! * py + map[5]!,
     ]

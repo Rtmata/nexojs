@@ -1,6 +1,6 @@
 import type { Rect } from '../line/nodes'
 import type { Cable } from './cable'
-import { rowsBottomUp, targetSize, type Framebuffer } from './framebuffer'
+import { targetSize, type Framebuffer } from './framebuffer'
 import { drawPass, type Size } from './pass'
 import { SHARP_UV } from './sharp'
 import type { Texture } from './texture'
@@ -39,8 +39,8 @@ export function upscale(gpu: Cable, options: UpscaleOptions): void {
   const { x, y, width, height } = options.rect
   const fromBottom = targetSize(gpu, options.target).height - y - height
   // the rect from where the picture's first row goes, and which way its rows run there
-  const inputTopFirst = !rowsBottomUp(gpu, options.input)
-  const targetTopFirst = options.target?.topRowFirst ?? false
+  const inputTopFirst = !options.input.rowsBottomUp
+  const targetTopFirst = !(options.target?.texture.rowsBottomUp ?? true) // the surface's rows run bottom up
   const top = targetTopFirst ? y : fromBottom + height // the rect's top row, among the target's rows
   const bottom = targetTopFirst ? y + height : fromBottom
   const rect = inputTopFirst

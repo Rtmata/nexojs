@@ -1,6 +1,6 @@
 import { buffer, type Buffer } from './buffer'
 import { current, type Cable } from './cable'
-import { rowsBottomUp, targetSize, type Framebuffer } from './framebuffer'
+import { targetSize, type Framebuffer } from './framebuffer'
 import { program, type Program } from './program'
 import { render, type UniformValue } from './render'
 import type { BlendMode, Stencil } from './state'
@@ -89,9 +89,15 @@ export interface PassOptions {
 export function pass(gpu: Cable, options: PassOptions): void {
   const read = { input: options.input, filterInput: options.filterInput }
   for (const [name, texture] of Object.entries(read))
-    if (texture && rowsBottomUp(gpu, texture))
+    if (texture?.rowsBottomUp)
       throw new Error(
         `cable: pass: passes read their ${name} top row first, as Pixi's filters do (vTextureCoord y 0 at the top); this is a framebuffer made without topRowFirst: make it with topRowFirst, or draw its texture with a sprite into one that is`,
+      )
+  const { resolution, targetResolution } = options
+  for (const [name, value] of Object.entries({ resolution, targetResolution }))
+    if (value !== undefined && !(Number.isFinite(value) && value > 0))
+      throw new Error(
+        `cable: pass: ${name} is ${value}; it's real pixels per unit, a number above 0`,
       )
   drawPass(gpu, options)
 }
@@ -102,15 +108,18 @@ export function pass(gpu: Cable, options: PassOptions): void {
  * first.
  */
 export function drawPass(gpu: Cable, options: PassOptions): void {
-  const shader = programFor(gpu, options)
+  const shaderProgram = programFor(gpu, options)
   // its uniforms are read below, to give it only the values and textures it
   // has: one compiled while the context was lost has none until made again
-  current(gpu, shader)
+  current(gpu, shaderProgram)
   render(gpu, {
-    program: shader,
+    program: shaderProgram,
     attributes: { aPosition: { buffer: quadOf(gpu), size: 2 } },
-    uniforms: { ...standard(gpu, shader, options), ...options.uniforms },
-    samplers: samplersOf(shader, options),
+    uniforms: {
+      ...standard(gpu, shaderProgram, options),
+      ...options.uniforms,
+    },
+    samplers: samplersOf(shaderProgram, options),
     vertices: 6,
     target: options.target,
     blend: options.blend,
@@ -121,12 +130,15 @@ export function drawPass(gpu: Cable, options: PassOptions): void {
 /** Pixi's filter uniforms, those the shader has. */
 function standard(
   gpu: Cable,
-  shader: Program,
+  shaderProgram: Program,
   options: PassOptions,
 ): Record<string, UniformValue> {
-  const rowsSign = options.target?.topRowFirst ? 1 : -1
+  const rowsBottomUp = options.target?.texture.rowsBottomUp ?? true // the surface's do
+  const rowsSign = rowsBottomUp ? -1 : 1
   const all = pixiUniforms(options, targetSize(gpu, options.target), rowsSign)
-  const had = Object.entries(all).filter(([name]) => shader.uniforms.has(name))
+  const had = Object.entries(all).filter(([name]) =>
+    shaderProgram.uniforms.has(name),
+  )
   return Object.fromEntries(had)
 }
 
@@ -161,13 +173,13 @@ function pixiUniforms(options: PassOptions, out: Size, rowsSign: number) {
  * the shader lacks throws, as a typo would.
  */
 function samplersOf(
-  shader: Program,
+  shaderProgram: Program,
   options: PassOptions,
 ): Record<string, Texture> {
   const { input, filterInput = input, samplers } = options
   const all = { uTexture: input, uFilterInput: filterInput, ...samplers }
   const bound = Object.entries(all).filter(
-    ([name]) => !RESERVED.has(name) || shader.uniforms.has(name),
+    ([name]) => !RESERVED.has(name) || shaderProgram.uniforms.has(name),
   )
   return Object.fromEntries(bound)
 }

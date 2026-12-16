@@ -41,7 +41,7 @@ export function program(
 ): Program {
   const { gl } = gpu
   /** The program, and where each of its attributes and uniforms is. */
-  const made = (): Program => {
+  const linkProgram = (): Program => {
     const handle = linked(gl, [
       compiled(gl, gl.VERTEX_SHADER, withHeader(source.vertex), 'vertex'),
       compiled(gl, gl.FRAGMENT_SHADER, withHeader(source.fragment), 'fragment'),
@@ -49,21 +49,21 @@ export function program(
     const attributes = attributesOf(gl, handle)
     return { handle, attributes, uniforms: uniformsOf(gl, handle) }
   }
-  const shader = made()
-  keep(gpu, shader, {
+  const made = linkProgram()
+  keep(gpu, made, {
     remake: () => {
       try {
-        Object.assign(shader, made())
-        gpu.kept.brokenPrograms.delete(shader)
+        Object.assign(made, linkProgram())
+        gpu.kept.brokenPrograms.delete(made)
       } catch (error) {
-        gpu.kept.brokenPrograms.set(shader, error as Error) // left empty: render says why on every draw
+        gpu.kept.brokenPrograms.set(made, error as Error) // it keeps its handle from the lost context: `current` throws this on every draw instead
         throw error
       }
     },
-    free: () => gl.deleteProgram(shader.handle),
+    free: () => gl.deleteProgram(made.handle),
     signal: options.signal,
   })
-  return shader
+  return made
 }
 
 function compiled(

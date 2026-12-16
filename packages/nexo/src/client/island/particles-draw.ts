@@ -1,4 +1,5 @@
-import type { Handle } from './backend'
+import type { Handle, Quad } from './backend'
+import type { Frame } from '../line/nodes'
 import type { Matrix } from './matrix'
 import {
   PROPERTY_COLUMNS,
@@ -24,8 +25,9 @@ export function drawParticles(
 ): void {
   if (tint[3] <= 0 || node.count === 0) return
   // the GPU places each quad by its frame's size alone, upright: drawn, a trimmed or turned one would land out of place
-  const trimmed = node.frames.findIndex((frame) => frame.length > 4)
-  if (trimmed >= 0) throw trimmedFrame(trimmed)
+  const { frames } = node
+  if (!upright(frames))
+    throw trimmedFrame(frames.findIndex((frame) => frame.length > 4))
   if (view.measuring) {
     // what a filter must cover: each visible particle's quad, as the GPU will place it
     const batch = batchFor(view, 'plain')
@@ -63,7 +65,7 @@ export function drawParticles(
     columns: node.columns,
     count: node.count,
     upload,
-    frames: node.frames,
+    frames,
     matrix: world,
     tint: premultipliedTint(tint), // times each particle's own tint and alpha, on the GPU
     target: view.target,
@@ -103,7 +105,7 @@ export function particleCorners(
   node: Particles,
   i: number,
   [a, b, c, d, tx, ty]: Matrix,
-): number[] {
+): Quad['corners'] {
   const { x, y, rotation, scaleX, scaleY, anchorX, anchorY } = node.columns
   const cut = node.frames[node.columns.frame[i]!]
   if (!cut) throw pastFrames(node, i)
@@ -112,7 +114,16 @@ export function particleCorners(
   const [w, h] = [(cut[2] / r) * scaleX[i]!, (cut[3] / r) * scaleY[i]!]
   const [left, top] = [-anchorX[i]! * w, -anchorY[i]! * h]
   const [cos, sin] = [Math.cos(rotation[i]!), Math.sin(rotation[i]!)]
-  const corners = new Array<number>(8)
+  const corners: [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ] = [0, 0, 0, 0, 0, 0, 0, 0]
   for (let k = 0; k < 4; k++) {
     const lx = k === 1 || k === 2 ? left + w : left
     const ly = k >= 2 ? top + h : top
@@ -122,4 +133,11 @@ export function particleCorners(
     corners[k * 2 + 1] = b * sx + d * sy + ty
   }
   return corners
+}
+
+/** Whether every frame is `[x, y, width, height]`: none trimmed or turned, as particles draw them. */
+function upright(
+  frames: readonly Frame[],
+): frames is readonly (readonly [number, number, number, number])[] {
+  return frames.every((frame) => frame.length === 4)
 }

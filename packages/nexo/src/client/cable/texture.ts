@@ -52,11 +52,13 @@ export interface Texture {
   readonly wrapS: Wrap
   readonly wrapT: Wrap
   /**
-   * Whether it is a `topRowFirst` framebuffer's texture: upright as a
-   * picture, but upside down to what reads a framebuffer's rows bottom
-   * up (`upscale`). False for images and other framebuffers' textures.
+   * Whether its rows run bottom up, as the surface's do: true only for a
+   * framebuffer's made without `topRowFirst`. An image's, and a
+   * `topRowFirst` framebuffer's, have their top row first: upright as a
+   * picture. What reads or copies rows (a pass, `upscale`,
+   * `copyToTexture`, a draw into its framebuffer) follows it.
    */
-  readonly topRowFirst: boolean
+  readonly rowsBottomUp: boolean
 }
 
 /**
@@ -74,15 +76,15 @@ export function texture(
   source: TextureSource | { readonly width: number; readonly height: number },
   options: TextureOptions = {},
 ): Texture {
-  return madeTexture(gpu, source, options, { topRowFirst: false })
+  return madeTexture(gpu, source, options, { rowsBottomUp: false })
 }
 
-/** `texture`, and whether its top row is first: a framebuffer's colour is made here too, so it is the same object cable remakes. */
+/** `texture`, and which way its rows run: a framebuffer's colour is made here too, so it is the same object cable remakes. */
 export function madeTexture(
   gpu: Cable,
   source: Parameters<typeof texture>[1],
   options: TextureOptions,
-  rows: { readonly topRowFirst: boolean },
+  rows: { readonly rowsBottomUp: boolean },
 ): Texture {
   const { gl } = gpu
   {
@@ -135,9 +137,12 @@ function upload(
 ): void {
   const { RGBA, UNSIGNED_BYTE: BYTE, TEXTURE_2D: T } = gl
   gl.bindTexture(T, handle)
-  if (isSource(source)) return gl.texImage2D(T, 0, RGBA, RGBA, BYTE, source)
-  const { width: w, height: h } = source
-  gl.texImage2D(T, 0, RGBA, w, h, 0, RGBA, BYTE, null)
+  if (isSource(source)) {
+    gl.texImage2D(T, 0, RGBA, RGBA, BYTE, source)
+  } else {
+    const { width: w, height: h } = source
+    gl.texImage2D(T, 0, RGBA, w, h, 0, RGBA, BYTE, null)
+  }
 }
 
 /** `sharp` samples linearly: the blend at a texel's edge is what makes it sharp-bilinear. */
@@ -167,29 +172,45 @@ const MIPMAPPED = {
   sharp: 'LINEAR_MIPMAP_LINEAR',
 } as const
 
-/** Not a bare `{ width, height }`: something with pixels to upload. */
+/**
+ * One of the platform's sources of pixels, not a size alone: anything
+ * else with a width and a height (a literal, a measured `DOMRect`)
+ * makes an empty texture. A worker has no DOM elements: those it lacks
+ * are skipped.
+ */
 function isSource(
   source: Parameters<typeof texture>[1],
 ): source is TextureSource {
-  return Object.getPrototypeOf(source) !== Object.prototype
+  return SOURCE_TYPES.some(
+    (type) => type !== undefined && source instanceof type,
+  )
 }
 
+/** Every kind of `TextureSource`; read from `globalThis`, as a worker has none of the DOM's (they are undefined there). */
+const SOURCE_TYPES = [
+  globalThis.ImageBitmap,
+  globalThis.ImageData,
+  globalThis.HTMLImageElement,
+  globalThis.HTMLCanvasElement,
+  globalThis.HTMLVideoElement,
+  globalThis.OffscreenCanvas,
+  globalThis.VideoFrame,
+]
+
+/**
+ * The size it uploads at: a video frame's shown size, a video's or an
+ * image's own pixels (none before they load), else its width and height.
+ */
 export function sizeOf(source: Parameters<typeof texture>[1]): {
   width: number
   height: number
 } {
-  const video = source as { videoWidth?: number; displayWidth?: number }
-  if (video.displayWidth) return frameSize(source as VideoFrame)
-  if (video.videoWidth) return elementSize(source as HTMLVideoElement)
-  const { width, height } = source as { width: number; height: number }
+  if ('displayWidth' in source)
+    return { width: source.displayWidth, height: source.displayHeight }
+  if ('videoWidth' in source)
+    return { width: source.videoWidth, height: source.videoHeight }
+  if ('naturalWidth' in source)
+    return { width: source.naturalWidth, height: source.naturalHeight }
+  const { width, height } = source
   return { width, height }
 }
-
-const frameSize = (f: VideoFrame) => ({
-  width: f.displayWidth,
-  height: f.displayHeight,
-})
-const elementSize = (v: HTMLVideoElement) => ({
-  width: v.videoWidth,
-  height: v.videoHeight,
-})
