@@ -32,7 +32,12 @@ function make(grain: NoiseFilter): FilterPlan {
   return { passes: [{ fragment: NOISE, uniforms }], padding: 0 }
 }
 
-/** Pixi's noise fragment: the same shift on red, green and blue, on colours un-premultiplied. */
+/**
+ * Pixi's noise fragment: the same shift on red, green and blue, on
+ * colours un-premultiplied. The seed is added to where the grain is
+ * read, as `crt`'s (Pixi's multiplies, so seed 0 gave one even
+ * darkening and no grain).
+ */
 const NOISE = `in vec2 vTextureCoord;
 uniform float uNoise;
 uniform float uSeed;
@@ -46,7 +51,7 @@ float rand(vec2 co) {
 void main() {
   vec4 color = texture(uTexture, vTextureCoord);
   vec2 at = uGlobalFrame.xy + floor(vTextureCoord * uInputPixel.xy) + 0.5; // the whole target's pixel: the grain stays still while the node moves
-  float diff = (rand(at * uSeed) - 0.5) * uNoise;
+  float diff = (rand(at + uSeed) - 0.5) * uNoise;
   if (color.a > 0.0) color.rgb /= color.a;
   color.rgb += diff;
   color.rgb *= color.a;

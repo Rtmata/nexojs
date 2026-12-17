@@ -154,7 +154,7 @@ const testCard = (gpu: any) =>
   matrixed(helper: 'grayscale' | 'negative') {
     const { gpu, view } = start()
     const film = colorMatrix()
-    if (helper === 'grayscale') grayscale(film, 0.5)
+    if (helper === 'grayscale') grayscale(film, { scale: 0.5 })
     else negative(film)
     draw(view, drawn(solid(gpu, [255, 0, 0]), [film]))
     return pixel(gpu.gl, 15, 15)
@@ -197,16 +197,16 @@ const testCard = (gpu: any) =>
   /** `tint` by a CSS colour and by the same as 0xRRGGBB: the same matrix. */
   tintedBoth() {
     const [byName, byNumber] = [colorMatrix(), colorMatrix()]
-    tint(byName, 'tomato')
-    tint(byNumber, 0xff6347)
+    tint(byName, { color: 'tomato' })
+    tint(byNumber, { color: 0xff6347 })
     return [byName.matrix, byNumber.matrix]
   },
-  /** A ramp's middle row, plain and with grain of `amount`. */
-  grained(amount: number) {
+  /** A ramp's middle row, plain and with grain of `amount`, at `seed`. */
+  grained(amount: number, seed = 0.7) {
     const { gpu, view } = start()
     draw(view, drawn(ramp(gpu, 'x'), []))
     const plain = line(gpu.gl, 'x')
-    draw(view, drawn(ramp(gpu, 'x'), [noise({ amount, seed: 0.7 })]))
+    draw(view, drawn(ramp(gpu, 'x'), [noise({ amount, seed })]))
     return [plain, line(gpu.gl, 'x')]
   },
   /** A white sprite's column through scanlines of `lineContrast`, straight. */
@@ -294,7 +294,7 @@ const testCard = (gpu: any) =>
       0,
     ])
     const [grey, brown] = [colorMatrix(), colorMatrix()]
-    grayscale(grey, 1 / 3)
+    grayscale(grey, { scale: 1 / 3 })
     sepia(brown)
     const ripple = displacement({ map: sprite(waves), scale: 12 })
     const filters = [

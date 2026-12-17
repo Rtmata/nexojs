@@ -1,6 +1,6 @@
 import type { Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
-import { kawasePasses, kernelsOf } from './kawase-blur'
+import { kawasePasses, kernelsFor } from './kawase-blur'
 import { pairOf } from './point'
 
 /** A bloom from the bright parts only, as pixi-filters' `AdvancedBloomFilter`: change any field whenever you like. */
@@ -66,13 +66,14 @@ export function advancedBloom(
  * `uFilterInput`. No padding, as pixi-filters'.
  */
 function make(neon: AdvancedBloomFilter): FilterPlan {
-  const kernels = neon.kernels ?? kernelsOf(neon.blur, neon.quality)
+  const kernels = kernelsFor(neon, neon.blur, 'advancedBloom')
   const bright = { uThreshold: neon.threshold }
   const mix = { uBloomScale: neon.bloomScale, uBrightness: neon.brightness }
   const pixelSize = pairOf(neon.pixelSize, "advancedBloom's pixelSize")
+  const clamp = false // reads past the node's edge, as pixi-filters'
   const passes = [
     { fragment: EXTRACT_BRIGHTNESS, uniforms: bright },
-    ...kawasePasses(kernels, pixelSize, false),
+    ...kawasePasses(kernels, pixelSize, clamp),
     { fragment: ADVANCED_BLOOM, uniforms: mix },
   ]
   return { passes, padding: 0 }

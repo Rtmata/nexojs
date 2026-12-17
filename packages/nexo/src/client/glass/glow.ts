@@ -1,10 +1,11 @@
 import type { ColorSource, Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
 import { rgb } from '../color/css'
+import { shown } from './point'
 
 /** A glow around the node's edges, as pixi-filters' `GlowFilter`: change any field whenever you like. */
 export interface GlowFilter extends Filter {
-  /** How far the glow reaches, in scene pixels (whole ones): 10 by default. */
+  /** How far the glow reaches, in scene pixels (whole ones, rounded): 10 by default; 0 draws no glow. */
   distance: number
   /** How strong the glow is outside the node: 4 by default. */
   outerStrength: number
@@ -12,9 +13,9 @@ export interface GlowFilter extends Filter {
   innerStrength: number
   /** The glow's colour: any `ColorSource`. White (0xffffff) by default. */
   color: ColorSource
-  /** How see-through the glow is, 0 to 1: 1 by default. */
+  /** How opaque the glow is, 0 (none) to 1: 1 by default. */
   alpha: number
-  /** 0 to 1: higher reads more directions around each pixel, smoother and slower. 0.1 by default. */
+  /** Above 0, up to 1: higher reads more directions around each pixel, smoother and slower. 0.1 by default. */
   quality: number
   /** The glow alone, without the node: false by default. */
   knockout: boolean
@@ -56,19 +57,40 @@ export function glow(options: GlowOptions = {}): GlowFilter {
 /**
  * One pass, its loop's bounds written into the shader as pixi-filters
  * writes them (a GLSL loop needs constants); a new distance or quality
- * is a new shader, compiled once. The padding is the distance.
+ * is a new shader, compiled once. The distance is rounded once, so the
+ * loop, the angle's step and the padding read the same; at 0 there is no
+ * glow: the picture is drawn as it is, or nothing with `knockout`. A
+ * distance below 0 or not finite, or a quality not above 0, throws (the
+ * shader would not compile).
  */
 function make(halo: GlowFilter): FilterPlan {
+  if (!(Number.isFinite(halo.distance) && halo.distance >= 0))
+    throw new Error(
+      `glass: glow's distance is ${shown(halo.distance)}; write whole scene pixels, 0 or more`,
+    )
+  if (!(Number.isFinite(halo.quality) && halo.quality > 0))
+    throw new Error(
+      `glass: glow's quality is ${shown(halo.quality)}; write a number above 0`,
+    )
+  const distance = Math.round(halo.distance)
+  if (distance === 0)
+    return { passes: halo.knockout ? [{ fragment: NOTHING }] : [], padding: 0 } // no glow: the picture as it is, or, knocked out, nothing
   const uniforms = {
     uStrength: [halo.innerStrength, halo.outerStrength],
     uColor: rgb(halo.color, 'glass', 'alpha'),
     uAlpha: halo.alpha,
     uKnockout: halo.knockout ? 1 : 0,
   }
-  const angleStep = (1 / halo.quality / halo.distance).toFixed(7)
-  const fragment = GLOW(`${halo.distance.toFixed(0)}.0`, angleStep)
-  return { passes: [{ fragment, uniforms }], padding: halo.distance }
+  const angleStep = Math.min(1 / halo.quality / distance, Math.PI * 2)
+  const fragment = GLOW(`${distance.toFixed(0)}.0`, angleStep.toFixed(7))
+  return { passes: [{ fragment, uniforms }], padding: distance }
 }
+
+/** What a knocked-out glow with no glow leaves: nothing. */
+const NOTHING = `out vec4 finalColor;
+void main(void) {
+  finalColor = vec4(0.0);
+}`
 
 /** pixi-filters' glow fragment: it looks all the way around, so it reads the same either way up. */
 const GLOW = (distance: string, angleStep: string) => `in vec2 vTextureCoord;
@@ -82,7 +104,7 @@ uniform vec4 uInputSize;
 uniform vec4 uInputClamp;
 const float PI = 3.14159265358979323846264;
 const float DIST = ${distance};
-const float ANGLE_STEP_SIZE = min(${angleStep}, PI * 2.);
+const float ANGLE_STEP_SIZE = ${angleStep};
 const float ANGLE_STEP_NUM = ceil(PI * 2. / ANGLE_STEP_SIZE);
 const float MAX_TOTAL_ALPHA = ANGLE_STEP_NUM * DIST * (DIST + 1.) / 2.;
 void main(void) {

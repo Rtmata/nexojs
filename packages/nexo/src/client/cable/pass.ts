@@ -5,6 +5,7 @@ import { program, type Program } from './program'
 import { render, type UniformValue } from './render'
 import type { BlendMode, Stencil } from './state'
 import type { Texture } from './texture'
+import { FILTER_POSITION } from '../line/nodes'
 
 /** A width and a height, in pixels. */
 export interface Size {
@@ -204,17 +205,11 @@ export function programFor(
 }
 
 /** Pixi's filter vertex: the area at `uOutputFrame.xy` in the target, read from the input's top-left. */
-const VERTEX = `in vec2 aPosition;
-uniform vec4 uInputSize;
-uniform vec4 uOutputFrame;
-uniform vec4 uOutputTexture;
+const VERTEX = `${FILTER_POSITION}
 out vec2 vTextureCoord;
 void main() {
-  vec2 position = aPosition * uOutputFrame.zw + uOutputFrame.xy;
-  position.x = position.x * (2.0 / uOutputTexture.x) - 1.0;
-  position.y = position.y * (2.0 * uOutputTexture.z / uOutputTexture.y) - uOutputTexture.z;
-  gl_Position = vec4(position, 0.0, 1.0);
-  vTextureCoord = aPosition * (uOutputFrame.zw * uInputSize.zw);
+  gl_Position = filterPosition();
+  vTextureCoord = filterTextureCoord();
 }`
 
 function quadOf(gpu: Cable): Buffer {

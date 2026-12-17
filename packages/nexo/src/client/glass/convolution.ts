@@ -1,5 +1,6 @@
 import type { Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
+import { matrixOf } from './point'
 
 /** Each pixel worked out from its 3 × 3 neighbours, as pixi-filters' `ConvolutionFilter`. */
 export interface ConvolutionFilter extends Filter {
@@ -9,9 +10,9 @@ export interface ConvolutionFilter extends Filter {
    * as in Pixi: set one, such as `[0, -1, 0, -1, 5, -1, 0, -1, 0]` to sharpen.
    */
   matrix: number[]
-  /** The width a neighbour is away from, as a step of 1 / `width` across the texture: 200 by default. */
+  /** The step to a neighbour across, as 1 / `width` of the texture: the input's width in pixels reads the next pixel. 200 by default. */
   width: number
-  /** The height a neighbour is away from, as a step of 1 / `height` down the texture: 200 by default. */
+  /** The step to a neighbour down, as 1 / `height` of the texture: the input's height in pixels reads the next pixel. 200 by default. */
   height: number
 }
 
@@ -34,7 +35,11 @@ export function convolution(
   options: ConvolutionOptions = {},
 ): ConvolutionFilter {
   const { matrix = ZEROS, width = 200, height = 200, ...settings } = options
-  const fields = { matrix: [...matrix], width, height }
+  const fields = {
+    matrix: matrixOf(matrix, 9, "convolution's matrix"),
+    width,
+    height,
+  }
   return { ...filterBase(settings), ...fields, make }
 }
 
@@ -43,7 +48,7 @@ const ZEROS: readonly number[] = Array(9).fill(0)
 /** One pass, no padding, as Pixi's: the step to a neighbour is `1 / width` and `1 / height`, as its setters store it. */
 function make(edges: ConvolutionFilter): FilterPlan {
   const uniforms = {
-    uMatrix: edges.matrix,
+    uMatrix: matrixOf(edges.matrix, 9, "convolution's matrix"),
     uTexelSize: [1 / edges.width, 1 / edges.height],
   }
   return { passes: [{ fragment: CONVOLUTION, uniforms }], padding: 0 }

@@ -1,4 +1,10 @@
-import type { Filter, FilterPlan, Placement, TextureLike } from '../line/nodes'
+import {
+  FILTER_POSITION,
+  type Filter,
+  type FilterPlan,
+  type Placement,
+  type TextureLike,
+} from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
 import { pairOf } from './point'
 
@@ -57,19 +63,13 @@ function make(ripple: DisplacementFilter): FilterPlan {
 }
 
 /** Pixi's displacement vertex: the default one, plus where each corner is on the map. */
-const DISPLACEMENT_VERTEX = `in vec2 aPosition;
-uniform vec4 uInputSize;
-uniform vec4 uOutputFrame;
-uniform vec4 uOutputTexture;
+const DISPLACEMENT_VERTEX = `${FILTER_POSITION}
 uniform mat3 uFilterMatrix;
 out vec2 vTextureCoord;
 out vec2 vFilterUv;
 void main() {
-  vec2 position = aPosition * uOutputFrame.zw + uOutputFrame.xy;
-  position.x = position.x * (2.0 / uOutputTexture.x) - 1.0;
-  position.y = position.y * (2.0 * uOutputTexture.z / uOutputTexture.y) - uOutputTexture.z;
-  gl_Position = vec4(position, 0.0, 1.0);
-  vTextureCoord = aPosition * (uOutputFrame.zw * uInputSize.zw);
+  gl_Position = filterPosition();
+  vTextureCoord = filterTextureCoord();
   vFilterUv = (uFilterMatrix * vec3(vTextureCoord, 1.0)).xy;
 }`
 

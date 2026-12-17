@@ -1,6 +1,6 @@
 import type { Filter, FilterPass, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
-import { pairOf } from './point'
+import { pairOf, shown } from './point'
 
 /** A fast blur, as pixi-filters' `KawaseBlurFilter`: change any field whenever you like. */
 export interface KawaseBlurFilter extends Filter {
@@ -42,21 +42,59 @@ export function kawaseBlur(options: KawaseBlurOptions = {}): KawaseBlurFilter {
   return { ...filterBase(settings), ...fields, pixelSize: size, clamp, make }
 }
 
-/** One pass per kernel; the padding is every pass's reach added up, as pixi-filters'. */
+/**
+ * One pass per kernel; the padding is every pass's reach added up, each
+ * read `pixelSize` apart (pixi-filters leaves `pixelSize` out, and cuts
+ * the blur at the node's edge).
+ */
 function make(soft: KawaseBlurFilter): FilterPlan {
-  const kernels = soft.kernels ?? kernelsOf(soft.strength, soft.quality)
-  const padding = Math.ceil(kernels.reduce((sum, k) => sum + k + 0.5, 0))
+  const kernels = kernelsFor(soft, soft.strength, 'kawaseBlur')
   const pixelSize = pairOf(soft.pixelSize, "kawaseBlur's pixelSize")
+  const reach = kernels.reduce((sum, k) => sum + k + 0.5, 0)
+  const padding = Math.ceil(reach * Math.max(...pixelSize))
   return { passes: kawasePasses(kernels, pixelSize, soft.clamp), padding }
 }
 
 /**
- * pixi-filters' kernels: `strength` first, each next one `strength /
- * quality` nearer; one kernel of 0 when the strength is 0.
+ * The kernels a filter draws: its `kernels` while they aren't null, or
+ * pixi-filters' from `strength` and its `quality`. An empty list throws,
+ * naming `owner`: there would be no passes, and no blur. kawaseBlur,
+ * advancedBloom and dropShadow take theirs here.
  *
- *   kernelsOf(4, 3) // [4, 2.666…, 1.333…]
+ *   kernelsFor(soft, soft.strength, 'kawaseBlur') // [4, 2.666…, 1.333…]
  */
-export function kernelsOf(strength: number, quality: number): number[] {
+export function kernelsFor(
+  blurring: {
+    readonly kernels: readonly number[] | null
+    readonly quality: number
+  },
+  strength: number,
+  owner: string,
+): readonly number[] {
+  if (blurring.kernels?.length === 0)
+    throw new Error(
+      `glass: ${owner}'s kernels is []; write one kernel or more, or null`,
+    )
+  return blurring.kernels ?? kernelsOf(strength, blurring.quality, owner)
+}
+
+/**
+ * pixi-filters' kernels: `strength` first, each next one `strength /
+ * quality` nearer; one kernel of 0 when the strength is 0. `owner` names
+ * the filter in what throws: a `quality` that isn't a finite number
+ * would make no kernels, and no blur.
+ *
+ *   kernelsOf(4, 3, 'kawaseBlur') // [4, 2.666…, 1.333…]
+ */
+export function kernelsOf(
+  strength: number,
+  quality: number,
+  owner: string,
+): number[] {
+  if (!Number.isFinite(quality))
+    throw new Error(
+      `glass: ${owner}'s quality is ${shown(quality)}; write a number of passes, 1 or more`,
+    )
   const count = Math.max(1, Math.round(quality))
   if (strength <= 0) return [strength]
   const step = strength / count

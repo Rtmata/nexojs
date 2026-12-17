@@ -27,3 +27,8 @@ test('changing a field changes the next make; padding is the larger velocity, wh
     padding: 8,
   })
 })
+
+test('a kernel past the 2048 reads the shader makes is sent as 2048, so a flat colour stays as bright', () => {
+  const speed = motionBlur({ velocity: [1, 0], kernelSize: 4096 })
+  expect(speed.make(speed).passes[0]!.uniforms!.uKernelSize).toBe(2048)
+})

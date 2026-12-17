@@ -68,7 +68,7 @@ const POINTS: [() => Filter, string, string][] = [
   [() => shockwave(), 'center', "shockwave's center"],
   [() => tiltShift(), 'start', "tiltShift's start"],
   [() => tiltShift(), 'end', "tiltShift's end"],
-  [() => twist(), 'offset', "twist's offset"],
+  [() => twist(), 'center', "twist's center"],
   [() => zoomBlur(), 'center', "zoomBlur's center"],
 ]
 
@@ -105,8 +105,8 @@ test('fields whose option takes one number take one number too, on the next make
   ripple.scale = 5
   expect(ripple.make(ripple).passes[0]!.uniforms!.uScale).toEqual([5, 5])
   const lens = bulgePinch()
-  lens.center = 0.25
-  expect(lens.make(lens).passes[0]!.uniforms!.uCenter).toEqual([0.25, 0.25])
+  lens.center = 25
+  expect(lens.make(lens).passes[0]!.uniforms!.uCenter).toEqual([25, 25])
   for (const soft of [kawaseBlur(), advancedBloom(), dropShadow()]) {
     soft.pixelSize = 2
     soft.kernels = [1]

@@ -27,7 +27,7 @@ test('the shadow pass, then one Kawase pass per kernel; padding as pixi-filters 
   expect(plan.padding).toBe(4 + 2 * 2 + 3 * 4)
 })
 
-test('changing a field changes the next make', () => {
+test('changing a field changes the next make; the blur part of the padding times pixelSize (pixi-filters leaves it out and cuts the shadow)', () => {
   const shadow = dropShadow({ shadowOnly: true })
   shadow.offset = [-10, 3]
   shadow.kernels = [6, 2]
@@ -38,7 +38,7 @@ test('changing a field changes the next make', () => {
     [13, 13],
     [5, 5],
   ])
-  expect(plan.padding).toBe(10 + 6 * 2 + 2 * 4)
+  expect(plan.padding).toBe(10 + (6 * 2 + 2 * 4) * 2)
 })
 
 test("by default the node is drawn over its shadow, read as uFilterInput, as pixi-filters' base pass", () => {
@@ -48,4 +48,11 @@ test("by default the node is drawn over its shadow, read as uFilterInput, as pix
   expect(passes.at(-1)!.fragment).toContain('uniform sampler2D uFilterInput;')
   shadow.shadowOnly = true
   expect(shadow.make(shadow).passes).toHaveLength(1 + 3)
+})
+
+test('an empty kernels list throws: there would be no blur and no padding to work out', () => {
+  const shadow = dropShadow({ kernels: [] })
+  expect(() => shadow.make(shadow)).toThrow(
+    "glass: dropShadow's kernels is []; write one kernel or more, or null",
+  )
 })

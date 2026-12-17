@@ -60,24 +60,17 @@ export interface CrtOptions extends FilterOptions {
 export function crt(options: CrtOptions = {}): CrtFilter {
   const { curvature = 1, lineWidth = 1, lineContrast = 0.25, ...rest } = options
   const { verticalLine = false, noise = 0, noiseSize = 1, ...more } = rest
-  const { vignetting = 0.3, vignettingAlpha = 1, vignettingBlur = 0.3 } = more
-  const { seed = 0, time = 0 } = more
+  const {
+    vignetting = 0.3,
+    vignettingAlpha = 1,
+    vignettingBlur = 0.3,
+    ...last
+  } = more
+  const { seed = 0, time = 0, ...settings } = last
   const lines = { curvature, lineWidth, lineContrast, verticalLine }
   const vignette = { vignetting, vignettingAlpha, vignettingBlur }
   const fields = { ...lines, noise, noiseSize, ...vignette, seed, time }
-  return { ...filterBase(settingsOf(more)), ...fields, make }
-}
-
-/** The options any filter takes, without the CRT's own. */
-function settingsOf(options: CrtOptions): FilterOptions {
-  const {
-    vignetting: _v,
-    vignettingAlpha: _a,
-    vignettingBlur: _b,
-    ...rest
-  } = options
-  const { seed: _s, time: _t, ...settings } = rest
-  return settings
+  return { ...filterBase(settings), ...fields, make }
 }
 
 /** One pass; no padding, as Pixi's. */

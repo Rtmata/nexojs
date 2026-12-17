@@ -69,14 +69,33 @@ for (const [name, launch, skip] of glEngines) {
       expect(flat).toEqual(Array(3).fill([128, 128, 128, 255]))
     })
 
+    test("bevel leaves a see-through colour as it is when its alphas are 0 (pixi-filters' multiplies by the alpha twice and darkens it)", async () => {
+      const [, middle] = await play(
+        page,
+        'bevelled',
+        { lightAlpha: 0, shadowAlpha: 0 },
+        [255, 255, 255, 128],
+      )
+      expect(near(middle, [128, 128, 128, 255], 1)).toBe(true)
+    })
+
     test('bulge-pinch with strength 0 moves nothing', async () => {
       const [plain, moved] = await play(page, 'bulged', { strength: 0 })
       expect(moved).toEqual(plain)
     })
 
-    test('a bulge centred a quarter down the sprite (from the top, as Pixi) moves only the top rows', async () => {
+    test('a bulge with no centre given swells the middle of the sprite: only its middle rows move', async () => {
+      const [plain, moved] = await play(page, 'bulged', { radius: 4 })
+      const changed = plain.flatMap((v: number, i: number) =>
+        Math.abs(moved[i] - v) > 2 ? [i] : [],
+      )
+      expect(changed.length).toBeGreaterThan(0)
+      expect(changed.every((i: number) => i >= 6 && i <= 14)).toBe(true)
+    })
+
+    test('a bulge centred 5 scene pixels down the 20-pixel sprite (from the top, as Pixi) moves only the top rows', async () => {
       const [plain, moved] = await play(page, 'bulged', {
-        center: [0.5, 0.25],
+        center: [10, 5],
         radius: 4,
       })
       const changed = plain.flatMap((v: number, i: number) =>
@@ -95,6 +114,20 @@ for (const [name, launch, skip] of glEngines) {
       expect(bottom[2]).toBeGreaterThan(200)
     })
 
+    test("color-gradient in bands draws the first stop where the band's middle falls before it (pixi-filters' finds no stop there)", async () => {
+      const row = await play(page, 'gradientRow', {
+        stops: [
+          { offset: 0.3, color: 'red', alpha: 1 },
+          { offset: 0.4, color: 'blue', alpha: 1 },
+        ],
+        maxColors: 2,
+      })
+      expect(row.slice(6, 8)).toEqual([
+        [255, 0, 0, 255],
+        [255, 0, 0, 255],
+      ])
+    })
+
     test('color-gradient with alpha 0 leaves the picture', async () => {
       const pixels = await play(page, 'gradient', { alpha: 0 })
       expect(pixels).toEqual(Array(4).fill([255, 255, 255, 255]))
@@ -105,6 +138,11 @@ for (const [name, launch, skip] of glEngines) {
       expect(
         near(await play(page, 'mapped', 'greenOver'), [200, 155, 50, 255]),
       ).toBe(true)
+    })
+
+    test("color-map through the identity table leaves a see-through colour as it is (pixi-filters' brightens it)", async () => {
+      const red = await play(page, 'mapped', 'identity', [255, 0, 0, 128])
+      expect(near(red, [128, 0, 0, 255], 1)).toBe(true)
     })
 
     test('color-overlay at alpha 0 leaves the colour; at 1 it is the colour, 0xRRGGBB or CSS', async () => {

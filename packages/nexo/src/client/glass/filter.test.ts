@@ -50,3 +50,32 @@ test("rgbOf and rgbaOf give a colour as a shader's uniform: red, green and blue 
   expect(rgbaOf([1, 0.5, 0, 0.25])).toEqual([1, 0.5, 0, 0.25])
   expect(() => rgbOf([1, 0, 0, 0.5])).toThrow('alpha')
 })
+
+test("the one-pass form keeps the pass's sprite matrices and turns, as passes: [pass] does", () => {
+  const mapSprite = {}
+  const shader = {
+    fragment: 'F',
+    spriteMatrices: { uMapMatrix: mapSprite },
+    spriteRotations: { uRotation: mapSprite },
+  }
+  const one = filter(shader)
+  expect(one.passes).toEqual(filter({ passes: [shader] }).passes)
+  expect(one).not.toHaveProperty('spriteMatrices')
+  expect(one).not.toHaveProperty('spriteRotations')
+})
+
+test('an option given as undefined takes its default, as one left out does', () => {
+  const made = filter({
+    fragment: 'F',
+    uniforms: undefined,
+    resolution: undefined,
+    enabled: undefined,
+    padding: undefined,
+  })
+  expect(made).toMatchObject({
+    uniforms: {},
+    resolution: 'inherit',
+    enabled: true,
+    padding: 0,
+  })
+})

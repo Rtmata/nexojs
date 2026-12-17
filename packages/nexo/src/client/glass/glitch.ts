@@ -8,7 +8,7 @@ export type GlitchFillMode =
 
 /** Slices of the node pushed sideways, as pixi-filters' `GlitchFilter`: change any field whenever you like. */
 export interface GlitchFilter extends Filter {
-  /** How many slices, a whole number from 1: 5 by default. After changing it, call `refreshGlitch` for sizes and offsets of the new count; a draw before that throws. */
+  /** How many slices, a whole number from 1 to 64: 5 by default. After changing it, call `refreshGlitch` for sizes and offsets of the new count; a draw before that throws. */
   slices: number
   /** How far a slice can move, in scene pixels: 100 by default. */
   offset: number
@@ -90,13 +90,13 @@ export function glitch(options: GlitchOptions = {}): GlitchFilter {
 /**
  * New random sizes and offsets for `slices` slices, as pixi-filters'
  * `refresh`: each size at least `minSize` of `sampleSize`, shuffled; each
- * offset -1 to 1. A new `slices` count gets them on the next draw by
- * itself; call this for a new look at the same count.
+ * offset -1 to 1. Call it after changing `slices` (a draw before that
+ * throws), or for a new look at the same count.
  *
  *   if (Math.random() < 0.1) refreshGlitch(broken)
  */
 export function refreshGlitch(broken: GlitchFilter): void {
-  const count = broken.slices
+  const count = slicesOf(broken)
   const min = Math.min(broken.minSize / broken.sampleSize, 0.9 / count)
   const sizes: number[] = []
   let rest = 1
@@ -129,13 +129,32 @@ export function shuffleGlitch(broken: GlitchFilter): void {
   }
 }
 
-const FILL_MODES: readonly GlitchFillMode[] = [
-  'transparent',
-  'original',
-  'loop',
-  'clamp',
-  'mirror',
-]
+/**
+ * The most slices: the shader keeps two float arrays of the next power
+ * of two, a vector per number, and two of 64 fit in the 224 uniform
+ * vectors every WebGL 2 fragment shader is sure to have (two of 128
+ * don't).
+ */
+const MAX_SLICES = 64
+
+/** `slices`, checked: a whole number from 1 to `MAX_SLICES`, or it throws. */
+function slicesOf(broken: GlitchFilter): number {
+  const { slices } = broken
+  if (Number.isInteger(slices) && slices >= 1 && slices <= MAX_SLICES)
+    return slices
+  throw new Error(
+    `glass: glitch's slices is ${slices}; write a whole number, 1 to ${MAX_SLICES}`,
+  )
+}
+
+/** Each fill mode's number in the shader: a mode left out is a type error. */
+const FILL_MODE_INDEX = {
+  transparent: 0,
+  original: 1,
+  loop: 2,
+  clamp: 3,
+  mirror: 4,
+} as const satisfies Record<GlitchFillMode, number>
 
 /**
  * One pass; no padding, as pixi-filters'. pixi-filters draws the slices
@@ -144,18 +163,14 @@ const FILL_MODES: readonly GlitchFillMode[] = [
  * arrays, so glass needs no texture of its own (the canvas' rounding to
  * whole rows and 1/255 steps is gone).
  *
- * A new `slices` count gets new slices here, as pixi-filters' setter
- * refreshes them. The arrays are sized to the next power of two, the
- * rest zeros, and the shader stops at `uSlices`: changing the count
- * every frame reuses a handful of shaders instead of compiling one per
- * count.
+ * A `slices` that doesn't match `sizes` and `offsets` throws:
+ * `refreshGlitch` gives them. The arrays are sized to the next power of
+ * two, the rest zeros, and the shader stops at `uSlices`: changing the
+ * count every frame reuses a handful of shaders instead of compiling one
+ * per count.
  */
 function make(broken: GlitchFilter): FilterPlan {
-  const { slices } = broken
-  if (!Number.isInteger(slices) || slices < 1)
-    throw new Error(
-      `glass: glitch's slices is ${slices}; write a whole number, 1 or more`,
-    )
+  const slices = slicesOf(broken)
   if (broken.sizes.length !== slices || broken.offsets.length !== slices)
     throw new Error(
       `glass: glitch has ${slices} slices but ${broken.sizes.length} sizes and ${broken.offsets.length} offsets; call refreshGlitch(filter) after changing slices`,
@@ -167,7 +182,7 @@ function make(broken: GlitchFilter): FilterPlan {
     uSizes: [...broken.sizes, ...zeros],
     uOffsets: [...broken.offsets, ...zeros],
     uSeed: broken.seed,
-    uFillMode: FILL_MODES.indexOf(broken.fillMode),
+    uFillMode: FILL_MODE_INDEX[broken.fillMode],
     uOffset: broken.offset,
     uDirection: broken.direction,
     uRed: pointOf(broken.red, "glitch's red"),
@@ -182,7 +197,12 @@ function make(broken: GlitchFilter): FilterPlan {
  * `uOffsets`. pixi-filters fills `uDimensions` with the input's frame
  * size and `uAspect` with its height over its width on every draw; here
  * that is the area being filtered, `uOutputFrame.zw`. Its coordinates
- * run y down from the top, as pixi-filters'.
+ * run y down from the top, as pixi-filters'. Two changes from
+ * pixi-filters': the move is turned into texture coordinates each way
+ * on its own, so a slice moves `offset` scene pixels up and down as it
+ * does sideways (Pixi's scales the vertical move by the aspect twice),
+ * and `original` fills a gap with the pixel as it was (Pixi's reads past
+ * the node there).
  */
 const GLITCH = (room: number) => `in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -227,27 +247,30 @@ void main(void) {
   float cy = (coord.y - 0.5) * uAspect;
   float ny = (-sinDir * cx + cosDir * cy) / uAspect + 0.5;
   ny = ny > 1.0 ? 2.0 - ny : (ny < 0.0 ? -ny : ny);
-  float displacement = sliceOffset(ny) * (uOffset / uInputSize.x);
-  coord = textureCoord + vec2(cosDir * displacement, sinDir * displacement * uAspect);
+  coord = textureCoord + vec2(cosDir, sinDir) * sliceOffset(ny) * uOffset / uInputSize.xy;
   int fillMode = int(uFillMode);
   if (fillMode == CLAMP) {
     coord = clamp(coord, uInputClamp.xy, uInputClamp.zw);
   } else {
     if (coord.x > uInputClamp.z) {
       if (fillMode == TRANSPARENT) discard;
+      else if (fillMode == ORIGINAL) coord = textureCoord;
       else if (fillMode == LOOP) coord.x -= uInputClamp.z;
       else if (fillMode == MIRROR) coord.x = uInputClamp.z * 2.0 - coord.x;
     } else if (coord.x < uInputClamp.x) {
       if (fillMode == TRANSPARENT) discard;
+      else if (fillMode == ORIGINAL) coord = textureCoord;
       else if (fillMode == LOOP) coord.x += uInputClamp.z;
       else if (fillMode == MIRROR) coord.x *= -uInputClamp.z;
     }
     if (coord.y > uInputClamp.w) {
       if (fillMode == TRANSPARENT) discard;
+      else if (fillMode == ORIGINAL) coord = textureCoord;
       else if (fillMode == LOOP) coord.y -= uInputClamp.w;
       else if (fillMode == MIRROR) coord.y = uInputClamp.w * 2.0 - coord.y;
     } else if (coord.y < uInputClamp.y) {
       if (fillMode == TRANSPARENT) discard;
+      else if (fillMode == ORIGINAL) coord = textureCoord;
       else if (fillMode == LOOP) coord.y += uInputClamp.w;
       else if (fillMode == MIRROR) coord.y *= -uInputClamp.w;
     }

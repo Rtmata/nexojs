@@ -53,7 +53,9 @@ function make(grade: ColorMapFilter): FilterPlan {
  * pixi-filters' colour map fragment. The table is a texture as it was
  * loaded, its first row at the top as in Pixi, so it is read as Pixi
  * reads it. `adjusted` starts at zero (Pixi's leaves it unset where the
- * picture is transparent).
+ * picture is transparent), and the table's colour is premultiplied by
+ * the picture's alpha before the mix (Pixi's mixes it in straight, and
+ * brightens every see-through pixel).
  */
 const COLOR_MAP = `in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -80,6 +82,7 @@ void main() {
     vec4 slice1Color = texture(uMapTexture, vec2(s1, yOffset));
     float zOffset = fract(color.b * innerWidth);
     adjusted = mix(slice0Color, slice1Color, zOffset);
+    adjusted.rgb *= color.a;
     color.rgb *= color.a;
   }
   finalColor = vec4(mix(color, adjusted, uMix).rgb, color.a);

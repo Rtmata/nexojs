@@ -79,14 +79,21 @@ test('the arrays are sized to the next power of two, the rest zeros: few shaders
   expect(broken.make(broken).passes[0]!.fragment).toContain('ROOM = 16;')
 })
 
-test('slices that are not a whole number from 1 throw', () => {
+test('slices that are not a whole number from 1 to 64 throw', () => {
   const broken = glitch()
-  for (const slices of [0, 2.5, NaN]) {
+  for (const slices of [0, 2.5, NaN, 65]) {
     broken.slices = slices
     expect(() => broken.make(broken)).toThrow(
-      `glass: glitch's slices is ${slices}; write a whole number, 1 or more`,
+      `glass: glitch's slices is ${slices}; write a whole number, 1 to 64`,
     )
   }
+})
+
+test('past 64 slices, or Infinity, throws before any slice is made: the shader would not link, the loop would not end', () => {
+  expect(() => glitch({ slices: 65 })).toThrow("glitch's slices is 65")
+  const broken = glitch()
+  broken.slices = Infinity
+  expect(() => refreshGlitch(broken)).toThrow("glitch's slices is Infinity")
 })
 
 test('shuffleGlitch reorders the sizes, keeping them', () => {

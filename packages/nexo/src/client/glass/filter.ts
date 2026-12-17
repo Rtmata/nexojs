@@ -42,9 +42,25 @@ export function filter(shader: FilterShader & FilterOptions): ShaderFilter {
   return { ...filterBase(settings(shader)), make: asGiven, passes }
 }
 
-/** What every filter has, its settings given or the defaults: for glass's own filters to build on. */
-export function filterBase(options: FilterOptions = {}) {
-  return { ...DEFAULTS(), ...options }
+/**
+ * What every filter has, its settings given or the defaults: for glass's
+ * own filters to build on. A setting given as `undefined` takes its
+ * default too, as one left out does.
+ */
+export function filterBase(options: FilterOptions = {}): Omit<Filter, 'make'> {
+  const { uniforms = {}, resolution = 'inherit', enabled = true } = options
+  const { blendMode = 'inherit', antialias = 'inherit' } = options
+  const { clipToViewport = true, backdrop = false, padding = 0 } = options
+  return {
+    uniforms,
+    resolution,
+    enabled,
+    blendMode,
+    antialias,
+    clipToViewport,
+    backdrop,
+    padding,
+  }
 }
 
 /** A filter of your own draws its passes and padding as they are now. */
@@ -52,34 +68,25 @@ function asGiven(filter: ShaderFilter): FilterPlan {
   return { passes: filter.passes, padding: filter.padding }
 }
 
-/** A pass alone, without the filter's settings mixed in. */
-function passOf({ fragment, vertex, samplers }: FilterPass): FilterPass {
-  const shaders = vertex ? { fragment, vertex } : { fragment }
-  return samplers ? { ...shaders, samplers } : shaders
+/** A pass alone, without the filter's settings mixed in: in this form, `uniforms` are the filter's. */
+function passOf(given: FilterPass): FilterPass {
+  const { fragment, vertex, samplers, spriteMatrices, spriteRotations } = given
+  return { fragment, vertex, samplers, spriteMatrices, spriteRotations }
 }
 
-/** The filter's settings as given: everything but the shaders. */
+/** The filter's settings as given: everything but the pass. */
 function settings(given: FilterShader & FilterOptions): FilterOptions {
   const {
     fragment: _f,
     vertex: _v,
     samplers: _s,
+    spriteMatrices: _m,
+    spriteRotations: _r,
     passes: _p,
     ...rest
   } = given as FilterPass & { passes?: unknown } & FilterOptions
   return rest
 }
-
-const DEFAULTS = () => ({
-  uniforms: {} as Record<string, FilterUniform>,
-  resolution: 'inherit' as number | 'inherit',
-  enabled: true,
-  blendMode: 'inherit' as BlendMode,
-  antialias: 'inherit' as boolean | 'inherit',
-  clipToViewport: true,
-  backdrop: false,
-  padding: 0,
-})
 
 /**
  * A colour as a shader's `vec3` uniform: red, green and blue, 0 to 1. A

@@ -1,6 +1,6 @@
 import type { ColorSource, Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
-import { kawasePasses, kernelsOf } from './kawase-blur'
+import { kawasePasses, kernelsFor } from './kawase-blur'
 import { pairOf, pointOf } from './point'
 import { rgb } from '../color/css'
 
@@ -65,11 +65,12 @@ export function dropShadow(options: DropShadowOptions = {}): DropShadowFilter {
 /**
  * The shadow pass, the blur's, then the node over them (`uFilterInput`,
  * what the filter received), as pixi-filters' base pass draws it; the
- * padding as pixi-filters works it out: the larger offset, twice the
- * blur and four pixels per pass.
+ * padding as pixi-filters works it out, the larger offset, twice the
+ * blur and four pixels per pass, but with the blur's part read
+ * `pixelSize` apart (pixi-filters leaves it out, and cuts the shadow).
  */
 function make(shadow: DropShadowFilter): FilterPlan {
-  const kernels = shadow.kernels ?? kernelsOf(shadow.blur, shadow.quality)
+  const kernels = kernelsFor(shadow, shadow.blur, 'dropShadow')
   const [blur, passCount] = shadow.kernels
     ? [Math.max(...kernels), kernels.length]
     : [shadow.blur, Math.max(1, Math.round(shadow.quality))]
@@ -80,12 +81,14 @@ function make(shadow: DropShadowFilter): FilterPlan {
     uColor: rgb(shadow.color, 'glass', 'alpha'),
     uAlpha: shadow.alpha,
   }
+  const clamp = false // reads past the node's edge, as pixi-filters'
   const passes = [
     { fragment: DROP_SHADOW, uniforms },
-    ...kawasePasses(kernels, pixelSize, false),
+    ...kawasePasses(kernels, pixelSize, clamp),
     ...(shadow.shadowOnly ? [] : [{ fragment: OVER }]),
   ]
-  const padding = Math.max(Math.abs(x), Math.abs(y)) + blur * 2 + passCount * 4
+  const blurReach = (blur * 2 + passCount * 4) * Math.max(...pixelSize)
+  const padding = Math.max(Math.abs(x), Math.abs(y)) + blurReach
   return { passes, padding }
 }
 

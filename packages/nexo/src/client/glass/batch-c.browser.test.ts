@@ -53,6 +53,20 @@ for (const [name, launch, skip] of glEngines) {
       expect(g).toBeGreaterThan(b)
     })
 
+    test("old film's grain leaves what shows through a see-through node as it is (pixi-filters' lightens it)", async () => {
+      const reds: number[] = await play(page, 'filmOnNothing')
+      expect(reds.every((red) => Math.abs(red - 128) <= 1)).toBe(true)
+    })
+
+    test("old film's grain at seed 0, its default, is grain (pixi-filters' multiplies by the seed and darkens all alike)", async () => {
+      const grain = { sepia: 0, scratch: 0, vignetting: 0, noise: 0.5, seed: 0 }
+      const [plain, grained] = await play(page, 'ramped', 'oldFilm', grain)
+      const change = grained
+        .map((red: number, i: number) => red - plain[i])
+        .filter((_: number, i: number) => plain[i] > 70) // none pushed past black
+      expect(new Set(change).size).toBeGreaterThan(1) // grain: not one shift for every pixel
+    })
+
     test('outline draws its colour around the shape, the shape kept; thickness 0 draws none', async () => {
       const red = { thickness: 2, color: 'red' }
       const [inside, above] = await play(
@@ -182,7 +196,7 @@ for (const [name, launch, skip] of glEngines) {
     })
 
     test('twist of angle 0 leaves the picture; angle 4 swirls it', async () => {
-      const still = { angle: 0, offset: [10, 10], radius: 10, padding: 0 }
+      const still = { angle: 0, center: [10, 10], radius: 10, padding: 0 }
       const [plain, same] = await play(page, 'whole', 'twist', still)
       expect(near(same, plain)).toBe(true)
       const [, swirled] = await play(page, 'whole', 'twist', {

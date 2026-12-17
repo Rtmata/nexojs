@@ -37,3 +37,8 @@ test('the next make: the angle, the kernel, a radius below 0 as -1; no padding',
   spin.radius = 50
   expect(spin.make(spin).passes[0]!.uniforms!.uRadius).toBe(50)
 })
+
+test('a kernel past the 2048 reads the shader makes is sent as 2048, so a flat colour stays as bright', () => {
+  const spin = radialBlur({ angle: 1, kernelSize: 4096 })
+  expect(spin.make(spin).passes[0]!.uniforms!.uKernelSize).toBe(2048)
+})

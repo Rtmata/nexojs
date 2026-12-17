@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { luma } from './grayscale'
+import { luma } from './luma'
 
 test("one pass of Rec. 601 luma, no padding, as pixi-filters' GrayscaleFilter", () => {
   const grey = luma()

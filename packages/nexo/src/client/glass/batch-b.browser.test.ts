@@ -117,6 +117,17 @@ for (const [name, launch, skip] of glEngines) {
       expect(near(moved.slice(0, 8), plain.slice(4, 12))).toBe(true)
     })
 
+    test("glitch moves a slice up and down by its offset in scene pixels on a node wider than tall (pixi-filters' shrinks it by the aspect twice)", async () => {
+      const [plain, moved] = await play(page, 'glitchedWide', Math.PI / 2)
+      expect(near(moved.slice(0, 16), plain.slice(4, 20))).toBe(true)
+    })
+
+    test("glitch's 'original' fills the gap a slice leaves with the node as it was", async () => {
+      const [plain, moved] = await play(page, 'glitchedGap', 'original')
+      expect(near(moved.slice(0, 16), plain.slice(4, 20))).toBe(true)
+      expect(moved.slice(16)).toEqual(plain.slice(16))
+    })
+
     test('glow lights the dark just outside the node, not beyond its distance', async () => {
       const [far, next] = await play(
         page,

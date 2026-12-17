@@ -45,18 +45,24 @@ export function radialBlur(options: RadialBlurOptions = {}): RadialBlurFilter {
 /**
  * One pass, the fields turned into Pixi's uniforms as its setters do:
  * no reads at all at angle 0, every radius below 0
- * (or infinite) as -1. No padding, as Pixi's.
+ * (or infinite) as -1. A kernel no larger than the shader's
+ * `MAX_KERNEL_SIZE` (it divides by the kernel, so more would darken).
+ * No padding, as Pixi's.
  */
 function make(spin: RadialBlurFilter): FilterPlan {
   const everywhere = spin.radius < 0 || spin.radius === Infinity
+  const kernelSize = Math.min(spin.kernelSize, MAX_KERNEL_SIZE)
   const uniforms = {
     uRadian: spin.angle,
     uCenter: pointOf(spin.center, "radialBlur's center"),
-    uKernelSize: spin.angle !== 0 ? spin.kernelSize : 0,
+    uKernelSize: spin.angle !== 0 ? kernelSize : 0,
     uRadius: everywhere ? -1 : spin.radius,
   }
   return { passes: [{ fragment: RADIAL_BLUR, uniforms }], padding: 0 }
 }
+
+/** The most samples the shader reads. */
+const MAX_KERNEL_SIZE = 2048
 
 /**
  * pixi-filters' radial blur fragment: `center` is measured from the top
@@ -70,7 +76,7 @@ uniform vec2 uCenter;
 uniform float uRadius;
 uniform int uKernelSize;
 uniform vec4 uInputSize;
-const int MAX_KERNEL_SIZE = 2048;
+const int MAX_KERNEL_SIZE = ${MAX_KERNEL_SIZE};
 void main(void) {
   vec4 color = texture(uTexture, vTextureCoord);
   if (uKernelSize == 0) {

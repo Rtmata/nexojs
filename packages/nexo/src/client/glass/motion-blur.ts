@@ -35,19 +35,25 @@ export function motionBlur(options: MotionBlurOptions = {}): MotionBlurFilter {
 
 /**
  * One pass; no samples when it doesn't move, as pixi-filters' setters
- * leave it. The padding is the larger velocity, whole, plus one.
+ * leave it, and no more than the shader's `MAX_KERNEL_SIZE` (it divides
+ * by the kernel, so more would darken). The padding is the larger
+ * velocity, whole, plus one.
  */
 function make(speed: MotionBlurFilter): FilterPlan {
   const [x, y] = pointOf(speed.velocity, "motionBlur's velocity")
   const moving = x !== 0 || y !== 0
+  const kernelSize = Math.min(Math.trunc(speed.kernelSize), MAX_KERNEL_SIZE)
   const uniforms = {
     uVelocity: [x, y],
-    uKernelSize: moving ? Math.trunc(speed.kernelSize) : 0,
+    uKernelSize: moving ? kernelSize : 0,
     uOffset: speed.offset,
   }
   const padding = Math.trunc(Math.max(Math.abs(x), Math.abs(y))) + 1
   return { passes: [{ fragment: MOTION_BLUR, uniforms }], padding }
 }
+
+/** The most samples the shader reads. */
+const MAX_KERNEL_SIZE = 2048
 
 /**
  * pixi-filters' motion blur fragment. The velocity is y down, as the
@@ -60,7 +66,7 @@ uniform vec2 uVelocity;
 uniform int uKernelSize;
 uniform float uOffset;
 uniform vec4 uInputSize;
-const int MAX_KERNEL_SIZE = 2048;
+const int MAX_KERNEL_SIZE = ${MAX_KERNEL_SIZE};
 void main(void) {
   vec4 color = texture(uTexture, vTextureCoord);
   if (uKernelSize == 0) {

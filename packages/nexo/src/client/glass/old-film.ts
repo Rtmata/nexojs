@@ -85,7 +85,12 @@ function make(film: OldFilmFilter): FilterPlan {
 /**
  * pixi-filters' old film fragment. Pixi fills `uDimensions` with the
  * input's frame size on every draw; here that is the area being
- * filtered, `uOutputFrame.zw`: the scratches fall where Pixi's do.
+ * filtered, `uOutputFrame.zw`: the scratches fall where Pixi's do. Two
+ * changes from Pixi's, as `crt`'s: the grain is added times the alpha,
+ * as the picture is premultiplied (Pixi's adds it where the node is
+ * see-through too, and lightens what shows through), and the seed is
+ * added to where the grain is read (Pixi's multiplies, so seed 0 gave
+ * one even darkening and no grain).
  */
 const OLD_FILM = `in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -160,8 +165,8 @@ void main() {
     vec2 pixelCoord = uv * uInputSize.xy;
     pixelCoord.x = floor(pixelCoord.x / noiseSize);
     pixelCoord.y = floor(pixelCoord.y / noiseSize);
-    float _noise = rand(pixelCoord * noiseSize * uSeed) - 0.5;
-    color += _noise * noise;
+    float _noise = rand(pixelCoord * noiseSize + uSeed) - 0.5;
+    color += _noise * noise * finalColor.a;
   }
   finalColor.rgb = color;
 }`

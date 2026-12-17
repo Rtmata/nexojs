@@ -28,3 +28,13 @@ test('the next make: the radii, a radius below 0 as -1, the kernel in the shader
   expect(next.uniforms!.uRadii).toEqual([10, 40])
   expect(next.fragment).toContain('MAX_KERNEL_SIZE = 8.0;')
 })
+
+test('a maxKernelSize that is not a number from 1 throws (no reads gives 0 / 0, NaN breaks the shader)', () => {
+  const rush = zoomBlur()
+  for (const maxKernelSize of [0, -4, NaN]) {
+    rush.maxKernelSize = maxKernelSize
+    expect(() => rush.make(rush)).toThrow(
+      `glass: zoomBlur's maxKernelSize is ${maxKernelSize}; write a number of reads, 1 or more`,
+    )
+  }
+})

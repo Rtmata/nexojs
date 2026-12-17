@@ -8,7 +8,7 @@ export interface MultiColorReplaceFilter extends Filter {
   replacements: [ColorSource, ColorSource][]
   /** How near a colour must be to `from` to be swapped, 0 to 1: 0.05 by default. */
   tolerance: number
-  /** How many pairs the shader has room for: the number given at first by default. */
+  /** How many pairs the shader has room for, a whole number from 1: the number given at first by default, 1 if none. */
   maxColors: number
 }
 
@@ -35,7 +35,7 @@ export function multiColorReplace(
     tolerance = 0.05,
     ...rest
   } = options
-  const { maxColors = replacements.length, ...settings } = rest
+  const { maxColors = Math.max(1, replacements.length), ...settings } = rest
   const pairs = replacements.map(([from, to]): [ColorSource, ColorSource] => [
     from,
     to,
@@ -56,6 +56,10 @@ export function multiColorReplace(
  */
 function make(team: MultiColorReplaceFilter): FilterPlan {
   const { replacements, maxColors } = team
+  if (!Number.isInteger(maxColors) || maxColors < 1)
+    throw new Error(
+      `glass: multiColorReplace's maxColors is ${maxColors}; write a whole number, 1 or more`,
+    )
   if (replacements.length > maxColors)
     throw new Error(
       `glass: multiColorReplace has ${replacements.length} replacements but room for maxColors ${maxColors}: raise maxColors`,

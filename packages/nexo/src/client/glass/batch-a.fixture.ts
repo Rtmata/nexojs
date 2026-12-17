@@ -38,17 +38,19 @@ function pixel(gl: WebGL2RenderingContext, x: number, y: number) {
   return [...out]
 }
 
-/** Opaque pixels from a function of x and y, nearest or linear. */
+/** Pixels from a function of x and y, `[r, g, b]` opaque or `[r, g, b, a]` straight, nearest or linear. */
 function image(
   gpu: any,
   width: number,
   height: number,
-  rgb: (x: number, y: number) => number[],
+  rgba: (x: number, y: number) => number[],
   scaleMode: 'nearest' | 'linear' = 'nearest',
 ) {
   const data = new Uint8ClampedArray(width * height * 4)
-  for (let i = 0; i < width * height; i++)
-    data.set([...rgb(i % width, Math.floor(i / width)), 255], i * 4)
+  for (let i = 0; i < width * height; i++) {
+    const [r, g, b, a = 255] = rgba(i % width, Math.floor(i / width))
+    data.set([r!, g!, b!, a], i * 4)
+  }
   return texture(gpu, new ImageData(data, width, height), { scaleMode })
 }
 
@@ -124,10 +126,10 @@ const LIME = [0x00ff00, 'lime'] as const
     }
     return [lit(ascii()), lit(ascii({ color: 'lime' }))]
   },
-  /** A grey square bevelled with `options`: its top-left edge, its centre and its bottom-right edge. */
-  bevelled(options: object) {
+  /** A square of `rgba` (grey by default) bevelled with `options`: its top-left edge, its centre and its bottom-right edge. */
+  bevelled(options: object, rgba = [128, 128, 128]) {
     const { gpu, view } = start()
-    draw(view, drawn(solid(gpu, [128, 128, 128]), [bevel(options)]))
+    draw(view, drawn(solid(gpu, rgba), [bevel(options)]))
     const [topLeft, middle, bottomRight] = [
       pixel(gpu.gl, 5, 5),
       pixel(gpu.gl, 15, 15),
@@ -138,6 +140,12 @@ const LIME = [0x00ff00, 'lime'] as const
   /** The ramp's column, plain and through a bulge-pinch of `options`. */
   bulged(options: object) {
     return columns(() => [bulgePinch(options)])
+  },
+  /** An opaque white sprite under a gradient of `options`: its middle row, left to right. */
+  gradientRow(options: object) {
+    const { gpu, view } = start()
+    draw(view, drawn(solid(gpu, [255, 255, 255]), [colorGradient(options)]))
+    return Array.from({ length: 20 }, (_, i) => pixel(gpu.gl, 5 + i, 15))
   },
   /** An opaque white sprite under a gradient of `options`: its left, right, top and bottom middles. */
   gradient(options: object) {
@@ -151,9 +159,9 @@ const LIME = [0x00ff00, 'lime'] as const
       pixel(gpu.gl, 15, 23),
     ]
   },
-  /** [200, 100, 50] through a size-2 table that is the identity, or one that turns green over. */
-  mapped(which: 'identity' | 'greenOver') {
-    return centre([200, 100, 50], (gpu) => [
+  /** `rgba` ([200, 100, 50] by default) through a size-2 table that is the identity, or one that turns green over. */
+  mapped(which: 'identity' | 'greenOver', rgba = [200, 100, 50]) {
+    return centre(rgba, (gpu) => [
       colorMap({
         colorMap: table(gpu, (r, g, b) =>
           which === 'identity' ? [r, g, b] : [r, 1 - g, b],

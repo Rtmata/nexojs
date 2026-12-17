@@ -10,7 +10,7 @@ import { emboss } from './emboss'
 import { glitch } from './glitch'
 import { glow } from './glow'
 import { godray } from './godray'
-import { luma } from './grayscale'
+import { luma } from './luma'
 import { hslAdjustment } from './hsl-adjustment'
 import { kawaseBlur } from './kawase-blur'
 import { motionBlur } from './motion-blur'
@@ -170,6 +170,43 @@ const colourful = (gpu: any) =>
     Object.assign(broken, { sizes: [1], offsets: [move] })
     draw(view, drawn(ramp(gpu), [broken]))
     return [plain, row(gpu.gl)]
+  },
+  /**
+   * A 40 × 20 ramp down (steps of 12) through one glitch slice moving a
+   * full 4 pixels at `direction`: the column at its middle, red only,
+   * plain and moved.
+   */
+  glitchedWide(direction: number) {
+    const { gpu, view } = start(50, 30)
+    const down = image(gpu, 40, 20, (_x, y) => [y * 12, 0, 128])
+    const wide = (filters: any[]) =>
+      sprite(down, { x: 5, y: 5, width: 40, height: 20, filters })
+    const column = () =>
+      Array.from({ length: 20 }, (_, i) => pixel(gpu.gl, 25, 5 + i)[0]!)
+    draw(view, wide([]))
+    const plain = column()
+    const broken = glitch({
+      slices: 1,
+      offset: 4,
+      direction,
+      fillMode: 'clamp',
+    })
+    Object.assign(broken, { sizes: [1], offsets: [1] })
+    draw(view, wide([broken]))
+    return [plain, column()]
+  },
+  /** The ramp's whole middle row, red only, plain and through one slice moving a full 4 pixels left, the gap filled by `fillMode`. */
+  glitchedGap(fillMode: string) {
+    const { gpu, view } = start()
+    const whole = () =>
+      Array.from({ length: 20 }, (_, i) => pixel(gpu.gl, 5 + i, 15)[0]!)
+    draw(view, drawn(ramp(gpu), []))
+    const plain = whole()
+    const broken = glitch({ slices: 1, offset: 4, fillMode: fillMode as any })
+    Object.assign(broken, { sizes: [1], offsets: [1] })
+    clear(gpu, [0, 0, 0, 1]) // the gap shows only what the filter draws there
+    draw(view, drawn(ramp(gpu), [broken]))
+    return [plain, whole()]
   },
   /** For a person to look at: the colourful image plain and through every filter of the batch. */
   picture() {

@@ -53,14 +53,14 @@ export function outline(options: OutlineOptions = {}): OutlineFilter {
  */
 function make(edge: OutlineFilter): FilterPlan {
   const steps = Math.max(edge.quality * 100, 1)
-  const angleStep = parseFloat(((Math.PI * 2) / steps).toFixed(7))
+  const angleStep = ((Math.PI * 2) / steps).toFixed(7)
   const uniforms = {
     uThickness: edge.thickness,
     uColor: rgb(edge.color, 'glass', 'alpha'),
     uAlpha: edge.alpha,
     uKnockout: edge.knockout ? 1 : 0,
   }
-  const fragment = OUTLINE(angleStep.toFixed(7))
+  const fragment = OUTLINE(angleStep)
   return { passes: [{ fragment, uniforms }], padding: edge.thickness }
 }
 

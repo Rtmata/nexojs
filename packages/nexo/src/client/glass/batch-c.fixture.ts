@@ -141,6 +141,17 @@ const colourful = (gpu: any) =>
   whole(name: string, settings: any) {
     return wholeThrough((gpu) => FILTERS[name]!(gpu, settings))
   },
+  /** A see-through sprite on a grey target through old film's grain alone: every sprite pixel's red. */
+  filmOnNothing() {
+    const { gpu, view } = start()
+    clear(gpu, [0.5, 0.5, 0.5, 1])
+    const nothing = texture(gpu, new ImageData(20, 20), {
+      scaleMode: 'nearest',
+    })
+    const grain = { sepia: 0, scratch: 0, vignetting: 0, noise: 0.5, seed: 0.7 }
+    draw(view, drawn(nothing, [oldFilm(grain)]))
+    return sprite20(gpu.gl)
+  },
   /** One colour through a filter by name: the sprite's centre, and the pixel 1 above its top. */
   flat(name: string, settings: any, rgb: number[]) {
     const { gpu, view } = start()
@@ -241,7 +252,7 @@ const colourful = (gpu: any) =>
           gradientBlur: 30,
         }),
       ],
-      [twist({ offset: middle, radius: 36, angle: 3, padding: 0 })],
+      [twist({ center: middle, radius: 36, angle: 3, padding: 0 })],
       [zoomBlur({ center: middle, strength: 0.25, innerRadius: 8 })],
       [fxaa()],
     ]

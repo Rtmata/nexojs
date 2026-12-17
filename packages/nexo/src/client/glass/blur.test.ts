@@ -78,6 +78,18 @@ test('a quality that is not a finite number throws (it would make no passes, and
   expect(soft.make(soft).passes).toHaveLength(6)
 })
 
+test('a strength that is not a finite number throws (it would give a NaN padding, and no node)', () => {
+  const soft = blur({ strengthY: NaN })
+  expect(() => soft.make(soft)).toThrow(
+    "glass: blur's strength is [8, NaN]; write a number of scene pixels each way",
+  )
+  soft.strengthY = null
+  soft.strength = Infinity
+  expect(() => soft.make(soft)).toThrow(
+    "blur's strength is [Infinity, Infinity]",
+  )
+})
+
 test('bloom and backdropBlur name themselves when their blur throws', () => {
   const shine = bloom({ quality: NaN })
   expect(() => shine.make(shine)).toThrow("glass: bloom's quality is NaN")

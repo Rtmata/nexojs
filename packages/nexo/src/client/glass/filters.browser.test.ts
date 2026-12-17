@@ -98,6 +98,14 @@ for (const [name, launch, skip] of glEngines) {
       expect(grained).not.toEqual(plain)
     })
 
+    test("noise at seed 0 is grain, as crt's (Pixi's multiplies by the seed and darkens all alike)", async () => {
+      const [plain, atZero] = await play(page, 'grained', 0.5, 0)
+      const change = atZero
+        .map((red: number, i: number) => red - plain[i])
+        .filter((_: number, i: number) => plain[i] > 70) // none pushed past black
+      expect(new Set(change).size).toBeGreaterThan(1) // grain: not one shift for every pixel
+    })
+
     test('crt scanlines alternate across a flat white sprite; contrast 0 draws none', async () => {
       const lined: number[] = await play(page, 'scanned', 0.25)
       const flat: number[] = await play(page, 'scanned', 0)

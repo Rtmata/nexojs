@@ -1,4 +1,4 @@
-import type { Filter, FilterPlan } from '../line/nodes'
+import { FILTER_POSITION, type Filter, type FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
 
 /** Fast approximate antialiasing, as PixiJS v7's `FXAAFilter`: nothing to set but a filter's own settings. */
@@ -34,11 +34,8 @@ function make(): FilterPlan {
  * in scene pixels as Pixi's: at a resolution of 2 it still reads the
  * texel next door.
  */
-const FXAA_VERTEX = `in vec2 aPosition;
-uniform vec4 uInputSize;
+const FXAA_VERTEX = `${FILTER_POSITION}
 uniform vec4 uInputPixel;
-uniform vec4 uOutputFrame;
-uniform vec4 uOutputTexture;
 out vec2 v_rgbNW;
 out vec2 v_rgbNE;
 out vec2 v_rgbSW;
@@ -46,11 +43,8 @@ out vec2 v_rgbSE;
 out vec2 v_rgbM;
 out vec2 vFragCoord;
 void main(void) {
-  vec2 position = aPosition * uOutputFrame.zw + uOutputFrame.xy;
-  position.x = position.x * (2.0 / uOutputTexture.x) - 1.0;
-  position.y = position.y * (2.0 * uOutputTexture.z / uOutputTexture.y) - uOutputTexture.z;
-  gl_Position = vec4(position, 0.0, 1.0);
-  vFragCoord = aPosition * (uOutputFrame.zw * uInputSize.zw) * uInputPixel.xy;
+  gl_Position = filterPosition();
+  vFragCoord = filterTextureCoord() * uInputPixel.xy;
   vec2 inverseVP = uInputPixel.zw;
   v_rgbNW = (vFragCoord + vec2(-1.0, -1.0)) * inverseVP;
   v_rgbNE = (vFragCoord + vec2(1.0, -1.0)) * inverseVP;

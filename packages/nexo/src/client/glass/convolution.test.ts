@@ -32,3 +32,14 @@ test('the fields are the uniforms of the next make, the step 1 / size; no paddin
     padding: 0,
   })
 })
+
+test('a matrix of other than 9 finite numbers throws, when made and on the next make', () => {
+  expect(() => convolution({ matrix: [0, 1, 0, 1, -4, 1, 0, 1] })).toThrow(
+    "glass: convolution's matrix has 8 numbers; write 9 finite numbers",
+  )
+  const edges = convolution()
+  edges.matrix = [0, 0, 0, 0, NaN, 0, 0, 0, 0]
+  expect(() => edges.make(edges)).toThrow(
+    "glass: convolution's matrix is [0, 0, 0, 0, NaN, 0, 0, 0, 0]; write 9 finite numbers",
+  )
+})

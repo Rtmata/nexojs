@@ -1,25 +1,34 @@
 import { expect, test } from 'bun:test'
 import { bulgePinch } from './bulge-pinch'
 
-test("pixi-filters' defaults (BulgePinchFilter.DEFAULT_OPTIONS): the middle, radius 100, strength 1", () => {
+test("pixi-filters' defaults: the middle of the area (center null), radius 100, strength 1", () => {
   expect(bulgePinch()).toMatchObject({
-    center: [0.5, 0.5],
+    center: null,
     radius: 100,
     strength: 1,
   })
+  const lens = bulgePinch()
+  expect(lens.make(lens).passes[0]!.uniforms).toMatchObject({ uAtMiddle: 1 })
 })
 
 test('a number is the centre both ways', () => {
-  expect(bulgePinch({ center: 0.2 }).center).toEqual([0.2, 0.2])
-  expect(bulgePinch({ center: [0.1, 0.9] }).center).toEqual([0.1, 0.9])
+  expect(bulgePinch({ center: 20 }).center).toEqual([20, 20])
+  expect(bulgePinch({ center: [10, 90] }).center).toEqual([10, 90])
 })
 
 test('the fields are the uniforms of the next make; no padding', () => {
   const lens = bulgePinch()
-  Object.assign(lens, { center: [0.25, 0.75], radius: 30, strength: -0.5 })
+  Object.assign(lens, { center: [25, 75], radius: 30, strength: -0.5 })
   expect(lens.make(lens)).toMatchObject({
     passes: [
-      { uniforms: { uCenter: [0.25, 0.75], uRadius: 30, uStrength: -0.5 } },
+      {
+        uniforms: {
+          uCenter: [25, 75],
+          uAtMiddle: 0,
+          uRadius: 30,
+          uStrength: -0.5,
+        },
+      },
     ],
     padding: 0,
   })

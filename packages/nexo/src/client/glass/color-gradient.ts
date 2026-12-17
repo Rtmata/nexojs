@@ -1,4 +1,9 @@
-import type { ColorSource, Filter, FilterPlan } from '../line/nodes'
+import {
+  FILTER_POSITION,
+  type ColorSource,
+  type Filter,
+  type FilterPlan,
+} from '../line/nodes'
 import { rgb } from '../color/css'
 import { filterBase, type FilterOptions } from './filter'
 import { shown } from './point'
@@ -13,7 +18,7 @@ export interface ColorStop {
 /** A gradient over the picture, as pixi-filters' `ColorGradientFilter`: change any field whenever you like. */
 export interface ColorGradientFilter extends Filter {
   /** `linear`, `radial` (out from the middle) or `conic` (around it): `linear` by default. */
-  type: 'linear' | 'radial' | 'conic'
+  type: GradientType
   /** Two to 32 colours, in any order (they are drawn by `offset`): red to blue by default. */
   stops: ColorStop[]
   /** The gradient's angle in radians, turned as CSS's (`linear`, `conic`): π / 2 (90°) by default, left to right. pixi-filters takes degrees: wrap a ported number in `radians()`. */
@@ -27,7 +32,7 @@ export interface ColorGradientFilter extends Filter {
 }
 
 export interface ColorGradientOptions extends FilterOptions {
-  readonly type?: 'linear' | 'radial' | 'conic'
+  readonly type?: GradientType
   readonly stops?: readonly ColorStop[]
   readonly angle?: number
   readonly alpha?: number
@@ -105,6 +110,9 @@ function make(sunset: ColorGradientFilter): FilterPlan {
 
 const TYPES = ['linear', 'radial', 'conic'] as const
 
+/** How a gradient runs: along a line, out from the middle, or around it. */
+type GradientType = (typeof TYPES)[number]
+
 /** The type's number in the shader; one it doesn't know throws (it would draw a vertical gradient). */
 function typeIndex(type: string): number {
   const index = (TYPES as readonly string[]).indexOf(type)
@@ -129,22 +137,21 @@ function sorted(stops: readonly ColorStop[]): ColorStop[] {
  * pixi-filters' gradient vertex: Pixi's default, plus `vFilterCoord`, 0
  * to 1 over the filtered area, y down.
  */
-const GRADIENT_VERTEX = `in vec2 aPosition;
+const GRADIENT_VERTEX = `${FILTER_POSITION}
 out vec2 vTextureCoord;
 out vec2 vFilterCoord;
-uniform vec4 uInputSize;
-uniform vec4 uOutputFrame;
-uniform vec4 uOutputTexture;
 void main(void) {
-  vec2 position = aPosition * uOutputFrame.zw + uOutputFrame.xy;
-  position.x = position.x * (2.0 / uOutputTexture.x) - 1.0;
-  position.y = position.y * (2.0 * uOutputTexture.z / uOutputTexture.y) - uOutputTexture.z;
-  gl_Position = vec4(position, 0.0, 1.0);
-  vTextureCoord = aPosition * (uOutputFrame.zw * uInputSize.zw);
+  gl_Position = filterPosition();
+  vTextureCoord = filterTextureCoord();
   vFilterCoord = vTextureCoord * uInputSize.xy / uOutputFrame.zw;
 }`
 
-/** pixi-filters' gradient fragment. */
+/**
+ * pixi-filters' gradient fragment. In bands, the band's middle is kept
+ * between the first and last stops, and the segment starts at the first
+ * stop, so every pixel has one (Pixi's can move the middle before the
+ * first stop, where it finds no segment and mixes unset colours).
+ */
 const GRADIENT_FRAGMENT = `in vec2 vTextureCoord;
 in vec2 vFilterCoord;
 out vec4 finalColor;
@@ -221,24 +228,24 @@ void main(void) {
   if (uMaxColors > 0.) {
     float stepSize = 1. / uMaxColors;
     float stepNumber = float(floor(y / stepSize));
-    y = stepSize * (stepNumber + 0.5);
+    y = clamp(stepSize * (stepNumber + 0.5), offsetMin, offsetMax);
   }
-  ColorStop from;
-  ColorStop to;
-  for (int i = 0; i < MAX_STOPS; i++) {
+  ColorStop from = ColorStop(uStops[0][0], uColors[0], uStops[0][1]);
+  ColorStop to = ColorStop(uStops[1][0], uColors[1], uStops[1][1]);
+  for (int i = 1; i < MAX_STOPS - 1; i++) {
+    if (i >= numStops - 1) {
+      break;
+    }
     if (y >= uStops[i][0]) {
       from = ColorStop(uStops[i][0], uColors[i], uStops[i][1]);
       to = ColorStop(uStops[i + 1][0], uColors[i + 1], uStops[i + 1][1]);
-    }
-    if (i == numStops - 1) {
-      break;
     }
   }
   vec4 colorFrom = vec4(from.color * from.alpha, from.alpha);
   vec4 colorTo = vec4(to.color * to.alpha, to.alpha);
   float segmentHeight = to.offset - from.offset;
   float relativePos = y - from.offset;
-  float relativePercent = relativePos / segmentHeight;
+  float relativePercent = segmentHeight > 0. ? relativePos / segmentHeight : 0.;
   float gradientAlpha = uAlpha * currentColor.a;
   vec4 gradientColor = mix(colorFrom, colorTo, relativePercent) * gradientAlpha;
   if (uReplace < 0.5) {

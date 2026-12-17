@@ -51,6 +51,7 @@ const CASES: [module: string, piece: string, name: string][] = [
   ['client/line/index.ts', 'client/line/pieces/ticker.ts', 'ticker'],
   ['client/line/index.ts', 'client/line/pieces/assets.ts', 'loadImage'],
   ['client/line/index.ts', 'client/line/pieces/tree.ts', 'add'],
+  ['client/line/index.ts', 'client/line/pieces/node.ts', 'FILTER_POSITION'],
   ['client/line/index.ts', 'client/line/pieces/events.ts', 'on'],
   [
     'client/line/index.ts',
@@ -101,13 +102,13 @@ const CASES: [module: string, piece: string, name: string][] = [
   ['client/glass/index.ts', 'client/glass/pieces/glitch.ts', 'glitch'],
   ['client/glass/index.ts', 'client/glass/pieces/glow.ts', 'glow'],
   ['client/glass/index.ts', 'client/glass/pieces/godray.ts', 'godray'],
-  ['client/glass/index.ts', 'client/glass/pieces/grayscale.ts', 'luma'],
   [
     'client/glass/index.ts',
     'client/glass/pieces/hsl-adjustment.ts',
     'hslAdjustment',
   ],
   ['client/glass/index.ts', 'client/glass/pieces/kawase-blur.ts', 'kawaseBlur'],
+  ['client/glass/index.ts', 'client/glass/pieces/luma.ts', 'luma'],
   ['client/glass/index.ts', 'client/glass/pieces/motion-blur.ts', 'motionBlur'],
   [
     'client/glass/index.ts',

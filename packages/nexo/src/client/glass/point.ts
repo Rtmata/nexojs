@@ -30,6 +30,32 @@ export function pairOf(value: unknown, where: string): [number, number] {
   )
 }
 
+/**
+ * A matrix, `length` finite numbers, as a new list: what a filter's
+ * `matrix` holds, checked where the filter is made and on every `make`.
+ * Fewer or more numbers would leave the shader reading another filter's
+ * matrix, or none; it throws instead, naming `where`.
+ *
+ *   matrixOf(edges.matrix, 9, "convolution's matrix")
+ */
+export function matrixOf(
+  value: unknown,
+  length: number,
+  where: string,
+): number[] {
+  if (
+    Array.isArray(value) &&
+    value.length === length &&
+    value.every((n) => Number.isFinite(n))
+  )
+    return [...value]
+  const given =
+    Array.isArray(value) && value.length !== length
+      ? `has ${value.length} numbers`
+      : `is ${shown(value)}`
+  throw new Error(`glass: ${where} ${given}; write ${length} finite numbers`)
+}
+
 function isPoint(value: unknown): value is readonly [number, number] {
   return (
     Array.isArray(value) &&

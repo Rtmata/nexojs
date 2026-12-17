@@ -24,9 +24,9 @@ export interface RgbSplitOptions extends FilterOptions {
  * `red` pixels away, so with `[-10, 0]` the red picture shows 10 pixels
  * to the right.
  *
- *   const glitch = rgbSplit({ red: [-4, 0], green: [0, 0], blue: [4, 0] })
- *   screen.filters = [glitch]
- *   glitch.red = [-8, 0] // wider on the next draw
+ *   const split = rgbSplit({ red: [-4, 0], green: [0, 0], blue: [4, 0] })
+ *   screen.filters = [split]
+ *   split.red = [-8, 0] // wider on the next draw
  */
 export function rgbSplit(options: RgbSplitOptions = {}): RgbSplitFilter {
   const {
@@ -44,11 +44,11 @@ export function rgbSplit(options: RgbSplitOptions = {}): RgbSplitFilter {
 }
 
 /** One pass; no padding, as Pixi's. */
-function make(glitch: RgbSplitFilter): FilterPlan {
+function make(split: RgbSplitFilter): FilterPlan {
   const uniforms = {
-    uRed: pointOf(glitch.red, "rgbSplit's red"),
-    uGreen: pointOf(glitch.green, "rgbSplit's green"),
-    uBlue: pointOf(glitch.blue, "rgbSplit's blue"),
+    uRed: pointOf(split.red, "rgbSplit's red"),
+    uGreen: pointOf(split.green, "rgbSplit's green"),
+    uBlue: pointOf(split.blue, "rgbSplit's blue"),
   }
   return { passes: [{ fragment: RGB_SPLIT, uniforms }], padding: 0 }
 }

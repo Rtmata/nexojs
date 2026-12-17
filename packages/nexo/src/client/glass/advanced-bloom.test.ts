@@ -44,3 +44,10 @@ test('changing a field changes the next make', () => {
     uBrightness: 0.5,
   })
 })
+
+test('an empty kernels list throws: there would be no blur and no bloom', () => {
+  const neon = advancedBloom({ kernels: [] })
+  expect(() => neon.make(neon)).toThrow(
+    "glass: advancedBloom's kernels is []; write one kernel or more, or null",
+  )
+})

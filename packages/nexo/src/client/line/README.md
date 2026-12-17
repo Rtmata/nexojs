@@ -58,7 +58,7 @@ controller.abort()
 
 Every piece has its own import path: `@nexoamigos/nexo/line/tree`, `line/node`, `line/ticker`, `line/assets`, `line/radians`, `line/events`, `line/forward-events`. The index `@nexoamigos/nexo/line` lists them all. Nothing runs at import.
 
-line imports no other module, and no module imports line's code. The graphics modules (cable, island, glass) take only its **types**, with `import type`, which is gone at runtime: the shape their nodes share is checked by the compiler instead of copied by hand. `line/contract.fixture.ts` runs every island node through line's defaults and `add`/`remove` in island's tests, so the shape is also checked by a machine, not by memory.
+line imports no other module, and no module imports line's code. The graphics modules (cable, island, glass) take only its **types**, with `import type`, which is gone at runtime: the shape their nodes share is checked by the compiler instead of copied by hand. The one value they take is `FILTER_POSITION` (`line/node`), the start every filter vertex shader shares: where a pass draws and reads, kept upright in a target of either row order. cable's default vertex and glass's own vertices interpolate it, so that contract is written once; it is a string, no code. `line/contract.fixture.ts` runs every island node through line's defaults and `add`/`remove` in island's tests, so the shape is also checked by a machine, not by memory.
 
 ## node: the shared shape
 
@@ -89,6 +89,21 @@ line imports no other module, and no module imports line's code. The graphics mo
 
 - **Blend modes** are `normal`, `add`, `multiply`, `screen`, `erase`, and 22 `AdvancedBlendMode`s that need what is already drawn below (`overlay`, `soft-light`, `color-dodge`, … and CSS's `hue`). Their formulas are W3C Compositing and Blending Level 1's, as CSS `mix-blend-mode` and Canvas 2D: see island.
 - **A filter** is plain fields you change whenever you like, plus `make`, which turns them into passes; it is called with the filter itself, so the compiler checks the fields it reads (`FilterPlan`: `passes`, `padding`, `uniforms`, and `screened`, passes laid over what is below the node in `screen` mode, as bloom's halo). The renderer calls `make` on every draw. Every filter also has `uniforms`, `resolution` (`inherit` by default), `enabled`, `blendMode`, `antialias`, `clipToViewport`, `backdrop` and `padding` (room around the node, in scene pixels; the renderer takes the larger of it and the plan's).
+- **A filter's own vertex shader** starts with `FILTER_POSITION`, GLSL text: the inputs every pass gets (`aPosition`, `uInputSize`, `uOutputFrame`, `uOutputTexture`) and two functions, `filterPosition()`, where the pass draws in its target, kept upright whichever way the target's rows run, and `filterTextureCoord()`, where it reads in the input, from its top-left. cable's default vertex is just these two; a vertex of yours adds what it needs after them:
+
+  ```ts
+  import { FILTER_POSITION } from '@nexoamigos/nexo/line'
+
+  const vertex = `${FILTER_POSITION}
+  out vec2 vTextureCoord;
+  out vec2 vMapCoord;
+  void main() {
+    gl_Position = filterPosition();
+    vTextureCoord = filterTextureCoord();
+    vMapCoord = vTextureCoord * 2.0;
+  }`
+  ```
+
 - **Colours** are `ColorSource` in every module that takes one: `0xRRGGBB` (opaque), a CSS colour (`'tomato'`, `'#ff6347'`, `'rgb(255 99 71 / 50%)'`) or `[r, g, b, a?]` from 0 to 1, not premultiplied: the modules premultiply it themselves. The one exception is cable's per-vertex tints (`addQuad`, `addTriangles`, `drawParticles`), four premultiplied numbers written into every vertex as they come: a renderer reads its colours once, not once per quad. Where a colour has an alpha of its own beside it (a filter's, a particle's), the colour's own alpha is left out. `Uint8Array`s and `{ r, g, b }`, `{ h, s, l }` and `{ h, s, v }` objects aren't taken (a CSS colour writes each: `'hsl(0 100% 50%)'`), and neither are hex texts without `#` (`'ff0000'`, `'0xff0000'`), which aren't CSS.
 - **Other shared types:** `TextureLike` (anything with `width` and `height`), `Frame` (`[x, y, width, height]` of a texture, then a trimmed one's place and size before trimming, then a turned one's `turn`, Pixi's `Texture.rotate`), `Rect`, `Placement`, `Parent` (anything with `children`).
 
@@ -213,7 +228,7 @@ The messages are `{ type: 'line:pointer', input }` and `{ type: 'line:cursor', c
 
 ## Why it works this way
 
-- **One shared shape, checked by the compiler.** 2D, 3D, AR and VR nodes need the same fields, and the same `add`. Copying the shape into each module would let the copies drift; importing each other's code would tie the modules together. Types only (`import type`) keep the connection visible and checked, and cost nothing at runtime. The connection exists either way: hidden, it rots; as a checked type, it can't.
+- **One shared shape, checked by the compiler.** 2D, 3D, AR and VR nodes need the same fields, and the same `add`. Copying the shape into each module would let the copies drift; importing each other's code would tie the modules together. Types only (`import type`) keep the connection visible and checked, and cost nothing at runtime; the filter vertex's start, `FILTER_POSITION`, is the one shared text, written once for the same reason. The connection exists either way: hidden, it rots; as a checked type, it can't.
 - **Flat fields: `x`, `scaleX`, `originX`, `pivotX`.** 3D adds `z`, `scaleZ`, `originZ`, `pivotZ` beside them, so line never has to tell 2D from 3D. `rotation` turns about Z in both, so 2D has no duplicate field. Degrees go through `radians()`, a visible call, not an `angle` alias that would be a second name for the same value.
 - **Fields shared now if 3D would use them too.** `alpha`, `blendMode`, `mask`, `filters` and `zIndex` live here so a 3D node gets per-object effects with the same words. Kept on a material instead, they would not be inherited, and per-object post-processing would need layers and two composers.
 - **The ticker is a loop you write in.** A frame's work is a function in order: move, then draw. Nothing renders by itself, so what happens in a frame is in sight. Another clock arrives as a value, so tests and fixed steps need no special mode.

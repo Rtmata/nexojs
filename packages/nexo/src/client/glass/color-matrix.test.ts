@@ -24,7 +24,7 @@ test("sepia is Pixi's matrix", () => {
 
 test("grayscale is Pixi's: every colour channel the sum times scale", () => {
   const made = film.colorMatrix()
-  film.grayscale(made, 0.5)
+  film.grayscale(made, { scale: 0.5 })
   expect(made.matrix).toEqual([
     0.5, 0.5, 0.5, 0, 0, 0.5, 0.5, 0.5, 0, 0, 0.5, 0.5, 0.5, 0, 0, 0, 0, 0, 1,
     0,
@@ -33,8 +33,8 @@ test("grayscale is Pixi's: every colour channel the sum times scale", () => {
 
 test('brightness with multiply multiplies the matrix already there', () => {
   const made = film.colorMatrix()
-  film.brightness(made, 2)
-  film.brightness(made, 0.25, true)
+  film.brightness(made, { b: 2 })
+  film.brightness(made, { b: 0.25, multiply: true })
   expect(made.matrix).toEqual([
     0.5, 0, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0, 1, 0,
   ])
@@ -42,8 +42,8 @@ test('brightness with multiply multiplies the matrix already there', () => {
 
 test('multiply keeps the constants: contrast then brightness', () => {
   const made = film.colorMatrix()
-  film.contrast(made, 1) // v 2, offset -0.5
-  film.brightness(made, 2, true)
+  film.contrast(made, { amount: 1 }) // v 2, offset -0.5
+  film.brightness(made, { b: 2, multiply: true })
   expect(made.matrix.slice(0, 5)).toEqual([4, 0, 0, 0, -0.5])
 })
 
@@ -74,16 +74,16 @@ test("negative, toBGR, blackAndWhite, saturate and night are Pixi's", () => {
 
 test('hue 0 is the identity; π (180°) is the same as Pixi computes it', () => {
   const made = film.colorMatrix()
-  film.hue(made, 0)
+  film.hue(made, { rotation: 0 })
   made.matrix.forEach((v, i) => expect(v).toBeCloseTo(IDENTITY[i]!, 12))
-  film.hue(made, Math.PI)
+  film.hue(made, { rotation: Math.PI })
   expect(made.matrix[0]).toBeCloseTo(-1 / 3, 12) // cos + (1 - cos) / 3
   expect(made.matrix[1]).toBeCloseTo(2 / 3, 12)
 })
 
 test("tint and colorTone read 0xRRGGBB; colorTone takes Pixi's defaults for what is left out", () => {
   const made = film.colorMatrix()
-  film.tint(made, 0xff8000)
+  film.tint(made, { color: 0xff8000 })
   expect([made.matrix[0], made.matrix[6], made.matrix[12]]).toEqual([
     1,
     128 / 255,
@@ -96,19 +96,24 @@ test("tint and colorTone read 0xRRGGBB; colorTone takes Pixi's defaults for what
 
 test('0 is a value, not left out: black in colorTone, no desaturation or tone, no night', () => {
   const made = film.colorMatrix()
-  film.colorTone(made, 0, 0, 0xffffff, 0)
+  film.colorTone(made, {
+    desaturation: 0,
+    toned: 0,
+    lightColor: 0xffffff,
+    darkColor: 0,
+  })
   expect(made.matrix.slice(5, 20)).toEqual([
     1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0,
   ])
-  film.night(made, 0)
+  film.night(made, { intensity: 0 })
   expect(made.matrix.slice(0, 15).every((v) => v === 0)).toBe(true)
-  film.contrast(made, 0)
+  film.contrast(made, { amount: 0 })
   expect(made.matrix.map((v) => v + 0)).toEqual(IDENTITY) // -0.5 * 0 is -0
 })
 
 test('predator scales its first three rows only', () => {
   const made = film.colorMatrix()
-  film.predator(made, 0)
+  film.predator(made, { amount: 0 })
   expect(made.matrix.map(Math.abs)).toEqual([
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0,
   ])
@@ -119,4 +124,29 @@ test('the matrix given is copied: two filters never share one', () => {
   const made = film.colorMatrix({ matrix: given })
   made.matrix[0] = 2
   expect(given[0]).toBe(1)
+})
+
+test('a matrix of other than 20 finite numbers throws: when made, on the next make, and when a helper multiplies it', () => {
+  const nineteen = IDENTITY.slice(1)
+  expect(() => film.colorMatrix({ matrix: nineteen })).toThrow(
+    "glass: colorMatrix's matrix has 19 numbers; write 20 finite numbers",
+  )
+  const made = film.colorMatrix()
+  made.matrix = nineteen
+  expect(() => made.make(made)).toThrow("colorMatrix's matrix has 19 numbers")
+  expect(() => film.brightness(made, { b: 2, multiply: true })).toThrow(
+    "colorMatrix's matrix has 19 numbers",
+  )
+})
+
+test('the helpers take their numbers and multiply by name: a bare number or boolean is a type error', () => {
+  const made = film.colorMatrix()
+  film.brightness(made, { b: 2 })
+  film.sepia(made, { multiply: true })
+  film.colorTone(made, { darkColor: 0x000040 })
+  expect(made.matrix.slice(10, 13)).toEqual([0, 0, 64 / 255])
+  // @ts-expect-error a bare boolean doesn't say what it does
+  film.sepia(made, true)
+  // @ts-expect-error a bare number doesn't say what it is
+  film.grayscale(made, 0.5)
 })

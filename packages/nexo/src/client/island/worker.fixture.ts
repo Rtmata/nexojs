@@ -5,7 +5,7 @@
  * (`workerScene`) where an engine gives workers no WebGL. One 16-pixel cell per part,
  * left to right: an image loaded with `loadImage` (red, then blue), a
  * green shape, yellow text, cyan bitmap text, red through glass's
- * grayscale, red through a soft mask that fades in from the left.
+ * luma, red through a soft mask that fades in from the left.
  */
 import * as cable from '../cable/index'
 import { clear, texture } from '../cable/index'
@@ -162,7 +162,7 @@ async function run(canvas: OffscreenCanvas) {
   })
   add(stage, glyphs, life)
   {
-    // Red through glass's grayscale
+    // Red through glass's luma
     const shape = graphics({ ...cell(4), filters: [luma()] })
     rect(shape, 0, 0, CELL, CELL)
     fill(shape, [1, 0, 0, 1])

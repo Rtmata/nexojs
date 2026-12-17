@@ -15,22 +15,22 @@ test("pixi-filters' defaults (KawaseBlurFilter.DEFAULT_OPTIONS)", () => {
 })
 
 test('kernels as pixi-filters makes them: strength, then strength / quality nearer each pass', () => {
-  const [a, b, c] = kernelsOf(4, 3)
+  const [a, b, c] = kernelsOf(4, 3, 'kawaseBlur')
   expect(a).toBe(4)
   expect(b).toBeCloseTo(8 / 3, 10)
   expect(c).toBeCloseTo(4 / 3, 10)
-  expect(kernelsOf(4, 2.6)).toHaveLength(3) // rounded
-  expect(kernelsOf(0, 3)).toEqual([0])
-  expect(kernelsOf(5, 0)).toEqual([5])
+  expect(kernelsOf(4, 2.6, 'kawaseBlur')).toHaveLength(3) // rounded
+  expect(kernelsOf(0, 3, 'kawaseBlur')).toEqual([0])
+  expect(kernelsOf(5, 0, 'kawaseBlur')).toEqual([5])
 })
 
-test('one pass per kernel, each reading kernel + 0.5 times pixelSize; padding the reach added up', () => {
+test('one pass per kernel, each reading kernel + 0.5 times pixelSize; padding the reach added up, pixelSize included (pixi-filters leaves it out and cuts the blur)', () => {
   const soft = kawaseBlur({ kernels: [3, 1], pixelSize: [2, 1] })
   expect(offsets(soft)).toEqual([
     [7, 3.5],
     [3, 1.5],
   ])
-  expect(soft.make(soft).padding).toBe(5)
+  expect(soft.make(soft).padding).toBe(10)
   expect(kawaseBlur().make(kawaseBlur()).padding).toBe(10)
 })
 
@@ -46,4 +46,17 @@ test('changing a field changes the next make', () => {
 
 test('settings any filter takes stay on the filter', () => {
   expect(kawaseBlur({ antialias: true })).toMatchObject({ antialias: true })
+})
+
+test('a quality that is not a finite number throws, naming the filter: it would make no passes, and no blur', () => {
+  expect(() => kernelsOf(4, NaN, 'kawaseBlur')).toThrow(
+    "glass: kawaseBlur's quality is NaN; write a number of passes, 1 or more",
+  )
+})
+
+test('an empty kernels list throws: there would be no passes and no blur', () => {
+  const soft = kawaseBlur({ kernels: [] })
+  expect(() => soft.make(soft)).toThrow(
+    "glass: kawaseBlur's kernels is []; write one kernel or more, or null",
+  )
 })

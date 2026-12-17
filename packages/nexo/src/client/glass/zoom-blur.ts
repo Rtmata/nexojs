@@ -1,6 +1,6 @@
 import type { Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
-import { pointOf } from './point'
+import { pointOf, shown } from './point'
 
 /** A blur rushing out from a point, as pixi-filters' `ZoomBlurFilter`: change any field whenever you like. */
 export interface ZoomBlurFilter extends Filter {
@@ -8,11 +8,11 @@ export interface ZoomBlurFilter extends Filter {
   strength: number
   /** The point the blur rushes from, `[x, y]` in scene pixels from the top-left: `[0, 0]` by default. */
   center: [number, number]
-  /** Around `center`, a circle this wide (in scene pixels) stays sharp: 0 by default. */
+  /** Around `center`, a circle of this radius (in scene pixels) stays sharp: 0 by default. */
   innerRadius: number
   /** How far from `center` the blur reaches, in scene pixels; below 0 (`-1`, the default) is everywhere. */
   radius: number
-  /** Reads per pixel at most: 32 by default. A constant of the shader: a new value is a new shader. */
+  /** Reads per pixel at most, 1 or more: 32 by default. A constant of the shader: a new value is a new shader. */
   maxKernelSize: number
 }
 
@@ -46,15 +46,24 @@ export function zoomBlur(options: ZoomBlurOptions = {}): ZoomBlurFilter {
   return { ...filterBase(settings), strength, ...at, ...reach, make }
 }
 
-/** One pass, every radius below 0 (or infinite) as -1, as Pixi's setter; no padding, as Pixi's. */
+/**
+ * One pass, every radius below 0 (or infinite) as -1, as Pixi's setter;
+ * no padding, as Pixi's. A `maxKernelSize` below 1 throws: with no reads
+ * the shader divides 0 by 0.
+ */
 function make(rush: ZoomBlurFilter): FilterPlan {
+  const { maxKernelSize } = rush
+  if (!(Number.isFinite(maxKernelSize) && maxKernelSize >= 1))
+    throw new Error(
+      `glass: zoomBlur's maxKernelSize is ${shown(maxKernelSize)}; write a number of reads, 1 or more`,
+    )
   const everywhere = rush.radius < 0 || rush.radius === Infinity
   const uniforms = {
     uStrength: rush.strength,
     uCenter: pointOf(rush.center, "zoomBlur's center"),
     uRadii: [rush.innerRadius, everywhere ? -1 : rush.radius],
   }
-  const fragment = ZOOM_BLUR(rush.maxKernelSize.toFixed(1))
+  const fragment = ZOOM_BLUR(maxKernelSize.toFixed(1))
   return { passes: [{ fragment, uniforms }], padding: 0 }
 }
 

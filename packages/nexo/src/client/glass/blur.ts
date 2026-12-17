@@ -1,4 +1,9 @@
-import type { Filter, FilterPass, FilterPlan } from '../line/nodes'
+import {
+  FILTER_POSITION,
+  type Filter,
+  type FilterPass,
+  type FilterPlan,
+} from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
 import { shown } from './point'
 
@@ -37,15 +42,14 @@ export interface BlurOptions extends FilterOptions {
  */
 export function blur(options: BlurOptions = {}): BlurFilter {
   const { strength = 8, strengthX = null, strengthY = null, ...rest } = options
-  const { quality = 4, kernelSize = 5, repeatEdgePixels = false } = rest
+  const {
+    quality = 4,
+    kernelSize = 5,
+    repeatEdgePixels = false,
+    ...settings
+  } = rest
   const fields = { strength, strengthX, strengthY, quality, kernelSize }
-  return { ...filterBase(settingsOf(rest)), ...fields, repeatEdgePixels, make }
-}
-
-/** The options any filter takes, without the blur's own. */
-function settingsOf(options: BlurOptions): FilterOptions {
-  const { quality: _q, kernelSize: _k, repeatEdgePixels: _r, ...rest } = options
-  return rest
+  return { ...filterBase(settings), ...fields, repeatEdgePixels, make }
 }
 
 /** Across, then down; the padding is twice the larger strength (none when the edge repeats), as Pixi's. */
@@ -63,7 +67,8 @@ function make(soft: BlurFilter): FilterPlan {
  * The blur's passes, across then down, for `[x, y]` strengths: `bloom`
  * and `backdropBlur` blur with them too, and `owner` names the filter
  * in what throws. A `quality` that isn't a finite number would make no
- * passes, and no blur: it throws.
+ * passes, and no blur, and a strength that isn't one a NaN padding, and
+ * no node: they throw.
  *
  *   blurPasses([8, 8], 4, 5, 'blur') // 8 passes, 4 each way
  */
@@ -76,6 +81,10 @@ export function blurPasses(
   if (!Number.isFinite(quality))
     throw new Error(
       `glass: ${owner}'s quality is ${shown(quality)}; write a number of passes, 1 or more`,
+    )
+  if (!Number.isFinite(x) || !Number.isFinite(y))
+    throw new Error(
+      `glass: ${owner}'s strength is ${shown([x, y])}; write a number of scene pixels each way`,
     )
   return [
     ...direction(x, quality, kernelSize, owner, true),
@@ -142,19 +151,13 @@ const BLUR_VERTEX = (
   size: number,
   axis: string,
   coords: string,
-) => `in vec2 aPosition;
+) => `${FILTER_POSITION}
 uniform float uStrength;
-uniform vec4 uInputSize;
-uniform vec4 uOutputFrame;
-uniform vec4 uOutputTexture;
 out vec2 vBlurTexCoords[${size}];
 void main() {
-  vec2 position = aPosition * uOutputFrame.zw + uOutputFrame.xy;
-  position.x = position.x * (2.0 / uOutputTexture.x) - 1.0;
-  position.y = position.y * (2.0 * uOutputTexture.z / uOutputTexture.y) - uOutputTexture.z;
-  gl_Position = vec4(position, 0.0, 1.0);
+  gl_Position = filterPosition();
   float pixelStrength = uInputSize.${axis} * uStrength;
-  vec2 textureCoord = aPosition * (uOutputFrame.zw * uInputSize.zw);
+  vec2 textureCoord = filterTextureCoord();
 ${coords}
 }`
 

@@ -1,6 +1,7 @@
 import { rgb } from '../color/css'
 import type { ColorSource, Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
+import { matrixOf } from './point'
 
 /**
  * Every colour through a 5 × 4 matrix, as Pixi's `ColorMatrixFilter`:
@@ -34,20 +35,28 @@ export function colorMatrix(
   options: ColorMatrixOptions = {},
 ): ColorMatrixFilter {
   const { matrix = IDENTITY, alpha = 1, ...rest } = options
-  return { ...filterBase(rest), matrix: [...matrix], alpha, make }
+  return { ...filterBase(rest), matrix: checkedMatrix(matrix), alpha, make }
+}
+
+/** The matrix as a new list of its 20 numbers, or it throws, naming it. */
+function checkedMatrix(matrix: unknown): number[] {
+  return matrixOf(matrix, 20, "colorMatrix's matrix")
 }
 
 function make(film: ColorMatrixFilter): FilterPlan {
-  const uniforms = { uColorMatrix: film.matrix, uAlpha: film.alpha }
+  const uniforms = {
+    uColorMatrix: checkedMatrix(film.matrix),
+    uAlpha: film.alpha,
+  }
   return { passes: [{ fragment: COLOR_MATRIX, uniforms }], padding: 0 }
 }
 
 /** `given`, or with `multiply` the filter's matrix times it, written into the filter. */
 function load(film: ColorMatrixFilter, given: number[], multiply: boolean) {
-  film.matrix = multiply ? multiplied(film.matrix, given) : given
+  film.matrix = multiply ? multiplied(checkedMatrix(film.matrix), given) : given
 }
 
-/** `a` after `b`, as Pixi multiplies them: each a 4 × 4 plus a column of constants. */
+/** `a` after `b`, as Pixi multiplies them: each 20 numbers, a 4 × 4 plus a column of constants. */
 function multiplied(a: readonly number[], b: readonly number[]): number[] {
   return Array.from({ length: 20 }, (_, i) => {
     const [row, column] = [Math.floor(i / 5) * 5, i % 5]
@@ -60,14 +69,35 @@ function multiplied(a: readonly number[], b: readonly number[]): number[] {
 }
 
 /**
+ * What every helper takes: `multiply` combines the new matrix with the
+ * one already there instead of replacing it; false by default.
+ *
+ *   sepia(film, { multiply: true })
+ */
+interface HelperOptions {
+  readonly multiply?: boolean
+}
+
+/** `colorTone`'s options: each left out takes Pixi's default; 0 is a value (black, or no tone). */
+interface ColorToneOptions extends HelperOptions {
+  /** 0.2 by default. */
+  readonly desaturation?: number
+  /** 0.15 by default. */
+  readonly toned?: number
+  /** 0xffe580 by default. */
+  readonly lightColor?: ColorSource
+  /** 0x338000 by default. */
+  readonly darkColor?: ColorSource
+}
+
+/**
  * Brighter above 1, darker below.
  *
- *   brightness(film, 1.5)
+ *   brightness(film, { b: 1.5 })
  */
 export function brightness(
   film: ColorMatrixFilter,
-  b: number,
-  multiply = false,
+  { b, multiply = false }: HelperOptions & { readonly b: number },
 ): void {
   load(
     film,
@@ -79,13 +109,12 @@ export function brightness(
 /**
  * Every colour multiplied by `color`: any `ColorSource`.
  *
- *   tint(film, 0xff8800)
- *   tint(film, 'tomato')
+ *   tint(film, { color: 0xff8800 })
+ *   tint(film, { color: 'tomato' })
  */
 export function tint(
   film: ColorMatrixFilter,
-  color: ColorSource,
-  multiply = false,
+  { color, multiply = false }: HelperOptions & { readonly color: ColorSource },
 ): void {
   const [r, g, b] = rgb(color, 'glass')
   load(
@@ -98,12 +127,11 @@ export function tint(
 /**
  * Grey: red, green and blue each the sum of the three times `scale`.
  *
- *   grayscale(film, 0.33)
+ *   grayscale(film, { scale: 0.33 })
  */
 export function grayscale(
   film: ColorMatrixFilter,
-  scale: number,
-  multiply = false,
+  { scale, multiply = false }: HelperOptions & { readonly scale: number },
 ): void {
   const s = scale
   load(
@@ -118,7 +146,10 @@ export function grayscale(
  *
  *   blackAndWhite(film)
  */
-export function blackAndWhite(film: ColorMatrixFilter, multiply = false): void {
+export function blackAndWhite(
+  film: ColorMatrixFilter,
+  { multiply = false }: HelperOptions = {},
+): void {
   const row = [0.3, 0.6, 0.1, 0, 0]
   load(film, [...row, ...row, ...row, 0, 0, 0, 1, 0], multiply)
 }
@@ -127,15 +158,13 @@ export function blackAndWhite(film: ColorMatrixFilter, multiply = false): void {
  * Every hue turned by `rotation`, in radians (Pixi's `hue` takes degrees:
  * wrap a ported number in `radians()`).
  *
- *   hue(film, radians(90))
+ *   hue(film, { rotation: radians(90) })
  */
 export function hue(
   film: ColorMatrixFilter,
-  rotation: number,
-  multiply = false,
+  { rotation, multiply = false }: HelperOptions & { readonly rotation: number },
 ): void {
-  const angle = rotation ?? 0
-  const [cos, sin, w] = [Math.cos(angle), Math.sin(angle), 1 / 3]
+  const [cos, sin, w] = [Math.cos(rotation), Math.sin(rotation), 1 / 3]
   const [same, plus, minus] = [
     cos + (1 - cos) * w,
     w * (1 - cos) + Math.sqrt(w) * sin,
@@ -148,14 +177,13 @@ export function hue(
 /**
  * More contrast above 0, less below.
  *
- *   contrast(film, 0.5)
+ *   contrast(film, { amount: 0.5 })
  */
 export function contrast(
   film: ColorMatrixFilter,
-  amount: number,
-  multiply = false,
+  { amount, multiply = false }: HelperOptions & { readonly amount: number },
 ): void {
-  const v = (amount ?? 0) + 1
+  const v = amount + 1
   const o = -0.5 * (v - 1)
   load(
     film,
@@ -167,12 +195,14 @@ export function contrast(
 /**
  * More saturated above 0, less below (-1 is grey).
  *
- *   saturate(film, 0.5)
+ *   saturate(film, { amount: 0.5 })
  */
 export function saturate(
   film: ColorMatrixFilter,
-  amount = 0,
-  multiply = false,
+  {
+    amount = 0,
+    multiply = false,
+  }: HelperOptions & { readonly amount?: number } = {},
 ): void {
   const x = (amount * 2) / 3 + 1
   const y = (x - 1) * -0.5
@@ -189,7 +219,7 @@ export function saturate(
  *   desaturate(film)
  */
 export function desaturate(film: ColorMatrixFilter): void {
-  saturate(film, -1)
+  saturate(film, { amount: -1 })
 }
 
 /**
@@ -197,7 +227,10 @@ export function desaturate(film: ColorMatrixFilter): void {
  *
  *   negative(film)
  */
-export function negative(film: ColorMatrixFilter, multiply = false): void {
+export function negative(
+  film: ColorMatrixFilter,
+  { multiply = false }: HelperOptions = {},
+): void {
   load(
     film,
     [-1, 0, 0, 1, 0, 0, -1, 0, 1, 0, 0, 0, -1, 1, 0, 0, 0, 0, 1, 0],
@@ -210,7 +243,10 @@ export function negative(film: ColorMatrixFilter, multiply = false): void {
  *
  *   sepia(film)
  */
-export function sepia(film: ColorMatrixFilter, multiply = false): void {
+export function sepia(
+  film: ColorMatrixFilter,
+  { multiply = false }: HelperOptions = {},
+): void {
   load(film, [...SEPIA], multiply)
 }
 
@@ -219,7 +255,10 @@ export function sepia(film: ColorMatrixFilter, multiply = false): void {
  *
  *   technicolor(film)
  */
-export function technicolor(film: ColorMatrixFilter, multiply = false): void {
+export function technicolor(
+  film: ColorMatrixFilter,
+  { multiply = false }: HelperOptions = {},
+): void {
   load(film, [...TECHNICOLOR], multiply)
 }
 
@@ -228,7 +267,10 @@ export function technicolor(film: ColorMatrixFilter, multiply = false): void {
  *
  *   polaroid(film)
  */
-export function polaroid(film: ColorMatrixFilter, multiply = false): void {
+export function polaroid(
+  film: ColorMatrixFilter,
+  { multiply = false }: HelperOptions = {},
+): void {
   load(film, [...POLAROID], multiply)
 }
 
@@ -237,7 +279,10 @@ export function polaroid(film: ColorMatrixFilter, multiply = false): void {
  *
  *   toBGR(film)
  */
-export function toBGR(film: ColorMatrixFilter, multiply = false): void {
+export function toBGR(
+  film: ColorMatrixFilter,
+  { multiply = false }: HelperOptions = {},
+): void {
   load(
     film,
     [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0],
@@ -250,7 +295,10 @@ export function toBGR(film: ColorMatrixFilter, multiply = false): void {
  *
  *   kodachrome(film)
  */
-export function kodachrome(film: ColorMatrixFilter, multiply = false): void {
+export function kodachrome(
+  film: ColorMatrixFilter,
+  { multiply = false }: HelperOptions = {},
+): void {
   load(film, [...KODACHROME], multiply)
 }
 
@@ -259,7 +307,10 @@ export function kodachrome(film: ColorMatrixFilter, multiply = false): void {
  *
  *   browni(film)
  */
-export function browni(film: ColorMatrixFilter, multiply = false): void {
+export function browni(
+  film: ColorMatrixFilter,
+  { multiply = false }: HelperOptions = {},
+): void {
   load(film, [...BROWNI], multiply)
 }
 
@@ -268,7 +319,10 @@ export function browni(film: ColorMatrixFilter, multiply = false): void {
  *
  *   vintage(film)
  */
-export function vintage(film: ColorMatrixFilter, multiply = false): void {
+export function vintage(
+  film: ColorMatrixFilter,
+  { multiply = false }: HelperOptions = {},
+): void {
   load(film, [...VINTAGE], multiply)
 }
 
@@ -276,21 +330,19 @@ export function vintage(film: ColorMatrixFilter, multiply = false): void {
  * Lights toned to `lightColor`, shadows to `darkColor` (any `ColorSource`);
  * each left out takes Pixi's default. 0 is a value: black, or no tone.
  *
- *   colorTone(film, 0.2, 0.15, 0xffe580, 0x338000)
+ *   colorTone(film, { lightColor: 0xffe580, darkColor: 0x338000 })
  */
 export function colorTone(
   film: ColorMatrixFilter,
-  desaturation?: number,
-  toned?: number,
-  lightColor?: ColorSource,
-  darkColor?: ColorSource,
-  multiply = false,
+  options: ColorToneOptions = {},
 ): void {
-  const [lR, lG, lB] = rgb(lightColor ?? 0xffe580, 'glass')
-  const [dR, dG, dB] = rgb(darkColor ?? 0x338000, 'glass')
+  const { desaturation = 0.2, toned = 0.15, multiply = false } = options
+  const { lightColor = 0xffe580, darkColor = 0x338000 } = options
+  const [lR, lG, lB] = rgb(lightColor, 'glass')
+  const [dR, dG, dB] = rgb(darkColor, 'glass')
   const [light, dark] = [
-    [lR, lG, lB, desaturation ?? 0.2, 0],
-    [dR, dG, dB, toned ?? 0.15, 0],
+    [lR, lG, lB, desaturation, 0],
+    [dR, dG, dB, toned, 0],
   ]
   const last = [lR - dR, lG - dG, lB - dB, 0, 0]
   load(film, [0.3, 0.59, 0.11, 0, 0, ...light, ...dark, ...last], multiply)
@@ -299,14 +351,16 @@ export function colorTone(
 /**
  * A night look, stronger with `intensity` (0.1 when left out; 0 is no change).
  *
- *   night(film, 0.2)
+ *   night(film, { intensity: 0.2 })
  */
 export function night(
   film: ColorMatrixFilter,
-  intensity?: number,
-  multiply = false,
+  {
+    intensity = 0.1,
+    multiply = false,
+  }: HelperOptions & { readonly intensity?: number } = {},
 ): void {
-  const i = intensity ?? 0.1
+  const i = intensity
   load(
     film,
     [i * -2, -i, 0, 0, 0, -i, 0, i, 0, 0, 0, i, i * 2, 0, 0, 0, 0, 0, 1, 0],
@@ -317,12 +371,11 @@ export function night(
 /**
  * A predator's heat vision, as strong as `amount`.
  *
- *   predator(film, 1)
+ *   predator(film, { amount: 1 })
  */
 export function predator(
   film: ColorMatrixFilter,
-  amount: number,
-  multiply = false,
+  { amount, multiply = false }: HelperOptions & { readonly amount: number },
 ): void {
   const scaled = PREDATOR.map((value) => value * amount)
   load(film, [...scaled, 0, 0, 0, 1, 0], multiply)
@@ -333,7 +386,10 @@ export function predator(
  *
  *   lsd(film)
  */
-export function lsd(film: ColorMatrixFilter, multiply = false): void {
+export function lsd(
+  film: ColorMatrixFilter,
+  { multiply = false }: HelperOptions = {},
+): void {
   load(
     film,
     [
