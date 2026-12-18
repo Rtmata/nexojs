@@ -74,20 +74,31 @@ export const tooltip = panel({
     if (expanding.length > 0)
       tip.addEventListener('toggle', toggled, { signal })
 
-    // Where hint is unknown it is manual, which nothing closes once a click or a tap opened it (no interest to lose): that opening alone is auto (light dismiss), set before the popover opens (set while open, it closes), and its own type comes back when it closes. Hover and focus keep it manual, so they close no menu.
+    // Where hint is unknown it is manual: nothing closes it once a click or a tap opened it, with no interest to lose
+    // So that opening alone is auto (light dismiss), set before the popover opens: set while open, it would close
+    // Its own type comes back once it closes, or at once if the click didn't open it (cancelled, or a hide); hover and focus keep it as it was, so they close no menu
     if (!hasHint()) {
-      const own = tip.getAttribute('popover')!
-      const asAuto = () => {
-        if (!tip.matches(':popover-open')) marks.set(tip, 'popover', 'auto')
+      const ownType = tip.getAttribute('popover')!
+      const backToOwnType = () => {
+        if (!tip.matches(':popover-open')) marks.set(tip, 'popover', ownType)
       }
-      const activators = invokers.filter((i) => opensOnActivation(i, el))
+      const asAuto = () => {
+        if (tip.matches(':popover-open')) return
+        marks.set(tip, 'popover', 'auto')
+        setTimeout(backToOwnType) // after the click's own activation, which opens it
+      }
+      const activators = invokers.filter((invoker) =>
+        opensOnActivation(invoker, el),
+      )
       for (const invoker of activators)
         invoker.addEventListener('click', asAuto, { signal })
-      const closed = (event: ToggleEvent) => {
-        if (event.newState === 'closed' && !tip.matches(':popover-open'))
-          marks.set(tip, 'popover', own)
-      }
-      tip.addEventListener('toggle', closed, { signal })
+      tip.addEventListener(
+        'toggle',
+        (event) => {
+          if (event.newState === 'closed') backToOwnType()
+        },
+        { signal },
+      )
     }
 
     if (hasInterest()) return

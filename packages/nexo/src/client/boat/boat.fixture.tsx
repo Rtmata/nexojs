@@ -838,3 +838,25 @@ export async function scrollAfterStillHashJump(
   scrollTo(0, 0)
   return at
 }
+
+/** /book/3, a #hash jump, /book/5, then back twice: through the jump's entry, to /book/3's own; the last one loads nothing again. */
+export async function hashJumpThroughHistory(kind: 'history' | 'hash') {
+  history.replaceState(null, '', kind === 'hash' ? '/#/book/3' : '/book/3')
+  const log: string[] = []
+  const { router, controller } = start(sourceFor(kind), log, false)
+  await wait(40)
+  await settle()
+  location.hash = kind === 'hash' ? '#/book/3#notes' : '#notes'
+  await wait(40)
+  router.visit('/book/5')
+  await wait(60)
+  await settle()
+  for (let i = 0; i < 2; i++) {
+    history.back()
+    await wait(80)
+    await settle()
+  }
+  controller.abort()
+  history.replaceState(null, '', '/')
+  return log
+}

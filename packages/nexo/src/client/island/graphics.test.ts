@@ -924,6 +924,25 @@ test('arcTo after a run that began with an arc and no move, then a close, starts
   ])
 })
 
+test('arcTo after a path that opens with a close, then a line and a close, starts where the line began, as flatten does', () => {
+  const g = graphics()
+  closePath(g)
+  lineTo(g, 5, 5)
+  closePath(g)
+  arcTo(g, 65, 5, 65, 45, 10)
+  expect(g.path.slice(3)).toEqual([
+    {
+      op: 'arc',
+      x: 55,
+      y: 15,
+      radius: 10,
+      start: -Math.PI / 2,
+      end: 0,
+      anticlockwise: false,
+    },
+  ])
+})
+
 test("arcToSvg: an SVG arc from where the path is, the turn in degrees, as svgPath's A", () => {
   const g = graphics()
   moveTo(g, 0, 0)

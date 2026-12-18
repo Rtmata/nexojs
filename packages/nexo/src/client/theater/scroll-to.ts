@@ -113,24 +113,27 @@ function keptRoom(
 /**
  * Whether the scroll along this axis counts down from 0: its scroll origin
  * is at the far end. Along the text's line (inline) that is text running
- * right to left, or bottom to top (`sideways-lr` unless `rtl`); across the
- * lines (block), lines stacking right to left (`vertical-rl`,
- * `sideways-rl`). A reversed flex container turns its main axis round too
- * (a chat log in `column-reverse`).
+ * right to left, or bottom to top (a vertical writing mode in `rtl`, or
+ * `sideways-lr` in `ltr`); across the lines (block), lines stacking right
+ * to left (`vertical-rl`, `sideways-rl`). A reversed flex container turns
+ * its main axis round once more (a chat log in `column-reverse`).
  */
 function runsBackward(container: Element, isVertical: boolean): boolean {
   const { direction, writingMode, display, flexDirection } =
     getComputedStyle(container)
   const isRtl = direction === 'rtl'
   const isFlex = display.endsWith('flex') // flex, inline-flex
-  const inline =
-    (writingMode === 'sideways-lr' ? !isRtl : isRtl) !==
-    (isFlex && flexDirection === 'row-reverse')
-  const block =
-    writingMode.endsWith('-rl') !==
-    (isFlex && flexDirection === 'column-reverse')
+  const textRunsBackward = writingMode === 'sideways-lr' ? !isRtl : isRtl
+  const linesStackBackward = writingMode.endsWith('-rl')
+  const isRowReversed = isFlex && flexDirection === 'row-reverse'
+  const isColumnReversed = isFlex && flexDirection === 'column-reverse'
+  // A reversed row or column turns its axis round: backward unless it already was
+  const inlineRunsBackward = textRunsBackward !== isRowReversed
+  const blockRunsBackward = linesStackBackward !== isColumnReversed
   const linesAreVertical = writingMode !== 'horizontal-tb'
-  return isVertical === linesAreVertical ? inline : block
+  return isVertical === linesAreVertical
+    ? inlineRunsBackward
+    : blockRunsBackward
 }
 
 /** `instant`: under `scroll-behavior: smooth` each frame's write would start the browser's own glide. */

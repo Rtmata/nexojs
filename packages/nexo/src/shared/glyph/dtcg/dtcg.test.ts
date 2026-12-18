@@ -395,17 +395,26 @@ describe('readDtcg follows the resolver: later items override earlier ones, in e
   })
 
   test('a resolver whose sets read each other twice over and over is a mistake, not a read that never ends', () => {
-    const sets: Record<string, unknown> = {
-      s16: { sources: [{ color: { a: hex('#123456') } }] },
+    const doubled = (levels: number, last: unknown) => {
+      const sets: Record<string, unknown> = { [`s${levels}`]: last }
+      for (let i = 0; i < levels; i++) {
+        const next = { $ref: `#/sets/s${i + 1}` }
+        sets[`s${i}`] = { sources: [next, next] } // each set read twice: 2^levels reads of the last
+      }
+      return { sets, resolutionOrder: [{ $ref: '#/sets/s0' }] }
     }
-    for (let i = 0; i < 16; i++) {
-      const next = { $ref: `#/sets/s${i + 1}` }
-      sets[`s${i}`] = { sources: [next, next] } // each set read twice: 2^16 reads of the last
-    }
+    const message =
+      'glyph: readDtcg: the resolver reads over 1000000 sets, groups and tokens; point to each set fewer times'
+    // Many reads of a set that holds little
     expect(() =>
-      readDtcg({ sets, resolutionOrder: [{ $ref: '#/sets/s0' }] }),
-    ).toThrow(
-      'glyph: readDtcg: the resolver reads its sets over 10000 times; point to each set fewer times',
+      readDtcg(doubled(20, { sources: [{ color: { a: hex('#123456') } }] })),
+    ).toThrow(message)
+    // Few reads of a set that holds much: the tokens read are counted, not only the sets
+    const big = Object.fromEntries(
+      Array.from({ length: 200 }, (_, i) => [`c${i}`, hex('#123456')]),
+    )
+    expect(() => readDtcg(doubled(13, { sources: [{ color: big }] }))).toThrow(
+      message,
     )
   })
 

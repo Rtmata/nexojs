@@ -174,7 +174,8 @@ class Carousel {
     const slide = slides[this.current]
     if (!slide) return
 
-    // Its name as the accessible name reads it: what aria-labelledby points to (each one's aria-label, an image's alt, else its text), else its aria-label (the position the panel gave an unnamed one), else its position
+    // Its name: what aria-labelledby points to (each one's aria-label, an image's own alt, else its text), else its aria-label (the position the panel gave an unnamed one), else its position
+    // shortcut: an image inside the element pointed to, and an empty aria-label there, aren't read as the accessible name reads them; compute the full name if a carousel names slides that way
     const root = slide.getRootNode() as Document | ShadowRoot // a connected slide's: the page or a shadow root
     const nameOf = (el: Element) =>
       collapsed(

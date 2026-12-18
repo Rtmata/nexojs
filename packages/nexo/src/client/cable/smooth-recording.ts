@@ -303,7 +303,7 @@ export function addSmooth(
     const miterLimit = shape.miterLimit
     const [ua, ub, uc, ud, utx, uty] = shape.uv
     // the dashes: the given ones (dash) override each stroke's own; fills have none
-    // scaled here to target pixels (a batch has no matrix on the GPU): a pixel line's own are target pixels already; the given ones are CSS pixels, `resolution` target pixels each
+    // scaled here to target pixels (a batch has no matrix on the GPU): on a pixel line its own dashes are target pixels already and the given ones CSS pixels (× resolution); on any other stroke both scale with the width (widthScale)
     const along = shape.travel
     const usesOverride = dashOverride !== null && shape.width > 0
     const ownScale = shape.pixelLine ? 1 : widthScale

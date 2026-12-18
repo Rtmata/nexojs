@@ -61,11 +61,12 @@ export function useSheets(
  * compared: nothing is written on the app's element.
  */
 export function sheetsIn(head: HTMLHeadElement): NamedSheet[] {
-  const here = new Set(ownStylesIn(document.head).map(keyOf))
+  const keysOnThisPage = new Set(ownStylesIn(document.head).map(keyOf))
   const own = ownStylesIn(head).map((style): NamedSheet => {
     const name = keyOf(style)
     // the raw text: ownCss wraps it in @media, where an @import is no longer at the start and refuseImport would miss it
-    if (!here.has(name)) refuseImport(style.textContent ?? '', name, 'bridge')
+    if (!keysOnThisPage.has(name))
+      refuseImport(style.textContent ?? '', name, 'bridge')
     return { kind: PAGE_SHEET, name, css: ownCss(style) }
   })
   return [...namedStylesIn(head), ...own]

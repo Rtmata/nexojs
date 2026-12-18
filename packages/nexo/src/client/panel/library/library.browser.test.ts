@@ -1946,7 +1946,8 @@ for (const [name, engine] of engines) {
         tip('Free shipping over $50').replace(
           'interestfor="tip"',
           'interestfor="tip" popovertarget="tip" popovertargetaction="show"',
-        ) + '<div id="menu" popover="auto">menu</div>',
+        ) +
+          '<div id="menu" popover="auto">menu</div><button id="hide" interestfor="tip" popovertarget="tip" popovertargetaction="hide">hide</button>',
       )
       await page.evaluate(() =>
         Object.defineProperty(
@@ -1973,6 +1974,12 @@ for (const [name, engine] of engines) {
         () =>
           document.getElementById('tip')!.getAttribute('popover') === 'hint', // the toggle event comes in a task of its own
       )
+      // A click that doesn't open it (a hide, with it closed) leaves its own type
+      await page.evaluate(() => document.getElementById('hide')!.click())
+      await page.waitForTimeout(50)
+      expect(await call('attributes', '#tip', ['popover'])).toEqual({
+        popover: 'hint',
+      })
     })
 
     test('a tooltip without the popover attribute is an error', async () => {

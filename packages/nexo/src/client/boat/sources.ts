@@ -219,9 +219,9 @@ function entryKey(): string | undefined {
 }
 
 /**
- * The same page, on an entry the router didn't write (a `#hash` jump's,
- * bridge's) or on the very entry it last heard: a jump the browser
- * scrolls, nothing loads. The same URL on another entry the router wrote
+ * The same page, coming from or going to an entry the router didn't write
+ * (a `#hash` jump's, bridge's), or on the very entry it last heard: a jump
+ * the browser scrolls, nothing loads. The same URL on another entry the router wrote
  * is a visit of its own, the router's: back to it returns to its place.
  */
 function jumpWithinPage(arriving: Heard, before: Heard): boolean {
@@ -230,7 +230,12 @@ function jumpWithinPage(arriving: Heard, before: Heard): boolean {
     url.origin === before.url.origin &&
     url.pathname === before.url.pathname &&
     url.search === before.url.search
-  return samePage && (arriving.key === undefined || arriving.key === before.key)
+  return (
+    samePage &&
+    (arriving.key === undefined ||
+      before.key === undefined ||
+      arriving.key === before.key)
+  )
 }
 
 /** A key no other entry has, across reloads too (the state outlives the page). */

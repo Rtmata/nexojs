@@ -32,14 +32,14 @@ interface Step {
  */
 export class RequestFlow {
   private readonly steps: readonly Step[]
-  /** The answers its routeless steps gave, by the very object: what idempotency never records. */
-  private readonly routeless = new WeakSet<Response>()
 
   constructor(
     private readonly router: KeepRouter,
     folders: StaticFolders,
     contexts: Contexts,
     build: Build | null,
+    /** The requests a routeless step answered (the server's, shared by every flow it makes): what idempotency never records. */
+    private readonly routelessRequests: WeakSet<Request>,
   ) {
     this.steps = [
       new TrailingSlash(),
@@ -73,16 +73,11 @@ export class RequestFlow {
     }
   }
 
-  /** Whether this is the flow's own answer for a path no route has (not a hook's or a route's): it changed nothing. */
-  answeredRouteless(response: Response): boolean {
-    return this.routeless.has(response)
-  }
-
   private async walk(visit: Visit): Promise<Response> {
     for (const step of this.steps) {
       const response = await step.answer(visit)
       if (!response) continue
-      if (step.routeless) this.routeless.add(response)
+      if (step.routeless) this.routelessRequests.add(visit.ctx.request)
       return response
     }
     throw new Error('keep: no step answered') // NotFound always answers

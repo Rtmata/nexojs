@@ -63,3 +63,12 @@ test('a pixelSize below 0 reads as far as its size above 0: the padding is the s
   shadow.pixelSize = [-2, -2]
   expect(shadow.make(shadow).padding).toBe(10 + (6 * 2 + 2 * 4) * 2)
 })
+
+test('a blur below 0 throws, naming the field, instead of a padding below 0; kernels below 0 read as far as above it', () => {
+  const shadow = dropShadow({ blur: -10 })
+  expect(() => shadow.make(shadow)).toThrow(
+    "glass: dropShadow's blur is -10; write a number of scene pixels, 0 or more",
+  )
+  const kept = dropShadow({ kernels: [-6], offset: [0, 0] })
+  expect(kept.make(kept).padding).toBe(6 * 2 + 4)
+})

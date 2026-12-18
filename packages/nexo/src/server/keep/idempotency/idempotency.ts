@@ -35,20 +35,20 @@ export interface IdempotencyOptions {
  * it and plays it again for the rest, so a lost response never means a
  * second order. The same key with another request is refused (422), and
  * while the first is still being answered, so is a second (409). Requests
- * without the header pass as they are: nothing to turn off. `routeless`
- * says whether an answer is the request flow's own for a path no route has
- * (its 404, 405 or trailing-slash 308): that changed nothing, so it is
- * never recorded; an answer from a route, a hook or a middleware is,
- * whatever its status.
+ * without the header pass as they are: nothing to turn off.
+ * `answeredRouteless` says whether the request flow answered with its own
+ * 404, 405 or trailing-slash 308, for a path no route has: that changed
+ * nothing, so it is never recorded; an answer from a route, a hook or a
+ * middleware is, whatever its status.
  *
  *   keep({ router })                               // memory, an hour
  *   keep({ router, idempotency: { ttl: 24 * 60 * 60 * 1000, store: redisStore } })
  */
 export function idempotency(
   options: IdempotencyOptions,
-  { routeless }: { routeless: (response: Response) => boolean },
+  { answeredRouteless }: { answeredRouteless: (ctx: Context) => boolean },
 ): Middleware {
-  const answers = new KeyedAnswers(options, routeless)
+  const answers = new KeyedAnswers(options, answeredRouteless)
   return (handler) => (ctx) => answers.answer(ctx, handler)
 }
 
@@ -63,7 +63,7 @@ class KeyedAnswers {
 
   constructor(
     options: IdempotencyOptions,
-    private readonly routeless: (response: Response) => boolean,
+    private readonly answeredRouteless: (ctx: Context) => boolean,
   ) {
     this.store = options.store ?? new MemoryStore()
     this.ttl = options.ttl ?? 60 * 60 * 1000
@@ -143,7 +143,7 @@ class KeyedAnswers {
       if (
         response.status >= 500 ||
         isEventStream(response) ||
-        this.routeless(response)
+        this.answeredRouteless(ctx)
       ) {
         await this.free(key, storeKey, owner)
         return response

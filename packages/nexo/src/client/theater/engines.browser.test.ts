@@ -605,12 +605,12 @@ for (const [i, [name]] of engines.entries()) {
       expect(translate).toBe('0px')
     })
 
-    test('drag: a press that stops a fling with snap points still lands it on one; a click on a shelf at rest moves nothing', async () => {
+    test('drag: a press that stops a fling or a set() with snap points still lands it on one; a click on a shelf at rest moves nothing', async () => {
       const page = await securePage(
         browser,
         '<div id="shelf" style="width: 300px; height: 100px"></div>',
       )
-      const [stopped, still] = await page.evaluate(async () => {
+      const [stopped, stoppedSet, still] = await page.evaluate(async () => {
         const shelf = document.getElementById('shelf')!
         const shelfDrag = (window as any).theater.drag(shelf, {
           signal: new AbortController().signal,
@@ -646,17 +646,25 @@ for (const [i, [name]] of engines.entries()) {
         document.dispatchEvent(at('pointerup', 100))
         await wait(2500)
         const stopped = shelfDrag.x
+        // A slide of set(), stopped by a press partway
+        shelfDrag.set({ x: -1000 }, { duration: 1000, easing: 'linear' })
+        await wait(330)
+        shelf.dispatchEvent(at('pointerdown', 100))
+        document.dispatchEvent(at('pointerup', 100))
+        await wait(2500)
+        const stoppedSet = shelfDrag.x
         // At rest off the grid: a click is a click
         shelfDrag.set({ x: -100 }, { duration: 50 })
         await wait(200)
         shelf.dispatchEvent(at('pointerdown', 100))
         document.dispatchEvent(at('pointerup', 100))
         await wait(1000)
-        return [stopped, shelfDrag.x]
+        return [stopped, stoppedSet, shelfDrag.x]
       })
       expect(stopped % 220).toBeCloseTo(0, 5)
+      expect(stoppedSet % 220).toBeCloseTo(0, 5)
       expect(still).toBeCloseTo(-100, 5)
-    })
+    }, 15_000) // three motions left to settle in real time
 
     test('flip: an element whose transform-origin is its corner starts where it was', async () => {
       const { page } = await clockedPage(
@@ -997,28 +1005,40 @@ for (const [i, [name]] of engines.entries()) {
       ).toBeCloseTo(-750, 0)
     })
 
-    test('scrollTo reaches the far end of scrollers that count down from 0: sideways-lr text, a reversed flex column', async () => {
+    test('scrollTo reaches the far end of scrollers that count down from 0: sideways-lr text, a reversed flex column or row, but not a reversed row in rtl', async () => {
       const { page, clock } = await clockedPage(
         browser,
         `<div id="up" style="writing-mode: sideways-lr; height: 300px; width: 100px; overflow: auto"><span style="display: inline-block; inline-size: 1000px">x</span></div>
-        <div id="chat" style="display: flex; flex-direction: column-reverse; height: 100px; overflow: auto"><div style="height: 1000px; flex: none">y</div></div>`,
+        <div id="chat" style="display: flex; flex-direction: column-reverse; height: 100px; overflow: auto"><div style="height: 1000px; flex: none">y</div></div>
+        <div id="row" style="display: flex; flex-direction: row-reverse; width: 300px; overflow: auto"><div style="width: 1000px; flex: none">z</div></div>
+        <div id="back" dir="rtl" style="display: flex; flex-direction: row-reverse; width: 300px; overflow: auto"><div style="width: 1000px; flex: none">z</div></div>`,
       )
       await page.evaluate(() => {
         const { scrollTo } = (window as any).theater
-        for (const id of ['up', 'chat'])
-          scrollTo(-700, {
+        const to = (id: string, at: number, axis: string) =>
+          scrollTo(at, {
             container: document.getElementById(id),
-            axis: 'y',
+            axis,
             duration: 100,
           })
+        to('up', -700, 'y')
+        to('chat', -700, 'y')
+        to('row', -700, 'x')
+        to('back', 700, 'x') // a reversed row in rtl runs left to right again: from 0 up
       })
       await clock.advance(0)
       await clock.advance(200)
       expect(
-        await page.evaluate(() =>
-          ['up', 'chat'].map((id) => document.getElementById(id)!.scrollTop),
-        ),
-      ).toEqual([-700, -700])
+        await page.evaluate(() => {
+          const el = (id: string) => document.getElementById(id)!
+          return [
+            el('up').scrollTop,
+            el('chat').scrollTop,
+            el('row').scrollLeft,
+            el('back').scrollLeft,
+          ]
+        }),
+      ).toEqual([-700, -700, -700, 700])
     })
 
     test('scrollTo reads a scroll-padding in % as a share of the scroller, as anchors do', async () => {

@@ -1,7 +1,7 @@
 import type { ColorSource, Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
 import { kawasePasses, kernelsFor } from './kawase-blur'
-import { pairOf, pointOf } from './point'
+import { pairOf, pointOf, shown } from './point'
 import { rgb } from '../color/css'
 
 /** A soft shadow, as pixi-filters' `DropShadowFilter`: change any field whenever you like. */
@@ -68,11 +68,16 @@ export function dropShadow(options: DropShadowOptions = {}): DropShadowFilter {
  * padding as pixi-filters works it out, the larger offset, twice the
  * blur and four pixels per pass, but with the blur's part read
  * `pixelSize` apart (pixi-filters leaves it out, and cuts the shadow).
+ * A blur below 0 or not finite throws (the padding would be below 0).
  */
 function make(shadow: DropShadowFilter): FilterPlan {
+  if (!shadow.kernels && !(shadow.blur >= 0 && shadow.blur < Infinity))
+    throw new Error(
+      `glass: dropShadow's blur is ${shown(shadow.blur)}; write a number of scene pixels, 0 or more`,
+    )
   const kernels = kernelsFor(shadow, shadow.blur, 'dropShadow')
   const [blur, passCount] = shadow.kernels
-    ? [Math.max(...kernels), kernels.length]
+    ? [Math.max(...kernels.map(Math.abs)), kernels.length] // below 0 reads as far: the shader reads both ways
     : [shadow.blur, Math.max(1, Math.round(shadow.quality))]
   const [x, y] = pointOf(shadow.offset, "dropShadow's offset")
   const pixelSize = pairOf(shadow.pixelSize, "dropShadow's pixelSize")

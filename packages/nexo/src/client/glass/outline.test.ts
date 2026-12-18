@@ -39,3 +39,12 @@ test("the quality is Pixi's angle step, written into the shader", () => {
     'ANGLE_STEP = 6.2831853', // at least one sample
   )
 })
+
+test('a thickness below 0 or not finite throws on the next make, naming the field, instead of a padding below 0', () => {
+  for (const thickness of [-1, NaN]) {
+    const edge = outline({ thickness })
+    expect(() => edge.make(edge)).toThrow(
+      `glass: outline's thickness is ${thickness}; write a number of scene pixels, 0 or more`,
+    )
+  }
+})

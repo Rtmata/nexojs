@@ -1,3 +1,4 @@
+import { declarationProblem } from './css-value'
 import { isReadable, readOnce } from './hole'
 import { isOwnProp } from './own-props'
 import { RawHtml } from './element'
@@ -132,68 +133,21 @@ export function styleText(tag: string, style: Record<string, unknown>): string {
 }
 
 /**
- * Shared with the client: a value is one declaration's. A `;`, `{` or `}`
- * outside quotes would end it and start another (from a visitor's data,
- * any style at all); inside quotes, or inside an unquoted `url(…)`, it is
- * text, as the `;` of a `url(data:image/png;base64,…)`. Read as CSS's
- * tokenizer reads it: a quote opens a text at any depth; an unquoted
- * `url(` runs to its first `)` not escaped, a `(` or a quote inside it
- * opening nothing; a comment (CSS drops it, and a quote inside it is no
- * quote) and a line break (it ends a quoted text) are refused anywhere,
- * and so is a `\` outside quotes (an escape can write `url` so this
- * reading misses it).
+ * Shared with the client: a value is one declaration's. Read as browsers
+ * read it (see `declarationProblem`), a `;`, `{` or `}` that would end it
+ * and start another (from a visitor's data, any style at all) is refused,
+ * and so is anything left open that would take in the next declaration;
+ * inside quotes, an unquoted `url(…)` or a function they are text, as the
+ * `;` of a `url(data:image/png;base64,…)`.
  */
 export function ensureCssValue(
   tag: string,
   property: string,
   value: string,
 ): void {
-  const refused = (what: string) =>
-    new Error(`omino: <${tag} style={{ ${property} }}> holds ${what}`)
-  if (value.includes('/*'))
-    throw refused(
-      "a comment ('/*'): CSS drops it, so what it hides can end the declaration. Take it out",
-    )
-  if (/[\n\r\f]/.test(value))
-    throw refused(
-      'a line break: it ends a quoted text in CSS, so what follows can end the declaration. Take it out, or write it escaped (\\a)',
-    )
-  let quote = ''
-  for (let at = 0; at < value.length; at++) {
-    const char = value[at]!
-    if (quote) {
-      if (char === '\\')
-        at++ // an escaped character is just that character
-      else if (char === quote) quote = ''
-      continue
-    }
-    UNQUOTED_URL.lastIndex = at
-    if (UNQUOTED_URL.test(value)) {
-      at = urlEnd(value, UNQUOTED_URL.lastIndex)
-      continue
-    }
-    if (char === '"' || char === "'") quote = char
-    else if (char === '\\')
-      throw refused(
-        "a '\\' outside quotes: CSS reads it as an escape, which can write a url( this check doesn't see. Put that text in quotes",
-      )
-    else if (char === ';' || char === '{' || char === '}')
-      throw refused(
-        "a ';', '{' or '}' that would end the declaration and start another. Give each property its own key; inside quotes or url(…) they are fine",
-      )
-  }
-}
-
-/** Where an unquoted `url(` starts: the word `url` alone (not the end of a longer name), `(`, and no quote after the spaces. */
-const UNQUOTED_URL = /(?<![\w\u0080-\uffff-])url\([\t ]*(?!["'])/iy
-
-/** The `)` that ends an unquoted `url(` whose text starts at `from`, as CSS reads it: the first one not escaped, else the value's end. */
-function urlEnd(value: string, from: number): number {
-  for (let at = from; at < value.length; at++) {
-    if (value[at] === '\\') at++
-    else if (value[at] === ')') return at
-  }
-  return value.length
+  const problem = declarationProblem(value)
+  if (problem)
+    throw new Error(`omino: <${tag} style={{ ${property} }}> holds ${problem}`)
 }
 
 /** Shared with the client: `fontSize` would be ignored without a word, and a key that is no property's name (from data) could write declarations of its own. */

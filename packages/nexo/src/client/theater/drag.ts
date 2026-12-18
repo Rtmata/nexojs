@@ -123,10 +123,10 @@ class Drag implements Draggable, TrackEvents {
   private dragging = false
   /** The element's own inline user-select, taken on the press and given back when it ends (drag or click). */
   private ownSelect = { standard: '', webkit: '' }
-  /** The release's inertia, one per axis, while it may still run. */
-  private flings: Playback[] = []
-  /** The press stopped a fling partway: its release still lands on a snap point. */
-  private stoppedFling = false
+  /** What runs on `motion` (a release, a `set`), one per axis, while it may still run. */
+  private moving: Playback[] = []
+  /** The press stopped a motion partway: its release still lands on a snap point. */
+  private stoppedMotion = false
   private readonly motion: GestureMotion
 
   constructor(
@@ -167,10 +167,10 @@ class Drag implements Draggable, TrackEvents {
     this.checkTarget(to)
     this.motion.restart()
     const signal = this.motion.signal(options.signal)
-    const moving = this.axes.filter((axis) => to[axis.name] !== undefined)
+    const movingAxes = this.axes.filter((axis) => to[axis.name] !== undefined)
     const run = (axis: Axis) =>
       this.run(axis, [axis.value, to[axis.name]!], { ...options, signal })
-    return new AnimationGroup(moving.map(run))
+    return new AnimationGroup(movingAxes.map(run))
   }
 
   /** `{ left: 10 }`, or `y` on an `x` drag, would otherwise do nothing, silently. */
@@ -192,8 +192,8 @@ class Drag implements Draggable, TrackEvents {
    */
   private down(event: PointerEvent): void {
     if (event.button !== 0 || this.tracking) return
-    this.stoppedFling = this.flings.some((f) => f.playState === 'running')
-    this.flings = []
+    this.stoppedMotion = this.moving.some((m) => m.playState === 'running')
+    this.moving = []
     this.motion.restart()
     this.tracking = true
     this.start = { x: this.x, y: this.y }
@@ -228,10 +228,10 @@ class Drag implements Draggable, TrackEvents {
     const dragged = this.dragging
     this.stopTracking()
     if (dragged) swallowClick(this.el)
-    // a click flings nothing; it only brings back inside the bounds what is past them, or onto a snap point a fling it stopped
+    // a click flings nothing; it only brings back inside the bounds what is past them, or onto a snap point a motion it stopped (a fling, a set)
     const outside = this.axes.some((axis) => axis.value !== axis.limited())
     const snaps = this.options.release?.inertia?.snap !== undefined
-    if (!dragged && !outside && !(snaps && this.stoppedFling)) return
+    if (!dragged && !outside && !(snaps && this.stoppedMotion)) return
     this.motion.restart()
     const signal = this.motion.signal()
     const flung = dragged && released
@@ -248,7 +248,7 @@ class Drag implements Draggable, TrackEvents {
         signal,
       })
     const fling = { ...inertia, velocity, bounds: axis.bounds }
-    this.flings.push(this.run(axis, [axis.value], { inertia: fling, signal }))
+    this.run(axis, [axis.value], { inertia: fling, signal })
   }
 
   /** A value animation of one axis; under reduced motion it jumps (it moves the element). */
@@ -261,7 +261,12 @@ class Drag implements Draggable, TrackEvents {
       axis.value = v
       this.write()
     }
-    return animate(keyframes, write, { ...options, reduce: 'jump' })
+    const playback = animate(keyframes, write, { ...options, reduce: 'jump' })
+    this.moving = [
+      ...this.moving.filter((m) => m.playState === 'running'),
+      playback,
+    ]
+    return playback
   }
 
   private stopTracking(): void {

@@ -203,6 +203,15 @@ describe('boat client', () => {
           expect(await play('hashJumpAndBack', kind)).toEqual(['load 3'])
         })
 
+      for (const kind of ['history', 'hash'])
+        test(`${kind}: back through a #hash jump's entry to the page's own loads nothing again`, async () => {
+          expect(await play('hashJumpThroughHistory', kind)).toEqual([
+            'load 3',
+            'load 5',
+            'load 3',
+          ])
+        })
+
       for (const kind of ['navigation', 'history', 'hash'])
         test(`${kind}: back to the entry of a #hash jump that didn't move the page returns to where the visitor was`, async () => {
           expect(await play('scrollAfterStillHashJump', kind)).toEqual({

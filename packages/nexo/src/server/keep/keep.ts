@@ -309,6 +309,8 @@ class KeepServer implements Server {
   private chain: Handler | null = null
   /** The same middlewares around the router's not-found page alone (`fetch(request, { notFound: true })`). */
   private notFoundChain: Handler | null = null
+  /** The requests the flow answered with its own 404, 405 or trailing-slash redirect (no route has their path): by the request, so a middleware that copies the answer changes nothing. */
+  private readonly routelessRequests = new WeakSet<Request>()
   private running: Listening | null = null
   /** While `listen()` prepares: a second call fails, and `stop()` waits for it. */
   private starting: Promise<Listening> | null = null
@@ -329,11 +331,11 @@ class KeepServer implements Server {
       this.listenSetup.build?.isPage(ctx.request.method, ctx.url) ?? false
     const builtHashes = (ctx: Context) =>
       this.listenSetup.build?.reportOnlyHashes(ctx.url) ?? null
-    // the flow's own answer for a path no route has (404, 405, the trailing-slash redirect): a hook's or a route's is another
-    const routeless = (response: Response) =>
-      this.listenSetup.flow.answeredRouteless(response)
+    // the flow answered with its own 404, 405 or trailing-slash redirect, for a path no route has: a hook's or a route's answer is another
+    const answeredRouteless = (ctx: Context) =>
+      this.routelessRequests.has(ctx.request)
     this.middlewares.push(
-      ...safeguards(options, { builtPage, builtHashes, routeless }),
+      ...safeguards(options, { builtPage, builtHashes, answeredRouteless }),
     )
     const scripts = new AppScripts(options.scripts, options.env?.public)
     this.setup = Object.freeze({
@@ -464,7 +466,13 @@ class KeepServer implements Server {
         preloads: build ? (path) => build.preloads(path) : undefined,
         clientAddress: readAddress,
       })
-      const flow = new RequestFlow(this.router, this.folders, contexts, build)
+      const flow = new RequestFlow(
+        this.router,
+        this.folders,
+        contexts,
+        build,
+        this.routelessRequests,
+      )
       this.listenSetup = { build, health, toPublic, contexts, flow }
 
       // the onStart hooks, in the order added; one that throws stops the start. Before the folders: the scripts' hook reads their mounts
@@ -496,7 +504,13 @@ class KeepServer implements Server {
     const contexts = new Contexts(this.router, (path) =>
       this.folders.locate(path),
     )
-    const flow = new RequestFlow(this.router, this.folders, contexts, null)
+    const flow = new RequestFlow(
+      this.router,
+      this.folders,
+      contexts,
+      null,
+      this.routelessRequests,
+    )
     return { build: null, health: null, toPublic: (r) => r, contexts, flow }
   }
 
@@ -592,19 +606,19 @@ function bunSeconds(ms: number): number {
  * keep's own middlewares, outermost first, each unless turned off with
  * `false`. `builtPage` says which requests a build's page answers,
  * `builtHashes` what such a page names by hash under a report-only
- * policy, `routeless` whether an answer is the flow's own for a path no
- * route has.
+ * policy, `answeredRouteless` whether the flow answered a request with
+ * its own answer for a path no route has.
  */
 function safeguards(
   options: KeepOptions,
   {
     builtPage,
     builtHashes,
-    routeless,
+    answeredRouteless,
   }: {
     builtPage: (ctx: Context) => boolean
     builtHashes: (ctx: Context) => PageHashes | null
-    routeless: (response: Response) => boolean
+    answeredRouteless: (ctx: Context) => boolean
   },
 ): Middleware[] {
   return [
@@ -619,6 +633,6 @@ function safeguards(
     ...(options.csrf === false ? [] : [csrf(options.csrf, { builtPage })]),
     ...(options.idempotency === false
       ? []
-      : [idempotency(options.idempotency ?? {}, { routeless })]),
+      : [idempotency(options.idempotency ?? {}, { answeredRouteless })]),
   ]
 }

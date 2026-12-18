@@ -51,7 +51,7 @@ export class Scroll {
   /** After the new page of the navigation under way is in, on the next frame: scroll, then focus. */
   arrived(url: URL, how: Arrival): void {
     const navigation = this.underWay
-    if (!navigation) return // no navigation began: nothing to place
+    if (!navigation) throw new Error('boat: arrived without leaving') // the router calls leaving() first, always
     requestAnimationFrame(() => this.place(url, how, navigation))
   }
 

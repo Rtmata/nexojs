@@ -67,8 +67,8 @@ class DtcgReader {
   /** A resolver's dark side: what its sets and the modifier's dark context give, by path. */
   private readonly dark = new Map<string, Found>()
   private hasReadModifier = false
-  /** Sets read so far: a set two others read is read twice, so nested ones could grow without end. */
-  private setReads = 0
+  /** Sets, groups and tokens read so far: a set two others read is read twice, so nested ones could grow without end. */
+  private nodesRead = 0
 
   /** The file's tokens grouped as glyph wants them, ready for `defineTokens`. */
   groups(json: unknown): Record<string, unknown> {
@@ -185,12 +185,7 @@ class DtcgReader {
         )
         return
       }
-      this.setReads++
-      if (this.setReads === MAX_SET_READS + 1)
-        this.mistakes.add(
-          `the resolver reads its sets over ${MAX_SET_READS} times; point to each set fewer times`,
-        )
-      if (this.setReads > MAX_SET_READS) return
+      if (this.readTooMuch()) return
       sets.add(target)
       for (const s of target.sources) this.source(json, s, into, sets)
       sets.delete(target)
@@ -216,6 +211,7 @@ class DtcgReader {
     inherited: string | undefined,
     into: readonly Map<string, Found>[],
   ): void {
+    if (this.readTooMuch()) return
     const ownType = typeof node.$type === 'string' ? node.$type : undefined
     if ('$value' in node) {
       const value = node.$value
@@ -225,6 +221,16 @@ class DtcgReader {
     }
     if ('$extends' in node) this.extendsNotRead(path)
     this.walkChildren(node, path, ownType ?? inherited, into)
+  }
+
+  /** One more set, group or token read; true past the limit, which is said once. */
+  private readTooMuch(): boolean {
+    this.nodesRead++
+    if (this.nodesRead === MAX_NODES_READ + 1)
+      this.mistakes.add(
+        `the resolver reads over ${MAX_NODES_READ} sets, groups and tokens; point to each set fewer times`,
+      )
+    return this.nodesRead > MAX_NODES_READ
   }
 
   private extendsNotRead(path: string[]): void {
@@ -533,12 +539,12 @@ function colorProblem(
 }
 
 /**
- * More set reads than any real resolver makes: past it, sets that read each
- * other twice over (2^n reads) would hang whatever reads the file. Each
- * read is kept, not cached, because a later read must win over an earlier
- * one.
+ * More reads (sets, groups, tokens) than any real file needs: past it, sets
+ * that read each other twice over (2^n reads, of whatever they hold) would
+ * hang whatever reads the file. Each read is kept, not cached, because a
+ * later read must win over an earlier one.
  */
-const MAX_SET_READS = 10_000
+const MAX_NODES_READ = 1_000_000
 
 /** A missing shadow length: DTCG makes blur and spread optional; glyph also reads a missing offset as zero. */
 const ZERO = { value: 0, unit: 'px' }

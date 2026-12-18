@@ -270,7 +270,7 @@ interface Tracking<N> {
 const STILL_MOVE_EVERY_MS = (10 * 1000) / 60
 
 /** Clicks closer than this, in ms, on the same target count as one more in a row (Pixi's). */
-const CLICK_RUN = 200
+const CLICK_RUN_MS = 200
 
 type Live<N extends Common> = {
   -readonly [K in keyof SceneEvent<N>]: SceneEvent<N>[K]
@@ -494,7 +494,7 @@ class Boundary<N extends Common> {
     const target = path.at(-1)!
     const last = this.clicks.get(input.button)
     const inARow =
-      last?.target === target && input.timeStamp - last.time < CLICK_RUN
+      last?.target === target && input.timeStamp - last.time < CLICK_RUN_MS
     const count = inARow ? last.count + 1 : 1
     this.clicks.set(input.button, { target, time: input.timeStamp, count })
     const types: SceneEventType[] = []

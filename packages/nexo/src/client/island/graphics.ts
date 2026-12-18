@@ -3,7 +3,13 @@ import { checkPlacing, type FillStyle, type Paint } from './fills'
 import { IDENTITY } from './matrix'
 import type { ColorSource, TextureLike } from '../line/nodes'
 import { COMMON, type Common } from './nodes'
-import { arcCurves, penAfter, startOf, type Command } from './vector/path'
+import {
+  arcCurves,
+  penAfter,
+  startOf,
+  type Command,
+  type Segment,
+} from './vector/path'
 import type { FillRule } from './vector/crossing'
 import type { StrokeStyle } from './vector/stroke'
 
@@ -569,17 +575,18 @@ function penOf(g: Graphics | SmoothGraphics): readonly [number, number] | null {
   if (!last) return null
   if (last.op === 'close') {
     // back at its run's start: where the last move or ellipse left the pen,
-    // or else where the path's first segment began (a close starts the next
-    // run where its own started, as flatten does)
-    for (let i = g.path.length - 2; i >= 1; i--) {
+    // or else where the path's first segment began, a close before it
+    // skipped (a close starts the next run where its own started, as
+    // flatten does)
+    for (let i = g.path.length - 2; i >= 0; i--) {
       const c = g.path[i]!
       if (c.op === 'move' || c.op === 'ellipse') return penAfter(c)
     }
-    const first = g.path[0]!
-    if (first.op === 'close') return null
-    if (first.op === 'move' || first.op === 'ellipse') return penAfter(first)
-    const [x, y] = startOf(first)
-    return [x!, y!]
+    const first = g.path.find(
+      (c): c is Segment =>
+        c.op !== 'close' && c.op !== 'move' && c.op !== 'ellipse',
+    )
+    return first ? startOf(first) : null
   }
   return penAfter(last)
 }

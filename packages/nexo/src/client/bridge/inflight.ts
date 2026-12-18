@@ -35,7 +35,7 @@ export class Inflight {
     return new Map(this.started)
   }
 
-  /** Whether a request started since `before` (a `counts()`) on these targets, on a segment inside or around one (the same place, as for `start`), or on the whole page; a whole page among the targets counts any. The page is read now, once: the names that changed are compared with what it holds at this moment. */
+  /** Whether a request started since `before` (a `counts()`) on these targets, on a segment inside or around one (the same place, as for `start`), or on the whole page; a whole page among the targets counts any. Segments are looked up in the document as it is now: one no longer on the page overlaps nothing. */
   startedSince(
     before: ReadonlyMap<string, number>,
     targets: string[],

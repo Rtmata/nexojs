@@ -224,7 +224,9 @@ function verdict(times: FlashTimes[], region: number): MeasuredFlash {
   const rateOverSafeArea = (cellTimes: number[][]) => {
     let most = 0
     for (const start of new Set(cellTimes.flat())) {
-      const rates = cellTimes.map((times) => flashesInSecond(times, start))
+      const rates = cellTimes.map((transitions) =>
+        flashesInSecond(transitions, start),
+      )
       most = Math.max(most, rates.toSorted((a, b) => b - a)[safeCells]!)
     }
     return most

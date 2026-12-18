@@ -1037,7 +1037,7 @@ describe('the server side of client features', () => {
     ).toBe('<p style="background-image: url(data:image/png;base64,AA)"></p>')
   })
 
-  test("a style value that would end its declaration where it seems not to (a comment, a line break in quotes, a quote or a '(' in an unquoted url(), a quote inside any function, an escape outside quotes) is refused, and so is a key that isn't a property's name", async () => {
+  test("a style value that would end its declaration where it seems not to, as CSS's tokenizer reads it (a comment, a line break in quotes, a quote or a '(' in an unquoted url(), a quote inside any function, an escaped url), is refused, and so is a key that isn't a property's name", async () => {
     for (const value of [
       '/*"*/;position:fixed',
       '"x\n;position:fixed',

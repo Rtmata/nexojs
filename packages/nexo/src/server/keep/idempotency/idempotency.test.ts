@@ -292,6 +292,17 @@ describe('idempotency', () => {
     expect(moves).toBe(1)
   })
 
+  test("the flow's own answer for a path no route has is not recorded even when a middleware inside copies it", async () => {
+    const { s, orders } = server()
+    s.use({
+      onResponse: (_ctx, response) => new Response(response.body, response),
+    })
+    expect((await post(s, '/order/', 'k1')).status).toBe(308)
+    const followed = await post(s, '/order', 'k1') // the redirect followed, with the same key
+    expect(followed.status).toBe(200)
+    expect(orders()).toBe(1)
+  })
+
   test("a key sent without a client never reaches a client's answer, however it is written", async () => {
     const { s, orders } = server({
       idempotency: { scope: (ctx) => ctx.request.headers.get('x-user') },

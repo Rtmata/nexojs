@@ -1,6 +1,7 @@
 import type { ColorSource, Filter, FilterPlan } from '../line/nodes'
 import { rgb } from '../color/css'
 import { filterBase, type FilterOptions } from './filter'
+import { shown } from './point'
 
 /** A line around the node's shape, as pixi-filters' `OutlineFilter`: change any field whenever you like. */
 export interface OutlineFilter extends Filter {
@@ -47,11 +48,16 @@ export function outline(options: OutlineOptions = {}): OutlineFilter {
 }
 
 /**
- * One pass, padded by the thickness as Pixi's. The number of directions
+ * One pass, padded by the thickness as Pixi's; a thickness below 0 or
+ * not finite throws (the padding would be below 0). The number of directions
  * is a constant of the shader, as Pixi writes it (`getAngleStep`): a new
  * quality is a new shader, compiled once.
  */
 function make(edge: OutlineFilter): FilterPlan {
+  if (!(edge.thickness >= 0 && edge.thickness < Infinity))
+    throw new Error(
+      `glass: outline's thickness is ${shown(edge.thickness)}; write a number of scene pixels, 0 or more`,
+    )
   const steps = Math.max(edge.quality * 100, 1)
   const angleStep = ((Math.PI * 2) / steps).toFixed(7)
   const uniforms = {

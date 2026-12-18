@@ -78,3 +78,8 @@ test('kernels given that are not finite numbers throw, naming the filter: the pa
     "glass: kawaseBlur's kernels is [4, NaN]; write finite numbers, or null",
   )
 })
+
+test('a strength below 0 reads as far as its size above 0 (the shader reads both ways): the padding is never below 0', () => {
+  const back = kawaseBlur({ strength: -2 })
+  expect(back.make(back).padding).toBe(2)
+})

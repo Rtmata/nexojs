@@ -21,7 +21,7 @@ export function http(options: HttpOptions = {}): Transport {
   const fetch_ = options.fetch ?? ((url, init) => fetch(url, init))
   return {
     async send(call, { signal } = {}) {
-      // outside the try: args JSON.stringify can't write (a BigInt, a cycle) throw as they are, this side's mistake, not 'unreachable'
+      // outside the try: args JSON.stringify can't write (a BigInt, a cycle) are this side's mistake, thrown as they are, not reported as unreachable
       const [url, init] = request(base, call, signal)
       let response: Response
       let text: string

@@ -1184,10 +1184,18 @@ describe.if(chrome)('history and scroll', () => {
         throw new Error('too many pushState calls')
       }
     })
+    const entry = () =>
+      page.evaluate(() => {
+        const { index, targets, content } = history.state.bridge
+        return { index, targets, content }
+      })
+    const entryBefore = await entry()
     requests.length = 0
     await page.click('#push')
     await page.waitForSelector('text=game 2')
+    await page.evaluate(() => scrollTo({ top: 50, behavior: 'instant' })) // a scroll that settles writes the entry again
     await page.waitForTimeout(300)
+    expect(await entry()).toEqual(entryBefore) // the entry the browser refused never became the current one
     expect(requests).toEqual(['/shelf/2?_segment=shelf,counter'])
     expect(await sameDocument()).toBe(true)
     expect(
