@@ -115,6 +115,13 @@ export function roles(): (string | null)[] {
   )
 }
 
+/** The panels connected again on the page as it is, as a new scenario: the markup stays. */
+export function reattach(): void {
+  current.abort()
+  current = new AbortController()
+  attach(document.body, panels, { signal: current.signal })
+}
+
 export function plain(html: string): void {
   document.body.innerHTML = html
 }

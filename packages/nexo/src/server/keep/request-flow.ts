@@ -52,6 +52,7 @@ export class RequestFlow {
   }
 
   async run(ctx: Context): Promise<Response> {
+    this.routelessRequests.delete(ctx.request) // the last pass through the flow decides: a middleware may send the same request again, past a 404, to a route
     const visit = {
       ctx,
       method: ctx.request.method === 'HEAD' ? 'GET' : ctx.request.method,

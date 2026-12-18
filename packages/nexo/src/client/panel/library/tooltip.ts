@@ -1,5 +1,6 @@
 import { panel } from '../panel'
 import { number } from '../params'
+import { after } from './after'
 import { Marks } from './marks'
 import { collapsed } from './text'
 
@@ -85,7 +86,7 @@ export const tooltip = panel({
       const asAuto = () => {
         if (tip.matches(':popover-open')) return
         marks.set(tip, 'popover', 'auto')
-        setTimeout(backToOwnType) // after the click's own activation, which opens it
+        after(backToOwnType, signal) // after the click's own activation, which opens it
       }
       const activators = invokers.filter((invoker) =>
         opensOnActivation(invoker, el),

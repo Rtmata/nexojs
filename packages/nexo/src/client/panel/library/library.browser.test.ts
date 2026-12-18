@@ -1982,6 +1982,50 @@ for (const [name, engine] of engines) {
       })
     })
 
+    test('where hint is unknown, a panel ended right after a click leaves nothing behind: connected again and ended, the toggletip is a hint', async () => {
+      // An engine without hint, as far as the panel's probe can tell, while the panels connect
+      await page.evaluate(() => {
+        const own = Object.getOwnPropertyDescriptor(
+          HTMLElement.prototype,
+          'popover',
+        )!
+        ;(window as any).ownPopover = own
+        Object.defineProperty(HTMLElement.prototype, 'popover', {
+          configurable: true,
+          get() {
+            const value = own.get!.call(this)
+            return value === 'hint' ? 'manual' : value
+          },
+          set(value) {
+            own.set!.call(this, value)
+          },
+        })
+      })
+      await call(
+        'setup',
+        tip('Free shipping over $50') +
+          '<button id="hide" interestfor="tip" popovertarget="tip" popovertargetaction="hide">hide</button>',
+      )
+      const clickThenEnd = () =>
+        page.evaluate(() => {
+          document.getElementById('hide')!.click() // auto until the next task
+          ;(window as any).library.endScenario()
+          return document.getElementById('tip')!.getAttribute('popover')
+        })
+      await clickThenEnd()
+      await page.waitForTimeout(50) // past the next task
+      await call('reattach')
+      const afterSecondEnd = await clickThenEnd()
+      await page.evaluate(() =>
+        Object.defineProperty(
+          HTMLElement.prototype,
+          'popover',
+          (window as any).ownPopover,
+        ),
+      )
+      expect(afterSecondEnd).toBe('hint')
+    })
+
     test('a tooltip without the popover attribute is an error', async () => {
       expect(
         await call(

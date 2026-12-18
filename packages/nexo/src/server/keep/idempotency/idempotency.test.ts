@@ -303,6 +303,20 @@ describe('idempotency', () => {
     expect(orders()).toBe(1)
   })
 
+  test('a request a middleware sends through the flow again, past a 404 to a route, is recorded by that last pass', async () => {
+    const { s, orders } = server()
+    s.use((handler) => async (ctx) => {
+      const answer = await handler(ctx)
+      if (answer.status !== 404) return answer
+      const moved = new URL(ctx.url.pathname.replace('/old', ''), ctx.url)
+      return handler({ ...ctx, url: moved }) // an old path, answered at its new one
+    })
+    expect((await post(s, '/old/order', 'k1')).status).toBe(200)
+    const again = await post(s, '/old/order', 'k1')
+    expect(again.headers.get(REPLAYED_HEADER)).toBe('true')
+    expect(orders()).toBe(1)
+  })
+
   test("a key sent without a client never reaches a client's answer, however it is written", async () => {
     const { s, orders } = server({
       idempotency: { scope: (ctx) => ctx.request.headers.get('x-user') },

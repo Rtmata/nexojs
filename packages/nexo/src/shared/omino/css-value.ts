@@ -2,11 +2,11 @@
  * What would let a style value end its declaration, or reach into the
  * next one, read token by token as browsers read it: a port of CSS
  * Syntax Level 3's tokenizer (https://www.w3.org/TR/css-syntax-3/#tokenization),
- * §4.3, after the preprocessing of §3.3. Only the shape matters here, so
- * tokens carry their kind and no value, but for the names `url` is read
- * from. Refused: a `;`, `{` or `}` outside every block and function, a
- * bad string or a bad url anywhere, and a text, url, comment, block,
- * function or escape still open at the end (once declarations are joined
+ * §4.3, after the preprocessing of §3.3. Only the shape matters here: a
+ * token is just its kind; a name is read only to tell `url(` from any
+ * other function. Refused: a `;`, `{` or `}` outside every block and
+ * function, a bad quoted text or a bad url anywhere, and a quoted text,
+ * url, comment, block, function or escape still open at the end (once declarations are joined
  * with `; `, the next one would fall inside it). `null` when the value is
  * one declaration's, whatever it holds.
  *
@@ -15,7 +15,7 @@
  */
 export function declarationProblem(value: string): string | null {
   const tokens = new Tokenizer(preprocessed(value))
-  const closers: Token[] = []
+  const closers: Closer[] = []
   for (;;) {
     const token = tokens.next()
     if (token === 'eof') break
@@ -43,6 +43,9 @@ const BAD_URL =
 const UNCLOSED =
   "a quoted text, a url(…), a comment, a function, a block or an escape ('\\') still open at its end: the next declaration would fall inside it. Close it"
 
+/** What ends a block or a function: the stack `declarationProblem` keeps. */
+type Closer = ')' | ']' | '}'
+
 /** What the tokenizer tells apart: the tokens that open, close or end something, the bad ones, and everything else. */
 type Token =
   | 'eof'
@@ -67,7 +70,9 @@ function preprocessed(value: string): string {
     .replaceAll('\0', '\uFFFD')
 }
 
+/** Reads per UTF-16 unit, as `text[at]` does: both halves of a surrogate pair are past ASCII, so an astral code point reads as two ident code points of the same token (§3.3's preprocessing took the lone ones out). */
 class Tokenizer {
+  /** Index of the next code point to consume: the spec's current input code point is at `at - 1` (offset -1 in the checks below, 0 being its next), and `this.at--` reconsumes it. */
   private at = 0
   /** The text ended right after a `\` outside quotes: that escape would take the next declaration's first character. */
   endedInEscape = false
@@ -169,8 +174,8 @@ class Tokenizer {
     )
       this.at++
     const next = this.text[this.at]
-    const quoted = isWhitespace(next) ? this.text[this.at + 1] : next
-    if (quoted === '"' || quoted === "'") return 'function'
+    const firstAfterSpaces = isWhitespace(next) ? this.text[this.at + 1] : next
+    if (firstAfterSpaces === '"' || firstAfterSpaces === "'") return 'function'
     return this.url()
   }
 
@@ -246,7 +251,7 @@ class Tokenizer {
     return replaced ? '\uFFFD' : String.fromCodePoint(code)
   }
 
-  /** §4.3.8 check if two code points are a valid escape, from `offset` past the current one. */
+  /** §4.3.8 check if two code points are a valid escape, from `at + offset`: -1 is the spec's current code point, 0 its next. */
   private validEscape(offset: number): boolean {
     return (
       this.text[this.at + offset] === '\\' &&
@@ -254,7 +259,7 @@ class Tokenizer {
     )
   }
 
-  /** §4.3.9 check if three code points would start an ident sequence. */
+  /** §4.3.9 check if three code points would start an ident sequence, from `at + offset` (as `validEscape`). */
   private startsIdentSequence(offset: number): boolean {
     const first = this.text[this.at + offset]
     const second = this.text[this.at + offset + 1]
@@ -266,7 +271,7 @@ class Tokenizer {
     return this.validEscape(offset)
   }
 
-  /** §4.3.10 check if three code points would start a number. */
+  /** §4.3.10 check if three code points would start a number, from `at + offset` (as `validEscape`). */
   private startsNumber(offset: number): boolean {
     const [first, second, third] = [0, 1, 2].map(
       (i) => this.text[this.at + offset + i],
@@ -304,11 +309,15 @@ class Tokenizer {
       digits()
     }
     const e = this.text[this.at]
-    const sign = this.text[this.at + 1]
+    const afterE = this.text[this.at + 1]
     if (e !== 'e' && e !== 'E') return
-    if (isDigit(sign)) this.at++
-    else if ((sign === '+' || sign === '-') && isDigit(this.text[this.at + 2]))
-      this.at += 2
+    if (isDigit(afterE))
+      this.at++ // the e
+    else if (
+      (afterE === '+' || afterE === '-') &&
+      isDigit(this.text[this.at + 2])
+    )
+      this.at += 2 // the e and its sign
     else return
     digits()
   }

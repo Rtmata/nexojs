@@ -54,7 +54,7 @@ export function outline(options: OutlineOptions = {}): OutlineFilter {
  * quality is a new shader, compiled once.
  */
 function make(edge: OutlineFilter): FilterPlan {
-  if (!(edge.thickness >= 0 && edge.thickness < Infinity))
+  if (!(Number.isFinite(edge.thickness) && edge.thickness >= 0))
     throw new Error(
       `glass: outline's thickness is ${shown(edge.thickness)}; write a number of scene pixels, 0 or more`,
     )

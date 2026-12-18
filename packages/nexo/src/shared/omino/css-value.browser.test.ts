@@ -36,6 +36,9 @@ const ATTACKS = [
   'calc(1px',
   'a\\',
   '/* open',
+  '"x\f;color:red',
+  '"x\r;color:red',
+  '\\75 rl(a(b);color:red;x:)',
 ]
 
 /** Values a page writes and that must keep working. */
@@ -80,6 +83,17 @@ const PIECES = [
   '-',
   '!important',
   'é',
+  '\r',
+  '\f',
+  '\r\n',
+  '\0',
+  '\t',
+  '\\75 rl(',
+  '\\28 ',
+  '1',
+  'e',
+  '+',
+  '.',
 ]
 
 /** mulberry32: the same values on every run. */
@@ -104,12 +118,15 @@ function generated(count: number): string[] {
   })
 }
 
+/** Whether omino lets the value through; anything thrown but its own refusal is a bug of the reader, and fails the test. */
 function accepted(value: string): boolean {
   try {
     ensureCssValue('p', 'background', value)
     return true
-  } catch {
-    return false
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('omino:'))
+      return false
+    throw error
   }
 }
 
@@ -128,7 +145,8 @@ for (const [name, engine] of engines) {
         const element = document.createElement('p')
         const wrong: string[] = []
         for (const value of values)
-          for (const property of ['background', '--probe-v']) {
+          // a custom property keeps what background drops as invalid, so both readings are checked
+          for (const property of ['background', '--probe-value']) {
             element.setAttribute(
               'style',
               `--probe-a: 1; ${property}: ${value}; --probe-b: 2`,

@@ -185,7 +185,8 @@ class DtcgReader {
         )
         return
       }
-      if (this.readTooMuch()) return
+      this.countRead()
+      if (this.nodesRead > MAX_NODES_READ) return
       sets.add(target)
       for (const s of target.sources) this.source(json, s, into, sets)
       sets.delete(target)
@@ -211,7 +212,8 @@ class DtcgReader {
     inherited: string | undefined,
     into: readonly Map<string, Found>[],
   ): void {
-    if (this.readTooMuch()) return
+    this.countRead()
+    if (this.nodesRead > MAX_NODES_READ) return
     const ownType = typeof node.$type === 'string' ? node.$type : undefined
     if ('$value' in node) {
       const value = node.$value
@@ -223,14 +225,13 @@ class DtcgReader {
     this.walkChildren(node, path, ownType ?? inherited, into)
   }
 
-  /** One more set, group or token read; true past the limit, which is said once. */
-  private readTooMuch(): boolean {
+  /** Counts one more set, group or token read; passing the limit is said once, as a mistake. */
+  private countRead(): void {
     this.nodesRead++
     if (this.nodesRead === MAX_NODES_READ + 1)
       this.mistakes.add(
         `the resolver reads over ${MAX_NODES_READ} sets, groups and tokens; point to each set fewer times`,
       )
-    return this.nodesRead > MAX_NODES_READ
   }
 
   private extendsNotRead(path: string[]): void {

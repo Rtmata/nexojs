@@ -71,13 +71,13 @@ export function dropShadow(options: DropShadowOptions = {}): DropShadowFilter {
  * A blur below 0 or not finite throws (the padding would be below 0).
  */
 function make(shadow: DropShadowFilter): FilterPlan {
-  if (!shadow.kernels && !(shadow.blur >= 0 && shadow.blur < Infinity))
+  if (!shadow.kernels && !(Number.isFinite(shadow.blur) && shadow.blur >= 0))
     throw new Error(
       `glass: dropShadow's blur is ${shown(shadow.blur)}; write a number of scene pixels, 0 or more`,
     )
   const kernels = kernelsFor(shadow, shadow.blur, 'dropShadow')
   const [blur, passCount] = shadow.kernels
-    ? [Math.max(...kernels.map(Math.abs)), kernels.length] // below 0 reads as far: the shader reads both ways
+    ? [Math.max(...kernels.map(Math.abs)), kernels.length] // |kernel|: the shader reads |kernel + 0.5| both ways, at most half a pixel more, within the four each pass adds
     : [shadow.blur, Math.max(1, Math.round(shadow.quality))]
   const [x, y] = pointOf(shadow.offset, "dropShadow's offset")
   const pixelSize = pairOf(shadow.pixelSize, "dropShadow's pixelSize")

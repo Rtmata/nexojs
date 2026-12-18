@@ -45,8 +45,9 @@ export function kawaseBlur(options: KawaseBlurOptions = {}): KawaseBlurFilter {
 /**
  * One pass per kernel; the padding is every pass's reach added up, each
  * read `pixelSize` apart (pixi-filters leaves `pixelSize` out, and cuts
- * the blur at the node's edge). A kernel or a pixelSize below 0 reaches
- * as far as its size above 0: the shader reads both ways.
+ * the blur at the node's edge). A pixelSize below 0 reaches as far as
+ * its size above 0, and a kernel reaches |kernel + 0.5| pixels: the
+ * shader reads both ways.
  */
 function make(soft: KawaseBlurFilter): FilterPlan {
   const kernels = kernelsFor(soft, soft.strength, 'kawaseBlur')

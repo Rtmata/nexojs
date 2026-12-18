@@ -860,3 +860,28 @@ export async function hashJumpThroughHistory(kind: 'history' | 'hash') {
   history.replaceState(null, '', '/')
   return log
 }
+
+/** /book/3, /book/3 again (another visit), a #hash jump, /book/5, then back three times: the last one, to the first visit, is the router's again. */
+export async function hashJumpBetweenVisits(kind: 'history' | 'hash') {
+  history.replaceState(null, '', kind === 'hash' ? '/#/book/3' : '/book/3')
+  const log: string[] = []
+  const { router, controller } = start(sourceFor(kind), log, false)
+  await wait(40)
+  await settle()
+  router.visit('/book/3')
+  await wait(60)
+  await settle()
+  location.hash = kind === 'hash' ? '#/book/3#notes' : '#notes'
+  await wait(40)
+  router.visit('/book/5')
+  await wait(60)
+  await settle()
+  for (let i = 0; i < 3; i++) {
+    history.back()
+    await wait(80)
+    await settle()
+  }
+  controller.abort()
+  history.replaceState(null, '', '/')
+  return log
+}
