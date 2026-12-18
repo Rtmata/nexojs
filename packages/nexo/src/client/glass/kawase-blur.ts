@@ -50,21 +50,26 @@ export function kawaseBlur(options: KawaseBlurOptions = {}): KawaseBlurFilter {
 function make(soft: KawaseBlurFilter): FilterPlan {
   const kernels = kernelsFor(soft, soft.strength, 'kawaseBlur')
   const pixelSize = pairOf(soft.pixelSize, "kawaseBlur's pixelSize")
-  const padding = Math.ceil(kawaseReach(kernels, pixelSize))
+  const padding = kawaseReach(kernels, pixelSize)
   return { passes: kawasePasses(kernels, pixelSize, soft.clamp), padding }
 }
 
 /**
- * How far the passes for `kernels` read past a pixel, added up, in scene
- * pixels: each |kernel + 0.5| (the shader reads both ways), `pixelSize`
- * apart. The drop shadow pads by it too.
+ * How far the passes for `kernels` reach past a pixel at most, added up,
+ * in whole scene pixels: each reads |kernel + 0.5| × `pixelSize` away
+ * (both ways), and a read between two pixels blends in the farther one,
+ * so a pass reaches the next whole pixel past it. The drop shadow pads
+ * by it too.
  */
 export function kawaseReach(
   kernels: readonly number[],
   pixelSize: readonly [number, number],
 ): number {
-  const reach = kernels.reduce((sum, k) => sum + Math.abs(k + 0.5), 0)
-  return reach * Math.max(...pixelSize.map(Math.abs))
+  const size = Math.max(...pixelSize.map(Math.abs))
+  return kernels.reduce(
+    (sum, k) => sum + Math.floor(Math.abs(k + 0.5) * size) + 1,
+    0,
+  )
 }
 
 /**

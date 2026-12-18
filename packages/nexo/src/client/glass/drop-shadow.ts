@@ -96,7 +96,7 @@ function make(shadow: DropShadowFilter): FilterPlan {
     (shadow.blur * 2 + Math.max(1, Math.round(shadow.quality)) * 4) *
     Math.max(...pixelSize.map(Math.abs))
   const blurReach = shadow.kernels ? reach : Math.max(pixiReach, reach)
-  const padding = Math.max(Math.abs(x), Math.abs(y)) + Math.ceil(blurReach)
+  const padding = Math.ceil(Math.max(Math.abs(x), Math.abs(y)) + blurReach) // whole: island truncates a fraction
   return { passes, padding }
 }
 
