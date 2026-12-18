@@ -204,6 +204,15 @@ describe('boat client', () => {
         })
 
       for (const kind of ['history', 'hash'])
+        test(`${kind}: two entries back at once, from a #hash jump to an earlier visit of the same page, is the router's`, async () => {
+          expect(await play('hashJumpTwoBack', kind)).toEqual([
+            'load 3',
+            'load 3',
+            'load 3',
+          ])
+        })
+
+      for (const kind of ['history', 'hash'])
         test(`${kind}: back past a #hash jump to an earlier visit of the same page is the router's`, async () => {
           expect(await play('hashJumpBetweenVisits', kind)).toEqual([
             'load 3',

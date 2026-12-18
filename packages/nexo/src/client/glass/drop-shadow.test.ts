@@ -27,7 +27,7 @@ test('the shadow pass, then one Kawase pass per kernel; padding as pixi-filters 
   expect(plan.padding).toBe(4 + 2 * 2 + 3 * 4)
 })
 
-test('changing a field changes the next make; the blur part of the padding times pixelSize (pixi-filters leaves it out and cuts the shadow)', () => {
+test("changing a field changes the next make; with kernels given, the blur part of the padding is their passes' reach, times pixelSize (pixi-filters leaves it out and cuts the shadow)", () => {
   const shadow = dropShadow({ shadowOnly: true })
   shadow.offset = [-10, 3]
   shadow.kernels = [6, 2]
@@ -38,7 +38,19 @@ test('changing a field changes the next make; the blur part of the padding times
     [13, 13],
     [5, 5],
   ])
-  expect(plan.padding).toBe(10 + (6 * 2 + 2 * 4) * 2)
+  expect(plan.padding).toBe(10 + (6.5 + 2.5) * 2)
+})
+
+test("kernels given are padded by their passes' reach added up, as kawaseBlur's: four passes of 10 reach 42", () => {
+  const shadow = dropShadow({ kernels: [10, 10, 10, 10], offset: [0, 0] })
+  expect(shadow.make(shadow).padding).toBe(42)
+})
+
+test("without kernels given, a strong blur in many passes is padded by its passes' reach where that is more than pixi-filters' formula", () => {
+  const shadow = dropShadow({ blur: 40, quality: 5, offset: [0, 0] }) // kernels 40, 32, 24, 16, 8
+  expect(shadow.make(shadow).padding).toBe(
+    Math.ceil(40.5 + 32.5 + 24.5 + 16.5 + 8.5),
+  )
 })
 
 test("by default the node is drawn over its shadow, read as uFilterInput, as pixi-filters' base pass", () => {
@@ -61,14 +73,14 @@ test('a pixelSize below 0 reads as far as its size above 0: the padding is the s
   const shadow = dropShadow({ shadowOnly: true, offset: [-10, 3] })
   shadow.kernels = [6, 2]
   shadow.pixelSize = [-2, -2]
-  expect(shadow.make(shadow).padding).toBe(10 + (6 * 2 + 2 * 4) * 2)
+  expect(shadow.make(shadow).padding).toBe(10 + (6.5 + 2.5) * 2)
 })
 
-test('a blur below 0 throws, naming the field, instead of a padding below 0; kernels below 0 read as far as above it', () => {
+test('a blur below 0 throws, naming the field, instead of a padding below 0; a kernel below 0 reaches |kernel + 0.5|, as the shader reads it', () => {
   const shadow = dropShadow({ blur: -10 })
   expect(() => shadow.make(shadow)).toThrow(
     "glass: dropShadow's blur is -10; write a number of scene pixels, 0 or more",
   )
   const kept = dropShadow({ kernels: [-6], offset: [0, 0] })
-  expect(kept.make(kept).padding).toBe(6 * 2 + 4)
+  expect(kept.make(kept).padding).toBe(Math.ceil(5.5))
 })

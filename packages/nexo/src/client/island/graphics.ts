@@ -575,8 +575,8 @@ function penOf(g: Graphics | SmoothGraphics): readonly [number, number] | null {
   if (!last) return null
   if (last.op === 'close') {
     // back at its run's start: where the last move or ellipse left the pen;
-    // with none, where the first segment began (closes before it start
-    // nothing), as flatten does
+    // with none, where the first segment began (a close before it has no
+    // run to end), as flatten does
     for (let i = g.path.length - 2; i >= 0; i--) {
       const c = g.path[i]!
       if (c.op === 'move' || c.op === 'ellipse') return penAfter(c)

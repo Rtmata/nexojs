@@ -38,7 +38,7 @@ export class RequestFlow {
     folders: StaticFolders,
     contexts: Contexts,
     build: Build | null,
-    /** The requests a routeless step answered (the server's, shared by every flow it makes): what idempotency never records. */
+    /** The requests whose last pass through a flow a routeless step answered (the server's, shared by every flow it makes): what idempotency never records. */
     private readonly routelessRequests: WeakSet<Request>,
   ) {
     this.steps = [

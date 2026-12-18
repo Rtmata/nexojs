@@ -309,7 +309,7 @@ class KeepServer implements Server {
   private chain: Handler | null = null
   /** The same middlewares around the router's not-found page alone (`fetch(request, { notFound: true })`). */
   private notFoundChain: Handler | null = null
-  /** The requests the flow answered with its own 404, 405 or trailing-slash redirect (no route has their path): by the request, so a middleware that copies the answer changes nothing. */
+  /** The requests whose last pass through the flow got its own 404, 405 or trailing-slash redirect (no route has their path; a pass that reaches a route clears the mark): by the request, so a middleware that copies the answer changes nothing. */
   private readonly routelessRequests = new WeakSet<Request>()
   private running: Listening | null = null
   /** While `listen()` prepares: a second call fails, and `stop()` waits for it. */

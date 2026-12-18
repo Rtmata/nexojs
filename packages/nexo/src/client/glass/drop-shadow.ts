@@ -1,6 +1,6 @@
 import type { ColorSource, Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
-import { kawasePasses, kernelsFor } from './kawase-blur'
+import { kawasePasses, kawaseReach, kernelsFor } from './kawase-blur'
 import { pairOf, pointOf, shown } from './point'
 import { rgb } from '../color/css'
 
@@ -64,11 +64,13 @@ export function dropShadow(options: DropShadowOptions = {}): DropShadowFilter {
 
 /**
  * The shadow pass, the blur's, then the node over them (`uFilterInput`,
- * what the filter received), as pixi-filters' base pass draws it; the
- * padding as pixi-filters works it out, the larger offset, twice the
- * blur and four pixels per pass, but with the blur's part read
- * `pixelSize` apart (pixi-filters leaves it out, and cuts the shadow).
- * A blur below 0 or not finite throws (the padding would be below 0).
+ * what the filter received), as pixi-filters' base pass draws it. The
+ * padding is the larger offset and the blur's passes' reach
+ * (`kawaseReach`, `pixelSize` included: pixi-filters leaves it out, and
+ * cuts the shadow). Without kernels given, pixi-filters' formula (twice
+ * the blur and four pixels a pass, times `pixelSize`) where it gives
+ * more, as it does unless a strong blur runs in many passes. A blur
+ * below 0 or not finite throws (the padding would be below 0).
  */
 function make(shadow: DropShadowFilter): FilterPlan {
   if (!shadow.kernels && !(Number.isFinite(shadow.blur) && shadow.blur >= 0))
@@ -76,9 +78,6 @@ function make(shadow: DropShadowFilter): FilterPlan {
       `glass: dropShadow's blur is ${shown(shadow.blur)}; write a number of scene pixels, 0 or more`,
     )
   const kernels = kernelsFor(shadow, shadow.blur, 'dropShadow')
-  const [blur, passCount] = shadow.kernels
-    ? [Math.max(...kernels.map(Math.abs)), kernels.length] // |kernel|: the shader reads |kernel + 0.5| both ways, at most half a pixel more, within the four each pass adds
-    : [shadow.blur, Math.max(1, Math.round(shadow.quality))]
   const [x, y] = pointOf(shadow.offset, "dropShadow's offset")
   const pixelSize = pairOf(shadow.pixelSize, "dropShadow's pixelSize")
   const uniforms = {
@@ -92,9 +91,12 @@ function make(shadow: DropShadowFilter): FilterPlan {
     ...kawasePasses(kernels, pixelSize, clamp),
     ...(shadow.shadowOnly ? [] : [{ fragment: OVER }]),
   ]
-  const blurReach =
-    (blur * 2 + passCount * 4) * Math.max(...pixelSize.map(Math.abs)) // below 0 reads as far
-  const padding = Math.max(Math.abs(x), Math.abs(y)) + blurReach
+  const reach = kawaseReach(kernels, pixelSize)
+  const pixiReach =
+    (shadow.blur * 2 + Math.max(1, Math.round(shadow.quality)) * 4) *
+    Math.max(...pixelSize.map(Math.abs))
+  const blurReach = shadow.kernels ? reach : Math.max(pixiReach, reach)
+  const padding = Math.max(Math.abs(x), Math.abs(y)) + Math.ceil(blurReach)
   return { passes, padding }
 }
 

@@ -151,7 +151,7 @@ interface EntryState {
 
 class PushStateUrl implements UrlSource {
   private listener?: SourceListener
-  /** The page the router last heard: its URL, and its entry's key (none on an entry someone else wrote). */
+  /** The last visit the router heard: the URL and key of the entry it arrived at or wrote, or of one it skipped as a jump within that page when the entry had a key; an entry it arrived at without a key (someone else's, a `#hash` jump's) keeps none. */
   private heard?: Heard
 
   constructor(private readonly address: Address) {}
@@ -198,7 +198,8 @@ class PushStateUrl implements UrlSource {
     const onPop = () => {
       const arriving = { url: this.current(), key: entryKey() }
       if (this.heard && jumpWithinPage(arriving, this.heard)) {
-        this.heard = arriving // the entry after a jump compares with this one, not the one before it
+        // a jump onto another visit of the page (its key) is heard, so the entry after compares with that visit; a jump onto an entry without a key is not, so the visit before stays the one compared
+        if (arriving.key !== undefined) this.heard = arriving
         return
       }
       if (!listener.claims(arriving.url)) return
