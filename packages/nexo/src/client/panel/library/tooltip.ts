@@ -144,115 +144,119 @@ function repeatsName(tip: Element, invoker: Element): boolean {
 
 /** The interest timing where the platform has no interest invokers. */
 class Interest {
-  private timer?: ReturnType<typeof setTimeout>
-  private source?: HTMLElement
+  readonly #tip: HTMLElement
+  readonly #delays: { start: number; end: number }
+  #timer?: ReturnType<typeof setTimeout>
+  #source?: HTMLElement
 
   constructor(
-    private readonly tip: HTMLElement,
-    private readonly delays: { start: number; end: number },
+    tip: HTMLElement,
+    delays: { start: number; end: number },
     signal: AbortSignal,
   ) {
-    for (const invoker of this.invokers()) this.listenInvoker(invoker, signal)
-    this.listenTip(signal)
-    signal.addEventListener('abort', () => this.lose(), { once: true })
+    this.#tip = tip
+    this.#delays = delays
+    for (const invoker of this.#invokers()) this.#listenInvoker(invoker, signal)
+    this.#listenTip(signal)
+    signal.addEventListener('abort', () => this.#lose(), { once: true })
   }
 
-  private invokers(): HTMLElement[] {
-    return invokersOf(this.tip)
+  #invokers(): HTMLElement[] {
+    return invokersOf(this.#tip)
   }
 
-  private listenInvoker(invoker: HTMLElement, signal: AbortSignal): void {
+  #listenInvoker(invoker: HTMLElement, signal: AbortSignal): void {
     const on = { signal }
     const enter = (e: PointerEvent) => {
-      if (canHover(e)) this.showSoon(invoker)
+      if (canHover(e)) this.#showSoon(invoker)
     }
     const leave = (e: PointerEvent) => {
-      if (canHover(e)) this.loseSoon()
+      if (canHover(e)) this.#loseSoon()
     }
     invoker.addEventListener('pointerenter', enter, on)
     invoker.addEventListener('pointerleave', leave, on)
-    invoker.addEventListener('focusin', () => this.showSoon(invoker), on)
-    invoker.addEventListener('focusout', () => this.loseSoon(), on)
+    invoker.addEventListener('focusin', () => this.#showSoon(invoker), on)
+    invoker.addEventListener('focusout', () => this.#loseSoon(), on)
   }
 
-  private listenTip(signal: AbortSignal): void {
+  #listenTip(signal: AbortSignal): void {
     const on = { signal }
-    const tip = this.tip
-    tip.addEventListener('toggle', (e) => this.toggled(e), on)
-    tip.addEventListener('pointerenter', () => this.keep(), on)
-    tip.addEventListener('focusin', () => this.keep(), on)
-    tip.addEventListener('pointerleave', () => this.loseSoon(), on)
-    tip.addEventListener('focusout', () => this.loseSoon(), on)
+    const tip = this.#tip
+    tip.addEventListener('toggle', (e) => this.#toggled(e), on)
+    tip.addEventListener('pointerenter', () => this.#keep(), on)
+    tip.addEventListener('focusin', () => this.#keep(), on)
+    tip.addEventListener('pointerleave', () => this.#loseSoon(), on)
+    tip.addEventListener('focusout', () => this.#loseSoon(), on)
     const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') this.lose()
+      if (e.key === 'Escape') this.#lose()
     }
     document.addEventListener('keydown', escape, on)
   }
 
   /** Interest on an invoker: shown after `start` ms, unless it already shows for it. */
-  private showSoon(invoker: HTMLElement): void {
-    clearTimeout(this.timer)
-    if (this.isOpen() && this.source === invoker) return
-    this.timer = setTimeout(() => this.show(invoker), this.delays.start)
+  #showSoon(invoker: HTMLElement): void {
+    clearTimeout(this.#timer)
+    if (this.#isOpen() && this.#source === invoker) return
+    this.#timer = setTimeout(() => this.#show(invoker), this.#delays.start)
   }
 
   /** On the tooltip itself: interest stays (WCAG 1.4.13 hoverable). */
-  private keep(): void {
-    if (this.isOpen()) clearTimeout(this.timer)
+  #keep(): void {
+    if (this.#isOpen()) clearTimeout(this.#timer)
   }
 
   /** Leaving the invoker or the tooltip: lost unless the other one has it within `end` ms. */
-  private loseSoon(): void {
-    clearTimeout(this.timer)
-    this.timer = setTimeout(() => {
-      if (!this.stillWanted()) this.lose()
-    }, this.delays.end)
+  #loseSoon(): void {
+    clearTimeout(this.#timer)
+    this.#timer = setTimeout(() => {
+      if (!this.#stillWanted()) this.#lose()
+    }, this.#delays.end)
   }
 
-  private stillWanted(): boolean {
-    const here = [this.tip, ...this.invokers()]
+  #stillWanted(): boolean {
+    const here = [this.#tip, ...this.#invokers()]
     return here.some(
       (el) => el.matches(':hover') || el.matches(':focus-within'),
     )
   }
 
-  private show(invoker: HTMLElement): void {
-    if (this.isOpen()) this.lose()
-    this.source = invoker
-    ;(this.tip.showPopover as (o?: { source: Element }) => void)({
+  #show(invoker: HTMLElement): void {
+    if (this.#isOpen()) this.#lose()
+    this.#source = invoker
+    ;(this.#tip.showPopover as (o?: { source: Element }) => void)({
       source: invoker,
     })
-    this.fire('interest')
+    this.#fire('interest')
   }
 
   /** Lost at once. */
-  private lose(): void {
-    clearTimeout(this.timer)
-    if (this.isOpen()) this.tip.hidePopover()
-    this.afterClosed()
+  #lose(): void {
+    clearTimeout(this.#timer)
+    if (this.#isOpen()) this.#tip.hidePopover()
+    this.#afterClosed()
   }
 
   /** Closed by the platform itself (light dismiss, its own Escape): interest is lost the same way. */
-  private toggled(event: ToggleEvent): void {
-    if (event.newState === 'closed' && !this.isOpen()) this.afterClosed()
+  #toggled(event: ToggleEvent): void {
+    if (event.newState === 'closed' && !this.#isOpen()) this.#afterClosed()
   }
 
   /** Closed: `loseinterest` once, for the invoker that had it. */
-  private afterClosed(): void {
-    if (!this.source) return
-    this.fire('loseinterest')
-    this.source = undefined
+  #afterClosed(): void {
+    if (!this.#source) return
+    this.#fire('loseinterest')
+    this.#source = undefined
   }
 
   /** The platform's own events, with `source` as `InterestEvent` has it. */
-  private fire(type: string): void {
-    this.tip.dispatchEvent(
-      Object.assign(new Event(type), { source: this.source }),
+  #fire(type: string): void {
+    this.#tip.dispatchEvent(
+      Object.assign(new Event(type), { source: this.#source }),
     )
   }
 
-  private isOpen(): boolean {
-    return this.tip.matches(':popover-open')
+  #isOpen(): boolean {
+    return this.#tip.matches(':popover-open')
   }
 }
 

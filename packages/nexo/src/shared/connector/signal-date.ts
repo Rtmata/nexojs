@@ -53,6 +53,8 @@ const WRITES = [
 
 type DateArgs = [] | [value: number | string | Date] | number[]
 
+const native = Date.prototype as unknown as Record<PropertyKey, Function>
+
 /**
  * A real `Date` (`instanceof Date`, works with `Intl` and `quarry`) whose reads
  * are tracked: one plain signal holds its time, every getter reads it and
@@ -63,48 +65,41 @@ type DateArgs = [] | [value: number | string | Date] | number[]
  *   setInterval(() => now.setTime(Date.now()), 1000)
  */
 export class SignalDate extends Date {
-  private readonly time: Signal<number>
+  readonly #time: Signal<number>
 
   constructor(...args: DateArgs) {
     super(...(args as []))
-    this.time = signal(super.getTime())
+    this.#time = signal(super.getTime())
   }
 
   /** What JSON can hold, untracked like every `toJSON`. */
   override toJSON(): string {
     return untrack(() => super.toJSON())
   }
-}
 
-const native = Date.prototype as unknown as Record<PropertyKey, Function>
-
-for (const name of READS) define(name, readTime)
-for (const name of WRITES) define(name, writeTime)
-define(Symbol.toPrimitive, readTime) // `+date`, `${date}`
-
-function readTime(name: PropertyKey) {
-  return function (this: { time: Signal<number> }, ...args: unknown[]) {
-    this.time.get()
-    return native[name]!.apply(this, args)
+  // the date's methods, made inside the class: only code here reaches #time
+  static {
+    const define = (name: PropertyKey, method: Function): void => {
+      Object.defineProperty(this.prototype, name, {
+        value: method,
+        writable: true,
+        configurable: true,
+      })
+    }
+    const reads: PropertyKey[] = [...READS, Symbol.toPrimitive] // `+date`, `${date}`
+    for (const name of reads) {
+      define(name, function (this: SignalDate, ...args: unknown[]) {
+        this.#time.get()
+        return native[name]!.apply(this, args)
+      })
+    }
+    for (const name of WRITES) {
+      define(name, function (this: SignalDate, ...args: unknown[]) {
+        ensureOutsideComputed('a SignalDate')
+        const time = native[name]!.apply(this, args) as number
+        this.#time.set(time)
+        return time
+      })
+    }
   }
-}
-
-function writeTime(name: PropertyKey) {
-  return function (this: { time: Signal<number> }, ...args: unknown[]) {
-    ensureOutsideComputed('a SignalDate')
-    const time = native[name]!.apply(this, args) as number
-    this.time.set(time)
-    return time
-  }
-}
-
-function define(
-  name: PropertyKey,
-  wrap: (name: PropertyKey) => Function,
-): void {
-  Object.defineProperty(SignalDate.prototype, name, {
-    value: wrap(name),
-    writable: true,
-    configurable: true,
-  })
 }

@@ -5,17 +5,17 @@ import type { Variants } from './route'
  * one set of paths: GET and POST may share a name if their paths agree.
  */
 export class NameBook {
-  private readonly names = new Map<string, Variants>()
+  readonly #names = new Map<string, Variants>()
 
-  private readonly methods = new Map<string, Set<string>>()
+  readonly #methods = new Map<string, Set<string>>()
 
   get(name: string): Variants | undefined {
-    return this.names.get(name)
+    return this.#names.get(name)
   }
 
   /** The paths of a name that must exist: a clear error otherwise. */
   require(name: string): Variants {
-    const variants = this.names.get(name)
+    const variants = this.#names.get(name)
     if (variants) return variants
     throw new Error(
       `boat: there is no route named "${name}". Register it, e.g. router.get(route('${name}', '/path'), handler)`,
@@ -24,13 +24,13 @@ export class NameBook {
 
   /** Whether the name answers this method (a redirect needs a GET). */
   answers(name: string, method: string): boolean {
-    return this.methods.get(name)?.has(method) ?? false
+    return this.#methods.get(name)?.has(method) ?? false
   }
 
   /** Record that the name answers one more method. */
   addMethod(name: string, method: string): void {
-    const methods = this.methods.get(name) ?? new Set<string>()
-    this.methods.set(name, methods.add(method))
+    const methods = this.#methods.get(name) ?? new Set<string>()
+    this.#methods.set(name, methods.add(method))
   }
 
   /**
@@ -38,7 +38,7 @@ export class NameBook {
    * the name is already taken by other paths. Stores nothing.
    */
   isNew(name: string, variants: Variants): boolean {
-    const known = this.names.get(name)
+    const known = this.#names.get(name)
     if (known && !known.sameAs(variants)) {
       throw new Error(
         `boat: two different routes are named "${name}". Give one of them another name`,
@@ -48,6 +48,6 @@ export class NameBook {
   }
 
   add(name: string, variants: Variants): void {
-    this.names.set(name, variants)
+    this.#names.set(name, variants)
   }
 }

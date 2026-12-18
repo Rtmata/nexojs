@@ -42,43 +42,44 @@ export const tree = panel({
 })
 
 class Tree {
-  private readonly marks = new Marks()
-  private readonly nodes: Nested<HTMLElement>
-  private readonly expansion: Expansion<HTMLElement>
-  private readonly typeahead: Typeahead
+  readonly #root: HTMLElement
+  readonly #marks = new Marks()
+  readonly #nodes: Nested<HTMLElement>
+  readonly #expansion: Expansion<HTMLElement>
+  readonly #typeahead: Typeahead
 
-  constructor(
-    private readonly root: HTMLElement,
-    signal: AbortSignal,
-  ) {
-    this.nodes = new Nested(root, itemOf)
-    this.typeahead = new Typeahead(signal, typeaheadLabel)
-    this.prepare()
-    this.expansion = new Expansion(this.nodes, this.marks, (node) =>
+  constructor(root: HTMLElement, signal: AbortSignal) {
+    this.#root = root
+    this.#nodes = new Nested(root, itemOf)
+    this.#typeahead = new Typeahead(signal, typeaheadLabel)
+    this.#prepare()
+    this.#expansion = new Expansion(this.#nodes, this.#marks, (node) =>
       node.closest('li')!,
     )
-    this.settle(this.start())
-    this.listen(signal)
-    signal.addEventListener('abort', () => this.marks.restore(), { once: true })
+    this.#settle(this.#start())
+    this.#listen(signal)
+    signal.addEventListener('abort', () => this.#marks.restore(), {
+      once: true,
+    })
   }
 
-  private prepare(): void {
-    this.marks.set(this.root, 'role', 'tree')
-    for (const list of this.root.querySelectorAll('ul, ol'))
-      this.marks.set(list, 'role', 'group')
-    for (const li of this.root.querySelectorAll('li')) this.prepareItem(li)
+  #prepare(): void {
+    this.#marks.set(this.#root, 'role', 'tree')
+    for (const list of this.#root.querySelectorAll('ul, ol'))
+      this.#marks.set(list, 'role', 'group')
+    for (const li of this.#root.querySelectorAll('li')) this.#prepareItem(li)
   }
 
-  private prepareItem(li: HTMLLIElement): void {
+  #prepareItem(li: HTMLLIElement): void {
     const item = itemOf(li)
-    this.marks.set(item, 'role', 'treeitem')
-    if (item !== li) this.marks.set(li, 'role', 'none')
-    this.marks.set(item, 'tabindex', '-1')
+    this.#marks.set(item, 'role', 'treeitem')
+    if (item !== li) this.#marks.set(li, 'role', 'none')
+    this.#marks.set(item, 'tabindex', '-1')
   }
 
   /** The tab stop to start on: the current page, else the selected item, else the first. */
-  private start(): HTMLElement | undefined {
-    const items = this.expansion.visible()
+  #start(): HTMLElement | undefined {
+    const items = this.#expansion.visible()
     return (
       items.find((i) => i.hasAttribute('aria-current')) ??
       items.find(isSelected) ??
@@ -86,119 +87,122 @@ class Tree {
     )
   }
 
-  private settle(current: HTMLElement | undefined): void {
-    for (const item of this.nodes.all())
+  #settle(current: HTMLElement | undefined): void {
+    for (const item of this.#nodes.all())
       item.tabIndex = item === current ? 0 : -1
   }
 
-  private listen(signal: AbortSignal): void {
+  #listen(signal: AbortSignal): void {
     const on = { signal }
-    this.root.addEventListener('keydown', (e) => this.key(e), on)
-    this.root.addEventListener('click', (e) => this.clicked(e), on)
-    this.root.addEventListener('focusin', (e) => this.focused(e), on)
+    this.#root.addEventListener('keydown', (e) => this.#key(e), on)
+    this.#root.addEventListener('click', (e) => this.#clicked(e), on)
+    this.#root.addEventListener('focusin', (e) => this.#focused(e), on)
   }
 
   /** Focus on an item: the tab stop; on something else inside (a button beside a link): nothing moves. */
-  private focused(event: FocusEvent): void {
-    const item = this.itemAround(event.target as Element)
-    if (item) this.settle(item)
+  #focused(event: FocusEvent): void {
+    const item = this.#itemAround(event.target as Element)
+    if (item) this.#settle(item)
   }
 
-  private itemAround(target: Element): HTMLElement | undefined {
+  #itemAround(target: Element): HTMLElement | undefined {
     const item = target.closest<HTMLElement>('[role=treeitem]')
-    return item && this.root.contains(item) ? item : undefined
+    return item && this.#root.contains(item) ? item : undefined
   }
 
-  private key(event: KeyboardEvent): void {
-    const item = this.itemAround(event.target as Element)
+  #key(event: KeyboardEvent): void {
+    const item = this.#itemAround(event.target as Element)
     if (!item || event.altKey || event.ctrlKey || event.metaKey) return
-    if (this.actOn(item, event.key)) event.preventDefault()
+    if (this.#actOn(item, event.key)) event.preventDefault()
   }
 
   /** One key on one item (APG Tree View); says whether it was the tree's. */
-  private actOn(item: HTMLElement, key: string): boolean {
-    const visible = this.expansion.visible()
+  #actOn(item: HTMLElement, key: string): boolean {
+    const visible = this.#expansion.visible()
 
     // ↑ ↓: the visible item before or after
     if (key === 'ArrowDown' || key === 'ArrowUp') {
       const by = key === 'ArrowDown' ? 1 : -1
-      return this.go(visible[visible.indexOf(item) + by])
+      return this.#go(visible[visible.indexOf(item) + by])
     }
 
     // →: a closed parent opens; an open one hands focus to its first child; a leaf does nothing
     if (key === 'ArrowRight') {
-      if (!this.expansion.isParent(item)) return false
-      return this.setOpen(item, true) || this.go(this.nodes.children(item)[0])
+      if (!this.#expansion.isParent(item)) return false
+      return (
+        this.#setOpen(item, true) || this.#go(this.#nodes.children(item)[0])
+      )
     }
 
     // ←: an open parent closes; anything else goes up to its parent
     if (key === 'ArrowLeft')
-      return this.setOpen(item, false) || this.go(this.nodes.parent(item))
+      return this.#setOpen(item, false) || this.#go(this.#nodes.parent(item))
 
     // Home / End
-    if (key === 'Home') return this.go(visible[0])
-    if (key === 'End') return this.go(visible.at(-1))
+    if (key === 'Home') return this.#go(visible[0])
+    if (key === 'End') return this.#go(visible.at(-1))
 
     // *: every sibling opens (the parent's children, or the root items)
     if (key === '*') {
-      const parent = this.nodes.parent(item)
+      const parent = this.#nodes.parent(item)
       const siblings = parent
-        ? this.nodes.children(parent)
-        : this.nodes.all().filter((i) => !this.nodes.parent(i))
-      for (const sibling of siblings) this.setOpen(sibling, true)
+        ? this.#nodes.children(parent)
+        : this.#nodes.all().filter((i) => !this.#nodes.parent(i))
+      for (const sibling of siblings) this.#setOpen(sibling, true)
       return true
     }
 
     // Enter / Space select; on a link, Enter is the link's
     if (key === 'Enter' || key === ' ')
-      return item instanceof HTMLAnchorElement ? false : this.select(item)
+      return item instanceof HTMLAnchorElement ? false : this.#select(item)
 
     // Typeahead
-    return this.go(this.typeahead.find(key, visible, item))
+    return this.#go(this.#typeahead.find(key, visible, item))
   }
 
   /** A click on an item: a parent's own line toggles it; anything else selects (links navigate on their own). */
-  private clicked(event: MouseEvent): void {
-    const item = this.itemAround(event.target as Element)
+  #clicked(event: MouseEvent): void {
+    const item = this.#itemAround(event.target as Element)
     if (!item) return
-    if (this.togglesByClick(item, event.target as Element)) this.toggle(item)
-    else if (!(item instanceof HTMLAnchorElement)) this.select(item)
+    if (this.#togglesByClick(item, event.target as Element)) this.#toggle(item)
+    else if (!(item instanceof HTMLAnchorElement)) this.#select(item)
   }
 
   /** A click on a parent item's own line (not inside its group) opens or closes it, a link's too. */
-  private togglesByClick(item: HTMLElement, target: Element): boolean {
+  #togglesByClick(item: HTMLElement, target: Element): boolean {
     const ownLine = target.closest('li') === item.closest('li')
-    return ownLine && this.expansion.isParent(item)
+    return ownLine && this.#expansion.isParent(item)
   }
 
-  private go(item: HTMLElement | undefined): boolean {
+  #go(item: HTMLElement | undefined): boolean {
     if (!item) return false
-    this.settle(item)
+    this.#settle(item)
     item.focus()
     return true
   }
 
-  private setOpen(item: HTMLElement, open: boolean): boolean {
+  #setOpen(item: HTMLElement, open: boolean): boolean {
     const changed = open
-      ? this.expansion.open(item)
-      : this.expansion.close(item)
-    if (changed) emit(this.root, 'tree:toggle', { id: item.id, expanded: open })
+      ? this.#expansion.open(item)
+      : this.#expansion.close(item)
+    if (changed)
+      emit(this.#root, 'tree:toggle', { id: item.id, expanded: open })
     return changed
   }
 
-  private toggle(item: HTMLElement): boolean {
-    return this.setOpen(item, !this.expansion.isOpen(item))
+  #toggle(item: HTMLElement): boolean {
+    return this.#setOpen(item, !this.#expansion.isOpen(item))
   }
 
   /** Single selection: this item and no other; `tree:select` when it changed. */
-  private select(item: HTMLElement): boolean {
+  #select(item: HTMLElement): boolean {
     if (isSelected(item)) return true
-    for (const other of this.nodes.all())
-      this.marks.set(other, 'aria-selected', String(other === item))
+    for (const other of this.#nodes.all())
+      this.#marks.set(other, 'aria-selected', String(other === item))
     const value =
       item.getAttribute('data-value') ??
       (ownLabel(item) || item.textContent!.trim())
-    emit(this.root, 'tree:select', { id: item.id, value })
+    emit(this.#root, 'tree:select', { id: item.id, value })
     return true
   }
 }

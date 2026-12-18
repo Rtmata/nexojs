@@ -39,15 +39,19 @@ const FIRST_DELTA = 1000 / 60
  *   frames().every('update', ({ delta }) => step(delta), { signal })
  */
 export class FrameLoop {
-  private readonly jobs = new Map<Phase, Set<Job>>(
+  readonly #source: FrameSource
+
+  readonly #jobs = new Map<Phase, Set<Job>>(
     PHASES.map((phase) => [phase, new Set()]),
   )
-  private last: number | null = null
-  private awake = false
+  #last: number | null = null
+  #awake = false
   /** The timestamp of the frame being run; null between frames. */
-  private running: number | null = null
+  #running: number | null = null
 
-  constructor(private readonly source: FrameSource) {}
+  constructor(source: FrameSource) {
+    this.#source = source
+  }
 
   /**
    * The time now, on the frames' own clock: inside a frame its timestamp,
@@ -55,16 +59,16 @@ export class FrameLoop {
    * the page's `performance.now()` (Motion's sync-time does the same).
    */
   now(): number {
-    return this.running ?? performance.now()
+    return this.#running ?? performance.now()
   }
 
   /** Runs `job` in `phase` of every frame until `signal` aborts. */
   every(phase: Phase, job: Job, options: { signal: AbortSignal }): void {
     if (options.signal.aborted) return
-    this.jobs.get(phase)!.add(job)
-    const stop = () => this.jobs.get(phase)!.delete(job)
+    this.#jobs.get(phase)!.add(job)
+    const stop = () => this.#jobs.get(phase)!.delete(job)
     options.signal.addEventListener('abort', stop, { once: true })
-    this.wake()
+    this.#wake()
   }
 
   /** Runs `job` once, in `phase` of the next frame. */
@@ -79,34 +83,34 @@ export class FrameLoop {
 
   /** How many jobs are waiting: none means the loop is asleep. */
   get size(): number {
-    return PHASES.reduce((sum, phase) => sum + this.jobs.get(phase)!.size, 0)
+    return PHASES.reduce((sum, phase) => sum + this.#jobs.get(phase)!.size, 0)
   }
 
-  private wake(): void {
-    if (this.awake) return
-    this.awake = true
-    this.source.request((now) => this.frame(now))
+  #wake(): void {
+    if (this.#awake) return
+    this.#awake = true
+    this.#source.request((now) => this.#frame(now))
   }
 
-  private frame(now: number): void {
-    const time = { now, delta: this.deltaTo(now) }
-    this.running = now
-    for (const phase of PHASES) this.run(phase, time)
-    this.running = null
-    this.awake = false
-    if (this.size > 0) this.wake()
-    else this.last = null
+  #frame(now: number): void {
+    const time = { now, delta: this.#deltaTo(now) }
+    this.#running = now
+    for (const phase of PHASES) this.#run(phase, time)
+    this.#running = null
+    this.#awake = false
+    if (this.size > 0) this.#wake()
+    else this.#last = null
   }
 
-  private deltaTo(now: number): number {
-    const last = this.last
-    this.last = now
+  #deltaTo(now: number): number {
+    const last = this.#last
+    this.#last = now
     if (last === null) return FIRST_DELTA
     return Math.min(Math.max(now - last, 1), LONGEST_DELTA)
   }
 
-  private run(phase: Phase, time: FrameTime): void {
-    const jobs = this.jobs.get(phase)!
+  #run(phase: Phase, time: FrameTime): void {
+    const jobs = this.#jobs.get(phase)!
     for (const job of [...jobs]) {
       if (!jobs.has(job)) continue // cancelled by a job before it in this frame: a replaced animation must not write again
       try {

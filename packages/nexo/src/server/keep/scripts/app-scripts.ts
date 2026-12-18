@@ -28,34 +28,36 @@ interface Served {
  * built scripts instead, and bundles nothing.
  */
 export class AppScripts {
-  private readonly served: readonly Served[]
+  readonly #publicEnv?: Readonly<Record<string, string>>
+  readonly #served: readonly Served[]
 
   /** `publicEnv`: written into every bundle as `__nexoPublicEnv` (see `bundleForBrowser`). */
   constructor(
     option: ScriptOption | undefined,
-    private readonly publicEnv?: Readonly<Record<string, string>>,
+    publicEnv?: Readonly<Record<string, string>>,
   ) {
+    this.#publicEnv = publicEnv
     const list =
       option === undefined ? [] : Array.isArray(option) ? option : [option]
-    this.served = list.map(servedOf)
+    this.#served = list.map(servedOf)
   }
 
   /** Each script's entry file and path, as given: what a build bundles. */
   get entries(): readonly ScriptEntry[] {
-    return this.served.map(({ entry, at }) => ({ entry, at }))
+    return this.#served.map(({ entry, at }) => ({ entry, at }))
   }
 
   /** The script at this exact path (GET and HEAD), or nothing: the request goes on. */
   handle(ctx: Context): Promise<Response> | undefined {
     const { method } = ctx.request
     if (method !== 'GET' && method !== 'HEAD') return undefined
-    const found = this.served.find((s) => s.at === ctx.url.pathname)
-    return found && this.bundled(found).handle(ctx.request)
+    const found = this.#served.find((s) => s.at === ctx.url.pathname)
+    return found && this.#bundled(found).handle(ctx.request)
   }
 
   /** The script's bundle, started the first time it is asked for. */
-  private bundled(served: Served): ClientScript {
-    const { publicEnv } = this
+  #bundled(served: Served): ClientScript {
+    const publicEnv = this.#publicEnv
     return (served.script ??= new ClientScript(served.entry, { publicEnv }))
   }
 
@@ -65,11 +67,11 @@ export class AppScripts {
    * then waits for every bundle, so a broken one stops the start.
    */
   async start(router: KeepRouter, folders: StaticFolders): Promise<void> {
-    for (const [index, { entry, at }] of this.served.entries()) {
+    for (const [index, { entry, at }] of this.#served.entries()) {
       const what = `scripts at "${at}" (${entry})`
 
       // Two scripts at one path: only the first would ever answer.
-      const twin = this.served.slice(0, index).find((s) => s.at === at)
+      const twin = this.#served.slice(0, index).find((s) => s.at === at)
       if (twin)
         throw new Error(
           `keep: ${what} and scripts at "${at}" (${twin.entry}) share a path; give one another path`,
@@ -98,7 +100,7 @@ export class AppScripts {
           )
       }
     }
-    await Promise.all(this.served.map((s) => this.bundled(s).ready()))
+    await Promise.all(this.#served.map((s) => this.#bundled(s).ready()))
   }
 }
 

@@ -9,14 +9,18 @@ import { collapsed } from './text'
  * `[data-active]`. Shared by listbox and combobox.
  */
 export class Options {
-  constructor(
-    private readonly list: HTMLElement,
-    private readonly controller: HTMLElement,
-    private readonly marks: Marks,
-  ) {}
+  readonly #list: HTMLElement
+  readonly #controller: HTMLElement
+  readonly #marks: Marks
+
+  constructor(list: HTMLElement, controller: HTMLElement, marks: Marks) {
+    this.#list = list
+    this.#controller = controller
+    this.#marks = marks
+  }
 
   all(): HTMLElement[] {
-    return [...this.list.querySelectorAll<HTMLElement>('[role=option]')]
+    return [...this.#list.querySelectorAll<HTMLElement>('[role=option]')]
   }
 
   /** What keys move through: disabled and filtered-out (hidden) options are skipped. */
@@ -28,21 +32,21 @@ export class Options {
 
   /** No active option: nothing is named on the controller. */
   clear(): void {
-    this.marks.remove(this.controller, 'aria-activedescendant')
-    for (const o of this.all()) this.marks.toggle(o, 'data-active', false)
+    this.#marks.remove(this.#controller, 'aria-activedescendant')
+    for (const o of this.all()) this.#marks.toggle(o, 'data-active', false)
   }
 
   get active(): HTMLElement | undefined {
-    const id = this.controller.getAttribute('aria-activedescendant')
+    const id = this.#controller.getAttribute('aria-activedescendant')
     return this.all().find((option) => option.id === id)
   }
 
   activate(option: HTMLElement | undefined): void {
     if (!option) return
-    if (!option.id) this.marks.set(option, 'id', uniqueId('option'))
-    this.marks.set(this.controller, 'aria-activedescendant', option.id)
+    if (!option.id) this.#marks.set(option, 'id', uniqueId('option'))
+    this.#marks.set(this.#controller, 'aria-activedescendant', option.id)
     for (const o of this.all())
-      this.marks.toggle(o, 'data-active', o === option)
+      this.#marks.toggle(o, 'data-active', o === option)
     option.scrollIntoView({ block: 'nearest' }) // every browser has it
   }
 

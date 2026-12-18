@@ -8,10 +8,13 @@ import type { ColorScheme, Found, TokenSet } from './token-set'
  * each `{ light, dark }` by its side. Nothing is read from a page.
  */
 export class Resolver {
-  constructor(
-    private readonly set: TokenSet,
-    private readonly scheme: ColorScheme,
-  ) {}
+  readonly #set: TokenSet
+  readonly #scheme: ColorScheme
+
+  constructor(set: TokenSet, scheme: ColorScheme) {
+    this.#set = set
+    this.#scheme = scheme
+  }
 
   /** The final value of `--<property>`; `seen` is the chain that led here. */
   value(property: string, seen: readonly string[] = []): string {
@@ -20,13 +23,13 @@ export class Resolver {
         ...seen.slice(seen.indexOf(property)),
         property,
       ])
-    const found = this.set.find(property)
+    const found = this.#set.find(property)
     if (!found) throw new Error(missingMessage(property, seen))
-    return this.final(found, [...seen, property])
+    return this.#final(found, [...seen, property])
   }
 
-  private final({ type, value }: Found, seen: readonly string[]): string {
-    const picked = isLightDark(value) ? value[this.scheme] : value
+  #final({ type, value }: Found, seen: readonly string[]): string {
+    const picked = isLightDark(value) ? value[this.#scheme] : value
     // Checked when the tokens or the theme were made: it is a value of the type
     const css = cssValue(type, picked)!
     return replaceReferences(css, (name) => this.value(name, seen))

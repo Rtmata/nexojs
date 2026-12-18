@@ -34,41 +34,45 @@ export const decode = panel({
 })
 
 class Decode {
-  private readonly units: string[]
-  private readonly shown: HTMLElement
-  private readonly restore: () => void
-  private readonly started = performance.now()
-  private frame = 0
+  readonly #el: HTMLElement
+  readonly #params: { duration: number; charset: string }
+  readonly #units: string[]
+  readonly #shown: HTMLElement
+  readonly #restore: () => void
+  readonly #started = performance.now()
+  #frame = 0
 
   constructor(
-    private readonly el: HTMLElement,
-    private readonly params: { duration: number; charset: string },
+    el: HTMLElement,
+    params: { duration: number; charset: string },
     signal: AbortSignal,
   ) {
+    this.#el = el
+    this.#params = params
     const { text, shown, restore } = speakingText(el)
-    this.units = graphemes(text)
-    this.shown = shown
-    this.restore = restore
-    this.frame = requestAnimationFrame((now) => this.draw(now))
-    signal.addEventListener('abort', () => this.stop(), { once: true })
+    this.#units = graphemes(text)
+    this.#shown = shown
+    this.#restore = restore
+    this.#frame = requestAnimationFrame((now) => this.#draw(now))
+    signal.addEventListener('abort', () => this.#stop(), { once: true })
   }
 
-  private draw(now: number): void {
-    const { duration, charset } = this.params
-    const progress = Math.min(1, (now - this.started) / duration)
-    this.shown.textContent = scrambled(this.units, progress, charset)
-    if (progress < 1) this.frame = requestAnimationFrame((t) => this.draw(t))
-    else this.finish()
+  #draw(now: number): void {
+    const { duration, charset } = this.#params
+    const progress = Math.min(1, (now - this.#started) / duration)
+    this.#shown.textContent = scrambled(this.#units, progress, charset)
+    if (progress < 1) this.#frame = requestAnimationFrame((t) => this.#draw(t))
+    else this.#finish()
   }
 
-  private finish(): void {
-    this.stop()
-    emit(this.el, 'decode:done', null)
+  #finish(): void {
+    this.#stop()
+    emit(this.#el, 'decode:done', null)
   }
 
-  private stop(): void {
-    cancelAnimationFrame(this.frame)
-    this.restore()
+  #stop(): void {
+    cancelAnimationFrame(this.#frame)
+    this.#restore()
   }
 }
 

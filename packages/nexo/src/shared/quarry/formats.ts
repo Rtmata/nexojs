@@ -7,12 +7,12 @@ import { durationWriter, type DurationWriter } from './duration-writers'
  */
 export class Formats {
   /** Bounded: options may be built per call, so their variety has no end. */
-  private readonly cache = new BoundedCache<string, unknown>(64)
+  readonly #cache = new BoundedCache<string, unknown>(64)
 
   constructor(readonly lang: string) {}
 
   number(options: Intl.NumberFormatOptions = {}): Intl.NumberFormat {
-    return this.once(
+    return this.#once(
       ['number', options],
       () => new Intl.NumberFormat(this.lang, options),
     )
@@ -20,11 +20,11 @@ export class Formats {
 
   list(options: Intl.ListFormatOptions = {}): Intl.ListFormat {
     const all = { type: 'conjunction' as const, ...options }
-    return this.once(['list', all], () => new Intl.ListFormat(this.lang, all))
+    return this.#once(['list', all], () => new Intl.ListFormat(this.lang, all))
   }
 
   plurals(type: Intl.PluralRuleType = 'cardinal'): Intl.PluralRules {
-    return this.once(
+    return this.#once(
       ['plurals', type],
       () => new Intl.PluralRules(this.lang, { type }),
     )
@@ -38,7 +38,7 @@ export class Formats {
    */
   date(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
     const all = { timeZone: 'UTC', calendar: 'gregory', ...options }
-    return this.once(
+    return this.#once(
       ['date', all],
       () => new Intl.DateTimeFormat(this.lang, all),
     )
@@ -49,7 +49,7 @@ export class Formats {
    * reader's time zone and the language's own calendar unless options say so.
    */
   instant(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-    return this.once(
+    return this.#once(
       ['instant', options],
       () => new Intl.DateTimeFormat(this.lang, options),
     )
@@ -65,11 +65,11 @@ export class Formats {
       month: 'numeric',
       day: 'numeric',
     } as const
-    return this.once(['day', all], () => new Intl.DateTimeFormat('en', all))
+    return this.#once(['day', all], () => new Intl.DateTimeFormat('en', all))
   }
 
   relative(options: Intl.RelativeTimeFormatOptions): Intl.RelativeTimeFormat {
-    return this.once(
+    return this.#once(
       ['relative', options],
       () => new Intl.RelativeTimeFormat(this.lang, options),
     )
@@ -78,17 +78,17 @@ export class Formats {
   /** `short` by default, as durations usually sit next to other text. */
   duration(options: Intl.DurationFormatOptions): DurationWriter {
     const all = { style: 'short' as const, ...options }
-    return this.once(['duration', all], () => durationWriter(this, all))
+    return this.#once(['duration', all], () => durationWriter(this, all))
   }
 
   names(options: Intl.DisplayNamesOptions): Intl.DisplayNames {
-    return this.once(
+    return this.#once(
       ['names', options],
       () => new Intl.DisplayNames(this.lang, options),
     )
   }
 
-  private once<F>(key: unknown[], build: () => F): F {
-    return this.cache.remember(JSON.stringify(key), build) as F
+  #once<F>(key: unknown[], build: () => F): F {
+    return this.#cache.remember(JSON.stringify(key), build) as F
   }
 }

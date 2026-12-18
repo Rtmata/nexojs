@@ -10,23 +10,26 @@ import type { Mount } from './static-folders'
  * answers first — owns their URL, and files under Nexo's own paths, which bridge, witness or terminal answer when used. It only warns: it never stops the server.
  */
 export class ShadowReport {
-  constructor(
-    private readonly router: KeepRouter,
-    private readonly mounts: readonly Mount[],
-  ) {}
+  readonly #router: KeepRouter
+  readonly #mounts: readonly Mount[]
+
+  constructor(router: KeepRouter, mounts: readonly Mount[]) {
+    this.#router = router
+    this.#mounts = mounts
+  }
 
   async print(): Promise<void> {
     // each mount's files, read once
     const filesOf = new Map<Mount, Set<string>>()
-    for (const mount of this.mounts)
+    for (const mount of this.#mounts)
       filesOf.set(mount, new Set(await filesIn(mount)))
 
     // each file whose URL something else answers first
     const lines: string[] = []
-    for (const mount of this.mounts)
+    for (const mount of this.#mounts)
       for (const relative of filesOf.get(mount)!) {
         const pathname = (mount.at === '/' ? '' : mount.at) + '/' + relative
-        const cause = await this.ownerOf(pathname, mount, filesOf)
+        const cause = await this.#ownerOf(pathname, mount, filesOf)
         if (cause)
           lines.push(
             `    ${join(mount.dir, relative)}  →  ${encoded(pathname)}  (${cause})`,
@@ -39,16 +42,16 @@ export class ShadowReport {
    * What answers this (decoded) pathname before `mount` does, if anything.
    * The router reads URLs, so it gets the encoded one.
    */
-  private async ownerOf(
+  async #ownerOf(
     pathname: string,
     mount: Mount,
     filesOf: ReadonlyMap<Mount, ReadonlySet<string>>,
   ): Promise<string | undefined> {
     if (isNexoPath(pathname))
       return `${NEXO_PREFIX} is Nexo's own: bridge, witness or terminal answer there first when used`
-    const route = this.router.match('GET', encoded(pathname))
+    const route = this.#router.match('GET', encoded(pathname))
     if (route) return `route: GET ${route.route.pattern?.path ?? '?'}`
-    for (const earlier of this.mounts.slice(0, this.mounts.indexOf(mount))) {
+    for (const earlier of this.#mounts.slice(0, this.#mounts.indexOf(mount))) {
       if (!earlier.covers(pathname)) continue
       const relative = earlier.relativeOf(pathname)
       // from the index, or, for an unindexed mount, from the disk itself

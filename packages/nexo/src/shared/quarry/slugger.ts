@@ -36,25 +36,27 @@ const LETTERS: Record<string, Record<string, string>> = {
  * that can't be spelled in it are dropped, never turned into separators.
  */
 export class Slugger {
+  readonly #formats: Formats
   /** The language's letters over the shared ones, as one lookup. */
-  private readonly letters: Record<string, string>
+  readonly #letters: Record<string, string>
   /** Every letter of the table, matched in one pass. */
-  private readonly anyLetter: RegExp
+  readonly #anyLetter: RegExp
 
-  constructor(
-    private readonly formats: Formats,
-    base: string,
-  ) {
+  constructor(formats: Formats, base: string) {
+    this.#formats = formats
     const own = Object.hasOwn(LETTERS, base) ? LETTERS[base]! : {}
-    this.letters = { ...LETTERS['*']!, ...own }
-    this.anyLetter = new RegExp(`[${Object.keys(this.letters).join('')}]`, 'g')
+    this.#letters = { ...LETTERS['*']!, ...own }
+    this.#anyLetter = new RegExp(
+      `[${Object.keys(this.#letters).join('')}]`,
+      'g',
+    )
   }
 
   slug(text: string): string {
     // NFC first, so 'ü' typed as u + ¨ still meets the letter table; lowercase
     // without the locale: Turkish would turn I into ı, outside a–z.
-    const lower = this.spellAnd(text.normalize('NFC')).toLowerCase()
-    const spelled = lower.replace(this.anyLetter, (l) => this.letters[l]!)
+    const lower = this.#spellAnd(text.normalize('NFC')).toLowerCase()
+    const spelled = lower.replace(this.#anyLetter, (l) => this.#letters[l]!)
     return toAscii(spelled)
   }
 
@@ -63,20 +65,20 @@ export class Slugger {
    * words ('Tom & Ivy' → 'Tom e Ivy' in Spanish). An "and" with no a–z
    * spelling (Russian 'и', Chinese '和') becomes a separator instead.
    */
-  private spellAnd(text: string): string {
+  #spellAnd(text: string): string {
     // Each & on its own ('R&D & Co'). A match starts only where a word does,
     // and the word after the & is only looked at, left for the next match
     // ('A&B&C'): a long text is read once, not once per letter.
     return text.replace(
       /(?<![^\s&])(?=\S)([^\s&]*)\s*&\s*(?=([^\s&]*))/g,
-      (_, left: string, right: string) => left + this.andBetween(left, right),
+      (_, left: string, right: string) => left + this.#andBetween(left, right),
     )
   }
 
   /** The "and" `Intl` writes between two words, or a space when it isn't a–z. */
-  private andBetween(left: string, right: string): string {
+  #andBetween(left: string, right: string): string {
     const [first, last] = [left || 'a', right || 'a']
-    const joined = this.formats.list().format([first, last])
+    const joined = this.#formats.list().format([first, last])
     const and = joined.slice(first.length, joined.length - last.length)
     return toAscii(and) ? and : ' '
   }

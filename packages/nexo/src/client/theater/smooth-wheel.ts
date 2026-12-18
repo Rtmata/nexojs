@@ -46,79 +46,82 @@ function checkSmoothing(smoothing?: number): void {
 }
 
 class Glide {
-  private target = 0
-  /** Where the glide is, with its fractions: the browser rounds `scrollTop`, and sub-pixel steps would be lost. */
-  private current = 0
-  private gliding: AbortController | null = null
-  private readonly page = pageScroller()
+  readonly #options: SmoothWheelOptions
 
-  constructor(private readonly options: SmoothWheelOptions) {
+  #target = 0
+  /** Where the glide is, with its fractions: the browser rounds `scrollTop`, and sub-pixel steps would be lost. */
+  #current = 0
+  #gliding: AbortController | null = null
+  readonly #page = pageScroller()
+
+  constructor(options: SmoothWheelOptions) {
+    this.#options = options
     const listen = { signal: options.signal, passive: false }
     // The frame job ends with the signal too: nothing else to let go on abort.
-    window.addEventListener('wheel', (e) => this.wheel(e), listen)
+    window.addEventListener('wheel', (e) => this.#wheel(e), listen)
   }
 
-  private wheel(event: WheelEvent): void {
-    if (this.native(event)) return
-    if (this.movedOnItsOwn()) this.rest()
-    const target = this.clamped(this.from() + pixels(event))
-    if (target === this.page.scrollTop) return // no room that way: native (an outer frame may scroll)
+  #wheel(event: WheelEvent): void {
+    if (this.#native(event)) return
+    if (this.#movedOnItsOwn()) this.#rest()
+    const target = this.#clamped(this.#from() + pixels(event))
+    if (target === this.#page.scrollTop) return // no room that way: native (an outer frame may scroll)
     event.preventDefault()
-    this.target = target
-    this.glide()
+    this.#target = target
+    this.#glide()
   }
 
   /** Reduced motion, sideways, a zoom, a nested scroller, or what the page asked to keep native. */
-  private native(event: WheelEvent): boolean {
+  #native(event: WheelEvent): boolean {
     const target = event.target instanceof Element ? event.target : null
     if (reducedMotion() || event.ctrlKey || !target || !vertical(event))
       return true
-    if (this.options.keepNative?.(target)) return true
-    return nestedScroller(target, this.page)
+    if (this.#options.keepNative?.(target)) return true
+    return nestedScroller(target, this.#page)
   }
 
   /** Where a new wheel adds to: the glide's target, or the page as it is. */
-  private from(): number {
-    return this.gliding ? this.target : this.page.scrollTop
+  #from(): number {
+    return this.#gliding ? this.#target : this.#page.scrollTop
   }
 
-  private clamped(top: number): number {
-    const room = this.page.scrollHeight - this.page.clientHeight
+  #clamped(top: number): number {
+    const room = this.#page.scrollHeight - this.#page.clientHeight
     return Math.min(Math.max(top, 0), room)
   }
 
   /** A scrollbar drag, a key, an anchor jump moved the page mid-glide: theirs wins. */
-  private movedOnItsOwn(): boolean {
-    if (!this.gliding) return false
-    return Math.abs(this.page.scrollTop - this.current) > MOVED_PX
+  #movedOnItsOwn(): boolean {
+    if (!this.#gliding) return false
+    return Math.abs(this.#page.scrollTop - this.#current) > MOVED_PX
   }
 
-  private glide(): void {
-    if (this.gliding) return
-    this.current = this.page.scrollTop
-    this.gliding = new AbortController()
-    const step = ({ delta }: { delta: number }) => this.step(delta)
+  #glide(): void {
+    if (this.#gliding) return
+    this.#current = this.#page.scrollTop
+    this.#gliding = new AbortController()
+    const step = ({ delta }: { delta: number }) => this.#step(delta)
     frames().every('update', step, {
-      signal: AbortSignal.any([this.options.signal, this.gliding.signal]),
+      signal: AbortSignal.any([this.#options.signal, this.#gliding.signal]),
     })
   }
 
   /** Each frame closes part of the gap (an exponential glide, frame-rate independent). */
-  private step(delta: number): void {
-    if (this.movedOnItsOwn()) return this.rest()
-    const gap = this.target - this.current
+  #step(delta: number): void {
+    if (this.#movedOnItsOwn()) return this.#rest()
+    const gap = this.#target - this.#current
     const arrived = Math.abs(gap) <= REST_PX
-    const smoothing = this.options.smoothing ?? SMOOTHING_MS
+    const smoothing = this.#options.smoothing ?? SMOOTHING_MS
     const share = 1 - Math.exp(-delta / smoothing)
-    this.current += arrived ? gap : gap * share
+    this.#current += arrived ? gap : gap * share
     // `instant`: a page with `scroll-behavior: smooth` would start its own glide on every write
-    this.page.scrollTo({ top: this.current, behavior: 'instant' })
-    if (arrived) this.rest()
+    this.#page.scrollTo({ top: this.#current, behavior: 'instant' })
+    if (arrived) this.#rest()
   }
 
-  private rest(): void {
-    this.gliding?.abort()
-    this.gliding = null
+  #rest(): void {
+    this.#gliding?.abort()
+    this.#gliding = null
   }
 }
 

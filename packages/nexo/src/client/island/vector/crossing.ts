@@ -323,50 +323,50 @@ const pieceKey = (a: string, b: string) => `${a}>${b}`
  * its neighbours, and how many times each piece was drawn each way.
  */
 class PieceGraph {
-  private readonly byKey = new Map<string, Point>()
-  private readonly neighbours = new Map<string, string[]>()
-  private readonly times = new Map<string, number>()
+  readonly #byKey = new Map<string, Point>()
+  readonly #neighbours = new Map<string, string[]>()
+  readonly #times = new Map<string, number>()
 
   link(p: Point, q: Point): void {
-    const [a, b] = [this.add(p), this.add(q)]
+    const [a, b] = [this.#add(p), this.#add(q)]
     if (a === b) return
-    if (!this.times.has(pieceKey(a, b))) {
-      this.times.set(pieceKey(a, b), 0)
-      this.times.set(pieceKey(b, a), 0)
-      this.neighbours.get(a)!.push(b)
-      this.neighbours.get(b)!.push(a)
+    if (!this.#times.has(pieceKey(a, b))) {
+      this.#times.set(pieceKey(a, b), 0)
+      this.#times.set(pieceKey(b, a), 0)
+      this.#neighbours.get(a)!.push(b)
+      this.#neighbours.get(b)!.push(a)
     }
-    this.times.set(pieceKey(a, b), this.times.get(pieceKey(a, b))! + 1)
-    this.times.set(pieceKey(b, a), this.times.get(pieceKey(b, a))! - 1)
+    this.#times.set(pieceKey(a, b), this.#times.get(pieceKey(a, b))! + 1)
+    this.#times.set(pieceKey(b, a), this.#times.get(pieceKey(b, a))! - 1)
   }
 
   /** Each point's neighbours by the angle they lie at. */
   sortAround(): void {
-    for (const [key, list] of this.neighbours) {
-      const [x, y] = this.byKey.get(key)!
+    for (const [key, list] of this.#neighbours) {
+      const [x, y] = this.#byKey.get(key)!
       const angle = (n: string) => {
-        const [nx, ny] = this.byKey.get(n)!
+        const [nx, ny] = this.#byKey.get(n)!
         return Math.atan2(ny - y, nx - x)
       }
       list.sort((m, n) => angle(m) - angle(n))
     }
   }
 
-  points = () => this.neighbours.keys()
-  around = (key: string) => this.neighbours.get(key)!
-  point = (key: string) => this.byKey.get(key)!
+  points = () => this.#neighbours.keys()
+  around = (key: string) => this.#neighbours.get(key)!
+  point = (key: string) => this.#byKey.get(key)!
   /** How many more times the piece between `a` and `b` was drawn from `a` than from `b`. */
-  drawn = (a: string, b: string) => this.times.get(pieceKey(a, b))!
+  drawn = (a: string, b: string) => this.#times.get(pieceKey(a, b))!
 
   /** At `at`, reached from `from`: the tightest turn, the neighbour just before `from` in order of angle. */
   tightestTurn(at: string, from: string): string {
-    const list = this.neighbours.get(at)!
+    const list = this.#neighbours.get(at)!
     return list[(list.indexOf(from) - 1 + list.length) % list.length]!
   }
 
   /** Twice the signed area of a region: positive for one closed off, not for the outside. */
   area(region: readonly string[]): number {
-    return signedArea(region.map((k) => this.byKey.get(k)!))
+    return signedArea(region.map((k) => this.#byKey.get(k)!))
   }
 
   /** The keys of every point joined to `p` by pieces. */
@@ -374,7 +374,7 @@ class PieceGraph {
     const found = new Set([keyOf(p)])
     const waiting = [keyOf(p)]
     while (waiting.length) {
-      for (const n of this.neighbours.get(waiting.pop()!)!) {
+      for (const n of this.#neighbours.get(waiting.pop()!)!) {
         if (found.has(n)) continue
         found.add(n)
         waiting.push(n)
@@ -386,15 +386,15 @@ class PieceGraph {
   /** The leftmost point of a region (the lowest of those). */
   leftmost(region: readonly string[]): Point {
     return region
-      .map((k) => this.byKey.get(k)!)
+      .map((k) => this.#byKey.get(k)!)
       .reduce((a, b) => (b[0] < a[0] || (b[0] === a[0] && b[1] < a[1]) ? b : a))
   }
 
-  private add(p: Point): string {
+  #add(p: Point): string {
     const key = keyOf(p)
-    if (!this.byKey.has(key)) {
-      this.byKey.set(key, p)
-      this.neighbours.set(key, [])
+    if (!this.#byKey.has(key)) {
+      this.#byKey.set(key, p)
+      this.#neighbours.set(key, [])
     }
     return key
   }

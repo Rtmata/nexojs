@@ -11,13 +11,13 @@ import { cacheControlOf, type CacheOption } from '../../http/cache-control'
  *   - paths with a null byte
  */
 export class SafeFolder {
-  private readonly root: string
-  private readonly cacheControl: string | null
+  readonly #root: string
+  readonly #cacheControl: string | null
 
   /** `cache`: how long browsers may keep these files (see `CacheOption`); unset, they ask every time. */
   constructor(folder: string, cache?: CacheOption) {
-    this.root = resolve(folder)
-    this.cacheControl = cacheControlOf(cache)
+    this.#root = resolve(folder)
+    this.#cacheControl = cacheControlOf(cache)
   }
 
   /**
@@ -30,7 +30,7 @@ export class SafeFolder {
   async serve(path: string, headers: Headers = new Headers()) {
     const target = await this.locate(path)
     if (!target) return null
-    return new FileResponse(target, this.cacheControl).answer(headers)
+    return new FileResponse(target, this.#cacheControl).answer(headers)
   }
 
   /**
@@ -40,8 +40,8 @@ export class SafeFolder {
    *   await new SafeFolder('./dist/public').locate('en.html')
    */
   async locate(path: string): Promise<string | null> {
-    const target = await this.existing(path)
-    return target && (await this.staysInside(target)) ? target : null
+    const target = await this.#existing(path)
+    return target && (await this.#staysInside(target)) ? target : null
   }
 
   /**
@@ -49,20 +49,20 @@ export class SafeFolder {
    * written NFC in the URL may be stored NFD on disk (or the other way), so
    * both spellings are tried.
    */
-  private async existing(path: string): Promise<string | null> {
+  async #existing(path: string): Promise<string | null> {
     for (const spelling of spellingsOf(path)) {
-      const target = this.targetOf(spelling)
+      const target = this.#targetOf(spelling)
       if (target && (await isFile(target))) return target
     }
     return null
   }
 
   /** The file's absolute path, or `null` when the path may not be served. */
-  private targetOf(path: string): string | null {
+  #targetOf(path: string): string | null {
     const relative = path.replace(/^\/+/, '')
     if (!isPublicPath(relative)) return null
-    const target = resolve(this.root, relative)
-    return inside(this.root, target) ? target : null
+    const target = resolve(this.#root, relative)
+    return inside(this.#root, target) ? target : null
   }
 
   /**
@@ -70,14 +70,14 @@ export class SafeFolder {
    * symlinked file must stay inside, and no folder on the way is a symlink.
    * Resolved on every call, so a root created or re-pointed later is seen.
    */
-  private async staysInside(target: string): Promise<boolean> {
+  async #staysInside(target: string): Promise<boolean> {
     const [root, real, folder] = await Promise.all(
-      [this.root, target, dirname(target)].map((path) =>
+      [this.#root, target, dirname(target)].map((path) =>
         realPath(path).catch(() => null),
       ),
     )
     if (!root || !real || !folder) return false
-    const expected = resolve(root, relative(this.root, dirname(target)))
+    const expected = resolve(root, relative(this.#root, dirname(target)))
     return inside(root, real) && sameName(folder, expected)
   }
 }

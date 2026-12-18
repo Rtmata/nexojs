@@ -63,16 +63,24 @@ let latest: object | null = null
  * types where the browser has them).
  */
 export class ViewChange {
-  private readonly token = {}
+  readonly #trigger: Element
+  readonly #says: TransitionSays
+  readonly #detail: Omit<ChangeDetail, 'transition' | 'types'>
+
+  readonly #token = {}
 
   constructor(
-    private readonly trigger: Element,
-    private readonly says: TransitionSays,
-    private readonly detail: Omit<ChangeDetail, 'transition' | 'types'>,
-  ) {}
+    trigger: Element,
+    says: TransitionSays,
+    detail: Omit<ChangeDetail, 'transition' | 'types'>,
+  ) {
+    this.#trigger = trigger
+    this.#says = says
+    this.#detail = detail
+  }
 
   get snapshots(): boolean {
-    return this.says.snapshots === true && 'startViewTransition' in document
+    return this.#says.snapshots === true && 'startViewTransition' in document
   }
 
   /**
@@ -82,23 +90,23 @@ export class ViewChange {
    * are announced once their View Transition exists.
    */
   begin(): void {
-    this.mark()
-    if (!this.snapshots) this.announce(null)
+    this.#mark()
+    if (!this.snapshots) this.#announce(null)
   }
 
   /** The swap, shown the way this change says; the new elements as soon as they are in. */
   async run(swap: () => Element[] | null): Promise<Element[] | null> {
-    if (this.snapshots) return this.withSnapshots(swap)
-    const elements = this.swapped(swap)
-    void this.enter(elements ?? [])
+    if (this.snapshots) return this.#withSnapshots(swap)
+    const elements = this.#swapped(swap)
+    void this.#enter(elements ?? [])
     return elements
   }
 
   /** A live swap; one that throws leaves no marks behind, nothing will enter to clear them. */
-  private swapped(swap: () => Element[] | null): Element[] | null {
+  #swapped(swap: () => Element[] | null): Element[] | null {
     try {
       const elements = swap()
-      this.mark() // a whole-page swap copies the new <html>'s attributes over
+      this.#mark() // a whole-page swap copies the new <html>'s attributes over
       return elements
     } catch (error) {
       this.abandon()
@@ -106,39 +114,39 @@ export class ViewChange {
     }
   }
 
-  private async withSnapshots(
+  async #withSnapshots(
     swap: () => Element[] | null,
   ): Promise<Element[] | null> {
     let elements: Element[] | null = null
-    const transition = this.start(() => {
+    const transition = this.#start(() => {
       elements = swap()
-      this.mark() // a whole-page swap copies the new <html>'s attributes over
+      this.#mark() // a whole-page swap copies the new <html>'s attributes over
     })
-    this.announce(transition)
-    this.follow(transition)
+    this.#announce(transition)
+    this.#follow(transition)
     await transition.updateCallbackDone
     return elements
   }
 
   /** At the page's speed once it runs; its marks cleared when it ends. */
-  private follow(transition: ViewTransition): void {
+  #follow(transition: ViewTransition): void {
     transition.ready.then(atPageSpeed, () => {})
     const abandon = () => this.abandon()
     transition.finished.then(abandon, abandon)
   }
 
   /** With its types where the browser takes them (else `<html>` carries them anyway). */
-  private start(update: () => void): ViewTransition {
+  #start(update: () => void): ViewTransition {
     const typed =
       typeof ViewTransition !== 'undefined' &&
       'types' in ViewTransition.prototype
     if (!typed) return document.startViewTransition(update)
-    const types = [this.detail.direction, ...this.says.types] // the direction is a type too
+    const types = [this.#detail.direction, ...this.#says.types] // the direction is a type too
     return document.startViewTransition({ update, types })
   }
 
   /** The new elements are marked until their entry animations end. */
-  private async enter(elements: Element[]): Promise<void> {
+  async #enter(elements: Element[]): Promise<void> {
     for (const el of elements) el.setAttribute(ENTERING, '')
     const animations = elements.flatMap((el) =>
       el.getAnimations({ subtree: true }),
@@ -148,16 +156,16 @@ export class ViewChange {
     this.abandon()
   }
 
-  private announce(transition: ViewTransition | null): void {
-    const detail = { ...this.detail, transition, types: this.says.types }
-    announce(this.trigger, 'bridge:transition', detail)
+  #announce(transition: ViewTransition | null): void {
+    const detail = { ...this.#detail, transition, types: this.#says.types }
+    announce(this.#trigger, 'bridge:transition', detail)
   }
 
-  private mark(): void {
-    latest = this.token
+  #mark(): void {
+    latest = this.#token
     const root = document.documentElement
-    root.setAttribute(DIRECTION, this.detail.direction)
-    root.setAttribute(TYPES, this.says.types.join(' '))
+    root.setAttribute(DIRECTION, this.#detail.direction)
+    root.setAttribute(TYPES, this.#says.types.join(' '))
   }
 
   /**
@@ -165,7 +173,7 @@ export class ViewChange {
    * leave). Only the latest change clears them: a newer one may be under way.
    */
   abandon(): void {
-    if (latest !== this.token) return
+    if (latest !== this.#token) return
     document.documentElement.removeAttribute(DIRECTION)
     document.documentElement.removeAttribute(TYPES)
     latest = null

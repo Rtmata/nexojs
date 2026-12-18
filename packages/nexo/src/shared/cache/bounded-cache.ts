@@ -7,9 +7,12 @@
  *   formats.remember('es', () => new Intl.NumberFormat('es'))
  */
 export class BoundedCache<K, V> {
-  private readonly entries = new Map<K, V>()
+  readonly #limit: number
+  readonly #entries = new Map<K, V>()
 
-  constructor(private readonly limit: number) {}
+  constructor(limit: number) {
+    this.#limit = limit
+  }
 
   /**
    * Remember the value for `key` — made with `make` the first time, or
@@ -17,14 +20,14 @@ export class BoundedCache<K, V> {
    * that answers, as a memo must be.
    */
   remember(key: K, make: () => V): V {
-    const value = this.entries.has(key) ? this.entries.get(key)! : make()
-    this.entries.delete(key) // re-inserted below: now the newest
-    this.entries.set(key, value)
-    if (this.entries.size > this.limit) this.dropOldest()
+    const value = this.#entries.has(key) ? this.#entries.get(key)! : make()
+    this.#entries.delete(key) // re-inserted below: now the newest
+    this.#entries.set(key, value)
+    if (this.#entries.size > this.#limit) this.#dropOldest()
     return value
   }
 
-  private dropOldest(): void {
-    this.entries.delete(this.entries.keys().next().value!)
+  #dropOldest(): void {
+    this.#entries.delete(this.#entries.keys().next().value!)
   }
 }

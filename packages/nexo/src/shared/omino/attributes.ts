@@ -56,11 +56,11 @@ export class Attributes {
     const props = { ...given, ...initialValues(tag, given) }
     return Object.entries(props)
       .filter(([name]) => !isOwnProp(name))
-      .map(([name, value]) => this.one(tag, name, value))
+      .map(([name, value]) => this.#one(tag, name, value))
       .join('')
   }
 
-  private one(tag: string, name: string, given: unknown): string {
+  #one(tag: string, name: string, given: unknown): string {
     ensureName(tag, name)
     if (/^on/i.test(name)) return handlerOnServer(tag, name, given)
     const raw = readOnce(given) // the server reads a hole once

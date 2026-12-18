@@ -44,31 +44,35 @@ const DEFAULTS: Defaults = {
 
 /** The decay: the target minus a gap that shrinks by e every time constant. */
 class Decay {
+  readonly #gap: number
+
   constructor(
     readonly target: number,
-    private readonly gap: number,
+    gap: number,
     readonly timeConstantSeconds: number,
-  ) {}
+  ) {
+    this.#gap = gap
+  }
 
   valueAt(seconds: number): number {
     const shrink = Math.exp(-seconds / this.timeConstantSeconds)
-    return this.target - this.gap * shrink
+    return this.target - this.#gap * shrink
   }
 
   velocityAt(seconds: number): number {
     const shrink = Math.exp(-seconds / this.timeConstantSeconds)
-    return (this.gap / this.timeConstantSeconds) * shrink
+    return (this.#gap / this.timeConstantSeconds) * shrink
   }
 
   /** When it crosses `edge` on its way to a target past it, in seconds. */
   crossing(edge: number): number {
-    const left = (this.target - edge) / this.gap
+    const left = (this.target - edge) / this.#gap
     return -this.timeConstantSeconds * Math.log(left)
   }
 
   /** When, in seconds, the gap left is under `delta` and its speed under `speed`. */
   restsAfter(delta: number, speed: number): number {
-    const gap = Math.abs(this.gap)
+    const gap = Math.abs(this.#gap)
     const close =
       gap <= delta ? 0 : this.timeConstantSeconds * Math.log(gap / delta)
     const startSpeed = gap / this.timeConstantSeconds
@@ -100,16 +104,16 @@ interface Bounce {
 export class InertiaPath {
   readonly to: number
   readonly duration: number
-  private readonly decay: Decay
-  private readonly bounce: Bounce | null
-  private readonly options: InertiaOptions & Defaults
+  readonly #decay: Decay
+  readonly #bounce: Bounce | null
+  readonly #options: InertiaOptions & Defaults
 
   constructor(
     readonly from: number,
     options: InertiaOptions,
   ) {
     // each option or its default: one given as undefined takes the default too
-    this.options = {
+    this.#options = {
       ...options,
       power: options.power ?? DEFAULTS.power,
       timeConstant: options.timeConstant ?? DEFAULTS.timeConstant,
@@ -118,70 +122,72 @@ export class InertiaPath {
       restSpeed: options.restSpeed ?? DEFAULTS.restSpeed,
     }
     const velocity = checkedFinite('velocity', options.velocity ?? 0)
-    const power = checkedFinite('power', this.options.power)
-    const delta = checkedPositive('restDelta', this.options.restDelta)
-    const speed = checkedPositive('restSpeed', this.options.restSpeed)
+    const power = checkedFinite('power', this.#options.power)
+    const delta = checkedPositive('restDelta', this.#options.restDelta)
+    const speed = checkedPositive('restSpeed', this.#options.restSpeed)
 
     // the decay: from the release speed toward a target, which snap may move
     {
-      const seconds = checkedTimeConstant(this.options.timeConstant) / 1000
+      const seconds = checkedTimeConstant(this.#options.timeConstant) / 1000
       const target = snapped(from + power * velocity * seconds, options.snap)
-      this.decay = new Decay(target, target - from, seconds)
+      this.#decay = new Decay(target, target - from, seconds)
     }
 
     // the edge spring, if any: at once when released outside the bounds, else where the decay crosses an edge
-    const edgeReleasedPast = this.outside(from)
-    const edgeCrossed = this.outside(this.decay.target)
+    const edgeReleasedPast = this.#outside(from)
+    const edgeCrossed = this.#outside(this.#decay.target)
     if (edgeReleasedPast !== null) {
       const release = { offset: from - edgeReleasedPast, velocity }
-      this.bounce = this.springFrom(0, edgeReleasedPast, release)
+      this.#bounce = this.#springFrom(0, edgeReleasedPast, release)
     } else if (edgeCrossed !== null) {
-      const start = this.decay.crossing(edgeCrossed)
-      const release = { offset: 0, velocity: this.decay.velocityAt(start) }
-      this.bounce = this.springFrom(start, edgeCrossed, release)
-    } else this.bounce = null
-    this.to = this.bounce?.edge ?? this.decay.target
+      const start = this.#decay.crossing(edgeCrossed)
+      const release = { offset: 0, velocity: this.#decay.velocityAt(start) }
+      this.#bounce = this.#springFrom(start, edgeCrossed, release)
+    } else this.#bounce = null
+    this.to = this.#bounce?.edge ?? this.#decay.target
 
     // when it rests: close enough to the end and slow enough
-    this.duration = this.bounce
-      ? this.bounce.start * 1000 +
-        restTime(this.bounce.oscillator, { delta, speed })
-      : Math.ceil(this.decay.restsAfter(delta, speed) * 1000)
+    this.duration = this.#bounce
+      ? this.#bounce.start * 1000 +
+        restTime(this.#bounce.oscillator, { delta, speed })
+      : Math.ceil(this.#decay.restsAfter(delta, speed) * 1000)
   }
 
   valueAt(ms: number): number {
     if (ms >= this.duration) return this.to // exactly where it rests: on the snap point, on the edge
     const seconds = Math.max(ms, 0) / 1000
-    if (this.bounce && seconds >= this.bounce.start) {
-      const offset = this.bounce.oscillator.offset(seconds - this.bounce.start)
-      return this.bounce.edge + offset
+    if (this.#bounce && seconds >= this.#bounce.start) {
+      const offset = this.#bounce.oscillator.offset(
+        seconds - this.#bounce.start,
+      )
+      return this.#bounce.edge + offset
     }
-    return this.decay.valueAt(seconds)
+    return this.#decay.valueAt(seconds)
   }
 
   /** Units per second: what a new target starts with. */
   velocityAt(ms: number): number {
     if (ms >= this.duration) return 0
     const seconds = Math.max(ms, 0) / 1000
-    if (this.bounce && seconds >= this.bounce.start) {
-      return this.bounce.oscillator.velocity(seconds - this.bounce.start)
+    if (this.#bounce && seconds >= this.#bounce.start) {
+      return this.#bounce.oscillator.velocity(seconds - this.#bounce.start)
     }
-    return this.decay.velocityAt(seconds)
+    return this.#decay.velocityAt(seconds)
   }
 
   /** The edge `value` is past, or null when it's inside. */
-  private outside(value: number): number | null {
-    const { min = -Infinity, max = Infinity } = this.options.bounds ?? {}
+  #outside(value: number): number | null {
+    const { min = -Infinity, max = Infinity } = this.#options.bounds ?? {}
     if (value < min) return min
     if (value > max) return max
     return null
   }
 
-  private springFrom(start: number, edge: number, release: Release): Bounce {
+  #springFrom(start: number, edge: number, release: Release): Bounce {
     return {
       start,
       edge,
-      oscillator: oscillatorOf(physicsOf(this.options.edge), release),
+      oscillator: oscillatorOf(physicsOf(this.#options.edge), release),
     }
   }
 }

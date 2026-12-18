@@ -21,22 +21,22 @@ import { bringSheets, dropUnlisted, sheetsIn } from './sheets'
  * however each wrote it.
  */
 export class HeadMerge {
-  private readonly incomingMarkup: Set<string>
-  private readonly currentMarkup: Set<string>
-  private readonly stale: Element[]
-  private readonly fresh: Element[]
+  readonly #incoming: Document
+
+  readonly #incomingMarkup: Set<string>
+  readonly #currentMarkup: Set<string>
+  readonly #stale: Element[]
+  readonly #fresh: Element[]
   /** The sheets the new head lists, named or the app's own: they come in adopted. */
   readonly sheets: NamedSheet[]
 
-  constructor(
-    private readonly incoming: Document,
-    url: URL,
-  ) {
+  constructor(incoming: Document, url: URL) {
+    this.#incoming = incoming
     resolveUrls(incoming.head, baseOf(incoming, url), url)
-    this.incomingMarkup = new Set([...incoming.head.children].map(markupOf))
-    this.currentMarkup = new Set([...document.head.children].map(markupOf))
-    this.stale = replaceable(document.head).filter((e) => this.missing(e))
-    this.fresh = replaceable(incoming.head).filter((e) => this.missing(e))
+    this.#incomingMarkup = new Set([...incoming.head.children].map(markupOf))
+    this.#currentMarkup = new Set([...document.head.children].map(markupOf))
+    this.#stale = replaceable(document.head).filter((e) => this.#missing(e))
+    this.#fresh = replaceable(incoming.head).filter((e) => this.#missing(e))
     this.sheets = sheetsIn(incoming.head)
   }
 
@@ -47,10 +47,10 @@ export class HeadMerge {
    * the merge never places them.
    */
   trackedChanged(): boolean {
-    const heads = [document.head, this.incoming.head]
+    const heads = [document.head, this.#incoming.head]
     return heads
       .flatMap((head) => [...head.querySelectorAll(`[${TRACK}]`)])
-      .some((element) => this.missing(element))
+      .some((element) => this.#missing(element))
   }
 
   /**
@@ -60,40 +60,40 @@ export class HeadMerge {
    * sheets out again: they were never this page's.
    */
   async loadStyles(signal: AbortSignal): Promise<void> {
-    const sheets = this.fresh.filter(isStylesheet)
+    const sheets = this.#fresh.filter(isStylesheet)
     const undo = () => sheets.forEach((sheet) => sheet.remove())
     signal.addEventListener('abort', undo, { once: true })
-    await Promise.all(sheets.map((sheet) => this.load(sheet)))
+    await Promise.all(sheets.map((sheet) => this.#load(sheet)))
   }
 
   /** The title, the stale elements out, the new ones in (minus what `loadStyles` placed), and the new page's sheets. */
   apply(): void {
-    document.title = this.incoming.title
-    for (const element of this.stale) element.remove()
-    for (const element of this.fresh.filter(notPlaced)) this.place(element)
+    document.title = this.#incoming.title
+    for (const element of this.#stale) element.remove()
+    for (const element of this.#fresh.filter(notPlaced)) this.#place(element)
     dropUnlisted(this.sheets)
     bringSheets(this.sheets)
   }
 
-  private load(sheet: Element): Promise<void> {
+  #load(sheet: Element): Promise<void> {
     return new Promise((resolve) => {
       sheet.addEventListener('load', () => resolve(), { once: true })
       sheet.addEventListener('error', () => resolve(), { once: true })
       setTimeout(resolve, STYLE_WAIT_MS)
-      this.place(sheet)
+      this.#place(sheet)
     })
   }
 
-  private place(element: Element): void {
+  #place(element: Element): void {
     document.head.append(document.adoptNode(element))
   }
 
   /** Not written the same in the other head: an element of this document is missing from the incoming one, and the reverse. */
-  private missing(element: Element): boolean {
+  #missing(element: Element): boolean {
     const other =
       element.ownerDocument === document
-        ? this.incomingMarkup
-        : this.currentMarkup
+        ? this.#incomingMarkup
+        : this.#currentMarkup
     return !other.has(markupOf(element))
   }
 }

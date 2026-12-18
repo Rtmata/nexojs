@@ -28,12 +28,12 @@ export interface Tween<T> {
  * and each trip also stops with the caller's signal.
  */
 class Trips {
-  private current = new AbortController()
+  #current = new AbortController()
 
   next(options: AnimateOptions): AnimateOptions {
-    this.current.abort()
-    this.current = new AbortController()
-    const own = this.current.signal
+    this.#current.abort()
+    this.#current = new AbortController()
+    const own = this.#current.signal
     const signal = options.signal ? AbortSignal.any([options.signal, own]) : own
     return { ...options, signal }
   }
@@ -52,31 +52,34 @@ function withVelocity(
 
 /** A number written through a function or a signal (anything with `set`). */
 class ValueTween implements Tween<number> {
-  private current: number
-  private running: ValueAnimation | null = null
-  private readonly trips = new Trips()
-  private readonly write: (value: number) => void
+  readonly #options: AnimateOptions
+
+  #current: number
+  #running: ValueAnimation | null = null
+  readonly #trips = new Trips()
+  readonly #write: (value: number) => void
 
   constructor(
     target: ValueTarget<number>,
     initial: number,
-    private readonly options: AnimateOptions,
+    options: AnimateOptions,
   ) {
-    this.write = writerOf(target)
-    this.current = initial
-    this.write(initial)
+    this.#options = options
+    this.#write = writerOf(target)
+    this.#current = initial
+    this.#write(initial)
   }
 
   set(next: number, override: AnimateOptions = {}): Playback {
-    const velocity = this.running?.velocity ?? 0
-    const options = this.trips.next({ ...this.options, ...override })
-    const timed = withVelocity(options, velocity, next - this.current)
+    const velocity = this.#running?.velocity ?? 0
+    const options = this.#trips.next({ ...this.#options, ...override })
+    const timed = withVelocity(options, velocity, next - this.#current)
     const write = (value: number) => {
-      this.current = value
-      this.write(value)
+      this.#current = value
+      this.#write(value)
     }
-    this.running = animate([this.current, next], write, timed)
-    return this.running
+    this.#running = animate([this.#current, next], write, timed)
+    return this.#running
   }
 }
 
@@ -92,40 +95,41 @@ interface Trip {
 
 /** CSS properties of an element; each `set` starts from what is shown now. */
 class ElementTween implements Tween<Styles> {
-  private trip: Trip | null = null
-  private readonly trips = new Trips()
+  readonly #el: Element
+  readonly #options: AnimateOptions
 
-  constructor(
-    private readonly el: Element,
-    initial: Styles,
-    private readonly options: AnimateOptions,
-  ) {
+  #trip: Trip | null = null
+  readonly #trips = new Trips()
+
+  constructor(el: Element, initial: Styles, options: AnimateOptions) {
+    this.#el = el
+    this.#options = options
     const entries = Object.entries(initial).map(([p, v]) => [p, String(v)])
     applyJumps(el, new Map(entries as [string, string][]))
   }
 
   set(next: Styles, override: AnimateOptions = {}): Playback {
-    const from = this.shown(Object.keys(next))
+    const from = this.#shown(Object.keys(next))
     const span = firstSpan(from, next)
-    const velocity = this.unitVelocity()
-    const options = this.trips.next({ ...this.options, ...override })
+    const velocity = this.#unitVelocity()
+    const options = this.#trips.next({ ...this.#options, ...override })
     const timed = withVelocity(options, velocity, span ?? 0)
-    return this.start(keyframesOf(from, next), timed, span)
+    return this.#start(keyframesOf(from, next), timed, span)
   }
 
-  private start(
+  #start(
     keyframes: Keyframes,
     options: AnimateOptions,
     span: number | null,
   ): Playback {
-    const animation = animate(this.el, keyframes, options)
-    this.trip = tripOf(animation, options, speedOf(this.el), span)
+    const animation = animate(this.#el, keyframes, options)
+    this.#trip = tripOf(animation, options, speedOf(this.#el), span)
     return animation
   }
 
   /** What the element shows now, mid-animation included. */
-  private shown(properties: string[]): Styles {
-    const style = getComputedStyle(this.el)
+  #shown(properties: string[]): Styles {
+    const style = getComputedStyle(this.#el)
     const values = properties.map((p) => [
       p,
       style.getPropertyValue(cssName(p)),
@@ -138,8 +142,8 @@ class ElementTween implements Tween<Styles> {
    * over. A paused trip keeps its curve's speed (the test clock pauses
    * animations to hold time).
    */
-  private unitVelocity(): number {
-    const trip = this.trip
+  #unitVelocity(): number {
+    const trip = this.#trip
     if (!trip?.span || trip.over) return 0
     const elapsed = Number(trip.animation.currentTime ?? 0) - trip.delay
     return trip.curve.velocityAt(elapsed) * trip.span

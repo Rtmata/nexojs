@@ -22,8 +22,8 @@ export class Mount {
   /** Normalized: '/', or '/covers' (no trailing slash). */
   readonly at: string
   readonly index: FolderIndex
-  private warned = false
-  private readonly files: SafeFolder
+  #warned = false
+  readonly #files: SafeFolder
 
   constructor(
     readonly dir: string,
@@ -34,7 +34,7 @@ export class Mount {
   ) {
     this.at = '/' + at.replace(/^\/+|\/+$/g, '')
     this.index = new FolderIndex(dir, watch)
-    this.files = new SafeFolder(dir, cache)
+    this.#files = new SafeFolder(dir, cache)
   }
 
   /** Whether this mount's path holds the pathname. */
@@ -59,20 +59,20 @@ export class Mount {
     const relative = this.relativeOf(pathname)
     const indexed = this.index.find(relative)
     if (indexed === undefined) return null
-    const response = await this.files.serve(indexed ?? relative, headers) // null: the index can't tell, ask the disk
-    if (!response && !this.index.watched) await this.stillThere()
+    const response = await this.#files.serve(indexed ?? relative, headers) // null: the index can't tell, ask the disk
+    if (!response && !this.index.watched) await this.#stillThere()
     return response
   }
 
   /** The file on disk for a (decoded) pathname, or `null`: checked on disk, never outside the folder. */
   locate(pathname: string): Promise<string | null> {
-    return this.files.locate(this.relativeOf(pathname))
+    return this.#files.locate(this.relativeOf(pathname))
   }
 
   /** A miss on an unindexed folder: the folder itself may be gone or unreadable; said once. */
-  private async stillThere(): Promise<void> {
-    if (this.warned || (await isFolder(this.dir))) return
-    this.warned = true
+  async #stillThere(): Promise<void> {
+    if (this.#warned || (await isFolder(this.dir))) return
+    this.#warned = true
     console.warn(
       `keep: ${this.dir} (static at ${this.at}) can't be read any more: every request there is a 404`,
     )

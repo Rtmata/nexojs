@@ -39,13 +39,15 @@ const MOTION_PROPS = new Set(['enter', 'exit', 'exit-timeout'])
  * `on…` as listeners. Any value may be a hole.
  */
 export class ElementProps {
-  private readonly bindings: Bindings
+  readonly #holes: Holes
+  readonly #motions: Motions
 
-  constructor(
-    private readonly holes: Holes,
-    private readonly motions: Motions,
-  ) {
-    this.bindings = new Bindings(holes)
+  readonly #bindings: Bindings
+
+  constructor(holes: Holes, motions: Motions) {
+    this.#holes = holes
+    this.#motions = motions
+    this.#bindings = new Bindings(holes)
   }
 
   /**
@@ -59,39 +61,29 @@ export class ElementProps {
     const isLive = (name: string) => LIVE.has(name) && el.namespaceURI !== SVG
     for (const [name, value] of entries)
       if (!isBinding(name) && !isLive(name))
-        this.applyProp(el, name, value, at.signal)
+        this.#applyProp(el, name, value, at.signal)
     for (const [name, value] of entries)
       if (isLive(name))
-        this.holes.write(value, (v) => setLive(el, name, v), at.signal)
+        this.#holes.write(value, (v) => setLive(el, name, v), at.signal)
     const on = props['bind-on'] as string | undefined
     for (const [name, value] of entries)
-      if (isBinding(name)) this.bindings.bind(el, name.slice(5), value, on, at)
+      if (isBinding(name)) this.#bindings.bind(el, name.slice(5), value, on, at)
   }
 
-  private applyProp(
-    el: Element,
-    name: string,
-    value: unknown,
-    signal: AbortSignal,
-  ) {
+  #applyProp(el: Element, name: string, value: unknown, signal: AbortSignal) {
     if (isEventName(name)) return listen(el, name, value, signal)
-    if (name.startsWith('prop:')) return this.property(el, name, value, signal)
+    if (name.startsWith('prop:')) return this.#property(el, name, value, signal)
     if (name === 'bind-on') return
-    if (MOTION_PROPS.has(name)) return this.motions.set(el, name, value)
+    if (MOTION_PROPS.has(name)) return this.#motions.set(el, name, value)
     ensureName(el.localName, name)
-    if (name === 'class') return this.classes(el, value, signal)
-    if (name === 'style') return this.styles(el, value, signal)
-    this.holes.write(value, (v) => setAttribute(el, name, v), signal)
+    if (name === 'class') return this.#classes(el, value, signal)
+    if (name === 'style') return this.#styles(el, value, signal)
+    this.#holes.write(value, (v) => setAttribute(el, name, v), signal)
   }
 
-  private property(
-    el: Element,
-    name: string,
-    value: unknown,
-    signal: AbortSignal,
-  ) {
+  #property(el: Element, name: string, value: unknown, signal: AbortSignal) {
     const key = name.slice('prop:'.length)
-    this.holes.write(
+    this.#holes.write(
       value,
       (v) => ((el as any)[key] = guarded(el, key, v)),
       signal,
@@ -105,15 +97,15 @@ export class ElementProps {
    * (`['btn', { active: isActive }, () => size.get()]`), so nested holes
    * stay live.
    */
-  private classes(el: Element, value: unknown, signal: AbortSignal) {
-    if (Array.isArray(value)) return this.classList(el, value, signal)
+  #classes(el: Element, value: unknown, signal: AbortSignal) {
+    if (Array.isArray(value)) return this.#classList(el, value, signal)
     if (!isPlainObject(value))
-      return this.holes.write(
+      return this.#holes.write(
         value,
         (v) => setClass(el, v as ClassValue),
         signal,
       )
-    this.classList(el, [value], signal)
+    this.#classList(el, [value], signal)
   }
 
   /**
@@ -121,33 +113,33 @@ export class ElementProps {
    * the whole class list is written again from every entry's current
    * names, so a name two entries share is never lost when one lets go.
    */
-  private classList(el: Element, entries: unknown[], signal: AbortSignal) {
+  #classList(el: Element, entries: unknown[], signal: AbortSignal) {
     const parts: string[] = entries.map(() => '')
     const write = (i: number, names: string) => {
       parts[i] = names
       setClass(el, parts)
     }
-    entries.forEach((entry, i) => this.part(entry, (n) => write(i, n), signal))
+    entries.forEach((entry, i) => this.#part(entry, (n) => write(i, n), signal))
   }
 
   /** One entry's names as they change: an object's keys each on their own hole, anything else one hole. */
-  private part(
-    entry: unknown,
-    changed: (names: string) => void,
-    signal: AbortSignal,
-  ) {
-    if (isPlainObject(entry)) return this.objectPart(entry, changed, signal)
-    this.holes.write(entry, (v) => changed(classNames(v as ClassValue)), signal)
+  #part(entry: unknown, changed: (names: string) => void, signal: AbortSignal) {
+    if (isPlainObject(entry)) return this.#objectPart(entry, changed, signal)
+    this.#holes.write(
+      entry,
+      (v) => changed(classNames(v as ClassValue)),
+      signal,
+    )
   }
 
-  private objectPart(
+  #objectPart(
     entry: Record<string, unknown>,
     changed: (names: string) => void,
     signal: AbortSignal,
   ) {
     const on = new Map<string, boolean>()
     for (const [names, value] of Object.entries(entry))
-      this.holes.write(
+      this.#holes.write(
         value,
         (v) => {
           on.set(names, Boolean(v))
@@ -158,9 +150,9 @@ export class ElementProps {
   }
 
   /** An object: CSS's own property names, each value maybe a hole. A hole that returns an object: its text, as the server writes it. */
-  private styles(el: Element, value: unknown, signal: AbortSignal) {
+  #styles(el: Element, value: unknown, signal: AbortSignal) {
     if (!isPlainObject(value))
-      return this.holes.write(
+      return this.#holes.write(
         value,
         (v) =>
           setAttribute(
@@ -171,17 +163,12 @@ export class ElementProps {
         signal,
       )
     for (const [property, given] of Object.entries(value))
-      this.style(el, property, given, signal)
+      this.#style(el, property, given, signal)
   }
 
-  private style(
-    el: Element,
-    property: string,
-    value: unknown,
-    signal: AbortSignal,
-  ) {
+  #style(el: Element, property: string, value: unknown, signal: AbortSignal) {
     ensureCssName(el.localName, property)
-    this.holes.write(value, (v) => setStyle(el, property, v), signal)
+    this.#holes.write(value, (v) => setStyle(el, property, v), signal)
   }
 }
 

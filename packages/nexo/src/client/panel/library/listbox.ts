@@ -62,36 +62,36 @@ const MULTI: Keys = {
 }
 
 class Listbox {
+  readonly #el: HTMLElement
   readonly multiple: boolean
-  private readonly explicit: boolean
-  private readonly marks = new Marks()
-  private readonly options: Options
-  private readonly typeahead: Typeahead
-  private anchor?: HTMLElement
+  readonly #explicit: boolean
+  readonly #marks = new Marks()
+  readonly #options: Options
+  readonly #typeahead: Typeahead
+  #anchor?: HTMLElement
 
-  constructor(
-    private readonly el: HTMLElement,
-    multiple: boolean,
-    signal: AbortSignal,
-  ) {
+  constructor(el: HTMLElement, multiple: boolean, signal: AbortSignal) {
+    this.#el = el
     this.multiple =
       multiple || el.getAttribute('aria-multiselectable') === 'true'
-    this.options = new Options(el, el, this.marks)
-    this.typeahead = new Typeahead(signal)
-    this.explicit = el.querySelector('[role=option]') !== null
-    this.prepare()
-    this.watch(signal)
-    signal.addEventListener('abort', () => this.marks.restore(), { once: true })
+    this.#options = new Options(el, el, this.#marks)
+    this.#typeahead = new Typeahead(signal)
+    this.#explicit = el.querySelector('[role=option]') !== null
+    this.#prepare()
+    this.#watch(signal)
+    signal.addEventListener('abort', () => this.#marks.restore(), {
+      once: true,
+    })
   }
 
   /** Options that arrive later (bridge appending) get their roles; a gone active one is forgotten. */
-  private watch(signal: AbortSignal): void {
+  #watch(signal: AbortSignal): void {
     const observer = new MutationObserver((records) => {
-      this.marks.restoreRemoved(records, this.el)
-      this.prepare()
-      if (this.options.active === undefined) this.options.clear()
+      this.#marks.restoreRemoved(records, this.#el)
+      this.#prepare()
+      if (this.#options.active === undefined) this.#options.clear()
     })
-    observer.observe(this.el, { childList: true })
+    observer.observe(this.#el, { childList: true })
     signal.addEventListener('abort', () => observer.disconnect(), {
       once: true,
     })
@@ -102,134 +102,135 @@ class Listbox {
    * marked options by hand at the start (then the others, a heading say,
    * are theirs to leave alone).
    */
-  private roleless(): Element[] {
-    if (this.explicit) return []
-    return [...this.el.children].filter((c) => !c.hasAttribute('role'))
+  #roleless(): Element[] {
+    if (this.#explicit) return []
+    return [...this.#el.children].filter((c) => !c.hasAttribute('role'))
   }
 
   /** Roles and states on layer 0's plain list. */
-  private prepare(): void {
-    this.marks.set(this.el, 'role', 'listbox')
-    this.marks.default(this.el, 'tabindex', '0')
-    if (this.multiple) this.marks.set(this.el, 'aria-multiselectable', 'true')
-    for (const child of this.roleless()) this.marks.set(child, 'role', 'option')
-    for (const option of this.options.all())
-      this.marks.default(option, 'aria-selected', 'false')
+  #prepare(): void {
+    this.#marks.set(this.#el, 'role', 'listbox')
+    this.#marks.default(this.#el, 'tabindex', '0')
+    if (this.multiple) this.#marks.set(this.#el, 'aria-multiselectable', 'true')
+    for (const child of this.#roleless())
+      this.#marks.set(child, 'role', 'option')
+    for (const option of this.#options.all())
+      this.#marks.default(option, 'aria-selected', 'false')
   }
 
   focused(): void {
-    if (this.options.active) return
-    const selected = this.options.enabled().find(isSelected)
-    this.options.activate(selected ?? this.options.step(1))
+    if (this.#options.active) return
+    const selected = this.#options.enabled().find(isSelected)
+    this.#options.activate(selected ?? this.#options.step(1))
   }
 
   key(event: KeyboardEvent): void {
-    const handled = this.handle(event)
+    const handled = this.#handle(event)
     if (handled) event.preventDefault()
   }
 
-  private handle(event: KeyboardEvent): boolean {
+  #handle(event: KeyboardEvent): boolean {
     const by = MOVES[event.key]
-    if (by !== undefined) return this.moved(by, event)
+    if (by !== undefined) return this.#moved(by, event)
     const multi = this.multiple ? MULTI[event.key] : undefined
     if (multi && multi(this, event) !== false) return true
     if (event.ctrlKey || event.altKey || event.metaKey) return false
-    return this.typed(event.key)
+    return this.#typed(event.key)
   }
 
-  private typed(key: string): boolean {
-    const { options } = this
-    const found = this.typeahead.find(key, options.enabled(), options.active)
-    if (found) this.go(found)
+  #typed(key: string): boolean {
+    const options = this.#options
+    const found = this.#typeahead.find(key, options.enabled(), options.active)
+    if (found) this.#go(found)
     return found !== undefined
   }
 
   /** Arrows and Home/End; with Shift (multiple), they select on the way. */
-  private moved(by: number, event: KeyboardEvent): boolean {
-    const from = this.options.active
-    const to = this.options.step(by)
+  #moved(by: number, event: KeyboardEvent): boolean {
+    const from = this.#options.active
+    const to = this.#options.step(by)
     if (!to) return false
     if (to === from) return true // the edge: the key is ours, nothing changes
-    this.options.activate(to)
-    if (!this.multiple) this.choose([to], to)
-    else if (event.shiftKey) this.extend(from, to, event)
+    this.#options.activate(to)
+    if (!this.multiple) this.#choose([to], to)
+    else if (event.shiftKey) this.#extend(from, to, event)
     return true
   }
 
-  private extend(
+  #extend(
     from: HTMLElement | undefined,
     to: HTMLElement,
     event: KeyboardEvent,
   ): void {
     if (event.ctrlKey && Math.abs(MOVES[event.key]!) === Infinity)
-      this.rangeFrom(from ?? to, to)
-    else this.toggle(to)
+      this.#rangeFrom(from ?? to, to)
+    else this.#toggle(to)
   }
 
-  private go(option: HTMLElement): void {
-    this.options.activate(option)
-    if (!this.multiple) this.choose([option], option)
+  #go(option: HTMLElement): void {
+    this.#options.activate(option)
+    if (!this.multiple) this.#choose([option], option)
   }
 
   clicked(event: MouseEvent, option: HTMLElement): void {
     if (option.getAttribute('aria-disabled') === 'true') return
-    this.options.activate(option)
-    if (!this.multiple) return this.choose([option], option)
+    this.#options.activate(option)
+    if (!this.multiple) return this.#choose([option], option)
     if (event.shiftKey) this.selectRange()
-    else this.toggle(option)
+    else this.#toggle(option)
   }
 
   /** Space: the active option in or out of the selection. */
   toggleActive(): void {
-    const active = this.options.active
-    if (active) this.toggle(active)
+    const active = this.#options.active
+    if (active) this.#toggle(active)
   }
 
   /** Shift+Space: everything from the last toggled option to the active one. */
   selectRange(): void {
-    const active = this.options.active
-    if (active) this.rangeFrom(this.anchor ?? active, active)
+    const active = this.#options.active
+    if (active) this.#rangeFrom(this.#anchor ?? active, active)
   }
 
   /** Ctrl+A: every option, or none when every one already is. */
   toggleAll(): void {
-    const enabled = this.options.enabled()
+    const enabled = this.#options.enabled()
     const every = enabled.every(isSelected)
-    this.choose(every ? [] : enabled, this.options.active)
+    this.#choose(every ? [] : enabled, this.#options.active)
   }
 
   /** One option in or out; it is where the next range starts. */
-  private toggle(option: HTMLElement): void {
-    this.anchor = option
-    const others = this.selected().filter((o) => o !== option)
-    this.choose(isSelected(option) ? others : [...others, option], option)
+  #toggle(option: HTMLElement): void {
+    this.#anchor = option
+    const others = this.#selected().filter((o) => o !== option)
+    this.#choose(isSelected(option) ? others : [...others, option], option)
   }
 
   /** From `from` to `to`; a `from` no longer among the enabled (disabled, gone since) starts it at `to`. */
-  private rangeFrom(from: HTMLElement, to: HTMLElement): void {
-    const enabled = this.options.enabled()
+  #rangeFrom(from: HTMLElement, to: HTMLElement): void {
+    const enabled = this.#options.enabled()
     const start = enabled.includes(from) ? from : to
     const [startAt, toAt] = [enabled.indexOf(start), enabled.indexOf(to)]
     const span = enabled.slice(
       Math.min(startAt, toAt),
       Math.max(startAt, toAt) + 1,
     )
-    this.choose([...new Set([...this.selected(), ...span])], to)
+    this.#choose([...new Set([...this.#selected(), ...span])], to)
   }
 
-  private selected(): HTMLElement[] {
-    return this.options.all().filter(isSelected)
+  #selected(): HTMLElement[] {
+    return this.#options.all().filter(isSelected)
   }
 
   /** The selection is now exactly `chosen`; `listbox:change` when it changed. */
-  private choose(chosen: HTMLElement[], about: HTMLElement | undefined): void {
-    const before = this.selected()
-    for (const option of this.options.all())
-      this.marks.set(option, 'aria-selected', String(chosen.includes(option)))
+  #choose(chosen: HTMLElement[], about: HTMLElement | undefined): void {
+    const before = this.#selected()
+    for (const option of this.#options.all())
+      this.#marks.set(option, 'aria-selected', String(chosen.includes(option)))
     if (sameSet(before, chosen)) return
-    const values = this.selected().map(Options.valueOf)
+    const values = this.#selected().map(Options.valueOf)
     const value = about ? Options.valueOf(about) : undefined
-    emit(this.el, 'listbox:change', { value, values })
+    emit(this.#el, 'listbox:change', { value, values })
   }
 }
 

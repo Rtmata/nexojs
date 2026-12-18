@@ -48,21 +48,24 @@ const TOUCH_ACTION = { x: 'pan-y', y: 'pan-x', both: 'none' } as const
 
 /** One axis of a drag: where it is, and its bounds. */
 class Axis {
+  readonly #elastic: number
+
   value = 0
 
   constructor(
     readonly name: 'x' | 'y',
     readonly bounds: Bounds,
-    private readonly elastic: number,
+    elastic: number,
   ) {
+    this.#elastic = elastic
     checkBounds(name, bounds)
   }
 
   /** Past a bound, the pointer pulls it only part of the way (`elastic`). */
   stretched(raw: number): number {
     const { min = -Infinity, max = Infinity } = this.bounds
-    if (raw < min) return min - (min - raw) * this.elastic
-    if (raw > max) return max + (raw - max) * this.elastic
+    if (raw < min) return min - (min - raw) * this.#elastic
+    if (raw > max) return max + (raw - max) * this.#elastic
     return raw
   }
 
@@ -116,66 +119,68 @@ export function drag(el: HTMLElement, options: DragOptions): Draggable {
 }
 
 class Drag implements Draggable, TrackEvents {
-  private readonly axes: Axis[]
-  private start = { x: 0, y: 0 }
-  private tracking = false
-  /** Past the slop: a drag, not a click. */
-  private dragging = false
-  /** The element's own inline user-select, taken on the press and given back when it ends (drag or click). */
-  private ownSelect = { standard: '', webkit: '' }
-  /** What runs on `motion` (a release, a `set`), one per axis, while it may still run. */
-  private moving: Playback[] = []
-  /** The press stopped a motion partway: its release still lands on a snap point. */
-  private stoppedMotion = false
-  private readonly motion: GestureMotion
+  readonly #el: HTMLElement
+  readonly #options: DragOptions
 
-  constructor(
-    private readonly el: HTMLElement,
-    private readonly options: DragOptions,
-  ) {
+  readonly #axes: Axis[]
+  #start = { x: 0, y: 0 }
+  #tracking = false
+  /** Past the slop: a drag, not a click. */
+  #dragging = false
+  /** The element's own inline user-select, taken on the press and given back when it ends (drag or click). */
+  #ownSelect = { standard: '', webkit: '' }
+  /** What runs on `motion` (a release, a `set`), one per axis, while it may still run. */
+  #moving: Playback[] = []
+  /** The press stopped a motion partway: its release still lands on a snap point. */
+  #stoppedMotion = false
+  readonly #motion: GestureMotion
+
+  constructor(el: HTMLElement, options: DragOptions) {
+    this.#el = el
+    this.#options = options
     const axis = axisOf(options)
     const names = axis === 'both' ? (['x', 'y'] as const) : [axis]
     const elastic = elasticOf(options.elastic, 'drag')
-    this.axes = names.map(
+    this.#axes = names.map(
       (n) => new Axis(n, boundsFor(n, options.bounds), elastic),
     )
-    this.motion = new GestureMotion(options.signal)
+    this.#motion = new GestureMotion(options.signal)
     borrowTouchAction(el, TOUCH_ACTION[axis], options.signal)
-    this.listen(options.signal)
+    this.#listen(options.signal)
   }
 
   /** An abort mid-drag takes the track's listeners too: no `end` will come to stop it. */
-  private listen(signal: AbortSignal): void {
-    this.el.addEventListener('pointerdown', (e) => this.down(e), { signal })
-    signal.addEventListener('abort', () => this.stopTracking(), {
+  #listen(signal: AbortSignal): void {
+    this.#el.addEventListener('pointerdown', (e) => this.#down(e), { signal })
+    signal.addEventListener('abort', () => this.#stopTracking(), {
       once: true,
     })
   }
 
   get x(): number {
-    return this.axes.find((a) => a.name === 'x')?.value ?? 0
+    return this.#axes.find((a) => a.name === 'x')?.value ?? 0
   }
 
   get y(): number {
-    return this.axes.find((a) => a.name === 'y')?.value ?? 0
+    return this.#axes.find((a) => a.name === 'y')?.value ?? 0
   }
 
   set(
     to: { x?: number; y?: number },
     options: AnimateOptions = { spring: SET_SPRING },
   ): Playback {
-    this.checkTarget(to)
-    this.motion.restart()
-    const signal = this.motion.signal(options.signal)
-    const movingAxes = this.axes.filter((axis) => to[axis.name] !== undefined)
+    this.#checkTarget(to)
+    this.#motion.restart()
+    const signal = this.#motion.signal(options.signal)
+    const movingAxes = this.#axes.filter((axis) => to[axis.name] !== undefined)
     const run = (axis: Axis) =>
-      this.run(axis, [axis.value, to[axis.name]!], { ...options, signal })
+      this.#run(axis, [axis.value, to[axis.name]!], { ...options, signal })
     return new AnimationGroup(movingAxes.map(run))
   }
 
   /** `{ left: 10 }`, or `y` on an `x` drag, would otherwise do nothing, silently. */
-  private checkTarget(to: Record<string, unknown>): void {
-    const names = this.axes.map((axis) => axis.name as string)
+  #checkTarget(to: Record<string, unknown>): void {
+    const names = this.#axes.map((axis) => axis.name as string)
     for (const [key, value] of Object.entries(to)) {
       if (names.includes(key)) checkPlace(key, value)
       else
@@ -190,97 +195,97 @@ class Drag implements Draggable, TrackEvents {
    * `-webkit-user-select` too, which Safari needs: a mouse starts selecting
    * on the press, and Firefox keeps what was selected before the slop.
    */
-  private down(event: PointerEvent): void {
-    if (event.button !== 0 || this.tracking) return
-    this.stoppedMotion = this.moving.some((m) => m.playState === 'running')
-    this.moving = []
-    this.motion.restart()
-    this.tracking = true
-    this.start = { x: this.x, y: this.y }
-    const style = this.el.style
-    this.ownSelect = {
+  #down(event: PointerEvent): void {
+    if (event.button !== 0 || this.#tracking) return
+    this.#stoppedMotion = this.#moving.some((m) => m.playState === 'running')
+    this.#moving = []
+    this.#motion.restart()
+    this.#tracking = true
+    this.#start = { x: this.x, y: this.y }
+    const style = this.#el.style
+    this.#ownSelect = {
       standard: style.userSelect,
       webkit: style.webkitUserSelect,
     }
     style.webkitUserSelect = style.userSelect = 'none'
-    new PointerTrack(event, this, this.options.signal)
+    new PointerTrack(event, this, this.#options.signal)
   }
 
   /** Nothing moves until the pointer passes the slop: a press that trembles stays a click. */
   move(track: PointerTrack): void {
-    if (!this.dragging && Math.hypot(track.offset.x, track.offset.y) < SLOP)
+    if (!this.#dragging && Math.hypot(track.offset.x, track.offset.y) < SLOP)
       return
-    if (!this.dragging) this.startDragging()
-    for (const axis of this.axes)
+    if (!this.#dragging) this.#startDragging()
+    for (const axis of this.#axes)
       axis.value = axis.stretched(
-        this.start[axis.name] + track.offset[axis.name],
+        this.#start[axis.name] + track.offset[axis.name],
       )
-    this.write()
+    this.#write()
   }
 
   /** Marked once it is a drag: a plain click never shows it, not even for a frame. */
-  private startDragging(): void {
-    this.dragging = true
-    this.el.setAttribute('data-dragging', '')
+  #startDragging(): void {
+    this.#dragging = true
+    this.#el.setAttribute('data-dragging', '')
   }
 
   end(track: PointerTrack, released: boolean): void {
-    const dragged = this.dragging
-    this.stopTracking()
-    if (dragged) swallowClick(this.el)
+    const dragged = this.#dragging
+    this.#stopTracking()
+    if (dragged) swallowClick(this.#el)
     // a click flings nothing; it only brings back inside the bounds what is past them, or onto a snap point a motion it stopped (a fling, a set)
-    const outside = this.axes.some((axis) => axis.value !== axis.limited())
-    const snaps = this.options.release?.inertia?.snap !== undefined
-    if (!dragged && !outside && !(snaps && this.stoppedMotion)) return
-    this.motion.restart()
-    const signal = this.motion.signal()
+    const outside = this.#axes.some((axis) => axis.value !== axis.limited())
+    const snaps = this.#options.release?.inertia?.snap !== undefined
+    if (!dragged && !outside && !(snaps && this.#stoppedMotion)) return
+    this.#motion.restart()
+    const signal = this.#motion.signal()
     const flung = dragged && released
-    for (const axis of this.axes)
-      this.release(axis, flung ? track.velocity[axis.name] : 0, signal)
+    for (const axis of this.#axes)
+      this.#release(axis, flung ? track.velocity[axis.name] : 0, signal)
   }
 
   /** Inertia from the pointer's speed, or a spring back inside the bounds. */
-  private release(axis: Axis, velocity: number, signal: AbortSignal): void {
-    const { inertia, spring } = this.options.release ?? {}
+  #release(axis: Axis, velocity: number, signal: AbortSignal): void {
+    const { inertia, spring } = this.#options.release ?? {}
     if (spring)
-      return void this.run(axis, [axis.value, axis.limited()], {
+      return void this.#run(axis, [axis.value, axis.limited()], {
         spring,
         signal,
       })
     const fling = { ...inertia, velocity, bounds: axis.bounds }
-    this.run(axis, [axis.value], { inertia: fling, signal })
+    this.#run(axis, [axis.value], { inertia: fling, signal })
   }
 
   /** A value animation of one axis; under reduced motion it jumps (it moves the element). */
-  private run(
+  #run(
     axis: Axis,
     keyframes: number[],
     options: ValueAnimateOptions,
   ): Playback {
     const write = (v: number) => {
       axis.value = v
-      this.write()
+      this.#write()
     }
     const playback = animate(keyframes, write, { ...options, reduce: 'jump' })
-    this.moving = [
-      ...this.moving.filter((m) => m.playState === 'running'),
+    this.#moving = [
+      ...this.#moving.filter((m) => m.playState === 'running'),
       playback,
     ]
     return playback
   }
 
-  private stopTracking(): void {
-    if (!this.tracking) return
-    this.tracking = false
-    this.el.style.userSelect = this.ownSelect.standard
-    this.el.style.webkitUserSelect = this.ownSelect.webkit
-    if (!this.dragging) return
-    this.dragging = false
-    this.el.removeAttribute('data-dragging')
+  #stopTracking(): void {
+    if (!this.#tracking) return
+    this.#tracking = false
+    this.#el.style.userSelect = this.#ownSelect.standard
+    this.#el.style.webkitUserSelect = this.#ownSelect.webkit
+    if (!this.#dragging) return
+    this.#dragging = false
+    this.#el.removeAttribute('data-dragging')
   }
 
-  private write(): void {
-    this.el.style.translate = `${this.x}px ${this.y}px`
+  #write(): void {
+    this.#el.style.translate = `${this.x}px ${this.y}px`
   }
 }
 

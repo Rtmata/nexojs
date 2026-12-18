@@ -34,15 +34,18 @@ export interface Match {
  * `add`) and reads (`match`, `allowed`) are separate methods.
  */
 export class RouteTable {
-  private readonly list: Route[] = []
+  readonly #languages: Languages<string>
+  readonly #list: Route[] = []
   /** Routes by method and shape, so a clash is found without a full scan. */
-  private readonly byShape = new Map<string, Route[]>()
+  readonly #byShape = new Map<string, Route[]>()
 
-  constructor(private readonly languages: Languages<string>) {}
+  constructor(languages: Languages<string>) {
+    this.#languages = languages
+  }
 
   /** Every route, in registration order. */
   get routes(): readonly Route[] {
-    return this.list
+    return this.#list
   }
 
   /**
@@ -51,16 +54,16 @@ export class RouteTable {
    */
   ensureFree(incoming: readonly Route[]): void {
     incoming.forEach((route, index) => {
-      const clash = this.clashFor(route, incoming.slice(0, index))
+      const clash = this.#clashFor(route, incoming.slice(0, index))
       if (clash) throw clashError(route, clash)
     })
   }
 
   add(route: Route): void {
-    this.list.push(route)
-    const same = this.byShape.get(keyOf(route))
+    this.#list.push(route)
+    const same = this.#byShape.get(keyOf(route))
     if (same) same.push(route)
-    else this.byShape.set(keyOf(route), [route])
+    else this.#byShape.set(keyOf(route), [route])
   }
 
   /**
@@ -71,9 +74,9 @@ export class RouteTable {
     const parts = decodedSegments(pathname) // decoded once for every route
     if (!parts) return null
     let best: Match | null = null
-    for (const route of this.list) {
+    for (const route of this.#list) {
       const params = route.method === method ? route.pattern.match(parts) : null
-      if (params && this.beats(route, best, lang)) best = { route, params }
+      if (params && this.#beats(route, best, lang)) best = { route, params }
     }
     return best
   }
@@ -82,7 +85,7 @@ export class RouteTable {
   allowed(pathname: string): Method[] {
     const parts = decodedSegments(pathname)
     if (!parts) return []
-    const methods = this.list
+    const methods = this.#list
       .filter((r) => r.pattern.match(parts))
       .map((r) => r.method)
     return [...new Set(methods)]
@@ -92,34 +95,30 @@ export class RouteTable {
    * Same URLs are fine only when the request's language can tell the routes
    * apart without the path (`langFrom` other than 'prefix').
    */
-  private clashFor(route: Route, earlier: readonly Route[]): Route | undefined {
+  #clashFor(route: Route, earlier: readonly Route[]): Route | undefined {
     const same = [
-      ...(this.byShape.get(keyOf(route)) ?? []),
+      ...(this.#byShape.get(keyOf(route)) ?? []),
       ...earlier.filter((r) => keyOf(r) === keyOf(route)),
     ]
-    return same.find((other) => !this.languagesApart(route, other))
+    return same.find((other) => !this.#languagesApart(route, other))
   }
 
-  private languagesApart(a: Route, b: Route): boolean {
+  #languagesApart(a: Route, b: Route): boolean {
     return (
-      this.languages.canSharePaths &&
+      this.#languages.canSharePaths &&
       !!a.lang &&
       !!b.lang &&
       !sameTag(a.lang, b.lang)
     )
   }
 
-  private beats(
-    route: Route,
-    best: Match | null,
-    lang: string | undefined,
-  ): boolean {
+  #beats(route: Route, best: Match | null, lang: string | undefined): boolean {
     if (!best) return true
     const order = route.pattern.compare(best.route.pattern)
     return (
       order > 0 ||
       (order === 0 &&
-        this.preference(route, lang) > this.preference(best.route, lang))
+        this.#preference(route, lang) > this.#preference(best.route, lang))
     )
   }
 
@@ -128,9 +127,9 @@ export class RouteTable {
    * answers, else the default one. The language never hides a route whose
    * path is its own (a shared /en/… link still opens for a Spanish visitor).
    */
-  private preference(route: Route, lang: string | undefined): number {
+  #preference(route: Route, lang: string | undefined): number {
     if (lang && route.lang && sameTag(route.lang, lang)) return 2
-    const fallback = this.languages.default
+    const fallback = this.#languages.default
     return route.lang && fallback && sameTag(route.lang, fallback) ? 1 : 0
   }
 }

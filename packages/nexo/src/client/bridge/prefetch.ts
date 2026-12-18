@@ -24,66 +24,66 @@ import { Watch } from './watch'
  * same to its own rules.
  */
 export class Prefetch {
-  private readonly watch: Watch
-  private readonly rules = new SpeculationRules()
-  private readonly hovers = new Hovers((link) => this.bring(link, 'auto'))
+  readonly #loader: Loader
 
-  constructor(
-    private readonly loader: Loader,
-    signal: AbortSignal,
-  ) {
+  readonly #watch: Watch
+  readonly #rules = new SpeculationRules()
+  readonly #hovers = new Hovers((link) => this.#bring(link, 'auto'))
+
+  constructor(loader: Loader, signal: AbortSignal) {
+    this.#loader = loader
     const bring = (link: Element) =>
-      this.bring(link as HTMLAnchorElement, 'low')
-    this.watch = new Watch('a[href]', 'prefetch', bring, signal)
-    this.listen(signal)
-    signal.addEventListener('abort', () => this.stop(), { once: true })
+      this.#bring(link as HTMLAnchorElement, 'low')
+    this.#watch = new Watch('a[href]', 'prefetch', bring, signal)
+    this.#listen(signal)
+    signal.addEventListener('abort', () => this.#stop(), { once: true })
   }
 
   /** Taps bring at once; hovers and focus after a delay, dropped when they leave first. */
-  private listen(signal: AbortSignal): void {
+  #listen(signal: AbortSignal): void {
     const capture = { capture: true, signal }
     const listenFor = (type: string, fn: (event: Event) => void) =>
       document.addEventListener(type, fn, capture)
-    listenFor('pointerdown', (e) => this.pointed(e, 'tap'))
-    listenFor('pointerover', (e) => this.pointed(e, 'hover'))
-    listenFor('focusin', (e) => this.pointed(e, 'hover'))
-    listenFor('pointerout', (e) => this.left(e))
-    listenFor('focusout', (e) => this.left(e))
+    listenFor('pointerdown', (e) => this.#pointed(e, 'tap'))
+    listenFor('pointerover', (e) => this.#pointed(e, 'hover'))
+    listenFor('focusin', (e) => this.#pointed(e, 'hover'))
+    listenFor('pointerout', (e) => this.#left(e))
+    listenFor('focusout', (e) => this.#left(e))
   }
 
   /** bridge stopped: no hover waits, and its rules leave the page. */
-  private stop(): void {
-    this.hovers.clear()
-    this.rules.clear()
+  #stop(): void {
+    this.#hovers.clear()
+    this.#rules.clear()
   }
 
   scan(root: ParentNode): void {
-    if (!savingData()) this.watch.scan(root)
-    this.rules.scan(root)
+    if (!savingData()) this.#watch.scan(root)
+    this.#rules.scan(root)
   }
 
   /** A pointer (or the focus) on a link that asks to be brought on `when`: a tap brings it now, a hover after its delay. */
-  private pointed(event: Event, when: 'tap' | 'hover'): void {
+  #pointed(event: Event, when: 'tap' | 'hover'): void {
     const link = linkOf(event)
     if (!link || inherited(link, 'prefetch') !== when) return
-    if (when === 'tap') this.bring(link, 'auto')
-    else this.hovers.begin(link, delayOf(link))
+    if (when === 'tap') this.#bring(link, 'auto')
+    else this.#hovers.begin(link, delayOf(link))
   }
 
   /** The pointer (or the focus) left a link: its hover, if still waiting, is dropped. */
-  private left(event: Event): void {
+  #left(event: Event): void {
     const link = linkOf(event)
-    if (link) this.hovers.end(link)
+    if (link) this.#hovers.end(link)
   }
 
   /** A bridge link's page, asked for the way a click would: by segments, or whole. The loader decides whether it is worth bringing: not what it has, nor what is on its way, nor what it could not keep lately. */
-  private bring(link: HTMLAnchorElement, priority: RequestPriority): void {
+  #bring(link: HTMLAnchorElement, priority: RequestPriority): void {
     if (savingData() || !isPlainNavigation(plainClickOn(link))) return
     const swapper = swapperFor(optionsOf(link))
     const url = parsed(link.href, location.href)
     if (!swapper || !url) return
     const segments = swapper.segments()
-    void this.loader.prefetch(url, segments, { priority }).catch(() => {})
+    void this.#loader.prefetch(url, segments, { priority }).catch(() => {})
   }
 }
 
@@ -92,27 +92,31 @@ export class Prefetch {
  * and dropped when it leaves before the delay is over.
  */
 class Hovers {
-  private readonly timers = new Map<Element, ReturnType<typeof setTimeout>>()
+  readonly #bring: (link: HTMLAnchorElement) => void
 
-  constructor(private readonly bring: (link: HTMLAnchorElement) => void) {}
+  readonly #timers = new Map<Element, ReturnType<typeof setTimeout>>()
+
+  constructor(bring: (link: HTMLAnchorElement) => void) {
+    this.#bring = bring
+  }
 
   begin(link: HTMLAnchorElement, delay: number): void {
-    if (this.timers.has(link)) return
+    if (this.#timers.has(link)) return
     const timer = setTimeout(() => {
-      this.timers.delete(link)
-      this.bring(link)
+      this.#timers.delete(link)
+      this.#bring(link)
     }, delay)
-    this.timers.set(link, timer)
+    this.#timers.set(link, timer)
   }
 
   end(link: Element): void {
-    clearTimeout(this.timers.get(link))
-    this.timers.delete(link)
+    clearTimeout(this.#timers.get(link))
+    this.#timers.delete(link)
   }
 
   clear(): void {
-    for (const timer of this.timers.values()) clearTimeout(timer)
-    this.timers.clear()
+    for (const timer of this.#timers.values()) clearTimeout(timer)
+    this.#timers.clear()
   }
 }
 
@@ -167,9 +171,9 @@ const DELAY_ROLE = 'prefetch-delay'
  * the browser drops the rules (and says so in its console).
  */
 class SpeculationRules {
-  private urls = this.empty()
+  #urls = this.#empty()
 
-  private empty() {
+  #empty() {
     return {
       conservative: new Set<string>(),
       moderate: new Set<string>(),
@@ -179,14 +183,14 @@ class SpeculationRules {
   }
 
   scan(root: ParentNode): void {
-    if (root === document.body) this.urls = this.empty()
-    const before = this.count()
+    if (root === document.body) this.#urls = this.#empty()
+    const before = this.#count()
     for (const link of root.querySelectorAll<HTMLAnchorElement>('a[href]')) {
       const eagerness = EAGERNESS[inherited(link, 'prefetch') ?? '']
       if (eagerness && optionsOf(link).target.kind === 'none')
-        this.urls[eagerness].add(link.href)
+        this.#urls[eagerness].add(link.href)
     }
-    if (this.count() !== before) this.write()
+    if (this.#count() !== before) this.#write()
   }
 
   /** bridge stopped: its rules leave the page. */
@@ -194,21 +198,21 @@ class SpeculationRules {
     document.querySelector(`script[${OWNED}]`)?.remove()
   }
 
-  private count(): number {
-    return Object.values(this.urls).reduce((n, urls) => n + urls.size, 0)
+  #count(): number {
+    return Object.values(this.#urls).reduce((n, urls) => n + urls.size, 0)
   }
 
-  private write(): void {
+  #write(): void {
     const script = document.createElement('script')
     script.type = 'speculationrules'
     script.setAttribute(OWNED, '')
-    script.textContent = JSON.stringify({ prefetch: this.rules() })
+    script.textContent = JSON.stringify({ prefetch: this.#rules() })
     document.querySelector(`script[${OWNED}]`)?.remove()
     document.head.append(script)
   }
 
-  private rules(): object[] {
-    return Object.entries(this.urls)
+  #rules(): object[] {
+    return Object.entries(this.#urls)
       .filter(([, urls]) => urls.size)
       .map(([eagerness, urls]) => ({
         source: 'list',

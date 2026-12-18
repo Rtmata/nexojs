@@ -106,20 +106,21 @@ interface UncheckedConfig {
 
 /** One recipe, checked once: its CSS and the classes for each call. */
 class RecipeDefinition {
-  private readonly variants: Readonly<
+  readonly #name: string
+  readonly #config: UncheckedConfig
+  readonly #variants: Readonly<
     Record<string, Readonly<Record<string, StyleObject>>>
   >
-  private readonly defaults: Readonly<Record<string, string>>
-  private readonly vars: Vars
+  readonly #defaults: Readonly<Record<string, string>>
+  readonly #vars: Vars
 
-  constructor(
-    private readonly name: string,
-    private readonly config: UncheckedConfig,
-  ) {
-    this.vars = config.vars ?? {}
-    this.variants = config.variants ?? {}
-    this.defaults = config.defaultVariants ?? {}
-    this.checkNames()
+  constructor(name: string, config: UncheckedConfig) {
+    this.#name = name
+    this.#config = config
+    this.#vars = config.vars ?? {}
+    this.#variants = config.variants ?? {}
+    this.#defaults = config.defaultVariants ?? {}
+    this.#checkNames()
   }
 
   /**
@@ -132,18 +133,18 @@ class RecipeDefinition {
       lines.length > 0 ? ruleLines(`@layer ${sublayer}`, lines) : []
     const layers = [
       '@layer base, parts, variants, inside;',
-      ...ruleLines('@layer base', this.rootLines()),
-      ...layered('parts', this.partLines()),
-      ...layered('variants', this.variantLines()),
-      ...layered('inside', this.insideLines()),
+      ...ruleLines('@layer base', this.#rootLines()),
+      ...layered('parts', this.#partLines()),
+      ...layered('variants', this.#variantLines()),
+      ...layered('inside', this.#insideLines()),
     ]
-    const name = `glyph.recipes(${this.name})`
+    const name = `glyph.recipes(${this.#name})`
     return sheet(name, 'glyph.recipes', layers.join('\n'))
   }
 
   /** Its own name and vars: what another recipe's `inside` reads. */
   own(): RecipeOwn<Vars> {
-    return Object.freeze({ name: this.name, vars: this.vars })
+    return Object.freeze({ name: this.#name, vars: this.#vars })
   }
 
   /**
@@ -154,22 +155,23 @@ class RecipeDefinition {
   apply(el: HasClassList, choice: AskedValues): void {
     const chosen = Object.keys(choice).map(
       (group) =>
-        [group, this.chosenValue(this.ensureGroup(group), choice)] as const,
+        [group, this.#chosenValue(this.#ensureGroup(group), choice)] as const,
     )
     for (const [group, value] of chosen) {
-      const values = Object.keys(this.variants[group]!)
-      el.classList.remove(...values.map((v) => this.variantClass(group, v)))
-      if (value !== undefined) el.classList.add(this.variantClass(group, value))
+      const values = Object.keys(this.#variants[group]!)
+      el.classList.remove(...values.map((v) => this.#variantClass(group, v)))
+      if (value !== undefined)
+        el.classList.add(this.#variantClass(group, value))
     }
   }
 
   /** The root's classes, every group with its value; with parts, one class each too. */
   classes(choice: AskedValues): string | Record<string, string> {
-    for (const group of Object.keys(choice)) this.ensureGroup(group)
-    const root = [this.name, ...this.chosenClasses(choice)].join(' ')
-    const parts = Object.keys(this.config.parts ?? {})
+    for (const group of Object.keys(choice)) this.#ensureGroup(group)
+    const root = [this.#name, ...this.#chosenClasses(choice)].join(' ')
+    const parts = Object.keys(this.#config.parts ?? {})
     if (parts.length === 0) return root
-    const partClasses = parts.map((p) => [p, `${this.name}__${p}`])
+    const partClasses = parts.map((p) => [p, `${this.#name}__${p}`])
     // written into text (`${table()}`), it is the root's classes, not [object Object]
     const toString = { value: () => root }
     const classes = { root, ...Object.fromEntries(partClasses) }
@@ -177,33 +179,33 @@ class RecipeDefinition {
   }
 
   /** Each group's class, for the value `chosenValue` gives. */
-  private chosenClasses(choice: AskedValues): string[] {
-    return Object.keys(this.variants).flatMap((group) => {
-      const value = this.chosenValue(group, choice)
-      return value === undefined ? [] : [this.variantClass(group, value)]
+  #chosenClasses(choice: AskedValues): string[] {
+    return Object.keys(this.#variants).flatMap((group) => {
+      const value = this.#chosenValue(group, choice)
+      return value === undefined ? [] : [this.#variantClass(group, value)]
     })
   }
 
   /** A group's value: the one asked for, else its default, else none. */
-  private chosenValue(group: string, choice: AskedValues): string | undefined {
-    const value = choice[group] ?? this.defaults[group]
-    return value === undefined ? undefined : this.ensureValue(group, value)
+  #chosenValue(group: string, choice: AskedValues): string | undefined {
+    const value = choice[group] ?? this.#defaults[group]
+    return value === undefined ? undefined : this.#ensureValue(group, value)
   }
 
   /** The root's rule: the vars with their defaults, then the base. */
-  private rootLines(): string[] {
-    const defaults = this.defaultLines()
-    const base = this.styleLines(this.config.base(this.reads()), 'base')
-    return ruleLines(`.${this.name}`, [...defaults, ...base])
+  #rootLines(): string[] {
+    const defaults = this.#defaultLines()
+    const base = this.#styleLines(this.#config.base(this.#reads()), 'base')
+    return ruleLines(`.${this.#name}`, [...defaults, ...base])
   }
 
   /** Each part's rule, reading the root's vars by inheritance. */
-  private partLines(): string[] {
-    const reads = this.reads()
-    return Object.entries(this.config.parts ?? {}).flatMap(([part, style]) =>
+  #partLines(): string[] {
+    const reads = this.#reads()
+    return Object.entries(this.#config.parts ?? {}).flatMap(([part, style]) =>
       ruleLines(
-        `.${this.name}__${part}`,
-        this.styleLines(style(reads), `parts.${part}`),
+        `.${this.#name}__${part}`,
+        this.#styleLines(style(reads), `parts.${part}`),
       ),
     )
   }
@@ -213,9 +215,9 @@ class RecipeDefinition {
    * inside this one. In an `@scope` of this recipe, so where two outer
    * recipes set the same var, the nearer one wins, whatever their order.
    */
-  private insideLines(): string[] {
-    return (this.config.inside ?? []).flatMap(({ recipe, vars }, i) => {
-      const where = `recipe "${this.name}" inside[${i}]`
+  #insideLines(): string[] {
+    return (this.#config.inside ?? []).flatMap(({ recipe, vars }, i) => {
+      const where = `recipe "${this.#name}" inside[${i}]`
       const inner = (recipe as { [RECIPE]?: RecipeOwn<Vars> } | null)?.[RECIPE]
       if (!inner)
         throw new Error(
@@ -231,71 +233,75 @@ class RecipeDefinition {
         return `--${inner.name}-${v}: ${text};`
       })
       return ruleLines(
-        `@scope (.${this.name})`,
+        `@scope (.${this.#name})`,
         ruleLines(`.${inner.name}`, lines),
       )
     })
   }
 
   /** Each var as the `var()` that reads it: what `base` and parts get. */
-  private reads(): VarReads<Vars> {
-    const vars = Object.keys(this.vars)
-    const reads = vars.map((v) => [v, `var(${this.varProperty(v)})`])
+  #reads(): VarReads<Vars> {
+    const vars = Object.keys(this.#vars)
+    const reads = vars.map((v) => [v, `var(${this.#varProperty(v)})`])
     return Object.fromEntries(reads) as VarReads<Vars>
   }
 
   /** Each var's custom property with its default. */
-  private defaultLines(): string[] {
-    const where = `recipe "${this.name}" vars`
-    return Object.entries(this.vars).map(
+  #defaultLines(): string[] {
+    const where = `recipe "${this.#name}" vars`
+    return Object.entries(this.#vars).map(
       ([v, value]) =>
-        `${this.varProperty(v)}: ${valueText(value, `${where}.${v}`)};`,
+        `${this.#varProperty(v)}: ${valueText(value, `${where}.${v}`)};`,
     )
   }
 
   /** A style's lines, its properties as CSS writes them; `at` names it in errors. */
-  private styleLines(style: StyleObject, at: string): string[] {
-    const where = `recipe "${this.name}" ${at}`
+  #styleLines(style: StyleObject, at: string): string[] {
+    const where = `recipe "${this.#name}" ${at}`
     return blockLines(style, propertyName(where), where)
   }
 
   /** Each variant, then each `when` after them: a compound is more specific and comes later. */
-  private variantLines(): string[] {
-    const single = Object.entries(this.variants).flatMap(([group, values]) =>
+  #variantLines(): string[] {
+    const single = Object.entries(this.#variants).flatMap(([group, values]) =>
       Object.entries(values).flatMap(([value, set]) =>
-        this.valueLines(group, value, set),
+        this.#valueLines(group, value, set),
       ),
     )
-    const compound = (this.config.when ?? []).flatMap(({ set, ...choice }, i) =>
-      ruleLines(this.whenSelector(choice, i), this.varLines(set, `when[${i}]`)),
+    const compound = (this.#config.when ?? []).flatMap(
+      ({ set, ...choice }, i) =>
+        ruleLines(
+          this.#whenSelector(choice, i),
+          this.#varLines(set, `when[${i}]`),
+        ),
     )
     return [...single, ...compound]
   }
 
   /** One variant value's rule; a value that keeps every default writes none: its class still says it applies. */
-  private valueLines(group: string, value: string, set: StyleObject): string[] {
-    const lines = this.varLines(set, `variants.${group}.${value}`)
+  #valueLines(group: string, value: string, set: StyleObject): string[] {
+    const lines = this.#varLines(set, `variants.${group}.${value}`)
     if (lines.length === 0) return []
-    return ruleLines(`.${this.variantClass(group, value)}`, lines)
+    return ruleLines(`.${this.#variantClass(group, value)}`, lines)
   }
 
-  private whenSelector(choice: Record<string, string>, i: number): string {
+  #whenSelector(choice: Record<string, string>, i: number): string {
     const classes = Object.entries(choice).map(
       ([group, value]) =>
-        `.${this.variantClass(group, this.ensureValue(this.ensureGroup(group), value))}`,
+        `.${this.#variantClass(group, this.#ensureValue(this.#ensureGroup(group), value))}`,
     )
     if (classes.length === 0)
       throw new Error(
-        `glyph: recipe "${this.name}" when[${i}]: name the groups' values it applies to`,
+        `glyph: recipe "${this.#name}" when[${i}]: name the groups' values it applies to`,
       )
     return classes.join('')
   }
 
   /** A variant writes vars only, by their custom property. */
-  private varLines(set: StyleObject, at: string): string[] {
-    const where = `recipe "${this.name}" ${at}`
+  #varLines(set: StyleObject, at: string): string[] {
+    const where = `recipe "${this.#name}" ${at}`
     const propertyOf = (key: string) => {
-      if (Object.hasOwn(this.vars, key)) return this.varProperty(key)
+      if (Object.hasOwn(this.#vars, key)) return this.#varProperty(key)
       throw new Error(
         `glyph: ${where}: "${key}" is not a var of this recipe; a variant changes vars only`,
       )
@@ -305,25 +311,25 @@ class RecipeDefinition {
     )
   }
 
-  private varProperty(v: string): string {
-    return `--${this.name}-${v}`
+  #varProperty(v: string): string {
+    return `--${this.#name}-${v}`
   }
 
-  private variantClass(group: string, value: string): string {
-    return `${this.name}--${group}-${value}`
+  #variantClass(group: string, value: string): string {
+    return `${this.#name}--${group}-${value}`
   }
 
-  private ensureGroup(group: string): string {
-    if (Object.hasOwn(this.variants, group)) return group
+  #ensureGroup(group: string): string {
+    if (Object.hasOwn(this.#variants, group)) return group
     throw new Error(
-      `glyph: recipe "${this.name}": no variant group "${group}"; its groups are ${Object.keys(this.variants).join(', ') || 'none'}`,
+      `glyph: recipe "${this.#name}": no variant group "${group}"; its groups are ${Object.keys(this.#variants).join(', ') || 'none'}`,
     )
   }
 
-  private ensureValue(group: string, value: string): string {
-    if (Object.hasOwn(this.variants[group]!, value)) return value
+  #ensureValue(group: string, value: string): string {
+    if (Object.hasOwn(this.#variants[group]!, value)) return value
     throw new Error(
-      `glyph: recipe "${this.name}": ${group} has no value "${value}"; it has ${Object.keys(this.variants[group]!).join(', ')}`,
+      `glyph: recipe "${this.#name}": ${group} has no value "${value}"; it has ${Object.keys(this.#variants[group]!).join(', ')}`,
     )
   }
 
@@ -332,86 +338,86 @@ class RecipeDefinition {
    * taken by the call's result and by `when`; two group-value pairs that
    * spell one class (`a-b` + `c`, `a` + `b-c`) would be one rule.
    */
-  private checkNames(): void {
-    this.checkCharacters()
-    this.checkReserved()
-    for (const [group, value] of Object.entries(this.defaults))
-      this.ensureValue(this.ensureGroup(group), value)
-    this.checkCollisions()
+  #checkNames(): void {
+    this.#checkCharacters()
+    this.#checkReserved()
+    for (const [group, value] of Object.entries(this.#defaults))
+      this.#ensureValue(this.#ensureGroup(group), value)
+    this.#checkCollisions()
   }
 
-  private checkCharacters(): void {
-    const bad = this.allNames().find((n) => !CSS_NAME.test(n))
+  #checkCharacters(): void {
+    const bad = this.#allNames().find((n) => !CSS_NAME.test(n))
     if (bad !== undefined)
-      throw this.mistake(
+      throw this.#mistake(
         `"${bad}" can't be part of a class or custom property name; use letters, digits, - and _`,
       )
     // every class starts with the name: `.3d` is no selector CSS reads, and the browser drops the rule
-    if (!STARTS_IDENTIFIER.test(this.name))
-      throw this.mistake(
-        `a class can't start with a digit, or with - and a digit; start the name with a letter, such as "x${this.name}"`,
+    if (!STARTS_IDENTIFIER.test(this.#name))
+      throw this.#mistake(
+        `a class can't start with a digit, or with - and a digit; start the name with a letter, such as "x${this.#name}"`,
       )
   }
 
   /** Every name that goes into a class or a custom property. */
-  private allNames(): string[] {
-    const { vars } = this
-    const { parts = {} } = this.config
-    const groups = Object.entries(this.variants).flatMap(([g, values]) => [
+  #allNames(): string[] {
+    const vars = this.#vars
+    const { parts = {} } = this.#config
+    const groups = Object.entries(this.#variants).flatMap(([g, values]) => [
       g,
       ...Object.keys(values),
     ])
-    return [this.name, ...Object.keys(vars), ...Object.keys(parts), ...groups]
+    return [this.#name, ...Object.keys(vars), ...Object.keys(parts), ...groups]
   }
 
-  private checkReserved(): void {
-    if (Object.hasOwn(this.config.parts ?? {}, 'root'))
-      throw this.mistake(
+  #checkReserved(): void {
+    if (Object.hasOwn(this.#config.parts ?? {}, 'root'))
+      throw this.#mistake(
         "a part can't be called root, the call's result keeps it for the root's classes",
       )
-    if (Object.hasOwn(this.config.parts ?? {}, 'toString'))
-      throw this.mistake(
+    if (Object.hasOwn(this.#config.parts ?? {}, 'toString'))
+      throw this.#mistake(
         "a part can't be called toString, the call's result keeps it for writing the root's classes into text",
       )
-    if (Object.hasOwn(this.variants, 'set'))
-      throw this.mistake(
+    if (Object.hasOwn(this.#variants, 'set'))
+      throw this.#mistake(
         "a variant group can't be called set, when keeps it for the vars it sets",
       )
   }
 
-  private checkCollisions(): void {
+  #checkCollisions(): void {
     const seen = new Map<string, string>()
-    for (const [cls, label] of this.variantClasses()) {
+    for (const [cls, label] of this.#variantClasses()) {
       const before = seen.get(cls)
       if (before)
-        throw this.mistake(
+        throw this.#mistake(
           `${before} and ${label} both make the class ${cls}; rename one`,
         )
       seen.set(cls, label)
     }
     // applyVariants removes `<name>--<group>-*`, which would also match a group named `<group>-…`
-    const groups = Object.keys(this.variants)
+    const groups = Object.keys(this.#variants)
     for (const group of groups) {
       const longer = groups.find((other) => other.startsWith(`${group}-`))
       if (longer)
-        throw this.mistake(
+        throw this.#mistake(
           `the group ${longer} starts with ${group} and a dash, so changing ${group} (applyVariants) would also take ${longer}'s classes; rename one`,
         )
     }
   }
 
   /** Each group-value pair's class, with the pair as written: `size.small`. */
-  private variantClasses(): [string, string][] {
-    return Object.entries(this.variants).flatMap(([group, values]) =>
+  #variantClasses(): [string, string][] {
+    return Object.entries(this.#variants).flatMap(([group, values]) =>
       Object.keys(values).map((value): [string, string] => [
-        this.variantClass(group, value),
+        this.#variantClass(group, value),
         `${group}.${value}`,
       ]),
     )
   }
 
-  private mistake(text: string): Error {
-    return new Error(`glyph: recipe "${this.name}": ${text}`)
+  #mistake(text: string): Error {
+    return new Error(`glyph: recipe "${this.#name}": ${text}`)
   }
 }
 

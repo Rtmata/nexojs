@@ -55,13 +55,13 @@ export function isRouteDef(
  * language; a single path is keyed by `undefined`.
  */
 export class Variants {
-  private readonly byLang: ReadonlyMap<string | undefined, Pattern>
+  readonly #byLang: ReadonlyMap<string | undefined, Pattern>
 
   constructor(
     readonly name: string,
     paths: RoutePaths,
   ) {
-    this.byLang = parsePaths(name, paths)
+    this.#byLang = parsePaths(name, paths)
   }
 
   /** The variants of a `route()` definition, parsed once per definition. */
@@ -74,38 +74,38 @@ export class Variants {
 
   /** True for a route without languages (one path for everyone). */
   get single(): boolean {
-    return this.byLang.has(undefined)
+    return this.#byLang.has(undefined)
   }
 
   /** The languages it has, in declaration order. */
   get languages(): string[] {
-    return [...this.byLang.keys()].filter((l): l is string => l !== undefined)
+    return [...this.#byLang.keys()].filter((l): l is string => l !== undefined)
   }
 
   /** Every `[language, pattern]` pair (`undefined` language for a single path). */
   entries(): [string | undefined, Pattern][] {
-    return [...this.byLang]
+    return [...this.#byLang]
   }
 
   /** Whether it has this language, however its tag is spelled. */
   has(lang: string | undefined): boolean {
-    return this.keyOf(lang) !== null
+    return this.#keyOf(lang) !== null
   }
 
   /** The language as written in its paths ('es-MX' for 'es_mx'), or `null`. */
-  private keyOf(lang: string | undefined): string | undefined | null {
+  #keyOf(lang: string | undefined): string | undefined | null {
     if (lang === undefined) return this.single ? undefined : null
     return findTag(this.languages, lang) ?? null
   }
 
   /** The pattern to use for a language, with a clear error when there's none. */
   in(lang: string | undefined): Pattern {
-    if (this.single) return this.byLang.get(undefined)!
-    const key = this.keyOf(lang)
-    return key === null ? this.missing(lang) : this.byLang.get(key)!
+    if (this.single) return this.#byLang.get(undefined)!
+    const key = this.#keyOf(lang)
+    return key === null ? this.#missing(lang) : this.#byLang.get(key)!
   }
 
-  private missing(lang: string | undefined): never {
+  #missing(lang: string | undefined): never {
     const list = quoted(this.languages)
     if (lang === undefined) {
       throw new Error(

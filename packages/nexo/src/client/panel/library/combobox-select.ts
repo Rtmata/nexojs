@@ -20,7 +20,7 @@ const OPTION_CHANGES: MutationObserverInit = {
 export class SelectSource {
   readonly input: HTMLInputElement
   readonly list: HTMLUListElement
-  private ours = false
+  #ours = false
 
   constructor(
     readonly select: HTMLSelectElement,
@@ -31,7 +31,7 @@ export class SelectSource {
     this.list = listFor(select)
     select.after(this.input, this.list)
     hideSelect(select, marks) // not `hidden`: a `required` select hidden that way blocks the submit with no message (Chromium)
-    signal.addEventListener('abort', () => this.remove(), { once: true })
+    signal.addEventListener('abort', () => this.#remove(), { once: true })
   }
 
   /** The select's chosen option's text: what the input shows. */
@@ -42,11 +42,11 @@ export class SelectSource {
   /** A choice made in the combobox becomes the select's, with its events. */
   choose(value: string): void {
     if (this.select.value === value) return
-    this.ours = true
+    this.#ours = true
     this.select.value = value
     this.select.dispatchEvent(new Event('input', { bubbles: true }))
     this.select.dispatchEvent(new Event('change', { bubbles: true }))
-    this.ours = false
+    this.#ours = false
   }
 
   /**
@@ -56,7 +56,7 @@ export class SelectSource {
    */
   onChanged(fn: () => void, signal: AbortSignal): void {
     const theirs = () => {
-      if (!this.ours) fn()
+      if (!this.#ours) fn()
     }
     this.select.addEventListener('change', theirs, { signal })
     const reset = () => after(fn, signal)
@@ -72,7 +72,7 @@ export class SelectSource {
   }
 
   /** Gone with the panel; a visitor focused on the input lands on the select, back in view. */
-  private remove(): void {
+  #remove(): void {
     const focused = this.input.contains(document.activeElement)
     this.input.remove()
     this.list.remove()

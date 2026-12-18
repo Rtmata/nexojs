@@ -26,86 +26,86 @@ export const feed = panel({
 })
 
 class Feed {
-  private readonly marks = new Marks()
+  readonly #el: HTMLElement
+  readonly #total: number
+  readonly #marks = new Marks()
 
-  constructor(
-    private readonly el: HTMLElement,
-    private readonly total: number,
-    signal: AbortSignal,
-  ) {
-    this.marks.set(el, 'role', 'feed')
-    this.number()
+  constructor(el: HTMLElement, total: number, signal: AbortSignal) {
+    this.#el = el
+    this.#total = total
+    this.#marks.set(el, 'role', 'feed')
+    this.#number()
     // Again only when articles came or went: text changing inside one (a typewriter) numbers nothing
     const watcher = new MutationObserver((records) => {
-      this.marks.restoreRemoved(records, this.el)
-      if (records.some(movesArticles)) this.number()
+      this.#marks.restoreRemoved(records, this.#el)
+      if (records.some(movesArticles)) this.#number()
     })
     watcher.observe(el, { childList: true, subtree: true })
     signal.addEventListener(
       'abort',
       () => {
         watcher.disconnect()
-        this.marks.restore()
+        this.#marks.restore()
       },
       { once: true },
     )
   }
 
   /** Each article focusable and numbered; the set's size if known. */
-  private number(): void {
-    this.articles().forEach((article, i) => {
-      this.marks.default(article, 'tabindex', '0')
-      this.marks.set(article, 'aria-posinset', String(i + 1))
-      this.marks.set(article, 'aria-setsize', String(this.total))
+  #number(): void {
+    this.#articles().forEach((article, i) => {
+      this.#marks.default(article, 'tabindex', '0')
+      this.#marks.set(article, 'aria-posinset', String(i + 1))
+      this.#marks.set(article, 'aria-setsize', String(this.#total))
     })
   }
 
   key(event: KeyboardEvent): void {
-    const move = this.moveFor(event)
+    const move = this.#moveFor(event)
     if (!move) return
     event.preventDefault()
     move()
   }
 
   /** Not while typing in a field inside an article, and never with Alt or Meta. */
-  private moveFor(event: KeyboardEvent): (() => void) | undefined {
+  #moveFor(event: KeyboardEvent): (() => void) | undefined {
     if (event.altKey || event.metaKey || takesText(event.target))
       return undefined
-    if (event.key === 'PageDown') return () => this.step(1)
-    if (event.key === 'PageUp') return () => this.step(-1)
-    if (event.ctrlKey && event.key === 'End') return () => this.out(1)
-    if (event.ctrlKey && event.key === 'Home') return () => this.out(-1)
+    if (event.key === 'PageDown') return () => this.#step(1)
+    if (event.key === 'PageUp') return () => this.#step(-1)
+    if (event.ctrlKey && event.key === 'End') return () => this.#out(1)
+    if (event.ctrlKey && event.key === 'Home') return () => this.#out(-1)
     return undefined
   }
 
   /** The article around the focus, then the next or previous one. */
-  private step(by: number): void {
-    const articles = this.articles()
+  #step(by: number): void {
+    const articles = this.#articles()
     const at = articles.findIndex((a) => a.contains(document.activeElement))
     articles[Math.min(articles.length - 1, Math.max(0, at + by))]?.focus()
   }
 
   /** The first element Tab reaches after (or before) the whole feed. */
-  private out(direction: 1 | -1): void {
-    const outside = tabbables().filter((e) => !this.el.contains(e))
+  #out(direction: 1 | -1): void {
+    const outside = tabbables().filter((e) => !this.#el.contains(e))
     const target =
       direction === 1
-        ? outside.find((e) => this.isAfter(e))
-        : outside.filter((e) => !this.isAfter(e)).at(-1)
+        ? outside.find((e) => this.#isAfter(e))
+        : outside.filter((e) => !this.#isAfter(e)).at(-1)
     target?.focus()
   }
 
-  private isAfter(e: Element): boolean {
+  #isAfter(e: Element): boolean {
     return (
-      (this.el.compareDocumentPosition(e) &
+      (this.#el.compareDocumentPosition(e) &
         Node.DOCUMENT_POSITION_FOLLOWING) !==
       0
     )
   }
 
-  private articles(): HTMLElement[] {
-    return [...this.el.querySelectorAll<HTMLElement>('article')].filter(
-      (a) => a.parentElement?.closest('[role=feed]') === this.el,
+  #articles(): HTMLElement[] {
+    return [...this.#el.querySelectorAll<HTMLElement>('article')].filter(
+      (a) => a.parentElement?.closest('[role=feed]') === this.#el,
     )
   }
 }

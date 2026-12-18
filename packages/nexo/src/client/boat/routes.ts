@@ -56,7 +56,7 @@ export interface ClientMatch {
  *   boat({ routes: appRoutes, source: navigationUrl(), reactivity: connector, signal })
  */
 export class ClientRoutes {
-  private readonly compiled: { pattern: Pattern; route: ClientRoute }[] = []
+  readonly #compiled: { pattern: Pattern; route: ClientRoute }[] = []
 
   /** A plain path: `.get('/book/:id', { load, page })` */
   get<Path extends `/${string}`, D = undefined>(
@@ -77,13 +77,13 @@ export class ClientRoutes {
             .map(([, pattern]) => pattern)
     // a route() whose languages share a path is one path here: the client has no language to tell them apart
     const own = [...new Map(patterns.map((p) => [p.shape, p])).values()]
-    ensureDistinct([...this.compiled.map(({ pattern }) => pattern), ...own])
-    for (const pattern of own) this.compiled.push({ pattern, route })
+    ensureDistinct([...this.#compiled.map(({ pattern }) => pattern), ...own])
+    for (const pattern of own) this.#compiled.push({ pattern, route })
     return this
   }
 
   /** The route and params for a URL, or `null`: what the client router calls on each URL. */
-  readonly match = (url: URL): ClientMatch | null => best(this.compiled, url)
+  readonly match = (url: URL): ClientMatch | null => best(this.#compiled, url)
 }
 
 /** Start the client routes: `routes().get(path, { load, page })`. */

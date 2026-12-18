@@ -7,43 +7,49 @@ import { after } from './after'
  * `confirm-on-hold` share.
  */
 export class Hold {
-  private timer?: ReturnType<typeof setTimeout>
-  private origin?: { x: number; y: number }
+  readonly #duration: number
+  readonly #slop: number
+  readonly #done: () => void
+  #timer?: ReturnType<typeof setTimeout>
+  #origin?: { x: number; y: number }
 
   constructor(
-    private readonly duration: number,
-    private readonly slop: number,
-    private readonly done: () => void,
+    duration: number,
+    slop: number,
+    done: () => void,
     signal: AbortSignal,
   ) {
+    this.#duration = duration
+    this.#slop = slop
+    this.#done = done
     signal.addEventListener('abort', () => this.cancel(), { once: true })
   }
 
   get holding(): boolean {
-    return this.timer !== undefined
+    return this.#timer !== undefined
   }
 
   start(at?: { x: number; y: number }): void {
     this.cancel()
-    this.origin = at
-    this.timer = setTimeout(() => this.finish(), this.duration)
+    this.#origin = at
+    this.#timer = setTimeout(() => this.#finish(), this.#duration)
   }
 
   /** A pointer that wanders past the slop isn't holding any more. */
   moved(to: { x: number; y: number }): void {
-    if (!this.origin || !this.holding) return
-    if (Math.hypot(to.x - this.origin.x, to.y - this.origin.y) > this.slop)
+    if (!this.#origin || !this.holding) return
+    if (Math.hypot(to.x - this.#origin.x, to.y - this.#origin.y) > this.#slop)
       this.cancel()
   }
 
   cancel(): void {
-    clearTimeout(this.timer)
-    this.timer = undefined
+    clearTimeout(this.#timer)
+    this.#timer = undefined
   }
 
-  private finish(): void {
-    this.timer = undefined
-    this.done()
+  #finish(): void {
+    this.#timer = undefined
+    this.#done()
   }
 }
 

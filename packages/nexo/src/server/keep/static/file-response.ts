@@ -37,74 +37,78 @@ interface ByteRange {
  *   }).answer(request.headers)
  */
 export class FileResponse {
-  private readonly file: DiskFile
-  private readonly validators: Validators
-  private readonly copy: EncodedCopy | null
-  private readonly vary: boolean
+  readonly #path: string
+  readonly #cacheControl: string | null
+  readonly #file: DiskFile
+  readonly #validators: Validators
+  readonly #copy: EncodedCopy | null
+  readonly #vary: boolean
 
   constructor(
-    private readonly path: string,
-    private readonly cacheControl: string | null,
+    path: string,
+    cacheControl: string | null,
     options: { copy?: EncodedCopy | null; vary?: boolean } = {},
   ) {
-    this.copy = options.copy ?? null
-    this.vary = options.vary ?? false
-    this.file = fileBlob(this.copy?.path ?? path)
-    this.validators = new Validators(this.file, this.copy?.encoding)
+    this.#path = path
+    this.#cacheControl = cacheControl
+    this.#copy = options.copy ?? null
+    this.#vary = options.vary ?? false
+    this.#file = fileBlob(this.#copy?.path ?? path)
+    this.#validators = new Validators(this.#file, this.#copy?.encoding)
   }
 
   answer(headers: Headers): Response {
-    if (this.validators.unchanged(headers)) return this.notModified()
+    if (this.#validators.unchanged(headers)) return this.#notModified()
     const range =
-      !this.copy && this.validators.rangeApplies(headers)
+      !this.#copy && this.#validators.rangeApplies(headers)
         ? headers.get('range')
         : null
-    return this.withRange(range)
+    return this.#withRange(range)
   }
 
-  private withRange(range: string | null): Response {
-    const size = this.file.size
+  #withRange(range: string | null): Response {
+    const size = this.#file.size
     const wanted = range === null ? null : rangeIn(range, size)
-    if (wanted === 'past the end') return this.unsatisfiable(size)
-    return wanted ? this.part(wanted, size) : this.whole()
+    if (wanted === 'past the end') return this.#unsatisfiable(size)
+    return wanted ? this.#part(wanted, size) : this.#whole()
   }
 
   /** The validators travel again, so the browser's copy stays known (RFC 9110 §15.4.5). */
-  private notModified(): Response {
-    const headers = this.headers(null)
+  #notModified(): Response {
+    const headers = this.#headers(null)
     headers.delete('content-type')
     headers.delete('content-encoding')
     return new Response(null, { status: 304, headers })
   }
 
-  private whole(): Response {
-    return new Response(this.file, { headers: this.headers(this.file) })
+  #whole(): Response {
+    return new Response(this.#file, { headers: this.#headers(this.#file) })
   }
 
-  private part({ start, end }: ByteRange, size: number): Response {
-    const body = this.file.slice(start, end + 1)
-    const headers = this.headers(body)
+  #part({ start, end }: ByteRange, size: number): Response {
+    const body = this.#file.slice(start, end + 1)
+    const headers = this.#headers(body)
     headers.set('content-range', `bytes ${start}-${end}/${size}`)
     return new Response(body, { status: 206, headers })
   }
 
-  private unsatisfiable(size: number): Response {
+  #unsatisfiable(size: number): Response {
     const headers = { 'content-range': `bytes */${size}` }
     return new Response(null, { status: 416, headers })
   }
 
   /** Said up front, so HEAD gets them without reading the file; `body` null for a 304, which sends none. */
-  private headers(body: Blob | null): Headers {
+  #headers(body: Blob | null): Headers {
     const headers = new Headers({
-      'content-type': contentType(this.path),
-      etag: this.validators.etag,
-      'last-modified': this.validators.lastModified,
+      'content-type': contentType(this.#path),
+      etag: this.#validators.etag,
+      'last-modified': this.#validators.lastModified,
     })
-    if (this.copy) headers.set('content-encoding', this.copy.encoding)
+    if (this.#copy) headers.set('content-encoding', this.#copy.encoding)
     else headers.set('accept-ranges', 'bytes')
-    if (this.vary) headers.set('vary', 'Accept-Encoding')
+    if (this.#vary) headers.set('vary', 'Accept-Encoding')
     if (body) headers.set('content-length', String(body.size))
-    if (this.cacheControl) headers.set('cache-control', this.cacheControl)
+    if (this.#cacheControl) headers.set('cache-control', this.#cacheControl)
     return headers
   }
 }

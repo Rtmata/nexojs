@@ -16,12 +16,11 @@ export const NONCE = 'nonce'
  * request with that request's nonce in place of the word `'nonce'`.
  */
 export class Policy {
+  readonly #directives: Directives
   readonly header: string
 
-  constructor(
-    private readonly directives: Directives,
-    reportOnly: boolean,
-  ) {
+  constructor(directives: Directives, reportOnly: boolean) {
+    this.#directives = directives
     for (const name of Object.keys(directives)) ensureDirective(name)
     this.header = reportOnly
       ? 'content-security-policy-report-only'
@@ -30,7 +29,7 @@ export class Policy {
 
   /** `default-src 'self'; script-src 'self' 'nonce-…'`; a directive without sources stands alone. */
   value(nonce: string): string {
-    return written(Object.entries(this.directives), nonce)
+    return written(Object.entries(this.#directives), nonce)
   }
 
   /** The whole policy for a page a build rendered, each nonce replaced by the page's hashes (from the build's manifest): how a report-only policy, which a `<meta>` can't carry, reaches such a page. */
@@ -40,7 +39,7 @@ export class Policy {
 
   /** Only what a page's `<meta>` can't carry (`frame-ancestors 'none'`), for a page a build rendered; `null` when there is none. */
   outsideMeta(): string | null {
-    const kept = Object.entries(this.directives).filter(([name]) =>
+    const kept = Object.entries(this.#directives).filter(([name]) =>
       HEADER_ONLY_DIRECTIVES.has(name),
     )
     return kept.length > 0 ? written(kept, '') : null

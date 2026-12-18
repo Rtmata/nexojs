@@ -19,38 +19,38 @@ export interface PartialDateOptions extends CalendarOptions {
 
 /** Dates and years, never claiming more precision than the data has. */
 export class Years {
-  constructor(
-    private readonly formats: Formats,
-    private readonly words: Words,
-    private readonly numbers: Numbers,
-  ) {}
+  readonly #formats: Formats
+  readonly #words: Words
+  readonly #numbers: Numbers
+
+  constructor(formats: Formats, words: Words, numbers: Numbers) {
+    this.#formats = formats
+    this.#words = words
+    this.#numbers = numbers
+  }
 
   /** `1991-05-22` → full date, `1991-05` → month, `1991` → year, `198` → decade, `19` → century. */
   partialDate(value: string | null, options: PartialDateOptions = {}): string {
     if (!value) return ''
     const date = PartialDate.of(value)
-    if (date.digits === 2) return this.centuryOf(date, value)
-    if (date.digits === 3) return this.decadeOf(date, value, {})
+    if (date.digits === 2) return this.#centuryOf(date, value)
+    if (date.digits === 3) return this.#decadeOf(date, value, {})
     // A bare year goes through Intl too, so its calendar matches full dates.
     const style = { year: 'numeric', ...monthAndDay(date, options) } as const
     const written = { ...style, ...eraFor(date.year), ...calendarOf(options) }
-    return this.formats.date(written).format(date.toDate())
+    return this.#formats.date(written).format(date.toDate())
   }
 
   decade(value: Year, options: { short?: boolean } = {}): string {
-    return this.decadeOf(PartialDate.of(value), value, options)
+    return this.#decadeOf(PartialDate.of(value), value, options)
   }
 
   /** The common reading: the 1900s are the 20th century; '00' is the 1st. */
   century(value: Year): string {
-    return this.centuryOf(PartialDate.of(value), value)
+    return this.#centuryOf(PartialDate.of(value), value)
   }
 
-  private decadeOf(
-    date: PartialDate,
-    value: Year,
-    options: { short?: boolean },
-  ) {
+  #decadeOf(date: PartialDate, value: Year, options: { short?: boolean }) {
     const { year, digits } = date
     if (digits < 3)
       throw new Error(
@@ -60,10 +60,13 @@ export class Years {
       throw new Error(
         `quarry: decades before the year 0 aren't supported (${value}). Write the years themselves instead`,
       )
-    return this.words.decade(Math.floor(year / 10) * 10, options.short ?? false)
+    return this.#words.decade(
+      Math.floor(year / 10) * 10,
+      options.short ?? false,
+    )
   }
 
-  private centuryOf(date: PartialDate, value: Year): string {
+  #centuryOf(date: PartialDate, value: Year): string {
     const { year, digits } = date
     // '00' is the years 0–99, the 1st century; the single year 0 is 1 BC.
     if (year < 0 || (year === 0 && digits === 4))
@@ -71,9 +74,9 @@ export class Years {
         `quarry: centuries before AD 1 aren't supported (${value}). Write the years themselves instead`,
       )
     const n = Math.floor(year / 100) + 1
-    return this.words.century(n, {
-      roman: () => romanCentury(this.numbers, n),
-      ordinal: () => this.numbers.ordinal(n),
+    return this.#words.century(n, {
+      roman: () => romanCentury(this.#numbers, n),
+      ordinal: () => this.#numbers.ordinal(n),
     })
   }
 
@@ -84,7 +87,7 @@ export class Years {
       throw new Error(
         `quarry: the year range ${start}–${end} goes backwards. Give the earlier year first`,
       )
-    return this.formats
+    return this.#formats
       .date({ year: 'numeric', ...eraFor(start), ...calendarOf(options) })
       .formatRange(utcDate(start, 0, 1), utcDate(end, 0, 1))
   }
@@ -101,7 +104,7 @@ export class Years {
     const years = wholeYears(then, now, date.month !== undefined)
     // -0 reads as past; a date ahead of now is always future.
     const signed = then > now ? Math.abs(years) : -years
-    return this.formats
+    return this.#formats
       .relative({ numeric: date.month ? 'always' : 'auto' })
       .format(signed, 'year')
   }

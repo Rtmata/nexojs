@@ -281,120 +281,124 @@ type Live<N extends Common> = {
  * maps them: hit test, then each event's own rules.
  */
 class Boundary<N extends Common> {
+  readonly #root: N
+  readonly #options: EventsOptions
+  readonly #source: PointerSource
+
   /**
    * By pointerId. The mouse keeps its one id; every touch (and a pen's
    * stroke) comes with a new one, so a pointer that isn't the mouse is
    * forgotten once it is off the canvas with nothing pressed.
    */
-  private readonly pointers = new Map<number, Tracking<N>>()
+  readonly #pointers = new Map<number, Tracking<N>>()
   /** By button, the last click of any pointer: its target, when, and how many in a row (a double tap is two touches). */
-  private readonly clicks = new Map<
+  readonly #clicks = new Map<
     number,
     { target: N; time: number; count: number }
   >()
   /** The cursor the hovered node asks for, and the one shown. */
-  private cursorWanted: string | null = null
-  private cursorShown: string | undefined
+  #cursorWanted: string | null = null
+  #cursorShown: string | undefined
   /** The last pointer input on the canvas, for still-pointer moves: none while the pointer is off it (a cancel's point isn't one to move from). */
-  private lastInput: PointerInput | null = null
+  #lastInput: PointerInput | null = null
   /** Whether a real move came since the last still-pointer check. */
-  private movedSinceStillCheck = false
+  #movedSinceStillCheck = false
   /** Whether the last hit test met a `dynamic` node. */
-  private hitDynamic = false
+  #hitDynamic = false
   /** ms since the last still-pointer check. */
-  private msSinceStillCheck = 0
+  #msSinceStillCheck = 0
 
-  constructor(
-    private readonly root: N,
-    private readonly options: EventsOptions,
-    private readonly source: PointerSource,
-  ) {}
+  constructor(root: N, options: EventsOptions, source: PointerSource) {
+    this.#root = root
+    this.#options = options
+    this.#source = source
+  }
 
   take(input: PointerInput): void {
     const { x, y, canvasWidth, canvasHeight } = input
     const onCanvas = x >= 0 && y >= 0 && x < canvasWidth && y < canvasHeight // the document's moves come from off it too
-    if (input.type === 'pointerleave' || !onCanvas) this.lastInput = null
+    if (input.type === 'pointerleave' || !onCanvas) this.#lastInput = null
     else if (input.type !== 'wheel' && input.type !== 'pointercancel')
-      this.lastInput = input
-    if (input.type === 'pointermove') this.movedSinceStillCheck = true
-    this.route(input)
-    this.showCursor()
+      this.#lastInput = input
+    if (input.type === 'pointermove') this.#movedSinceStillCheck = true
+    this.#route(input)
+    this.#showCursor()
   }
 
   /** Pixi's EventsTicker: a still pointer over moving `dynamic` nodes gets the move it would have made. */
   tick(dt: number): void {
-    this.msSinceStillCheck += dt
-    if (this.msSinceStillCheck < STILL_MOVE_EVERY_MS) return
-    this.msSinceStillCheck = 0
-    const last = this.lastInput
-    if (!this.hitDynamic || !last || last.pointerType === 'touch') return
-    if (this.movedSinceStillCheck) {
-      this.movedSinceStillCheck = false
+    this.#msSinceStillCheck += dt
+    if (this.#msSinceStillCheck < STILL_MOVE_EVERY_MS) return
+    this.#msSinceStillCheck = 0
+    const last = this.#lastInput
+    if (!this.#hitDynamic || !last || last.pointerType === 'touch') return
+    if (this.#movedSinceStillCheck) {
+      this.#movedSinceStillCheck = false
       return
     }
-    this.route({ ...last, type: 'pointermove' })
-    this.showCursor()
+    this.#route({ ...last, type: 'pointermove' })
+    this.#showCursor()
   }
 
   /** Sends an input to what its type does. */
-  private route(input: PointerInput): void {
-    const global = this.options.view(
+  #route(input: PointerInput): void {
+    const global = this.#options.view(
       input.x,
       input.y,
       input.canvasWidth,
       input.canvasHeight,
     )
-    if (input.type === 'pointerdown') this.down(input, global)
-    else if (input.type === 'pointermove') this.move(input, global)
-    else if (input.type === 'pointerup') this.up(input, global)
-    else if (input.type === 'pointerupoutside') this.upOutside(input, global)
-    else if (input.type === 'pointerover') this.over(input, global)
-    else if (input.type === 'pointerleave') this.out(input, global)
-    else if (input.type === 'pointercancel') this.cancel(input, global)
-    else this.send(input, global, input.type, this.hit(global)) // contextmenu, wheel
+    if (input.type === 'pointerdown') this.#down(input, global)
+    else if (input.type === 'pointermove') this.#move(input, global)
+    else if (input.type === 'pointerup') this.#up(input, global)
+    else if (input.type === 'pointerupoutside') this.#upOutside(input, global)
+    else if (input.type === 'pointerover') this.#over(input, global)
+    else if (input.type === 'pointerleave') this.#out(input, global)
+    else if (input.type === 'pointercancel') this.#cancel(input, global)
+    else this.#send(input, global, input.type, this.#hit(global)) // contextmenu, wheel
   }
 
-  private down(input: PointerInput, global: Point): void {
-    const path = this.hit(global)
-    this.send(input, global, 'pointerdown', path)
+  #down(input: PointerInput, global: Point): void {
+    const path = this.#hit(global)
+    this.#send(input, global, 'pointerdown', path)
     if (input.pointerType === 'touch')
-      this.send(input, global, 'touchstart', path)
+      this.#send(input, global, 'touchstart', path)
     else if (mouseLike(input))
-      this.send(
+      this.#send(
         input,
         global,
         input.button === 2 ? 'rightdown' : 'mousedown',
         path,
       )
-    this.tracking(input.pointerId).pressed.set(input.button, path)
+    this.#tracking(input.pointerId).pressed.set(input.button, path)
   }
 
-  private move(input: PointerInput, global: Point): void {
+  #move(input: PointerInput, global: Point): void {
     const { path, dynamic, everyone } = moveHit(
-      this.root,
+      this.#root,
       ...global,
-      this.options.hitTest,
+      this.#options.hitTest,
     )
-    this.hitDynamic = dynamic // a global move tests every target, hit or not
+    this.#hitDynamic = dynamic // a global move tests every target, hit or not
     const [target, mouse] = [path.at(-1), mouseLike(input)]
-    const tracking = this.tracking(input.pointerId)
+    const tracking = this.#tracking(input.pointerId)
     const before = mounted(tracking.over)
     if (before.length > 0 && before.at(-1) !== target) {
       // out of what it was over, and leave what it isn't in anymore
-      this.send(input, global, 'pointerout', before)
-      if (mouse) this.send(input, global, 'mouseout', before)
-      this.leave(input, global, before, path)
+      this.#send(input, global, 'pointerout', before)
+      if (mouse) this.#send(input, global, 'mouseout', before)
+      this.#leave(input, global, before, path)
     }
     if (before.at(-1) !== target) {
       // over what it is on now, and enter what it wasn't in before
-      this.send(input, global, 'pointerover', path)
-      if (mouse) this.send(input, global, 'mouseover', path)
-      this.enter(input, global, path, before)
+      this.#send(input, global, 'pointerover', path)
+      if (mouse) this.#send(input, global, 'mouseover', path)
+      this.#enter(input, global, path, before)
     }
-    this.send(input, global, 'pointermove', path)
+    this.#send(input, global, 'pointermove', path)
     if (input.pointerType === 'touch')
-      this.send(input, global, 'touchmove', path)
-    if (mouse) this.send(input, global, 'mousemove', path)
+      this.#send(input, global, 'touchmove', path)
+    if (mouse) this.#send(input, global, 'mousemove', path)
     {
       // every target gets the global moves, hit or not
       const types: GlobalMoveType[] = ['globalpointermove']
@@ -402,68 +406,73 @@ class Boundary<N extends Common> {
       if (mouse) types.push('globalmousemove')
       for (const node of everyone)
         for (const type of types) {
-          const event = this.event(input, global, type, path, target ?? null)
-          this.notify(event, node, BUBBLING)
+          const event = this.#event(input, global, type, path, target ?? null)
+          this.#notify(event, node, BUBBLING)
         }
     }
-    if (mouse) this.cursorWanted = target?.cursor ?? null
+    if (mouse) this.#cursorWanted = target?.cursor ?? null
     tracking.over = path
   }
 
   /** The pointer came onto the canvas. */
-  private over(input: PointerInput, global: Point): void {
-    const path = this.hit(global)
-    this.send(input, global, 'pointerover', path)
-    if (mouseLike(input)) this.send(input, global, 'mouseover', path)
+  #over(input: PointerInput, global: Point): void {
+    const path = this.#hit(global)
+    this.#send(input, global, 'pointerover', path)
+    if (mouseLike(input)) this.#send(input, global, 'mouseover', path)
     if (input.pointerType === 'mouse')
-      this.cursorWanted = path.at(-1)?.cursor ?? null
-    this.enter(input, global, path, [])
-    this.tracking(input.pointerId).over = path
+      this.#cursorWanted = path.at(-1)?.cursor ?? null
+    this.#enter(input, global, path, [])
+    this.#tracking(input.pointerId).over = path
   }
 
   /** The pointer left the canvas. */
-  private out(input: PointerInput, global: Point): void {
-    const tracking = this.tracking(input.pointerId)
+  #out(input: PointerInput, global: Point): void {
+    const tracking = this.#tracking(input.pointerId)
     if (tracking.over) {
       const before = mounted(tracking.over)
-      this.send(input, global, 'pointerout', before)
-      if (mouseLike(input)) this.send(input, global, 'mouseout', before)
-      this.leave(input, global, before, [])
+      this.#send(input, global, 'pointerout', before)
+      if (mouseLike(input)) this.#send(input, global, 'mouseout', before)
+      this.#leave(input, global, before, [])
       tracking.over = null
     }
-    this.cursorWanted = null
+    this.#cursorWanted = null
     if (input.pointerType !== 'mouse' && tracking.pressed.size === 0)
-      this.pointers.delete(input.pointerId)
+      this.#pointers.delete(input.pointerId)
   }
 
-  private up(input: PointerInput, global: Point): void {
-    const path = this.hit(global)
-    this.send(input, global, 'pointerup', path)
+  #up(input: PointerInput, global: Point): void {
+    const path = this.#hit(global)
+    this.#send(input, global, 'pointerup', path)
     if (input.pointerType === 'touch')
-      this.send(input, global, 'touchend', path)
+      this.#send(input, global, 'touchend', path)
     else if (mouseLike(input))
-      this.send(input, global, input.button === 2 ? 'rightup' : 'mouseup', path)
-    const tracking = this.tracking(input.pointerId)
+      this.#send(
+        input,
+        global,
+        input.button === 2 ? 'rightup' : 'mouseup',
+        path,
+      )
+    const tracking = this.#tracking(input.pointerId)
     const pressed = mounted(tracking.pressed.get(input.button))
     tracking.pressed.delete(input.button)
     // released off what was pressed: upoutside on it and each parent the release isn't in; the click goes to the one it is
     let at = pressed.length - 1
     for (; at >= 0 && !path.includes(pressed[at]!); at--)
-      this.outside(input, global, pressed, pressed[at]!)
+      this.#outside(input, global, pressed, pressed[at]!)
     const clicked = pressed.slice(0, at + 1)
-    if (clicked.length > 0) this.click(input, global, clicked)
+    if (clicked.length > 0) this.#click(input, global, clicked)
   }
 
   /** Released off the canvas: upoutside on what was pressed and every parent. */
-  private upOutside(input: PointerInput, global: Point): void {
-    const tracking = this.tracking(input.pointerId)
+  #upOutside(input: PointerInput, global: Point): void {
+    const tracking = this.#tracking(input.pointerId)
     const pressed = mounted(tracking.pressed.get(input.button))
     tracking.pressed.delete(input.button)
     for (let at = pressed.length - 1; at >= 0; at--)
-      this.outside(input, global, pressed, pressed[at]!)
+      this.#outside(input, global, pressed, pressed[at]!)
     // off the canvas, it left already: forgotten as `out` forgets it
     if (input.pointerType !== 'mouse' && tracking.pressed.size === 0)
-      this.pointers.delete(input.pointerId)
+      this.#pointers.delete(input.pointerId)
   }
 
   /**
@@ -478,114 +487,109 @@ class Boundary<N extends Common> {
    * touch scrolling beside the canvas: the cancel and the moves are the
    * whole document's).
    */
-  private cancel(input: PointerInput, global: Point): void {
-    const tracking = this.tracking(input.pointerId)
+  #cancel(input: PointerInput, global: Point): void {
+    const tracking = this.#tracking(input.pointerId)
     for (const path of tracking.pressed.values()) {
       const pressed = mounted(path)
-      this.send(input, global, 'pointercancel', pressed)
+      this.#send(input, global, 'pointercancel', pressed)
       if (input.pointerType === 'touch')
-        this.send(input, global, 'touchcancel', pressed)
+        this.#send(input, global, 'touchcancel', pressed)
     }
     tracking.pressed.clear()
-    if (input.pointerType !== 'mouse') this.out(input, global)
+    if (input.pointerType !== 'mouse') this.#out(input, global)
   }
 
-  private click(input: PointerInput, global: Point, path: N[]): void {
+  #click(input: PointerInput, global: Point, path: N[]): void {
     const target = path.at(-1)!
-    const last = this.clicks.get(input.button)
+    const last = this.#clicks.get(input.button)
     const inARow =
       last?.target === target && input.timeStamp - last.time < CLICK_RUN_MS
     const count = inARow ? last.count + 1 : 1
-    this.clicks.set(input.button, { target, time: input.timeStamp, count })
+    this.#clicks.set(input.button, { target, time: input.timeStamp, count })
     const types: SceneEventType[] = []
     if (input.pointerType === 'mouse')
       types.push(input.button === 2 ? 'rightclick' : 'click')
     else if (input.pointerType === 'touch') types.push('tap')
     types.push('pointertap')
     for (const type of types) {
-      const event = this.event(input, global, type, path)
+      const event = this.#event(input, global, type, path)
       event.detail = count
-      this.dispatch(event)
+      this.#dispatch(event)
     }
   }
 
   /** pointerleave (and mouseleave) on each node of `before` the pointer isn't in anymore, the deepest first. */
-  private leave(input: PointerInput, global: Point, before: N[], after: N[]) {
+  #leave(input: PointerInput, global: Point, before: N[], after: N[]) {
     for (
       let at = before.length - 1;
       at >= 0 && !after.includes(before[at]!);
       at--
     )
-      this.notifyAtTarget(input, global, before.slice(0, at + 1), [
+      this.#notifyAtTarget(input, global, before.slice(0, at + 1), [
         'pointerleave',
         'mouseleave',
       ])
   }
 
   /** pointerenter (and mouseenter) on each node of `after` it wasn't in before, the deepest first. */
-  private enter(input: PointerInput, global: Point, after: N[], before: N[]) {
+  #enter(input: PointerInput, global: Point, after: N[], before: N[]) {
     for (
       let at = after.length - 1;
       at >= 0 && !before.includes(after[at]!);
       at--
     )
-      this.notifyAtTarget(input, global, after.slice(0, at + 1), [
+      this.#notifyAtTarget(input, global, after.slice(0, at + 1), [
         'pointerenter',
         'mouseenter',
       ])
   }
 
   /** An event that doesn't travel: only the last node of `path` gets it, as its target (the mouse's twin too, for a mouse). */
-  private notifyAtTarget(
+  #notifyAtTarget(
     input: PointerInput,
     global: Point,
     path: N[],
     [pointer, mouse]: [SceneEventType, SceneEventType],
   ): void {
     const node = path.at(-1)!
-    this.notify(this.event(input, global, pointer, path), node, AT_TARGET)
+    this.#notify(this.#event(input, global, pointer, path), node, AT_TARGET)
     if (mouseLike(input))
-      this.notify(this.event(input, global, mouse, path), node, AT_TARGET)
+      this.#notify(this.#event(input, global, mouse, path), node, AT_TARGET)
   }
 
   /** upoutside on `node`, one of what was pressed; the target is the node pressed. */
-  private outside(input: PointerInput, global: Point, pressed: N[], node: N) {
+  #outside(input: PointerInput, global: Point, pressed: N[], node: N) {
     const types: SceneEventType[] = ['pointerupoutside']
     if (input.pointerType === 'touch') types.push('touchendoutside')
     else if (mouseLike(input))
       types.push(input.button === 2 ? 'rightupoutside' : 'mouseupoutside')
     for (const type of types)
-      this.notify(this.event(input, global, type, pressed), node, BUBBLING)
+      this.#notify(this.#event(input, global, type, pressed), node, BUBBLING)
   }
 
   /** The hit test, from the root; it notes whether it met a `dynamic` node. */
-  private hit(global: Point): N[] {
-    const found = hitPath(this.root, ...global, this.options.hitTest)
-    this.hitDynamic = found.dynamic
+  #hit(global: Point): N[] {
+    const found = hitPath(this.#root, ...global, this.#options.hitTest)
+    this.#hitDynamic = found.dynamic
     return found.path
   }
 
   /** Sends a new event of `type` down `path` and back up, if there is a target. */
-  private send(
-    input: PointerInput,
-    global: Point,
-    type: SceneEventType,
-    path: N[],
-  ) {
-    if (path.length > 0) this.dispatch(this.event(input, global, type, path))
+  #send(input: PointerInput, global: Point, type: SceneEventType, path: N[]) {
+    if (path.length > 0) this.#dispatch(this.#event(input, global, type, path))
   }
 
   /** Pixi's `propagate`: capture from the root, at the target, bubble back up; a stop ends it. */
-  private dispatch(event: Live<N>): void {
+  #dispatch(event: Live<N>): void {
     const path = event.path
     const stopped = () =>
       event.propagationStopped || event.propagationImmediatelyStopped
     for (let at = 0; at < path.length - 1 && !stopped(); at++)
-      this.notify(event, path[at]!, CAPTURING)
+      this.#notify(event, path[at]!, CAPTURING)
     if (stopped()) return
-    this.notify(event, event.target!, AT_TARGET)
+    this.#notify(event, event.target!, AT_TARGET)
     for (let at = path.length - 2; at >= 0 && !stopped(); at--)
-      this.notify(event, path[at]!, BUBBLING)
+      this.#notify(event, path[at]!, BUBBLING)
   }
 
   /**
@@ -594,7 +598,7 @@ class Boundary<N extends Common> {
    * others at the target and bubbling. A throwing handler is reported,
    * and the next still runs, as in the DOM.
    */
-  private notify(event: Live<N>, node: N, phase: number): void {
+  #notify(event: Live<N>, node: N, phase: number): void {
     if (node.eventMode !== 'static' && node.eventMode !== 'dynamic') return
     Object.assign(event, { currentTarget: node, eventPhase: phase })
     const run = (handlers: Listeners[ListenerKey]) => {
@@ -612,7 +616,7 @@ class Boundary<N extends Common> {
     if (phase !== CAPTURING) run(node.listeners[event.type])
   }
 
-  private event(
+  #event(
     input: PointerInput,
     global: Point,
     type: SceneEventType,
@@ -620,7 +624,8 @@ class Boundary<N extends Common> {
     target: N | null = path.at(-1)!,
   ): Live<N> {
     const { x, y, canvasWidth, canvasHeight, preventDefault, ...data } = input
-    const { root, options } = this
+    const root = this.#root
+    const options = this.#options
     return {
       ...data,
       type,
@@ -648,20 +653,20 @@ class Boundary<N extends Common> {
     }
   }
 
-  private tracking(pointerId: number): Tracking<N> {
-    const known = this.pointers.get(pointerId)
+  #tracking(pointerId: number): Tracking<N> {
+    const known = this.#pointers.get(pointerId)
     if (known) return known
     const made = { over: null, pressed: new Map() }
-    this.pointers.set(pointerId, made)
+    this.#pointers.set(pointerId, made)
     return made
   }
 
   /** Tells the source when the cursor wanted changed: the node's, or `''` for the canvas's own. */
-  private showCursor(): void {
-    const cursor = this.cursorWanted ?? ''
-    if (cursor === this.cursorShown) return
-    this.cursorShown = cursor
-    this.source.cursor(cursor)
+  #showCursor(): void {
+    const cursor = this.#cursorWanted ?? ''
+    if (cursor === this.#cursorShown) return
+    this.#cursorShown = cursor
+    this.#source.cursor(cursor)
   }
 }
 

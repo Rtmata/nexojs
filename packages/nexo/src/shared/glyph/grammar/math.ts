@@ -61,18 +61,20 @@ class Failed {
 
 /** A recursive-descent reader over the tokens, one rule per method. */
 class MathReader {
-  private at = 0
-  private depth = 0
+  readonly #tokens: string[]
+  readonly #references: References
+  #at = 0
+  #depth = 0
 
-  constructor(
-    private readonly tokens: string[],
-    private readonly references: References,
-  ) {}
+  constructor(tokens: string[], references: References) {
+    this.#tokens = tokens
+    this.#references = references
+  }
 
   whole(): Kind | Issue {
     try {
-      const kind = this.call()
-      return this.peek() === undefined ? kind : WRONG
+      const kind = this.#call()
+      return this.#peek() === undefined ? kind : WRONG
     } catch (failed) {
       if (failed instanceof Failed) return failed.issue
       throw failed
@@ -80,60 +82,60 @@ class MathReader {
   }
 
   /** `name(` arguments `)`: one for calc, three for clamp, any for min/max. */
-  private call(): Kind {
-    const opening = this.take()
+  #call(): Kind {
+    const opening = this.#take()
     if (!MATH.test(opening)) throw new Failed(WRONG)
-    const kinds = this.nested(() => this.args())
-    this.expect(')')
+    const kinds = this.#nested(() => this.#args())
+    this.#expect(')')
     const wanted = ARGUMENTS[opening.slice(0, -1)]
     if (wanted !== undefined && kinds.length !== wanted) throw new Failed(WRONG)
     return same(kinds)
   }
 
   /** Sums separated by commas. */
-  private args(): Kind[] {
-    const kinds = [this.sum()]
-    while (this.peek() === ',') {
-      this.take()
-      kinds.push(this.sum())
+  #args(): Kind[] {
+    const kinds = [this.#sum()]
+    while (this.#peek() === ',') {
+      this.#take()
+      kinds.push(this.#sum())
     }
     return kinds
   }
 
   /** Products joined by ` + ` or ` - `, all of one kind. */
-  private sum(): Kind {
-    const kinds = [this.product()]
-    while (this.takeSpaceBeforeSign()) {
-      this.take()
-      kinds.push(this.product())
+  #sum(): Kind {
+    const kinds = [this.#product()]
+    while (this.#takeSpaceBeforeSign()) {
+      this.#take()
+      kinds.push(this.#product())
     }
     return same(kinds)
   }
 
   /** Values joined by `*` or `/`. */
-  private product(): Kind {
-    let kind = this.value()
-    for (let op = this.peek(); op === '*' || op === '/'; op = this.peek()) {
-      this.take()
-      kind = times(kind, this.value(), op)
+  #product(): Kind {
+    let kind = this.#value()
+    for (let op = this.#peek(); op === '*' || op === '/'; op = this.#peek()) {
+      this.#take()
+      kind = times(kind, this.#value(), op)
     }
     return kind
   }
 
   /** A number, a length, a reference, a function or a parenthesis. */
-  private value(): Kind {
-    const token = this.skipSpace()
-    if (token === '(') return this.parenthesis()
-    if (token?.endsWith('(')) return this.call()
-    this.take()
-    if (token?.startsWith('var(')) return this.reference(token)
+  #value(): Kind {
+    const token = this.#skipSpace()
+    if (token === '(') return this.#parenthesis()
+    if (token?.endsWith('(')) return this.#call()
+    this.#take()
+    if (token?.startsWith('var(')) return this.#reference(token)
     return literal(token)
   }
 
-  private parenthesis(): Kind {
-    this.take()
-    const kind = this.nested(() => this.sum())
-    this.expect(')')
+  #parenthesis(): Kind {
+    this.#take()
+    const kind = this.#nested(() => this.#sum())
+    this.#expect(')')
     return kind
   }
 
@@ -141,17 +143,17 @@ class MathReader {
    * One level deeper; past `MAX_DEPTH` the text is not a value a person
    * writes, and reading on would only spend the stack.
    */
-  private nested<T>(read: () => T): T {
-    if (++this.depth > MAX_DEPTH) throw new Failed(WRONG)
+  #nested<T>(read: () => T): T {
+    if (++this.#depth > MAX_DEPTH) throw new Failed(WRONG)
     try {
       return read()
     } finally {
-      this.depth--
+      this.#depth--
     }
   }
 
-  private reference(token: string): Kind {
-    const type = this.references.typeOf(token)
+  #reference(token: string): Kind {
+    const type = this.#references.typeOf(token)
     if (typeof type !== 'string') throw new Failed(type)
     if (type === 'dimension') return 'length'
     if (type === 'number') return 'number'
@@ -163,36 +165,36 @@ class MathReader {
    * them it's a sign); when it does, the space before it is taken, so the
    * operator is the next token.
    */
-  private takeSpaceBeforeSign(): boolean {
-    const [before, op, after] = this.tokens.slice(this.at, this.at + 3)
+  #takeSpaceBeforeSign(): boolean {
+    const [before, op, after] = this.#tokens.slice(this.#at, this.#at + 3)
     const isOperator =
       before === ' ' && (op === '+' || op === '-') && after === ' '
-    if (isOperator) this.at++
+    if (isOperator) this.#at++
     return isOperator
   }
 
   /** The next token past any space, without moving: a space may still be part of ` + `. */
-  private peek(): string | undefined {
-    let at = this.at
-    while (this.tokens[at] === ' ') at++
-    return this.tokens[at]
+  #peek(): string | undefined {
+    let at = this.#at
+    while (this.#tokens[at] === ' ') at++
+    return this.#tokens[at]
   }
 
   /** The next token past any space, not taken. */
-  private skipSpace(): string | undefined {
-    while (this.tokens[this.at] === ' ') this.at++
-    return this.tokens[this.at]
+  #skipSpace(): string | undefined {
+    while (this.#tokens[this.#at] === ' ') this.#at++
+    return this.#tokens[this.#at]
   }
 
-  private take(): string {
-    const token = this.skipSpace()
+  #take(): string {
+    const token = this.#skipSpace()
     if (token === undefined) throw new Failed(WRONG)
-    this.at++
+    this.#at++
     return token
   }
 
-  private expect(token: string): void {
-    if (this.take() !== token) throw new Failed(WRONG)
+  #expect(token: string): void {
+    if (this.#take() !== token) throw new Failed(WRONG)
   }
 }
 

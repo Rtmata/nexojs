@@ -32,44 +32,47 @@ type Start = (drain: () => void) => void
  * The limit belongs to the instance: changing it means making another one.
  */
 class Queue implements QueueScheduler {
-  private readonly waiting = new Set<() => void>()
-  private passes = 0
-  private draining = false
+  readonly #start: Start
+  readonly #waiting = new Set<() => void>()
+  #passes = 0
+  #draining = false
 
   constructor(
-    private readonly start: Start,
+    start: Start,
     readonly limit = DEFAULT_LIMIT,
-  ) {}
+  ) {
+    this.#start = start
+  }
 
   with(options: { limit: number }): QueueScheduler {
-    return new Queue(this.start, options.limit)
+    return new Queue(this.#start, options.limit)
   }
 
   schedule(run: () => void): () => unknown {
-    const wasIdle = this.waiting.size === 0 && !this.draining
-    this.waiting.add(run)
-    if (wasIdle) this.start(() => this.drain())
-    return () => this.waiting.delete(run)
+    const wasIdle = this.#waiting.size === 0 && !this.#draining
+    this.#waiting.add(run)
+    if (wasIdle) this.#start(() => this.#drain())
+    return () => this.#waiting.delete(run)
   }
 
   exhausted(): boolean {
-    return this.passes > this.limit
+    return this.#passes > this.limit
   }
 
-  private drain(): void {
-    this.draining = true
+  #drain(): void {
+    this.#draining = true
     try {
-      while (this.waiting.size > 0) this.pass()
+      while (this.#waiting.size > 0) this.#pass()
     } finally {
-      this.draining = false
-      this.passes = 0
+      this.#draining = false
+      this.#passes = 0
     }
   }
 
-  private pass(): void {
-    this.passes++
-    const runs = [...this.waiting]
-    this.waiting.clear()
+  #pass(): void {
+    this.#passes++
+    const runs = [...this.#waiting]
+    this.#waiting.clear()
     for (const run of runs) run()
   }
 }
@@ -108,18 +111,21 @@ export function later(ms: number): Scheduler {
 }
 
 class Throttle implements Scheduler {
-  private lastRun = -Infinity
+  readonly #ms: number
+  #lastRun = -Infinity
 
-  constructor(private readonly ms: number) {}
+  constructor(ms: number) {
+    this.#ms = ms
+  }
 
   schedule(run: () => void): () => unknown {
-    const wait = Math.max(0, this.lastRun + this.ms - Date.now())
-    const id = setTimeout(() => this.runNow(run), wait)
+    const wait = Math.max(0, this.#lastRun + this.#ms - Date.now())
+    const id = setTimeout(() => this.#runNow(run), wait)
     return () => clearTimeout(id)
   }
 
-  private runNow(run: () => void): void {
-    this.lastRun = Date.now()
+  #runNow(run: () => void): void {
+    this.#lastRun = Date.now()
     run()
   }
 }
@@ -150,16 +156,16 @@ export const idle: IdleScheduler = hasIdle
 
 /** A scheduler you run by hand, for tests. */
 export class ManualScheduler implements Scheduler {
-  private readonly waiting = new Set<() => void>()
+  readonly #waiting = new Set<() => void>()
 
   schedule(run: () => void): () => unknown {
-    this.waiting.add(run)
-    return () => this.waiting.delete(run)
+    this.#waiting.add(run)
+    return () => this.#waiting.delete(run)
   }
 
   run(): void {
-    const runs = [...this.waiting]
-    this.waiting.clear()
+    const runs = [...this.#waiting]
+    this.#waiting.clear()
     for (const run of runs) run()
   }
 }

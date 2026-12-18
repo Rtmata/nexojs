@@ -31,51 +31,55 @@ export const pressHold = panel({
 })
 
 class PressHold {
-  private readonly hold: Hold
-  private pointerType = ''
-  private fired = false
+  readonly #el: Element
+  readonly #signal: AbortSignal
+  readonly #hold: Hold
+  #pointerType = ''
+  #fired = false
 
   constructor(
-    private readonly el: Element,
+    el: Element,
     duration: number,
     slop: number,
-    private readonly signal: AbortSignal,
+    signal: AbortSignal,
   ) {
-    this.hold = new Hold(duration, slop, () => this.pressed(), signal)
+    this.#el = el
+    this.#signal = signal
+    this.#hold = new Hold(duration, slop, () => this.#pressed(), signal)
   }
 
   down(event: PointerEvent): void {
     if (event.button !== 0) return
-    this.pointerType = event.pointerType
-    this.fired = false
-    this.hold.start(at(event))
+    this.#pointerType = event.pointerType
+    this.#fired = false
+    this.#hold.start(at(event))
     const up = () => {
-      this.hold.cancel()
-      this.fired = false
+      this.#hold.cancel()
+      this.#fired = false
     }
     followPointer(
       event.pointerId,
-      { move: (e) => this.hold.moved(at(e)), up },
-      this.signal,
+      { move: (e) => this.#hold.moved(at(e)), up },
+      this.#signal,
     )
   }
 
   /** While a press is held, or just fired, the menu a long touch would open stays shut. */
   contextMenu(event: Event): void {
-    if (this.hold.holding || this.fired) event.preventDefault()
+    if (this.#hold.holding || this.#fired) event.preventDefault()
   }
 
   key(event: KeyboardEvent): void {
     if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10'))
       return
     event.preventDefault()
-    this.pointerType = 'keyboard'
-    this.pressed()
+    this.#pointerType = 'keyboard'
+    this.#pressed()
   }
 
-  private pressed(): void {
-    this.fired = this.pointerType !== 'keyboard'
-    if (this.fired) swallowNextClick(this.el, this.signal)
-    emit(this.el, 'press-hold:press', { pointerType: this.pointerType })
+  #pressed(): void {
+    this.#fired = this.#pointerType !== 'keyboard'
+    if (this.#fired) swallowNextClick(this.#el, this.#signal)
+    emit(this.#el, 'press-hold:press', { pointerType: this.#pointerType })
   }
 }

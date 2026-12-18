@@ -23,25 +23,28 @@ const ROMAN: [number, string][] = [
 
 /** Numbers as a language writes them: plain, ordinal, roman and in plurals. */
 export class Numbers {
-  constructor(
-    private readonly formats: Formats,
-    private readonly words: Words,
-  ) {}
+  readonly #formats: Formats
+  readonly #words: Words
+
+  constructor(formats: Formats, words: Words) {
+    this.#formats = formats
+    this.#words = words
+  }
 
   number(value: number, options?: Intl.NumberFormatOptions): string {
-    return this.formats.number(options).format(value)
+    return this.#formats.number(options).format(value)
   }
 
   /** `3` → `'3rd'` / `'3.º'`. Whole numbers only. */
   ordinal(value: number, gender: Gender = 'masculine'): string {
     if (!Number.isInteger(value))
       throw new Error(`quarry: ${value} has no ordinal. Give a whole number`)
-    const { numbering } = this.words
+    const { numbering } = this.#words
     const written = this.number(
       value,
       numbering ? { numberingSystem: numbering } : {},
     )
-    return this.words.ordinal(written, value, gender)
+    return this.#words.ordinal(written, value, gender)
   }
 
   /** `1991` → `'MCMXCI'`. Whole numbers from 1 to 3999. */
@@ -57,7 +60,7 @@ export class Numbers {
 
   /** The form for a count, with the formatted count where `#` is (`\#` is a literal #). */
   plural(count: number, forms: PluralForms): string {
-    const form = forms[this.formats.plurals().select(count)] ?? forms.other
+    const form = forms[this.#formats.plurals().select(count)] ?? forms.other
     const written = this.number(count) // formatted once, however many #
     return form
       .split('\\#')

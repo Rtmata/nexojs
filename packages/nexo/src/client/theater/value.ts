@@ -29,31 +29,34 @@ export interface Track {
  *   new KeyframeTrack([0, 1200], curve).valueAt(400)
  */
 export class KeyframeTrack implements Track {
-  constructor(
-    private readonly keyframes: readonly number[],
-    private readonly curve: Curve,
-  ) {}
+  readonly #keyframes: readonly number[]
+  readonly #curve: Curve
+
+  constructor(keyframes: readonly number[], curve: Curve) {
+    this.#keyframes = keyframes
+    this.#curve = curve
+  }
 
   get duration(): number {
-    return this.curve.duration
+    return this.#curve.duration
   }
 
   velocityAt(ms: number): number {
-    const { index, gaps } = this.segmentAt(ms)
-    const span = this.keyframes[index + 1]! - this.keyframes[index]!
-    return span * gaps * this.curve.velocityAt(ms)
+    const { index, gaps } = this.#segmentAt(ms)
+    const span = this.#keyframes[index + 1]! - this.#keyframes[index]!
+    return span * gaps * this.#curve.velocityAt(ms)
   }
 
   valueAt(ms: number): number {
-    const { index, place } = this.segmentAt(ms)
-    const [from, to] = [this.keyframes[index]!, this.keyframes[index + 1]!]
+    const { index, place } = this.#segmentAt(ms)
+    const [from, to] = [this.#keyframes[index]!, this.#keyframes[index + 1]!]
     return from + (to - from) * (place - index)
   }
 
   /** The curve's progress at `ms` across all the gaps, and the gap it is in. */
-  private segmentAt(ms: number) {
-    const gaps = this.keyframes.length - 1
-    const place = this.curve.at(ms) * gaps
+  #segmentAt(ms: number) {
+    const gaps = this.#keyframes.length - 1
+    const place = this.#curve.at(ms) * gaps
     const index = Math.min(Math.max(Math.floor(place), 0), gaps - 1)
     return { gaps, place, index }
   }
@@ -78,69 +81,79 @@ export interface ValueTiming {
  * throws.
  */
 export class ValueAnimation implements Playback {
+  readonly #track: Track
+  readonly #write: (value: number) => void
+  readonly #timing: ValueTiming
+  readonly #signal?: AbortSignal
+
   playbackRate = 1
-  private time = 0
+  #time = 0
   /** When `time` was last moved on, on the frames' clock. */
-  private ticked = 0
-  private state: AnimationPlayState = 'idle'
+  #ticked = 0
+  #state: AnimationPlayState = 'idle'
   /** The frame job, while it runs. */
-  private ticking: AbortController | null = null
+  #ticking: AbortController | null = null
   /** The caller's signal is heard only while it has something to stop. */
-  private listening: AbortController | null = null
-  private done = deferred<ValueAnimation>()
+  #listening: AbortController | null = null
+  #done = deferred<ValueAnimation>()
 
   constructor(
-    private readonly track: Track,
-    private readonly write: (value: number) => void,
-    private readonly timing: ValueTiming,
-    private readonly signal?: AbortSignal,
-  ) {}
+    track: Track,
+    write: (value: number) => void,
+    timing: ValueTiming,
+    signal?: AbortSignal,
+  ) {
+    this.#track = track
+    this.#write = write
+    this.#timing = timing
+    this.#signal = signal
+  }
 
   /** As WAAPI's: once finished it stays resolved until the animation moves again. */
   get finished(): Promise<ValueAnimation> {
-    return this.done.promise
+    return this.#done.promise
   }
 
   get playState(): AnimationPlayState {
-    return this.state
+    return this.#state
   }
 
   get currentTime(): number | null {
-    return this.state === 'idle' ? null : this.time
+    return this.#state === 'idle' ? null : this.#time
   }
 
   /** As WAAPI's: idle or paused, it holds there; running or finished, it runs on from there. */
   set currentTime(ms: CSSNumberish | null) {
-    this.time = Number(ms ?? 0)
-    if (this.state === 'running' || this.state === 'finished') this.run()
-    else this.holdHere()
+    this.#time = Number(ms ?? 0)
+    if (this.#state === 'running' || this.#state === 'finished') this.#run()
+    else this.#holdHere()
   }
 
   /** The whole animation, delay and every iteration included. */
   get end(): number {
-    return this.timing.delay + this.activeDuration
+    return this.#timing.delay + this.#activeDuration
   }
 
   /** Every iteration's time and the rests between; 0 when one lasts 0, as WAAPI's, even endless (0 × Infinity is no number). */
-  private get activeDuration(): number {
-    const { iterations, repeatDelay } = this.timing
+  get #activeDuration(): number {
+    const { iterations, repeatDelay } = this.#timing
     return activeLength({
-      length: this.track.duration,
+      length: this.#track.duration,
       iterations,
       repeatDelay,
     })
   }
 
   play(): void {
-    if (this.signal?.aborted) return this.fail(abortError())
-    if (this.state === 'running') return
-    this.time = this.rewound()
-    this.run()
+    if (this.#signal?.aborted) return this.#fail(abortError())
+    if (this.#state === 'running') return
+    this.#time = this.#rewound()
+    this.#run()
   }
 
   pause(): void {
-    if (this.state === 'idle') this.time = this.rewound()
-    this.hold()
+    if (this.#state === 'idle') this.#time = this.#rewound()
+    this.#hold()
   }
 
   /** As WAAPI's: it plays backwards, even from paused; if it can't, nothing changes. */
@@ -155,32 +168,32 @@ export class ValueAnimation implements Playback {
   }
 
   finish(): void {
-    this.checkFinishable()
-    this.time = this.playbackRate < 0 ? 0 : this.end
-    this.render()
-    this.complete()
+    this.#checkFinishable()
+    this.#time = this.playbackRate < 0 ? 0 : this.end
+    this.#render()
+    this.#complete()
   }
 
   /** Back to the start value; an animation already idle (cancelled, or its signal ended) stays where it is. */
   cancel(): void {
-    if (this.state === 'idle') return
-    this.abortHere()
-    this.write(this.track.valueAt(0))
+    if (this.#state === 'idle') return
+    this.#abortHere()
+    this.#write(this.#track.valueAt(0))
   }
 
   /** How fast the value moves now, in units per second (0 when it isn't). */
   get velocity(): number {
-    const local = this.time - this.timing.delay
-    if (this.state !== 'running' || local < 0) return 0
-    const { duration } = this.track
-    if (local % (duration + this.timing.repeatDelay) > duration) return 0 // resting
-    const within = this.iterationTime(local)
-    const sign = this.backwardsAt(local) ? -1 : 1
-    return sign * this.playbackRate * this.track.velocityAt(within)
+    const local = this.#time - this.#timing.delay
+    if (this.#state !== 'running' || local < 0) return 0
+    const { duration } = this.#track
+    if (local % (duration + this.#timing.repeatDelay) > duration) return 0 // resting
+    const within = this.#iterationTime(local)
+    const sign = this.#backwardsAt(local) ? -1 : 1
+    return sign * this.playbackRate * this.#track.velocityAt(within)
   }
 
   /** As WAAPI: there is no end to jump to standing still or going forever. */
-  private checkFinishable(): void {
+  #checkFinishable(): void {
     if (this.playbackRate === 0) {
       throw invalidState(
         'theater: an animation at playbackRate 0 cannot finish',
@@ -195,15 +208,15 @@ export class ValueAnimation implements Playback {
    * WAAPI's auto-rewind: outside its run (or idle), playing starts over
    * from the end it plays from; inside, it goes on from where it is.
    */
-  private rewound(): number {
-    if (this.playbackRate < 0) return this.rewoundBackwards()
-    const outside = this.state === 'idle' || this.time < 0
-    return outside || this.time >= this.end ? 0 : this.time
+  #rewound(): number {
+    if (this.playbackRate < 0) return this.#rewoundBackwards()
+    const outside = this.#state === 'idle' || this.#time < 0
+    return outside || this.#time >= this.end ? 0 : this.#time
   }
 
-  private rewoundBackwards(): number {
-    const outside = this.state === 'idle' || this.time <= 0
-    if (!outside && this.time <= this.end) return this.time
+  #rewoundBackwards(): number {
+    const outside = this.#state === 'idle' || this.#time <= 0
+    if (!outside && this.#time <= this.end) return this.#time
     if (this.end === Infinity) {
       throw invalidState(
         'theater: an endless animation has no end to play back from',
@@ -212,68 +225,68 @@ export class ValueAnimation implements Playback {
     return this.end
   }
 
-  private run(): void {
-    this.renew()
-    this.state = 'running'
-    this.listen()
-    this.loop()
-    this.update()
+  #run(): void {
+    this.#renew()
+    this.#state = 'running'
+    this.#listen()
+    this.#loop()
+    this.#update()
   }
 
-  private hold(): void {
-    this.renew()
-    this.state = 'paused'
-    this.listen()
-    this.stopTicking()
+  #hold(): void {
+    this.#renew()
+    this.#state = 'paused'
+    this.#listen()
+    this.#stopTicking()
   }
 
-  private holdHere(): void {
-    this.hold()
-    this.render()
+  #holdHere(): void {
+    this.#hold()
+    this.#render()
   }
 
-  private complete(): void {
-    this.state = 'finished'
-    this.detach()
-    this.done.resolve(this)
+  #complete(): void {
+    this.#state = 'finished'
+    this.#detach()
+    this.#done.resolve(this)
   }
 
   /** Stops where it is, as the signal's abort does (cancel then writes the start). */
-  private abortHere(): void {
-    if (this.state === 'idle') return
-    this.fail(abortError())
+  #abortHere(): void {
+    if (this.#state === 'idle') return
+    this.#fail(abortError())
   }
 
   /** Back to idle; as WAAPI's cancel, `finished` rejects and a new one waits for the next play. */
-  private fail(reason: unknown): void {
-    this.state = 'idle'
-    this.detach()
-    this.done.reject(reason)
-    this.done = deferred()
+  #fail(reason: unknown): void {
+    this.#state = 'idle'
+    this.#detach()
+    this.#done.reject(reason)
+    this.#done = deferred()
   }
 
   /** WAAPI: leaving the finished state makes a new `finished`; until then it stays resolved. */
-  private renew(): void {
-    if (this.state === 'finished') this.done = deferred()
+  #renew(): void {
+    if (this.#state === 'finished') this.#done = deferred()
   }
 
   /** Stops ticking and stops listening to the signal: nothing of it is left running. */
-  private detach(): void {
-    this.stopTicking()
-    this.unlisten()
+  #detach(): void {
+    this.#stopTicking()
+    this.#unlisten()
   }
 
   /** Heard while running or paused, so a finished or idle one leaves nothing on the signal. */
-  private listen(): void {
-    if (!this.signal || this.listening) return
-    this.listening = new AbortController()
-    const options = { once: true, signal: this.listening.signal }
-    this.signal.addEventListener('abort', () => this.abortHere(), options)
+  #listen(): void {
+    if (!this.#signal || this.#listening) return
+    this.#listening = new AbortController()
+    const options = { once: true, signal: this.#listening.signal }
+    this.#signal.addEventListener('abort', () => this.#abortHere(), options)
   }
 
-  private unlisten(): void {
-    this.listening?.abort()
-    this.listening = null
+  #unlisten(): void {
+    this.#listening?.abort()
+    this.#listening = null
   }
 
   /**
@@ -282,70 +295,71 @@ export class ValueAnimation implements Playback {
    * capped delta, so a value and an element started together stay
    * together on a slow page. It starts counting now, not a frame ago.
    */
-  private loop(): void {
-    this.stopTicking()
-    this.ticking = new AbortController()
+  #loop(): void {
+    this.#stopTicking()
+    this.#ticking = new AbortController()
     const loop = frames()
-    this.ticked = loop.now()
-    const tick = ({ now }: { now: number }) => this.tick(now)
-    loop.every('update', tick, { signal: this.ticking.signal })
+    this.#ticked = loop.now()
+    const tick = ({ now }: { now: number }) => this.#tick(now)
+    loop.every('update', tick, { signal: this.#ticking.signal })
   }
 
-  private stopTicking(): void {
-    this.ticking?.abort()
-    this.ticking = null
+  #stopTicking(): void {
+    this.#ticking?.abort()
+    this.#ticking = null
   }
 
-  private tick(now: number): void {
+  #tick(now: number): void {
     // a frame's timestamp can be a little before the moment it started
-    const elapsed = Math.max(now - this.ticked, 0)
-    this.ticked = now
-    const next = this.time + elapsed * this.playbackRate
-    this.time = Math.min(Math.max(next, 0), this.end)
-    this.update()
+    const elapsed = Math.max(now - this.#ticked, 0)
+    this.#ticked = now
+    const next = this.#time + elapsed * this.playbackRate
+    this.#time = Math.min(Math.max(next, 0), this.end)
+    this.#update()
   }
 
   /** Writes where it is; at the end it plays toward, it is finished. A write that aborted the signal ended it there. */
-  private update(): void {
-    this.render()
-    if (this.state === 'idle') return
-    const past = this.playbackRate < 0 ? this.time <= 0 : this.time >= this.end
-    if (past) this.complete()
+  #update(): void {
+    this.#render()
+    if (this.#state === 'idle') return
+    const past =
+      this.playbackRate < 0 ? this.#time <= 0 : this.#time >= this.end
+    if (past) this.#complete()
   }
 
   /**
    * A write that throws ends the animation with that error: rethrown, so
    * the frame loop reports it once, and the job is already gone.
    */
-  private render(): void {
+  #render(): void {
     try {
-      this.draw()
+      this.#draw()
     } catch (error) {
-      this.fail(error)
+      this.#fail(error)
       throw error
     }
   }
 
-  private draw(): void {
-    const local = this.time - this.timing.delay
+  #draw(): void {
+    const local = this.#time - this.#timing.delay
     if (local < 0) return
-    this.write(this.track.valueAt(this.iterationTime(local)))
+    this.#write(this.#track.valueAt(this.#iterationTime(local)))
   }
 
-  private backwardsAt(local: number): boolean {
-    if (this.track.duration === 0) return false
-    return backwards(this.timing.direction, this.iterationOf(local))
+  #backwardsAt(local: number): boolean {
+    if (this.#track.duration === 0) return false
+    return backwards(this.#timing.direction, this.#iterationOf(local))
   }
 
   /** The time inside the current iteration, direction applied; resting after one, its end. */
-  private iterationTime(local: number): number {
-    const { duration } = this.track
+  #iterationTime(local: number): number {
+    const { duration } = this.#track
     if (duration === 0) return 0
-    const clamped = Math.min(local, this.activeDuration)
-    const iteration = this.iterationOf(local)
-    const cycle = duration + this.timing.repeatDelay
+    const clamped = Math.min(local, this.#activeDuration)
+    const iteration = this.#iterationOf(local)
+    const cycle = duration + this.#timing.repeatDelay
     const within = Math.min(clamped - iteration * cycle, duration)
-    return backwards(this.timing.direction, iteration)
+    return backwards(this.#timing.direction, iteration)
       ? duration - within
       : within
   }
@@ -357,12 +371,12 @@ export class ValueAnimation implements Playback {
    * 1, a whole number ends at the end of its last one, not the start of
    * the next, and 0 stays at the start of iteration 0.
    */
-  private iterationOf(local: number): number {
-    const { duration } = this.track
+  #iterationOf(local: number): number {
+    const { duration } = this.#track
     if (duration === 0) return 0
-    const { iterations, repeatDelay } = this.timing
+    const { iterations, repeatDelay } = this.#timing
     const cycle = duration + repeatDelay
-    const passed = Math.floor(Math.min(local, this.activeDuration) / cycle)
+    const passed = Math.floor(Math.min(local, this.#activeDuration) / cycle)
     return Math.max(Math.min(passed, Math.ceil(iterations) - 1), 0)
   }
 }

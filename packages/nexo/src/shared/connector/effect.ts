@@ -67,41 +67,40 @@ const pending = new Set<EffectNode>()
  * subscribed and runs on the next change.
  */
 export class EffectNode implements Observer {
+  readonly #body: EffectBody
   readonly [PURE] = false
   readonly name?: string
   readonly [LABEL]: string
-  private readonly dependencies = new Dependencies(this)
-  private readonly scheduler: Scheduler
-  private readonly onError: (error: unknown) => void
-  private readonly controller = new AbortController()
-  private run?: AbortController
-  private cancel?: () => unknown
-  private stale = false
-  private started = false
+  readonly #dependencies = new Dependencies(this)
+  readonly #scheduler: Scheduler
+  readonly #onError: (error: unknown) => void
+  readonly #controller = new AbortController()
+  #run?: AbortController
+  #cancel?: () => unknown
+  #stale = false
+  #started = false
 
-  constructor(
-    private readonly body: EffectBody,
-    options: EffectOptions = {},
-  ) {
+  constructor(body: EffectBody, options: EffectOptions = {}) {
+    this.#body = body
     this.name = options.name
     this[LABEL] = label('effect', options.name)
-    this.scheduler = options.scheduler ?? microtask
-    this.onError = options.onError ?? report
-    this.dependencies.connect()
+    this.#scheduler = options.scheduler ?? microtask
+    this.#onError = options.onError ?? report
+    this.#dependencies.connect()
     options.signal?.addEventListener('abort', this.dispose, {
       once: true,
-      signal: this.controller.signal,
+      signal: this.#controller.signal,
     })
     if (options.signal?.aborted) this.dispose()
   }
 
-  private get ended(): boolean {
-    return this.controller.signal.aborted
+  get #ended(): boolean {
+    return this.#controller.signal.aborted
   }
 
   /** Whether `flush` should keep going for it: only schedulers that can loop. */
   get canLoopInTurn(): boolean {
-    return this.scheduler.limit !== undefined
+    return this.#scheduler.limit !== undefined
   }
 
   /** Have the scheduler run it for the first time. */
@@ -111,48 +110,48 @@ export class EffectNode implements Observer {
 
   /** The first run right now, to read sources before anything can change. */
   beginNow(): void {
-    if (!this.ended) this.runBody()
+    if (!this.#ended) this.#runBody()
   }
 
   [MARK](): void {
-    if (this.stale || this.ended) return
-    this.stale = true
-    whenSettled(this.notify)
+    if (this.#stale || this.#ended) return
+    this.#stale = true
+    whenSettled(this.#notify)
   }
 
   [DEPEND](source: Source): void {
-    this.dependencies.add(source)
+    this.#dependencies.add(source)
   }
 
   /** Skip the wait: run now if what it read changed. */
   runNowIfChanged(): void {
-    this.withdraw()
-    this.runIfChanged()
+    this.#withdraw()
+    this.#runIfChanged()
   }
 
   /** One pass of `flush`: past its scheduler's limit, it's looping. */
   flushPass(pass: number): void {
-    if (pass > (this.scheduler.limit ?? Infinity)) this.fail()
+    if (pass > (this.#scheduler.limit ?? Infinity)) this.fail()
     else this.runNowIfChanged()
   }
 
   /** It's looping: this run becomes an error instead. */
   fail(): void {
-    this.withdraw()
-    this.stale = false
-    this.handle(this.looping(), this.run)
+    this.#withdraw()
+    this.#stale = false
+    this.#handle(this.#looping(), this.#run)
   }
 
   [SOURCES](): Source[] {
-    return this.dependencies.list()
+    return this.#dependencies.list()
   }
 
   readonly dispose: Dispose = () => {
-    this.withdraw()
-    this.stale = false
-    this.run?.abort()
-    this.controller.abort()
-    this.dependencies.disconnect()
+    this.#withdraw()
+    this.#stale = false
+    this.#run?.abort()
+    this.#controller.abort()
+    this.#dependencies.disconnect()
   }
 
   /**
@@ -160,79 +159,79 @@ export class EffectNode implements Observer {
    * cancel. A scheduler that throws (`frame` with no browser) ends this
    * notice as an error of the effect's, which waits for the next change.
    */
-  private readonly notify = (): void => {
-    if (this.ended || !this.stale || pending.has(this)) return
+  readonly #notify = (): void => {
+    if (this.#ended || !this.#stale || pending.has(this)) return
     pending.add(this)
     try {
-      const cancel = this.scheduler.schedule(this.fire)
-      if (pending.has(this)) this.cancel ??= cancel
+      const cancel = this.#scheduler.schedule(this.#fire)
+      if (pending.has(this)) this.#cancel ??= cancel
     } catch (error) {
       pending.delete(this)
-      this.stale = false
-      this.handle(error)
+      this.#stale = false
+      this.#handle(error)
     }
   }
 
-  private readonly fire = (): void => {
-    if (this.scheduler.exhausted?.()) this.fail()
+  readonly #fire = (): void => {
+    if (this.#scheduler.exhausted?.()) this.fail()
     else this.runNowIfChanged()
   }
 
-  private withdraw(): void {
-    this.cancel?.()
-    this.cancel = undefined
+  #withdraw(): void {
+    this.#cancel?.()
+    this.#cancel = undefined
     pending.delete(this)
   }
 
   /** Checking what it read runs computeds, and user code there can throw too. */
-  private runIfChanged(): void {
-    if (this.ended) return
-    this.stale = false
+  #runIfChanged(): void {
+    if (this.#ended) return
+    this.#stale = false
     let changed: boolean
     try {
-      changed = !this.started || this.dependencies.changed()
+      changed = !this.#started || this.#dependencies.changed()
     } catch (error) {
-      return this.handle(error, this.run)
+      return this.#handle(error, this.#run)
     }
-    if (changed) this.runBody()
+    if (changed) this.#runBody()
   }
 
-  private runBody(): void {
-    const run = this.nextRun()
-    this.dependencies.begin()
+  #runBody(): void {
+    const run = this.#nextRun()
+    this.#dependencies.begin()
     try {
-      this.handleReturn(
-        reading(this, () => this.body(run)),
+      this.#handleReturn(
+        reading(this, () => this.#body(run)),
         run,
       )
     } catch (error) {
-      this.handle(error, run)
+      this.#handle(error, run)
     } finally {
-      this.dependencies.end()
+      this.#dependencies.end()
     }
   }
 
-  private nextRun(): AbortController {
-    this.started = true
-    this.run?.abort()
-    this.run = new AbortController()
-    return this.run
+  #nextRun(): AbortController {
+    this.#started = true
+    this.#run?.abort()
+    this.#run = new AbortController()
+    return this.#run
   }
 
   /** A returned function is cleanup; a returned promise can still fail. */
-  private handleReturn(result: unknown, run: AbortController): void {
-    if (typeof result === 'function') this.cleanUp(result, run)
+  #handleReturn(result: unknown, run: AbortController): void {
+    if (typeof result === 'function') this.#cleanUp(result, run)
     else if (isThenable(result))
-      result.then(undefined, (error) => this.rejected(error, run))
+      result.then(undefined, (error) => this.#rejected(error, run))
   }
 
   /** A run already aborted (the effect ended itself) cleans up at once. */
-  private cleanUp(cleanup: Function, run: AbortController): void {
+  #cleanUp(cleanup: Function, run: AbortController): void {
     const safely = () => {
       try {
         cleanup()
       } catch (error) {
-        this.handle(error, run)
+        this.#handle(error, run)
       }
     }
     if (run.signal.aborted) safely()
@@ -240,21 +239,21 @@ export class EffectNode implements Observer {
   }
 
   /** The cancellation the run itself asked for isn't an error. */
-  private rejected(error: unknown, run: AbortController): void {
+  #rejected(error: unknown, run: AbortController): void {
     if (isOwnCancel(run.signal, error)) return
-    this.handle(error, run)
+    this.#handle(error, run)
   }
 
   /**
    * An error ends the run it came from, and only that one: its cleanup
    * happens first. An `onError` that throws goes to `report`.
    */
-  private handle(error: unknown, run?: AbortController): void {
+  #handle(error: unknown, run?: AbortController): void {
     run?.abort()
-    callOnError(this.onError, error)
+    callOnError(this.#onError, error)
   }
 
-  private looping(): Error {
+  #looping(): Error {
     return new Error(
       `connector: ${this[LABEL]} was stopped: effects keep waking each other. An effect probably writes something it reads: use untrack(), or the frame scheduler if it's an animation`,
     )

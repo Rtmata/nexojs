@@ -271,33 +271,40 @@ function progressOf(curve: Curve, fraction: number): number {
 
 /** An element, or a list staggered inside the segment. */
 class ElementsPart implements Part {
+  readonly #list: Element[]
+  readonly #keyframes: Keyframes
+  readonly #options: ElementAnimateOptions
+
   readonly length: number
-  private readonly offsets: number[]
-  private readonly curve: Curve
-  private readonly iterations: number
-  private readonly direction: PlaybackDirection
-  private readonly repeatDelay: number
+  readonly #offsets: number[]
+  readonly #curve: Curve
+  readonly #iterations: number
+  readonly #direction: PlaybackDirection
+  readonly #repeatDelay: number
 
   constructor(
-    private readonly list: Element[],
-    private readonly keyframes: Keyframes,
-    private readonly options: ElementAnimateOptions,
+    list: Element[],
+    keyframes: Keyframes,
+    options: ElementAnimateOptions,
     speed: number,
     readonly position: Position,
   ) {
+    this.#list = list
+    this.#keyframes = keyframes
+    this.#options = options
     const count = list.length
-    this.offsets = list.map((_, i) => delayOf(options, i, count) / speed)
-    this.curve = curveOf(options, speed)
-    this.iterations = iterationsIn(options)
-    this.direction = directionOf(options)
-    this.repeatDelay = repeatDelayOf(options) / speed
+    this.#offsets = list.map((_, i) => delayOf(options, i, count) / speed)
+    this.#curve = curveOf(options, speed)
+    this.#iterations = iterationsIn(options)
+    this.#direction = directionOf(options)
+    this.#repeatDelay = repeatDelayOf(options) / speed
     const run = activeLength({
-      length: this.curve.duration,
-      iterations: this.iterations,
-      repeatDelay: this.repeatDelay,
+      length: this.#curve.duration,
+      iterations: this.#iterations,
+      repeatDelay: this.#repeatDelay,
     })
     // The last one to end; an empty list takes no time.
-    this.length = Math.max(0, ...this.offsets.map((at) => at + run))
+    this.length = Math.max(0, ...this.#offsets.map((at) => at + run))
   }
 
   create(
@@ -307,54 +314,58 @@ class ElementsPart implements Part {
     _whole: Whole,
     gates: readonly Gate[],
   ): Member[] {
-    return this.list.map((el, i) => {
-      const run = this.runOf(start + this.offsets[i]!)
+    return this.#list.map((el, i) => {
+      const run = this.#runOf(start + this.#offsets[i]!)
       return {
         el,
-        keyframes: this.keyframes,
-        options: this.options,
-        curve: this.curve,
+        keyframes: this.#keyframes,
+        options: this.#options,
+        curve: this.#curve,
         fractions: compose(clock, runClock(run, span)),
         gates: [...gates, { clock, start: run.start }],
       }
     })
   }
 
-  private runOf(start: number): Run {
-    const { iterations, direction, repeatDelay } = this
+  #runOf(start: number): Run {
     return {
       start,
-      length: this.curve.duration,
-      iterations,
-      direction,
-      repeatDelay,
+      length: this.#curve.duration,
+      iterations: this.#iterations,
+      direction: this.#direction,
+      repeatDelay: this.#repeatDelay,
     }
   }
 }
 
 /** A value on the frame loop, built as `animate` builds one. */
 class ValuePart implements Part {
+  readonly #target: ValueTarget<number>
+  readonly #options: ValueAnimateOptions
+
   readonly length: number
-  private readonly track: Track
-  private readonly iterations: number
-  private readonly direction: PlaybackDirection
-  private readonly repeatDelay: number
+  readonly #track: Track
+  readonly #iterations: number
+  readonly #direction: PlaybackDirection
+  readonly #repeatDelay: number
 
   constructor(
     keyframes: readonly number[],
-    private readonly target: ValueTarget<number>,
-    private readonly options: ValueAnimateOptions,
+    target: ValueTarget<number>,
+    options: ValueAnimateOptions,
     speed: number,
     readonly position: Position,
   ) {
-    this.track = valueTrack(keyframes, options, speed)
-    this.iterations = iterationsIn(options)
-    this.direction = directionOf(options)
-    this.repeatDelay = repeatDelayOf(options) / speed
+    this.#target = target
+    this.#options = options
+    this.#track = valueTrack(keyframes, options, speed)
+    this.#iterations = iterationsIn(options)
+    this.#direction = directionOf(options)
+    this.#repeatDelay = repeatDelayOf(options) / speed
     this.length = activeLength({
-      length: this.track.duration,
-      iterations: this.iterations,
-      repeatDelay: this.repeatDelay,
+      length: this.#track.duration,
+      iterations: this.#iterations,
+      repeatDelay: this.#repeatDelay,
     })
   }
 
@@ -367,17 +378,17 @@ class ValuePart implements Part {
   ): ValueTurn[] {
     const run = {
       start,
-      length: this.track.duration,
-      iterations: this.iterations,
-      direction: this.direction,
-      repeatDelay: this.repeatDelay,
+      length: this.#track.duration,
+      iterations: this.#iterations,
+      direction: this.#direction,
+      repeatDelay: this.#repeatDelay,
     }
     const fractions = compose(clock, runClock(run, span))
-    const track = this.track
+    const track = this.#track
     const at = (ms: number) =>
       track.valueAt(valueAt(fractions, ms) * track.duration) // no length: its end
-    const write = writerOf(this.target)
-    if (reducedMotion() && this.options.reduce === 'jump') {
+    const write = writerOf(this.#target)
+    if (reducedMotion() && this.#options.reduce === 'jump') {
       // as `animate`'s, it ends at once: where one iteration ends it
       write(at(whole.length))
       return []
@@ -413,12 +424,16 @@ function writeValues(turns: ValueTurn[], ms: number): void {
 
 /** A function run at its place: it takes no time. */
 class CallPart implements Part {
+  readonly #call: () => unknown
+
   readonly length = 0
 
   constructor(
-    private readonly call: () => unknown,
+    call: () => unknown,
     readonly position: Position,
-  ) {}
+  ) {
+    this.#call = call
+  }
 
   create(
     _clock: Clock,
@@ -428,7 +443,7 @@ class CallPart implements Part {
     _gates: readonly Gate[],
     passes: (ms: number) => number[],
   ): CallTurn[] {
-    return [{ call: this.call, moments: passes(start) }]
+    return [{ call: this.#call, moments: passes(start) }]
   }
 }
 
@@ -446,88 +461,89 @@ class CallPart implements Part {
  * from a pass.)
  */
 class Calls implements Playback {
-  private readonly animation: ValueAnimation
-  /** The time last seen; before the start, nothing yet. */
-  private last = -Infinity
-  private seeking = false
+  readonly #turns: readonly CallTurn[]
+  readonly #whole: Whole
 
-  constructor(
-    private readonly turns: readonly CallTurn[],
-    private readonly whole: Whole,
-    signal?: AbortSignal,
-  ) {
-    this.animation = wholeClock(whole, () => this.moved(), signal)
+  readonly #animation: ValueAnimation
+  /** The time last seen; before the start, nothing yet. */
+  #last = -Infinity
+  #seeking = false
+
+  constructor(turns: readonly CallTurn[], whole: Whole, signal?: AbortSignal) {
+    this.#turns = turns
+    this.#whole = whole
+    this.#animation = wholeClock(whole, () => this.#moved(), signal)
   }
 
   play(): void {
-    this.animation.play()
+    this.#animation.play()
   }
 
   pause(): void {
-    this.animation.pause()
+    this.#animation.pause()
   }
 
   reverse(): void {
-    this.animation.reverse()
+    this.#animation.reverse()
   }
 
   finish(): void {
-    this.animation.finish()
+    this.#animation.finish()
   }
 
   cancel(): void {
-    this.animation.cancel()
+    this.#animation.cancel()
   }
 
   get currentTime(): number | null {
-    return this.animation.currentTime
+    return this.#animation.currentTime
   }
 
   /** A seek: what it goes over doesn't run. */
   set currentTime(ms: CSSNumberish | null) {
-    this.seeking = true
+    this.#seeking = true
     try {
-      this.animation.currentTime = ms
+      this.#animation.currentTime = ms
     } finally {
-      this.seeking = false
+      this.#seeking = false
     }
   }
 
   get playbackRate(): number {
-    return this.animation.playbackRate
+    return this.#animation.playbackRate
   }
 
   set playbackRate(rate: number) {
-    this.animation.playbackRate = rate
+    this.#animation.playbackRate = rate
   }
 
   get playState(): AnimationPlayState {
-    return this.animation.playState
+    return this.#animation.playState
   }
 
   get finished(): Promise<unknown> {
-    return this.animation.finished
+    return this.#animation.finished
   }
 
   /** The time moved (a frame, a play, a seek, `finish`): runs what it passed going forwards. */
-  private moved(): void {
-    const now = this.animation.currentTime
-    if (now === null || this.seeking) {
+  #moved(): void {
+    const now = this.#animation.currentTime
+    if (now === null || this.#seeking) {
       // cancelled (it starts over), or a seek: nothing runs
-      this.last = now ?? -Infinity
+      this.#last = now ?? -Infinity
       return
     }
-    const forwards = this.animation.playbackRate > 0
-    if (forwards && now < this.last) this.last = -Infinity // played again from its start, as WAAPI rewinds: its start is reached anew
-    if (forwards) this.runBetween(this.last, now)
-    this.last = now
+    const forwards = this.#animation.playbackRate > 0
+    if (forwards && now < this.#last) this.#last = -Infinity // played again from its start, as WAAPI rewinds: its start is reached anew
+    if (forwards) this.#runBetween(this.#last, now)
+    this.#last = now
   }
 
   /** Every function whose moment lies after `from` and up to `to`, by moment, then in the sequence's order. */
-  private runBetween(from: number, to: number): void {
-    const { length, iterations, direction, delay, repeatDelay } = this.whole
+  #runBetween(from: number, to: number): void {
+    const { length, iterations, direction, delay, repeatDelay } = this.#whole
     const run = { start: delay, length, iterations, direction, repeatDelay }
-    const due = this.turns.flatMap((turn, order) =>
+    const due = this.#turns.flatMap((turn, order) =>
       turn.moments.flatMap((at) =>
         forwardPasses(run, at, from, to).map((moment) => ({ moment, order })),
       ),
@@ -535,7 +551,7 @@ class Calls implements Playback {
     due.sort((a, b) => a.moment - b.moment || a.order - b.order)
     for (const { order } of due) {
       try {
-        this.turns[order]!.call()
+        this.#turns[order]!.call()
       } catch (error) {
         reportError(error) // as a panel's handler: the sequence goes on
       }
@@ -548,11 +564,11 @@ class SequencePart implements Part {
   readonly length: number
   /** One iteration, in ms after speed. */
   readonly onceLength: number
-  private readonly parts: Part[]
-  private readonly starts: number[]
-  private readonly iterations: number
-  private readonly direction: PlaybackDirection
-  private readonly repeatDelay: number
+  readonly #parts: Part[]
+  readonly #starts: number[]
+  readonly #iterations: number
+  readonly #direction: PlaybackDirection
+  readonly #repeatDelay: number
 
   constructor(
     items: readonly SequenceItem[],
@@ -563,16 +579,16 @@ class SequencePart implements Part {
   ) {
     const planned = items.map((item) => slotOf(item, speed, signal))
     const { starts, end } = schedule(planned)
-    this.parts = planned.filter((slot): slot is Part => 'create' in slot)
-    this.starts = starts
+    this.#parts = planned.filter((slot): slot is Part => 'create' in slot)
+    this.#starts = starts
     this.onceLength = end
-    this.iterations = iterationsIn(options)
-    this.direction = directionOf(options)
-    this.repeatDelay = repeatDelayOf(options) / speed
+    this.#iterations = iterationsIn(options)
+    this.#direction = directionOf(options)
+    this.#repeatDelay = repeatDelayOf(options) / speed
     this.length = activeLength({
       length: end,
-      iterations: this.iterations,
-      repeatDelay: this.repeatDelay,
+      iterations: this.#iterations,
+      repeatDelay: this.#repeatDelay,
     })
   }
 
@@ -587,9 +603,9 @@ class SequencePart implements Part {
     const run = {
       start,
       length: this.onceLength,
-      iterations: this.iterations,
-      direction: this.direction,
-      repeatDelay: this.repeatDelay,
+      iterations: this.#iterations,
+      direction: this.#direction,
+      repeatDelay: this.#repeatDelay,
     }
     const inner = compose(clock, scaled(runClock(run, span), this.onceLength))
     // a moment of its own time, on each of its iterations that plays forwards, then through what holds it
@@ -604,10 +620,10 @@ class SequencePart implements Part {
     gates: readonly Gate[],
     passes: (ms: number) => number[],
   ): Member[] {
-    return this.parts.flatMap((part, i) =>
+    return this.#parts.flatMap((part, i) =>
       part.create(
         clock,
-        this.starts[i]!,
+        this.#starts[i]!,
         this.onceLength,
         whole,
         gates,
@@ -671,7 +687,7 @@ export class Sequence extends AnimationGroup {
     signal?: AbortSignal,
   ) {
     super(members)
-    const retire = () => this.retire()
+    const retire = () => this.#retire()
     // Once every part settles, ended or failed: `finished` rejects as soon
     // as one part does (a value whose write threw), and the others must
     // still be settled when they end. An abort before that settles them
@@ -681,7 +697,7 @@ export class Sequence extends AnimationGroup {
     onAbortUntil(signal, retire, settled)
   }
 
-  private retire(): void {
+  #retire(): void {
     // a worker has no WAAPI, and no element parts to settle
     if (typeof Animation === 'undefined') return
     for (const member of this.members) {

@@ -7,21 +7,21 @@
  * to touch it, and put back by the last to leave, whatever the order.
  */
 export class Marks {
-  private readonly touched = new Map<Element, Set<string>>()
+  readonly #touched = new Map<Element, Set<string>>()
 
   set(el: Element, name: string, value: string): void {
-    this.claim(el, name)
+    this.#claim(el, name)
     el.setAttribute(name, value)
   }
 
   /** A boolean attribute on or off (`hidden`), remembered the same way. */
   toggle(el: Element, name: string, on: boolean): void {
-    this.claim(el, name)
+    this.#claim(el, name)
     el.toggleAttribute(name, on)
   }
 
   remove(el: Element, name: string): void {
-    this.claim(el, name)
+    this.#claim(el, name)
     el.removeAttribute(name)
   }
 
@@ -36,16 +36,16 @@ export class Marks {
    * it back verbatim (no stray `style=""` or reformatted text).
    */
   style(el: HTMLElement, name: string, value: string): void {
-    this.claim(el, 'style')
+    this.#claim(el, 'style')
     el.style.setProperty(name, value)
     el.style.cssText = el.style.cssText // settled now, not lazily (see `put`); CSSOM, so a strict CSP allows it
   }
 
   /** This panel holds the attribute; the server's value is recorded by whoever came first. */
-  private claim(el: Element, name: string): void {
-    const names = this.touched.get(el) ?? new Set<string>()
+  #claim(el: Element, name: string): void {
+    const names = this.#touched.get(el) ?? new Set<string>()
     names.add(name)
-    this.touched.set(el, names)
+    this.#touched.set(el, names)
     originalOf(el, name).holders.add(this)
   }
 
@@ -56,8 +56,8 @@ export class Marks {
    * touched inside it.
    */
   restore(within?: Element): void {
-    for (const el of this.touched.keys())
-      if (!within || within.contains(el)) this.restoreOne(el)
+    for (const el of this.#touched.keys())
+      if (!within || within.contains(el)) this.#restoreOne(el)
   }
 
   /**
@@ -75,19 +75,19 @@ export class Marks {
         .filter((node) => node instanceof Element && !root.contains(node)),
     )
     if (gone.size === 0) return
-    for (const el of this.touched.keys())
-      if (isInsideAny(el, gone)) this.restoreOne(el)
+    for (const el of this.#touched.keys())
+      if (isInsideAny(el, gone)) this.#restoreOne(el)
   }
 
   /** Every attribute this panel touched on `el`, `style` last; then it forgets `el`. */
-  private restoreOne(el: Element): void {
-    const names = this.touched.get(el)!
-    for (const name of names) if (name !== 'style') this.release(el, name)
-    if (names.has('style')) this.release(el, 'style')
-    this.touched.delete(el)
+  #restoreOne(el: Element): void {
+    const names = this.#touched.get(el)!
+    for (const name of names) if (name !== 'style') this.#release(el, name)
+    if (names.has('style')) this.#release(el, 'style')
+    this.#touched.delete(el)
   }
 
-  private release(el: Element, name: string): void {
+  #release(el: Element, name: string): void {
     const original = originals.get(el)?.get(name)
     if (!original) return
     original.holders.delete(this)

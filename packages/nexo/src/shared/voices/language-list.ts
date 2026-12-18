@@ -16,7 +16,7 @@ export class LanguageList<L extends string> {
     }
     this.declared = Object.freeze([...languages])
     this.declared.forEach(ensureTag)
-    this.ensureNoTwins()
+    this.#ensureNoTwins()
   }
 
   get default(): L {
@@ -40,7 +40,7 @@ export class LanguageList<L extends string> {
   }
 
   /** Tags that mean the same language ('en', 'EN'; 'zh-TW', 'zh-Hant-TW') can't both be there. */
-  private ensureNoTwins(): void {
+  #ensureNoTwins(): void {
     const twins = this.declared.filter((lang, i) =>
       this.declared.some((other, j) => j !== i && sameMeaning(lang, other)),
     )

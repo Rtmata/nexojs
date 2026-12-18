@@ -43,87 +43,87 @@ interface TabPair {
 }
 
 class Tabs {
-  private readonly marks = new Marks()
-  private readonly pairs: TabPair[]
+  readonly #manual: boolean
+  readonly #marks = new Marks()
+  readonly #pairs: TabPair[]
   /** Our own focusgroup, built only where the platform has none (`hasFocusGroup()`). */
-  private readonly group?: FocusGroup
+  readonly #group?: FocusGroup
 
-  constructor(
-    el: HTMLElement,
-    private readonly manual: boolean,
-    signal: AbortSignal,
-  ) {
-    this.pairs = pairsIn(el)
-    const tablist = this.listOf(el)
-    this.marks.default(tablist, 'role', 'tablist')
-    this.marks.default(tablist, 'focusgroup', 'tablist inline nomemory')
-    for (const pair of this.pairs) this.roles(pair)
+  constructor(el: HTMLElement, manual: boolean, signal: AbortSignal) {
+    this.#manual = manual
+    this.#pairs = pairsIn(el)
+    const tablist = this.#listOf(el)
+    this.#marks.default(tablist, 'role', 'tablist')
+    this.#marks.default(tablist, 'focusgroup', 'tablist inline nomemory')
+    for (const pair of this.#pairs) this.#roles(pair)
     if (!hasFocusGroup())
-      this.group = new FocusGroup(tablist, readSpec(tablist), signal)
-    this.select(this.initial())
-    signal.addEventListener('abort', () => this.marks.restore(), { once: true })
+      this.#group = new FocusGroup(tablist, readSpec(tablist), signal)
+    this.#select(this.#initial())
+    signal.addEventListener('abort', () => this.#marks.restore(), {
+      once: true,
+    })
   }
 
   clicked(event: Event, tab: HTMLElement): void {
     event.preventDefault()
-    this.select(this.indexOf(tab))
+    this.#select(this.#indexOf(tab))
   }
 
   /** Manual activation: Enter (a link's click) or Space. */
   key(event: KeyboardEvent, tab: HTMLElement): void {
     if (event.key !== ' ') return
     event.preventDefault()
-    this.select(this.indexOf(tab))
+    this.#select(this.#indexOf(tab))
   }
 
   focused(tab: HTMLElement): void {
-    if (!this.manual) this.select(this.indexOf(tab))
+    if (!this.#manual) this.#select(this.#indexOf(tab))
   }
 
   /** One panel shown; the selected tab is the tab stop (APG), and where focus coming back lands. */
-  private select(at: number): void {
-    this.pairs.forEach(({ tab, panel }, i) => {
-      this.marks.set(tab, 'aria-selected', String(i === at))
-      this.marks.toggle(tab, 'focusgroupstart', i === at)
-      this.marks.toggle(panel, 'hidden', i !== at)
+  #select(at: number): void {
+    this.#pairs.forEach(({ tab, panel }, i) => {
+      this.#marks.set(tab, 'aria-selected', String(i === at))
+      this.#marks.toggle(tab, 'focusgroupstart', i === at)
+      this.#marks.toggle(panel, 'hidden', i !== at)
     })
-    this.group?.settle(this.pairs[at]?.tab)
+    this.#group?.settle(this.#pairs[at]?.tab)
   }
 
-  private initial(): number {
+  #initial(): number {
     const hash = fragment()
-    const fromHash = this.pairs.findIndex(({ panel }) => panel.id === hash)
+    const fromHash = this.#pairs.findIndex(({ panel }) => panel.id === hash)
     if (fromHash >= 0) return fromHash
     return Math.max(
       0,
-      this.pairs.findIndex(
+      this.#pairs.findIndex(
         ({ tab }) => tab.getAttribute('aria-selected') === 'true',
       ),
     )
   }
 
-  private indexOf(tab: HTMLElement): number {
-    return this.pairs.findIndex((pair) => pair.tab === tab)
+  #indexOf(tab: HTMLElement): number {
+    return this.#pairs.findIndex((pair) => pair.tab === tab)
   }
 
   /** The links' list (`ul`, `ol`, `nav`), else their parent; list items become presentation. */
-  private listOf(el: HTMLElement): HTMLElement {
-    const first = this.pairs[0]!.tab
+  #listOf(el: HTMLElement): HTMLElement {
+    const first = this.#pairs[0]!.tab
     const tablist =
       first.closest<HTMLElement>('ul, ol, nav') ?? first.parentElement ?? el
     for (const item of tablist.querySelectorAll(':scope > li'))
-      this.marks.set(item, 'role', 'presentation')
+      this.#marks.set(item, 'role', 'presentation')
     return tablist
   }
 
   /** APG roles and the links between each tab and its panel. */
-  private roles({ tab, panel }: TabPair): void {
-    if (!tab.id) this.marks.set(tab, 'id', uniqueId('tab'))
-    this.marks.set(tab, 'role', 'tab')
-    this.marks.set(tab, 'aria-controls', panel.id)
-    this.marks.set(panel, 'role', 'tabpanel')
-    this.marks.set(panel, 'aria-labelledby', tab.id)
-    if (!startsFocusable(panel)) this.marks.default(panel, 'tabindex', '0')
+  #roles({ tab, panel }: TabPair): void {
+    if (!tab.id) this.#marks.set(tab, 'id', uniqueId('tab'))
+    this.#marks.set(tab, 'role', 'tab')
+    this.#marks.set(tab, 'aria-controls', panel.id)
+    this.#marks.set(panel, 'role', 'tabpanel')
+    this.#marks.set(panel, 'aria-labelledby', tab.id)
+    if (!startsFocusable(panel)) this.#marks.default(panel, 'tabindex', '0')
   }
 }
 

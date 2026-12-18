@@ -10,23 +10,27 @@ const UNWRITTEN = Symbol('unwritten')
  * place's signal.
  */
 export class Holes {
-  constructor(private readonly reactivity: Reactivity) {}
+  readonly #reactivity: Reactivity
+
+  constructor(reactivity: Reactivity) {
+    this.#reactivity = reactivity
+  }
 
   write(
     value: unknown,
     write: (value: unknown) => void,
     signal: AbortSignal,
   ): void {
-    if (isHole(value)) this.bind(readerOf(value), write, signal)
+    if (isHole(value)) this.#bind(readerOf(value), write, signal)
     else write(value)
   }
 
-  private bind(
+  #bind(
     read: () => unknown,
     write: (value: unknown) => void,
     signal: AbortSignal,
   ): void {
-    const { effect, untrack, microtask } = this.reactivity
+    const { effect, untrack, microtask } = this.#reactivity
     let last: unknown = UNWRITTEN
     const body = () => {
       const now = read()
@@ -43,22 +47,26 @@ export class Holes {
  * does. Its loop limit is `later`'s.
  */
 class FirstNow implements Scheduler {
-  private first = true
+  readonly #later: Scheduler
 
-  constructor(private readonly later: Scheduler) {}
+  #first = true
+
+  constructor(later: Scheduler) {
+    this.#later = later
+  }
 
   get limit(): number | undefined {
-    return this.later.limit
+    return this.#later.limit
   }
 
   schedule(run: () => void): () => unknown {
-    if (!this.first) return this.later.schedule(run)
-    this.first = false
+    if (!this.#first) return this.#later.schedule(run)
+    this.#first = false
     run()
     return () => {}
   }
 
   exhausted(): boolean {
-    return this.later.exhausted?.() ?? false
+    return this.#later.exhausted?.() ?? false
   }
 }

@@ -23,56 +23,56 @@ const PART_WRITTEN = Symbol('partWritten')
 export class SignalURLSearchParams extends URLSearchParams {
   /** For `SignalURL`: told when these params change. */
   [PARAMS_WRITTEN]: (search: string) => void = () => {}
-  private readonly text: Signal<string>
+  readonly #text: Signal<string>
 
   constructor(init?: ParamsInit) {
     super(init)
-    this.text = signal(super.toString())
+    this.#text = signal(super.toString())
   }
 
   override get size(): number {
-    this.text.get()
+    this.#text.get()
     return super.size
   }
 
   override get(name: string): string | null {
-    this.text.get()
+    this.#text.get()
     return super.get(name)
   }
 
   override getAll(name: string): string[] {
-    this.text.get()
+    this.#text.get()
     return super.getAll(name)
   }
 
   override has(name: string, value?: string): boolean {
-    this.text.get()
+    this.#text.get()
     return super.has(name, value)
   }
 
   override toString(): string {
-    return this.text.get()
+    return this.#text.get()
   }
 
   override forEach(
     fn: (value: string, key: string, parent: URLSearchParams) => void,
   ): void {
-    this.text.get()
+    this.#text.get()
     super.forEach(fn)
   }
 
   override keys(): URLSearchParamsIterator<string> {
-    this.text.get()
+    this.#text.get()
     return super.keys()
   }
 
   override values(): URLSearchParamsIterator<string> {
-    this.text.get()
+    this.#text.get()
     return super.values()
   }
 
   override entries(): URLSearchParamsIterator<[string, string]> {
-    this.text.get()
+    this.#text.get()
     return super.entries()
   }
 
@@ -83,25 +83,25 @@ export class SignalURLSearchParams extends URLSearchParams {
   override append(name: string, value: string): void {
     ensureOutsideComputed('a SignalURLSearchParams')
     super.append(name, value)
-    this.wrote()
+    this.#wrote()
   }
 
   override delete(name: string, value?: string): void {
     ensureOutsideComputed('a SignalURLSearchParams')
     super.delete(name, value)
-    this.wrote()
+    this.#wrote()
   }
 
   override set(name: string, value: string): void {
     ensureOutsideComputed('a SignalURLSearchParams')
     super.set(name, value)
-    this.wrote()
+    this.#wrote()
   }
 
   override sort(): void {
     ensureOutsideComputed('a SignalURLSearchParams')
     super.sort()
-    this.wrote()
+    this.#wrote()
   }
 
   /** For `SignalURL`: its search changed, so these become that search. */
@@ -109,13 +109,13 @@ export class SignalURLSearchParams extends URLSearchParams {
     for (const name of [...super.keys()]) super.delete(name)
     for (const [name, value] of new URLSearchParams(search))
       super.append(name, value)
-    this.text.set(super.toString())
+    this.#text.set(super.toString())
   }
 
-  private wrote(): void {
+  #wrote(): void {
     const text = super.toString()
     batch(() => {
-      this.text.set(text)
+      this.#text.set(text)
       this[PARAMS_WRITTEN](text)
     })
   }
@@ -145,22 +145,22 @@ const PARTS = [
  *   url.searchParams.set('page', '2')   // url.search follows
  */
 export class SignalURL extends URL {
-  private readonly hrefState: Signal<string>
-  private readonly params: SignalURLSearchParams
+  readonly #hrefState: Signal<string>
+  readonly #params: SignalURLSearchParams
 
   constructor(url: string | URL, base?: string | URL) {
     super(url, base)
-    this.hrefState = signal(nativeGet(this, 'href'))
-    this.params = new SignalURLSearchParams(nativeGet(this, 'search'))
-    this.params[PARAMS_WRITTEN] = (search) => this.searchWritten(search)
+    this.#hrefState = signal(nativeGet(this, 'href'))
+    this.#params = new SignalURLSearchParams(nativeGet(this, 'search'))
+    this.#params[PARAMS_WRITTEN] = (search) => this.#searchWritten(search)
   }
 
   override get searchParams(): SignalURLSearchParams {
-    return this.params
+    return this.#params
   }
 
   override toString(): string {
-    return this.hrefState.get()
+    return this.#hrefState.get()
   }
 
   override toJSON(): string {
@@ -170,14 +170,14 @@ export class SignalURL extends URL {
   /** A part was written: `href` and the params follow. */
   [PART_WRITTEN](): void {
     batch(() => {
-      this.hrefState.set(nativeGet(this, 'href'))
-      this.params[REPLACE](nativeGet(this, 'search'))
+      this.#hrefState.set(nativeGet(this, 'href'))
+      this.#params[REPLACE](nativeGet(this, 'search'))
     })
   }
 
-  private searchWritten(search: string): void {
+  #searchWritten(search: string): void {
     nativeSet(this, 'search', search)
-    this.hrefState.set(nativeGet(this, 'href'))
+    this.#hrefState.set(nativeGet(this, 'href'))
   }
 }
 

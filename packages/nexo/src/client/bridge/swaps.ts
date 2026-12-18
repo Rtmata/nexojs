@@ -162,7 +162,7 @@ const held = new WeakMap<Element, Held>()
  * snapshots the View Transition shows the leave.
  */
 export class Leave {
-  private elements: Element[] = []
+  #elements: Element[] = []
 
   async run(elements: Element[], live: boolean): Promise<void> {
     const waits: Promise<unknown>[] = []
@@ -170,14 +170,14 @@ export class Leave {
       void waits.push(promise.catch(reportError))
     for (const element of elements)
       announce(element, 'bridge:leave', { waitUntil })
-    if (live) waits.push(this.exits(elements))
+    if (live) waits.push(this.#exits(elements))
     const atMost = new Promise((done) => setTimeout(done, FIXED_WAIT_MS)) // exits that never finish
     await Promise.race([Promise.all(waits), atMost])
   }
 
   /** The leave didn't happen (cancelled meanwhile): what it still holds comes back; what a newer leave took over stays with it. */
   stay(): void {
-    for (const element of this.elements) {
+    for (const element of this.#elements) {
       const holding = held.get(element)
       if (holding?.owner !== this) continue
       held.delete(element)
@@ -186,14 +186,14 @@ export class Leave {
   }
 
   /** omino's leaving marks on each, and their CSS animations to the end. */
-  private exits(elements: Element[]): Promise<void> {
-    this.elements = elements
-    for (const element of elements) this.hold(element)
+  #exits(elements: Element[]): Promise<void> {
+    this.#elements = elements
+    for (const element of elements) this.#hold(element)
     const animations = ending(elements.flatMap(animationsOf))
     return settled(animations) ?? Promise.resolve()
   }
 
-  private hold(element: Element): void {
+  #hold(element: Element): void {
     const marks = held.get(element)?.marks ?? new UndoableLeave(element)
     if (!held.has(element)) marks.mark()
     held.set(element, { owner: this, marks })
@@ -217,7 +217,7 @@ function animationsOf(element: Element): Animation[] {
  * out of the document.
  */
 export class PersistedCarry {
-  private readonly moves: {
+  readonly #moves: {
     persisted: Element
     copy: Element
     into: Comment
@@ -233,13 +233,13 @@ export class PersistedCarry {
       copy.replaceWith(into)
       const from = new Comment()
       persisted.before(from)
-      this.moves.push({ persisted, copy, into, from })
+      this.#moves.push({ persisted, copy, into, from })
     }
   }
 
   /** Both in the document: each element moved to its copy's place. */
   move(): void {
-    for (const { persisted, into } of this.moves) {
+    for (const { persisted, into } of this.#moves) {
       moveTo(into, persisted)
       into.remove()
     }
@@ -247,7 +247,7 @@ export class PersistedCarry {
 
   /** What went is out of the document: each copy where its element was. */
   leaveCopies(): void {
-    for (const { copy, from } of this.moves) from.replaceWith(copy)
+    for (const { copy, from } of this.#moves) from.replaceWith(copy)
   }
 }
 

@@ -17,19 +17,23 @@ export function elasticOf(elastic: number | undefined, owner: string): number {
  * so a new press or a new `set` stops the one running.
  */
 export class GestureMotion {
-  private motion = new AbortController()
+  readonly #gesture: AbortSignal
 
-  constructor(private readonly gesture: AbortSignal) {}
+  #motion = new AbortController()
+
+  constructor(gesture: AbortSignal) {
+    this.#gesture = gesture
+  }
 
   /** Stops the running motion; the next one listens to a fresh `signal`. */
   restart(): void {
-    this.motion.abort()
-    this.motion = new AbortController()
+    this.#motion.abort()
+    this.#motion = new AbortController()
   }
 
   /** The running motion's signal, which the gesture's own signal ends too, and `own` (a `set`'s caller's) when given. */
   signal(own?: AbortSignal): AbortSignal {
-    const signals = [this.gesture, this.motion.signal]
+    const signals = [this.#gesture, this.#motion.signal]
     return AbortSignal.any(own ? [...signals, own] : signals)
   }
 }

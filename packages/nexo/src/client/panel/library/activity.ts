@@ -27,47 +27,50 @@ export const activity = panel({
 const ACTIVITY = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'focusin']
 
 class Activity {
-  private readonly marks = new Marks()
-  private timer?: ReturnType<typeof setTimeout>
-  private state?: ActivityState
+  readonly #el: Element
+  readonly #idle: number
+  readonly #marks = new Marks()
+  #timer?: ReturnType<typeof setTimeout>
+  #state?: ActivityState
 
-  constructor(
-    private readonly el: Element,
-    private readonly idle: number,
-    signal: AbortSignal,
-  ) {
+  constructor(el: Element, idle: number, signal: AbortSignal) {
+    this.#el = el
+    this.#idle = idle
     for (const type of ACTIVITY)
-      el.addEventListener(type, () => this.stirred(), { signal, passive: true })
-    document.addEventListener('visibilitychange', () => this.visibility(), {
+      el.addEventListener(type, () => this.#stirred(), {
+        signal,
+        passive: true,
+      })
+    document.addEventListener('visibilitychange', () => this.#visibility(), {
       signal,
     })
-    signal.addEventListener('abort', () => this.end(), { once: true })
-    this.visibility()
+    signal.addEventListener('abort', () => this.#end(), { once: true })
+    this.#visibility()
   }
 
-  private stirred(): void {
+  #stirred(): void {
     if (document.visibilityState === 'hidden') return
-    this.become('active')
-    clearTimeout(this.timer)
-    this.timer = setTimeout(() => this.become('idle'), this.idle)
+    this.#become('active')
+    clearTimeout(this.#timer)
+    this.#timer = setTimeout(() => this.#become('idle'), this.#idle)
   }
 
   /** Hidden: nothing counts down meanwhile; visible again: active. */
-  private visibility(): void {
-    if (document.visibilityState !== 'hidden') return this.stirred()
-    clearTimeout(this.timer)
-    this.become('hidden')
+  #visibility(): void {
+    if (document.visibilityState !== 'hidden') return this.#stirred()
+    clearTimeout(this.#timer)
+    this.#become('hidden')
   }
 
-  private become(state: ActivityState): void {
-    if (state === this.state) return
-    this.state = state
-    this.marks.set(this.el, 'data-activity', state)
-    emit(this.el, 'activity:change', { state })
+  #become(state: ActivityState): void {
+    if (state === this.#state) return
+    this.#state = state
+    this.#marks.set(this.#el, 'data-activity', state)
+    emit(this.#el, 'activity:change', { state })
   }
 
-  private end(): void {
-    clearTimeout(this.timer)
-    this.marks.restore()
+  #end(): void {
+    clearTimeout(this.#timer)
+    this.#marks.restore()
   }
 }

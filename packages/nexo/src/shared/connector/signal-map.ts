@@ -13,13 +13,13 @@ import { ensureOutsideComputed } from './signal'
  *   scores.set('ada', 10)
  */
 export class SignalMap<K, V> implements Iterable<[K, V]> {
-  private readonly items: Map<K, V>
-  private readonly cells = new KeySignals<K, V | undefined>()
-  private readonly present = new KeySignals<K, boolean>()
-  private readonly shape = new Shape()
+  readonly #items: Map<K, V>
+  readonly #cells = new KeySignals<K, V | undefined>()
+  readonly #present = new KeySignals<K, boolean>()
+  readonly #shape = new Shape()
 
   constructor(entries?: Iterable<readonly [K, V]> | null) {
-    this.items = new Map(entries)
+    this.#items = new Map(entries)
   }
 
   get [Symbol.toStringTag](): string {
@@ -27,68 +27,68 @@ export class SignalMap<K, V> implements Iterable<[K, V]> {
   }
 
   get size(): number {
-    return this.readKeys().size
+    return this.#readKeys().size
   }
 
   get(key: K): V | undefined {
-    if (this.items.has(key)) return this.cells.read(key, this.items.get(key))
-    this.shape.track()
+    if (this.#items.has(key)) return this.#cells.read(key, this.#items.get(key))
+    this.#shape.track()
     return undefined
   }
 
   has(key: K): boolean {
-    if (this.items.has(key)) return this.present.read(key, true)
-    this.shape.track()
+    if (this.#items.has(key)) return this.#present.read(key, true)
+    this.#shape.track()
     return false
   }
 
   set(key: K, value: V): this {
     ensureOutsideComputed('a SignalMap')
-    const isNew = !this.items.has(key)
-    this.items.set(key, value)
+    const isNew = !this.#items.has(key)
+    this.#items.set(key, value)
     batch(() => {
-      this.cells.write(key, value)
-      if (isNew) this.shape.markChanged()
+      this.#cells.write(key, value)
+      if (isNew) this.#shape.markChanged()
     })
     return this
   }
 
   delete(key: K): boolean {
     ensureOutsideComputed('a SignalMap')
-    if (!this.items.delete(key)) return false
+    if (!this.#items.delete(key)) return false
     batch(() => {
-      this.cells.drop(key, undefined)
-      this.present.drop(key, false)
-      this.shape.markChanged()
+      this.#cells.drop(key, undefined)
+      this.#present.drop(key, false)
+      this.#shape.markChanged()
     })
     return true
   }
 
   clear(): void {
     ensureOutsideComputed('a SignalMap')
-    if (this.items.size === 0) return
-    this.items.clear()
+    if (this.#items.size === 0) return
+    this.#items.clear()
     batch(() => {
-      this.cells.dropAll(undefined)
-      this.present.dropAll(false)
-      this.shape.markChanged()
+      this.#cells.dropAll(undefined)
+      this.#present.dropAll(false)
+      this.#shape.markChanged()
     })
   }
 
   forEach(fn: (value: V, key: K, map: ReadonlyMap<K, V>) => void): void {
-    this.readAll().forEach(fn)
+    this.#readAll().forEach(fn)
   }
 
   keys(): MapIterator<K> {
-    return this.readKeys().keys()
+    return this.#readKeys().keys()
   }
 
   values(): MapIterator<V> {
-    return this.readAll().values()
+    return this.#readAll().values()
   }
 
   entries(): MapIterator<[K, V]> {
-    return this.readAll().entries()
+    return this.#readAll().entries()
   }
 
   [Symbol.iterator](): MapIterator<[K, V]> {
@@ -97,17 +97,17 @@ export class SignalMap<K, V> implements Iterable<[K, V]> {
 
   /** What JSON can hold: the entries, as `[key, value]` pairs. */
   toJSON(): [K, V][] {
-    return [...this.items]
+    return [...this.#items]
   }
 
-  private readKeys(): Map<K, V> {
-    this.shape.track()
-    return this.items
+  #readKeys(): Map<K, V> {
+    this.#shape.track()
+    return this.#items
   }
 
   /** Which keys there are, and every value. */
-  private readAll(): Map<K, V> {
-    for (const [key, value] of this.readKeys()) this.cells.read(key, value)
-    return this.items
+  #readAll(): Map<K, V> {
+    for (const [key, value] of this.#readKeys()) this.#cells.read(key, value)
+    return this.#items
   }
 }

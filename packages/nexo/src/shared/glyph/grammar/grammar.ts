@@ -16,28 +16,25 @@ import { splitTop } from './split'
  * palette's. Values are text here; numbers were checked by kind before.
  */
 export class Grammar {
-  private readonly references: References
+  readonly #references: References
 
   constructor(set: TokenSet) {
-    this.references = new References(set)
+    this.#references = new References(set)
   }
 
   /** Nothing when `text` reads as `type`, else why not. */
   issue(type: TokenType, text: string): Issue | undefined {
-    if (this.references.isReference(text))
-      return this.references.check(text, type)
-    return this.readers[type](text)
+    if (this.#references.isReference(text))
+      return this.#references.check(text, type)
+    return this.#readers[type](text)
   }
 
-  private readonly readers: Record<
-    TokenType,
-    (text: string) => Issue | undefined
-  > = {
-    color: (text) => this.color(text),
-    dimension: (text) => this.length(text),
+  readonly #readers: Record<TokenType, (text: string) => Issue | undefined> = {
+    color: (text) => this.#color(text),
+    dimension: (text) => this.#length(text),
     fontFamily: (text) => fontFamily(text),
     fontWeight: (text) => fontWeight(text),
-    shadow: (text) => this.shadow(text),
+    shadow: (text) => this.#shadow(text),
     duration: () => WRONG, // a number, or a reference
     easing: (text) => easing(text),
     number: () => WRONG,
@@ -49,14 +46,14 @@ export class Grammar {
    * `depth` counts the mixes around it: past `MAX_DEPTH` the text is not
    * a value a person writes, and reading on would only spend the stack.
    */
-  private color(text: string, depth = 0): Issue | undefined {
+  #color(text: string, depth = 0): Issue | undefined {
     const mix = mixParts(text)
     if (mix && isMixSpace(mix.space)) {
       if (depth >= MAX_DEPTH) return WRONG
       for (const { color } of mix.sides) {
-        const issue = this.references.isReference(color)
-          ? this.references.check(color, 'color')
-          : this.color(color, depth + 1)
+        const issue = this.#references.isReference(color)
+          ? this.#references.check(color, 'color')
+          : this.#color(color, depth + 1)
         if (issue) return issue
       }
       return undefined
@@ -73,42 +70,42 @@ export class Grammar {
    * A length, a percentage, `0`, or math that comes to a length. Its
    * callers take a whole reference first.
    */
-  private length(text: string): Issue | undefined {
-    if (MATH.test(text)) return lengthFrom(mathKind(text, this.references))
+  #length(text: string): Issue | undefined {
+    if (MATH.test(text)) return lengthFrom(mathKind(text, this.#references))
     const found = dimensionOf(text)
     return found && isLength(found) ? undefined : WRONG
   }
 
   /** Layers by commas: `inset`, two to four lengths together, a colour; any order. */
-  private shadow(text: string): Issue | undefined {
+  #shadow(text: string): Issue | undefined {
     const layers = splitTop(text, ',')
     if (!layers) return WRONG
     for (const layer of layers) {
-      const issue = this.layer(layer)
+      const issue = this.#layer(layer)
       if (issue) return issue
     }
     return undefined
   }
 
-  private layer(layer: string): Issue | undefined {
+  #layer(layer: string): Issue | undefined {
     const parts = splitTop(layer, ' ')
     if (!parts || parts.length === 0) return WRONG
-    const roles = parts.map((part) => this.role(part))
+    const roles = parts.map((part) => this.#role(part))
     const issue = roles.find((role): role is Issue => typeof role !== 'string')
     if (issue) return issue
     return shadowShape(roles as Role[], parts)
   }
 
   /** What one part of a shadow layer is. */
-  private role(part: string): Role | Issue {
+  #role(part: string): Role | Issue {
     if (part.toLowerCase() === 'inset') return 'inset'
-    if (this.references.isReference(part)) return this.referredRole(part)
-    if (this.length(part) === undefined) return 'length'
-    return this.color(part) === undefined ? 'color' : WRONG
+    if (this.#references.isReference(part)) return this.#referredRole(part)
+    if (this.#length(part) === undefined) return 'length'
+    return this.#color(part) === undefined ? 'color' : WRONG
   }
 
-  private referredRole(part: string): Role | Issue {
-    const type = this.references.typeOf(part)
+  #referredRole(part: string): Role | Issue {
+    const type = this.#references.typeOf(part)
     if (type === 'dimension') return 'length'
     if (type === 'color') return 'color'
     if (typeof type !== 'string') return type

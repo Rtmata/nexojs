@@ -24,7 +24,11 @@ export const WRONG: Issue = { kind: 'wrong' }
 
 /** The tokens a value may point into: the theme's own and its palettes'. */
 export class References {
-  constructor(private readonly set: TokenSet) {}
+  readonly #set: TokenSet
+
+  constructor(set: TokenSet) {
+    this.#set = set
+  }
 
   /** Whether `text` is a reference at all: one whole `var(--name)`. */
   isReference(text: string): boolean {
@@ -35,9 +39,9 @@ export class References {
   typeOf(text: string): TokenType | Issue {
     const name = referenceName(text)
     if (name === undefined) return WRONG
-    const found = this.set.find(name)
+    const found = this.#set.find(name)
     if (found) return found.type
-    const suggestion = closest(name, this.set.knownProperties())
+    const suggestion = closest(name, this.#set.knownProperties())
     return { kind: 'missing', name, suggestion }
   }
 

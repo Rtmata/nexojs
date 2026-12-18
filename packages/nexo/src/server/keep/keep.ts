@@ -296,51 +296,51 @@ interface ListenSetup {
  * the static folders, and listening.
  */
 class KeepServer implements Server {
-  private readonly router: KeepRouter
-  private readonly folders: StaticFolders
+  readonly #router: KeepRouter
+  readonly #folders: StaticFolders
   /** Development's way until a `listen()` takes its options. */
-  private listenSetup: ListenSetup
+  #listenSetup: ListenSetup
   /** From the moment `stop()` begins: health answers 503. */
-  private stopping = false
-  private readonly middlewares: Middleware[] = []
+  #stopping = false
+  readonly #middlewares: Middleware[] = []
   /** What `listen()` runs first, in the order added. */
-  private readonly startups: Startup[] = []
+  readonly #startups: Startup[] = []
   /** The middlewares composed around the flow, rebuilt only after `use()`. */
-  private chain: Handler | null = null
+  #chain: Handler | null = null
   /** The same middlewares around the router's not-found page alone (`fetch(request, { notFound: true })`). */
-  private notFoundChain: Handler | null = null
+  #notFoundChain: Handler | null = null
   /** The requests whose last pass through the flow got its own 404, 405 or trailing-slash redirect (no route has their path; a pass that reaches a route clears the mark): by the request, so a middleware that copies the answer changes nothing. */
-  private readonly routelessRequests = new WeakSet<Request>()
-  private running: Listening | null = null
+  readonly #routelessRequests = new WeakSet<Request>()
+  #running: Listening | null = null
   /** While `listen()` prepares: a second call fails, and `stop()` waits for it. */
-  private starting: Promise<Listening> | null = null
-  private readonly idleTimeout: number
+  #starting: Promise<Listening> | null = null
+  readonly #idleTimeout: number
   /** Ends the listener on `listen()`'s signal, if one was given. */
-  private unwatch: AbortController | null = null
+  #unwatch: AbortController | null = null
   readonly setup: ServerSetup
 
   constructor(options: KeepOptions) {
     const { router } = options
-    this.router =
+    this.#router =
       typeof router === 'function' ? new FunctionRouter(router) : router
-    this.folders = new StaticFolders(options.static)
-    this.listenSetup = this.developmentSetup()
-    this.idleTimeout = bunSeconds(options.idleTimeout ?? 2 * 60 * 1000)
+    this.#folders = new StaticFolders(options.static)
+    this.#listenSetup = this.#developmentSetup()
+    this.#idleTimeout = bunSeconds(options.idleTimeout ?? 2 * 60 * 1000)
     // a page the build rendered is the same for every visitor: its policy is in its own <meta>, and it hands out no csrf cookie
     const builtPage = (ctx: Context) =>
-      this.listenSetup.build?.isPage(ctx.request.method, ctx.url) ?? false
+      this.#listenSetup.build?.isPage(ctx.request.method, ctx.url) ?? false
     const builtHashes = (ctx: Context) =>
-      this.listenSetup.build?.reportOnlyHashes(ctx.url) ?? null
+      this.#listenSetup.build?.reportOnlyHashes(ctx.url) ?? null
     // the flow answered with its own 404, 405 or trailing-slash redirect, for a path no route has: a hook's or a route's answer is another
     const answeredRouteless = (ctx: Context) =>
-      this.routelessRequests.has(ctx.request)
-    this.middlewares.push(
+      this.#routelessRequests.has(ctx.request)
+    this.#middlewares.push(
       ...safeguards(options, { builtPage, builtHashes, answeredRouteless }),
     )
     const scripts = new AppScripts(options.scripts, options.env?.public)
     this.setup = Object.freeze({
-      router: this.router,
-      static: this.folders.mounts.map(({ dir, at, cache }) => ({
+      router: this.#router,
+      static: this.#folders.mounts.map(({ dir, at, cache }) => ({
         dir,
         at,
         cache,
@@ -349,35 +349,35 @@ class KeepServer implements Server {
       publicEnv: options.env?.public ?? {},
     })
     // with a build, its public folder serves the scripts it bundled: nothing to bundle here
-    this.useHooks({
+    this.#useHooks({
       onStart: () =>
-        this.listenSetup.build
+        this.#listenSetup.build
           ? undefined
-          : scripts.start(this.router, this.folders),
+          : scripts.start(this.#router, this.#folders),
       onRequest: (ctx) =>
-        this.listenSetup.build ? undefined : scripts.handle(ctx),
+        this.#listenSetup.build ? undefined : scripts.handle(ctx),
     })
   }
 
   get url(): URL | null {
-    return this.running?.url ?? null
+    return this.#running?.url ?? null
   }
 
   use(middleware: Middleware | Hooks): this {
-    if (typeof middleware === 'function') this.middlewares.push(middleware)
-    else this.useHooks(middleware)
-    this.chain = null
-    this.notFoundChain = null
+    if (typeof middleware === 'function') this.#middlewares.push(middleware)
+    else this.#useHooks(middleware)
+    this.#chain = null
+    this.#notFoundChain = null
     return this
   }
 
-  private useHooks(added: Hooks): void {
-    this.middlewares.push(hooks(added))
-    if (added.onStart) this.startups.push(added.onStart)
+  #useHooks(added: Hooks): void {
+    this.#middlewares.push(hooks(added))
+    if (added.onStart) this.#startups.push(added.onStart)
   }
 
   fetch(request: Request, options: FetchOptions = {}): Promise<Response> {
-    return this.answer(request, undefined, options)
+    return this.#answer(request, undefined, options)
   }
 
   /**
@@ -385,15 +385,15 @@ class KeepServer implements Server {
    * from `fetch()` (maybe with the build's options): health first, then the
    * middlewares and the flow on the public URL.
    */
-  private async answer(
+  async #answer(
     request: Request,
     socketAddress?: string,
     given: FetchOptions = {},
   ): Promise<Response> {
-    const { health, toPublic } = this.listenSetup
-    let response = await health?.answer(request, this.stopping)
+    const { health, toPublic } = this.#listenSetup
+    let response = await health?.answer(request, this.#stopping)
     if (!response) {
-      const answered = await this.throughMiddlewares(
+      const answered = await this.#throughMiddlewares(
         toPublic(request),
         socketAddress,
         given,
@@ -413,42 +413,39 @@ class KeepServer implements Server {
 
   async listen(port = 3000, options: ListenOptions = {}): Promise<this> {
     // the router's setup can work, and nothing listens yet
-    this.router.check?.()
-    if (this.running || this.starting)
+    this.#router.check?.()
+    if (this.#running || this.#starting)
       throw new Error(
         'keep: this server is already listening (or starting); call stop() before listening again',
       )
-    this.stopping = false // before anything awaits: a stop() called meanwhile must stay said
-    this.starting = this.start(port, options)
+    this.#stopping = false // before anything awaits: a stop() called meanwhile must stay said
+    this.#starting = this.#start(port, options)
     try {
-      this.running = await this.starting
-      this.stopsWith(options.signal)
+      this.#running = await this.#starting
+      this.#stopsWith(options.signal)
       return this
     } finally {
-      this.starting = null
+      this.#starting = null
     }
   }
 
   /** The `{ signal }` rule: aborting stops the server, as `stop()` does. The listener goes with `stop()`: a later abort must not stop the next `listen()`. */
-  private stopsWith(signal?: AbortSignal): void {
-    if (signal?.aborted) return this.stopOnAbort()
-    this.unwatch = new AbortController()
-    const options = { once: true, signal: this.unwatch.signal }
-    signal?.addEventListener('abort', () => this.stopOnAbort(), options)
+  #stopsWith(signal?: AbortSignal): void {
+    if (signal?.aborted) return this.#stopOnAbort()
+    this.#unwatch = new AbortController()
+    const options = { once: true, signal: this.#unwatch.signal }
+    signal?.addEventListener('abort', () => this.#stopOnAbort(), options)
   }
 
   /** Nobody awaits a stop an abort asked for: its failure is reported, not dropped. */
-  private stopOnAbort(): void {
+  #stopOnAbort(): void {
     this.stop().catch((error) =>
       console.error('keep: stopping on abort failed\n', error),
     )
   }
 
   /** Take the options, run the start hooks, index the folders (not with a build), then listen. A failure (port taken…) leaves nothing watched, and the server as in development. */
-  private async start(
-    port: number,
-    options: ListenOptions,
-  ): Promise<Listening> {
+  async #start(port: number, options: ListenOptions): Promise<Listening> {
     try {
       // what the options change in every request: all checked before any is taken, set whole before the start hooks, which ask whether there is a build
       const toPublic = publicRequest(options.behind)
@@ -460,73 +457,73 @@ class KeepServer implements Server {
         options.built === undefined ? null : await Build.read(options.built)
       const fileOf: FileOf = build
         ? (path, request) => build.locate(path, new URL(request.url).hostname)
-        : (path) => this.folders.locate(path)
-      const contexts = new Contexts(this.router, fileOf, {
+        : (path) => this.#folders.locate(path)
+      const contexts = new Contexts(this.#router, fileOf, {
         asset: build ? (path) => build.asset(path) : undefined,
         preloads: build ? (path) => build.preloads(path) : undefined,
         clientAddress: readAddress,
       })
       const flow = new RequestFlow(
-        this.router,
-        this.folders,
+        this.#router,
+        this.#folders,
         contexts,
         build,
-        this.routelessRequests,
+        this.#routelessRequests,
       )
-      this.listenSetup = { build, health, toPublic, contexts, flow }
+      this.#listenSetup = { build, health, toPublic, contexts, flow }
 
       // the onStart hooks, in the order added; one that throws stops the start. Before the folders: the scripts' hook reads their mounts
-      for (const startup of this.startups) await startup()
+      for (const startup of this.#startups) await startup()
 
       // without a build, check and index the static folders, and report what they can't serve
       if (!build) {
-        await this.folders.ensureExist()
-        await this.folders.start()
-        await new ShadowReport(this.router, this.folders.mounts).print()
+        await this.#folders.ensureExist()
+        await this.#folders.start()
+        await new ShadowReport(this.#router, this.#folders.mounts).print()
       }
 
       const running = listenWithBun(
-        (request, socketAddress) => this.answer(request, socketAddress),
+        (request, socketAddress) => this.#answer(request, socketAddress),
         port,
-        this.idleTimeout,
+        this.#idleTimeout,
       )
       console.log(`keep: listening on ${running.url}`)
       return running
     } catch (error) {
-      this.folders.stop()
-      this.listenSetup = this.developmentSetup()
+      this.#folders.stop()
+      this.#listenSetup = this.#developmentSetup()
       throw error
     }
   }
 
   /** No build, no health check, the request as it came: how the server answers without `listen()`'s options. */
-  private developmentSetup(): ListenSetup {
-    const contexts = new Contexts(this.router, (path) =>
-      this.folders.locate(path),
+  #developmentSetup(): ListenSetup {
+    const contexts = new Contexts(this.#router, (path) =>
+      this.#folders.locate(path),
     )
     const flow = new RequestFlow(
-      this.router,
-      this.folders,
+      this.#router,
+      this.#folders,
       contexts,
       null,
-      this.routelessRequests,
+      this.#routelessRequests,
     )
     return { build: null, health: null, toPublic: (r) => r, contexts, flow }
   }
 
   async stop({ grace = 5000 }: StopOptions = {}): Promise<void> {
-    this.stopping = true // health says so at once, while the running requests finish
-    await this.starting?.catch(() => null) // a listen() under way finishes first
-    this.unwatch?.abort()
-    this.folders.stop()
-    const running = this.running
-    const setupAtStop = this.listenSetup
-    this.running = null
+    this.#stopping = true // health says so at once, while the running requests finish
+    await this.#starting?.catch(() => null) // a listen() under way finishes first
+    this.#unwatch?.abort()
+    this.#folders.stop()
+    const running = this.#running
+    const setupAtStop = this.#listenSetup
+    this.#running = null
     if (running && !(await settlesWithin(running.stop(false), grace)))
       await running.stop(true)
     // the requests are over: as before listen(), unless a listen() came meanwhile and set its own
-    if (this.listenSetup === setupAtStop)
-      this.listenSetup = this.developmentSetup()
+    if (this.#listenSetup === setupAtStop)
+      this.#listenSetup = this.#developmentSetup()
   }
 
   /**
@@ -534,14 +531,14 @@ class KeepServer implements Server {
    * Response thrown by a middleware or hook is still an answer; anything
    * else becomes a plain 500.
    */
-  private async throughMiddlewares(
+  async #throughMiddlewares(
     request: Request,
     socketAddress?: string,
     given: FetchOptions = {},
   ): Promise<Response> {
     try {
-      const ctx = this.listenSetup.contexts.forRequest(request, socketAddress)
-      const handler = given.notFound ? this.notFoundHandler() : this.handler()
+      const ctx = this.#listenSetup.contexts.forRequest(request, socketAddress)
+      const handler = given.notFound ? this.#notFoundHandler() : this.#handler()
       return await handler({
         ...ctx,
         asset: given.asset ?? ctx.asset,
@@ -558,15 +555,15 @@ class KeepServer implements Server {
     }
   }
 
-  private handler(): Handler {
-    return (this.chain ??= compose(this.middlewares, (ctx) =>
-      this.listenSetup.flow.run(ctx),
+  #handler(): Handler {
+    return (this.#chain ??= compose(this.#middlewares, (ctx) =>
+      this.#listenSetup.flow.run(ctx),
     ))
   }
 
-  private notFoundHandler(): Handler {
-    return (this.notFoundChain ??= compose(this.middlewares, (ctx) =>
-      this.listenSetup.flow.notFound(ctx),
+  #notFoundHandler(): Handler {
+    return (this.#notFoundChain ??= compose(this.#middlewares, (ctx) =>
+      this.#listenSetup.flow.notFound(ctx),
     ))
   }
 }

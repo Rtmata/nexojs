@@ -12,14 +12,18 @@ export type DisplayNameOptions = Omit<
  * the programmer's.
  */
 export class DisplayNames {
-  constructor(private readonly formats: Formats) {}
+  readonly #formats: Formats
+
+  constructor(formats: Formats) {
+    this.#formats = formats
+  }
 
   name(
     type: Intl.DisplayNamesOptions['type'],
     code: string | null,
     options: DisplayNameOptions = {},
   ): string {
-    const names = this.formats.names({ ...options, type, fallback: 'none' })
+    const names = this.#formats.names({ ...options, type, fallback: 'none' })
     return readName(names, code)
   }
 }

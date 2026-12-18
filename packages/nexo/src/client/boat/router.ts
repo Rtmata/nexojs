@@ -34,30 +34,33 @@ interface Place {
  * before it stays (bridge's `aria-busy` idea): `data.isLoading` says so.
  */
 export class ClientRouter {
-  readonly data: ResourceLike<unknown>
-  private readonly place: ReactiveValue<Place>
-  private readonly shown: ReactiveValue<unknown>
-  private readonly scroll: Scroll
-  private notFoundPage?: (ctx: PageContext) => unknown
-  private failedPage?: (ctx: FailedContext) => unknown
-  /** The place the resource's data belongs to (loading or loaded): what `show` pairs the data with. */
-  private dataPlace?: Place
-  /** The last page that wasn't a failure: what shows when a later load fails with no page for it. */
-  private lastGood: unknown = null
-  private shownGood = false
+  readonly #options: BoatClientOptions
 
-  constructor(private readonly options: BoatClientOptions) {
+  readonly data: ResourceLike<unknown>
+  readonly #place: ReactiveValue<Place>
+  readonly #shown: ReactiveValue<unknown>
+  readonly #scroll: Scroll
+  #notFoundPage?: (ctx: PageContext) => unknown
+  #failedPage?: (ctx: FailedContext) => unknown
+  /** The place the resource's data belongs to (loading or loaded): what `show` pairs the data with. */
+  #dataPlace?: Place
+  /** The last page that wasn't a failure: what shows when a later load fails with no page for it. */
+  #lastGood: unknown = null
+  #shownGood = false
+
+  constructor(options: BoatClientOptions) {
+    this.#options = options
     const { reactivity, source, signal } = options
-    this.place = reactivity.signal(this.placeOf(source.current()))
-    this.shown = reactivity.signal<unknown>(null)
+    this.#place = reactivity.signal(this.#placeOf(source.current()))
+    this.#shown = reactivity.signal<unknown>(null)
     this.data = reactivity.resource(
-      this.place,
-      (now, run) => this.load(now as Place, run),
+      this.#place,
+      (now, run) => this.#load(now as Place, run),
       { signal },
     )
-    reactivity.effect(() => this.show(), { signal })
-    this.listen()
-    this.scroll = new Scroll(source, signal) // once listening: a source keys its first entry then
+    reactivity.effect(() => this.#show(), { signal })
+    this.#listen()
+    this.#scroll = new Scroll(source, signal) // once listening: a source keys its first entry then
   }
 
   /**
@@ -65,15 +68,15 @@ export class ClientRouter {
    * your routes' `page` returns (JSX for omino); boat doesn't import it.
    */
   get page(): ReadableLike<any> {
-    return this.shown.asReadonly()
+    return this.#shown.asReadonly()
   }
 
   get url(): ReadableLike<URL> {
-    return { get: () => this.place.get().url }
+    return { get: () => this.#place.get().url }
   }
 
   get params(): ReadableLike<Record<string, string>> {
-    return { get: () => this.place.get().match?.params ?? {} }
+    return { get: () => this.#place.get().match?.params ?? {} }
   }
 
   /**
@@ -84,7 +87,7 @@ export class ClientRouter {
    * not-found page answers it, as it would without JavaScript.
    */
   notFound(page: (ctx: PageContext) => unknown): this {
-    this.notFoundPage = page
+    this.#notFoundPage = page
     return this
   }
 
@@ -95,7 +98,7 @@ export class ClientRouter {
    * either, the page before stays and the error is reported.
    */
   failed(page: (ctx: FailedContext) => unknown): this {
-    this.failedPage = page
+    this.#failedPage = page
     return this
   }
 
@@ -105,16 +108,16 @@ export class ClientRouter {
    * answers it, as it would a plain link.
    */
   visit(url: string | URL, options?: { replace?: boolean }): void {
-    const { source } = this.options
+    const { source } = this.#options
     const target = new URL(url, source.current())
     if (!this.claims(target) && source.leave) return source.leave(target)
     source.go(target, options)
   }
 
   /** A clicked link: the router's when it claims the URL. */
-  private take(url: URL): boolean {
+  #take(url: URL): boolean {
     // claimClicks passes only same-origin plain links; their path goes onto the source's URL, since a memory source has an origin of its own and claims() compares against it
-    const { source } = this.options
+    const { source } = this.#options
     const target = new URL(
       url.pathname + url.search + url.hash,
       source.current(),
@@ -126,17 +129,18 @@ export class ClientRouter {
 
   /** A URL of this site that a route matches, or any of this site's with a not-found page; another site's never. */
   claims(url: URL): boolean {
-    if (url.origin !== this.options.source.current().origin) return false
+    if (url.origin !== this.#options.source.current().origin) return false
     return (
-      this.options.routes.match(url) !== null || this.notFoundPage !== undefined
+      this.#options.routes.match(url) !== null ||
+      this.#notFoundPage !== undefined
     )
   }
 
-  private listen(): void {
-    const { source, signal } = this.options
-    const arrived = (url: URL, how: Arrival) => this.arrive(url, how)
+  #listen(): void {
+    const { source, signal } = this.#options
+    const arrived = (url: URL, how: Arrival) => this.#arrive(url, how)
     source.listen({ claims: (url) => this.claims(url), arrived }, { signal })
-    claimClicks((url) => this.take(url), signal)
+    claimClicks((url) => this.#take(url), signal)
   }
 
   /**
@@ -144,29 +148,29 @@ export class ClientRouter {
    * `notFound()` with no not-found page leaves for the server, in place of
    * the entry (still this navigation's: a later one wins).
    */
-  private async arrive(url: URL, how: Arrival): Promise<void> {
-    const { source, reactivity } = this.options
+  async #arrive(url: URL, how: Arrival): Promise<void> {
+    const { source, reactivity } = this.#options
     const arriving = source.entry()
-    this.scroll.leaving(arriving)
-    const place = this.placeOf(url)
-    this.place.set(place)
-    await this.settled()
-    if (this.place.peek() !== place) return
+    this.#scroll.leaving(arriving)
+    const place = this.#placeOf(url)
+    this.#place.set(place)
+    await this.#settled()
+    if (this.#place.peek() !== place) return
     const data = reactivity.untrack(() => this.data.value.get())
-    if (isNotFound(data) && !this.notFoundPage && source.leave) {
+    if (isNotFound(data) && !this.#notFoundPage && source.leave) {
       source.leave(url, { replace: true })
-      return this.scroll.stayed() // a source with nothing to leave for keeps the page: the navigation ends there
+      return this.#scroll.stayed() // a source with nothing to leave for keeps the page: the navigation ends there
     }
-    this.scroll.arrived(url, how)
+    this.#scroll.arrived(url, how)
   }
 
-  private placeOf(url: URL): Place {
-    return { url, match: this.options.routes.match(url) }
+  #placeOf(url: URL): Place {
+    return { url, match: this.#options.routes.match(url) }
   }
 
   /** The route's `load`, called on the route (a route may be a class instance using `this`). */
-  private load(place: Place, run: { signal: AbortSignal }): unknown {
-    this.dataPlace = place
+  #load(place: Place, run: { signal: AbortSignal }): unknown {
+    this.#dataPlace = place
     const route = place.match?.route
     if (!route?.load) return undefined
     return route.load({
@@ -177,47 +181,48 @@ export class ClientRouter {
   }
 
   /** Once its data is ready, the place's page; until then, the page before. A failure: its page, if there is one. A `notFound()` with no page for it: the page before, while `arrive` leaves for the server. */
-  private show(): void {
+  #show(): void {
     const status = this.data.status.get()
-    if (status === 'error') return this.showFailure()
+    if (status === 'error') return this.#showFailure()
     if (status !== 'ready' && status !== 'local') return
     const value = this.data.value.get()
-    if (isNotFound(value) && !this.notFoundPage) return
+    if (isNotFound(value) && !this.#notFoundPage) return
     const place =
-      this.dataPlace ?? this.options.reactivity.untrack(() => this.place.get())
-    const page = this.pageOf(place, value)
-    this.lastGood = page
-    this.shownGood = true
-    this.options.reactivity.untrack(() => this.shown.set(page))
+      this.#dataPlace ??
+      this.#options.reactivity.untrack(() => this.#place.get())
+    const page = this.#pageOf(place, value)
+    this.#lastGood = page
+    this.#shownGood = true
+    this.#options.reactivity.untrack(() => this.#shown.set(page))
   }
 
   /** The route's `failed`, else the router's; neither: the last good page stays (never a stale failure page), the resource reported it. */
-  private showFailure(): void {
-    const { untrack } = this.options.reactivity
-    const place = this.dataPlace ?? untrack(() => this.place.get())
+  #showFailure(): void {
+    const { untrack } = this.#options.reactivity
+    const place = this.#dataPlace ?? untrack(() => this.#place.get())
     const route = place.match?.route
-    const page = route?.failed ? route.failed.bind(route) : this.failedPage
-    const ctx = { ...this.contextOf(place), error: this.data.error.get() }
+    const page = route?.failed ? route.failed.bind(route) : this.#failedPage
+    const ctx = { ...this.#contextOf(place), error: this.data.error.get() }
     const retry = () => this.data.reload()
-    if (!page && !this.shownGood) return // nothing good shown yet: the server's page stays
-    const shown = page ? page({ ...ctx, retry }) : this.lastGood
-    untrack(() => this.shown.set(shown))
+    if (!page && !this.#shownGood) return // nothing good shown yet: the server's page stays
+    const shown = page ? page({ ...ctx, retry }) : this.#lastGood
+    untrack(() => this.#shown.set(shown))
   }
 
-  private contextOf(place: Place): PageContext {
+  #contextOf(place: Place): PageContext {
     return { params: place.match?.params ?? {}, url: place.url }
   }
 
-  private pageOf(place: Place, value: unknown): unknown {
-    const ctx = this.contextOf(place)
+  #pageOf(place: Place, value: unknown): unknown {
+    const ctx = this.#contextOf(place)
     if (!place.match || isNotFound(value))
-      return this.notFoundPage?.(ctx) ?? null
+      return this.#notFoundPage?.(ctx) ?? null
     return place.match.route.page(value, ctx)
   }
 
   /** Resolves when the data stops loading (the Navigation API waits on it). */
-  private settled(): Promise<void> {
-    const { effect } = this.options.reactivity
+  #settled(): Promise<void> {
+    const { effect } = this.#options.reactivity
     return new Promise((done) => {
       const stop = effect(() => {
         if (!this.data.isLoading.get()) queueMicrotask(() => (stop(), done()))

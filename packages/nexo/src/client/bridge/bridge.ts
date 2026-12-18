@@ -102,63 +102,69 @@ interface Watcher {
 
 /** One started bridge: its mark, session, watchers and listeners, all ended by one signal. */
 class Running {
-  readonly api: Api
-  private readonly session: Session
-  private readonly watchers: Watcher[]
+  readonly #signal: AbortSignal
 
-  constructor(private readonly signal: AbortSignal) {
+  readonly api: Api
+  readonly #session: Session
+  readonly #watchers: Watcher[]
+
+  constructor(signal: AbortSignal) {
+    this.#signal = signal
     const restore: Restore = (url, targets, way, left) =>
-      this.restore(url, targets, way, left)
-    this.session = sessionFor(restore, signal)
-    this.api = new Api(this.session)
-    this.watchers = watchersFor(this.session, signal)
-    this.mark()
-    this.scan(document)
-    this.listen()
+      this.#restore(url, targets, way, left)
+    this.#session = sessionFor(restore, signal)
+    this.api = new Api(this.#session)
+    this.#watchers = watchersFor(this.#session, signal)
+    this.#mark()
+    this.#scan(document)
+    this.#listen()
   }
 
   /** `<html data-bridge-started>` while it runs; stopping it also stops the navigations under way. */
-  private mark(): void {
+  #mark(): void {
     const root = document.documentElement
     root.setAttribute(STARTED, '')
     const stop = () => {
       root.removeAttribute(STARTED)
-      this.session.inflight.abortAll()
+      this.#session.inflight.abortAll()
     }
-    this.signal.addEventListener('abort', stop, { once: true })
+    this.#signal.addEventListener('abort', stop, { once: true })
   }
 
-  private scan(root: ParentNode, from?: URL): void {
-    for (const watcher of this.watchers) watcher.scan(root, from)
+  #scan(root: ParentNode, from?: URL): void {
+    for (const watcher of this.#watchers) watcher.scan(root, from)
   }
 
   /** What arrives is scanned; links and forms are followed when they are bridge's. */
-  private listen(): void {
-    const options = { signal: this.signal }
+  #listen(): void {
+    const options = { signal: this.#signal }
     document.addEventListener(
       'bridge:swapped',
-      (event) => this.swapped(event),
+      (event) => this.#swapped(event),
       options,
     )
-    document.addEventListener('click', (event) => this.click(event), options)
-    document.addEventListener('submit', (event) => this.submit(event), options)
+    document.addEventListener('click', (event) => this.#click(event), options)
+    document.addEventListener('submit', (event) => this.#submit(event), options)
   }
 
-  private swapped(event: BridgeEvent<'bridge:swapped'>): void {
-    this.scan(event.target as Element, event.detail.url)
+  #swapped(event: BridgeEvent<'bridge:swapped'>): void {
+    this.#scan(event.target as Element, event.detail.url)
   }
 
-  private click(event: MouseEvent): void {
+  #click(event: MouseEvent): void {
     const link = linkOf(event)
     if (link)
-      this.follow(event, link, link, { url: new URL(link.href), method: 'GET' })
+      this.#follow(event, link, link, {
+        url: new URL(link.href),
+        method: 'GET',
+      })
   }
 
-  private submit(event: SubmitEvent): void {
+  #submit(event: SubmitEvent): void {
     const submission = submissionOf(event)
     if (!isPlainSubmission(submission)) return
     const form = event.target as HTMLFormElement
-    this.follow(event, event.submitter ?? form, form, wantedFrom(submission))
+    this.#follow(event, event.submitter ?? form, form, wantedFrom(submission))
   }
 
   /**
@@ -167,7 +173,7 @@ class Running {
    * read from (the submit button, when there is one); the trigger is what
    * carries the events and the active mark (the form).
    */
-  private follow(
+  #follow(
     event: Event,
     reader: Element,
     trigger: Element,
@@ -178,11 +184,11 @@ class Running {
     if (!swapper) return
     event.preventDefault()
     const fallback = new BrowserFallback(trigger, wanted)
-    void this.navigation(trigger, wanted, swapper, options, fallback).run()
+    void this.#navigation(trigger, wanted, swapper, options, fallback).run()
   }
 
   /** Back/forward: what changed to reach that entry is swapped again (a stale copy will do), nothing recorded; a page kept as it was left (`left`) goes in as it is, with no request; whatever fails rewrites the entry, never adds one. How it ended: the history keeps what the page really shows. */
-  private restore(
+  #restore(
     url: URL,
     targets: string[],
     direction: ReturnDirection,
@@ -195,26 +201,25 @@ class Running {
       ? new WholePage()
       : new BySegments(targets, options)
     const fallback = new BrowserFallback(root, wanted, RETURN)
-    const back = this.navigation(root, wanted, swapper, options, fallback)
+    const back = this.#navigation(root, wanted, swapper, options, fallback)
     return left
       ? back.arrive({ ...left, url, status: 200, whole: true })
       : back.run()
   }
 
-  private navigation(
+  #navigation(
     trigger: Element,
     wanted: Omit<Wanted, 'segments'>,
     swapper: Swapper,
     options: Options,
     fallback: Fallback,
   ): Navigation {
-    const { session } = this
     return new Navigation({
       trigger,
       wanted,
       swapper,
       options,
-      session,
+      session: this.#session,
       fallback,
     })
   }

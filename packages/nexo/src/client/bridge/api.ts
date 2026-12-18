@@ -21,16 +21,20 @@ import { swapperFor, type Swapper } from './swapper'
  *   </script>
  */
 export class Api {
-  constructor(private readonly session: Session) {}
+  readonly #session: Session
+
+  constructor(session: Session) {
+    this.#session = session
+  }
 
   /** The page at `url` (relative to this one) swapped in; resolves once it is, rejects when bridge stopped or left the page to the browser. */
   async visit(url: string | URL, options: VisitOptions = {}): Promise<void> {
     const from = options.from ?? document.body
     const wanted = { url: new URL(url, location.href), method: 'GET' }
-    ended(await this.navigation(from, wanted, options).run(), wanted.url)
+    ended(await this.#navigation(from, wanted, options).run(), wanted.url)
   }
 
-  private navigation(
+  #navigation(
     from: Element,
     wanted: Omit<Wanted, 'segments'>,
     options: VisitOptions,
@@ -39,9 +43,9 @@ export class Api {
     return new Navigation({
       trigger: from,
       wanted,
-      swapper: this.swapper(read),
+      swapper: this.#swapper(read),
       options: read,
-      session: this.session,
+      session: this.#session,
       fallback: new BrowserFallback(from, wanted),
       signal: options.signal,
     })
@@ -60,9 +64,9 @@ export class Api {
   /** The page brought into the cache ahead of a visit, the way a `data-bridge-prefetch` link would (at low priority: nothing asked for it yet). A wrong option rejects, as it does for `visit`. */
   async prefetch(url: string | URL, options: VisitOptions = {}): Promise<void> {
     const read = optionsFrom(options, options.from ?? document.body)
-    const segments = this.swapper(read).segments()
+    const segments = this.#swapper(read).segments()
     if (options.signal?.aborted) return // asks nothing: no request left to fail unheard
-    const fetched = this.session.loader.prefetch(
+    const fetched = this.#session.loader.prefetch(
       new URL(url, location.href),
       segments,
       { priority: 'low' },
@@ -70,7 +74,7 @@ export class Api {
     return untilAborted(fetched, options.signal) // the request goes on: a visit may join it
   }
 
-  private swapper(read: ReturnType<typeof optionsFrom>): Swapper {
+  #swapper(read: ReturnType<typeof optionsFrom>): Swapper {
     const swapper = swapperFor(read)
     if (swapper) return swapper
     throw new Error(

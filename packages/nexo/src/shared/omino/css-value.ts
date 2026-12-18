@@ -72,179 +72,184 @@ function preprocessed(value: string): string {
 
 /** Reads per UTF-16 unit, as `text[at]` does: both halves of a surrogate pair are past ASCII, so an astral code point reads as two ident code points of the same token (§3.3's preprocessing took the lone ones out). */
 class Tokenizer {
+  readonly #text: string
   /** Index of the next code point to consume: the spec's current input code point is at `at - 1` (offset -1 in the checks below, 0 being its next), and `this.at--` reconsumes it. */
-  private at = 0
+  #at = 0
   /** The text ended right after a `\` outside quotes: that escape would take the next declaration's first character. */
   endedInEscape = false
 
-  constructor(private readonly text: string) {}
+  constructor(text: string) {
+    this.#text = text
+  }
 
   /** §4.3.1 consume a token. */
   next(): Token {
-    if (this.comments() === 'unclosed') return 'unclosed'
-    const c = this.text[this.at]
+    if (this.#comments() === 'unclosed') return 'unclosed'
+    const c = this.#text[this.#at]
     if (c === undefined) return 'eof'
-    this.at++
+    this.#at++
     if (isWhitespace(c)) {
-      while (isWhitespace(this.text[this.at])) this.at++
+      while (isWhitespace(this.#text[this.#at])) this.#at++
       return 'other'
     }
-    if (c === '"' || c === "'") return this.string(c)
+    if (c === '"' || c === "'") return this.#string(c)
     if (c === '#') {
       // a hash token, else a delim
-      if (isIdentCodePoint(this.text[this.at]) || this.validEscape(0))
-        this.identSequence()
+      if (isIdentCodePoint(this.#text[this.#at]) || this.#validEscape(0))
+        this.#identSequence()
       return 'other'
     }
     if (c === '(' || c === ')' || c === '[' || c === ']') return c
     if (c === '{' || c === '}' || c === ';') return c
     if (c === '+' || c === '.') {
-      if (!this.startsNumber(-1)) return 'other'
-      this.at--
-      return this.numeric()
+      if (!this.#startsNumber(-1)) return 'other'
+      this.#at--
+      return this.#numeric()
     }
     if (c === '-') {
-      if (this.startsNumber(-1)) {
-        this.at--
-        return this.numeric()
+      if (this.#startsNumber(-1)) {
+        this.#at--
+        return this.#numeric()
       }
-      if (this.text.startsWith('->', this.at)) {
-        this.at += 2 // a CDC token
+      if (this.#text.startsWith('->', this.#at)) {
+        this.#at += 2 // a CDC token
         return 'other'
       }
-      if (!this.startsIdentSequence(-1)) return 'other'
-      this.at--
-      return this.identLike()
+      if (!this.#startsIdentSequence(-1)) return 'other'
+      this.#at--
+      return this.#identLike()
     }
     if (c === '<') {
-      if (this.text.startsWith('!--', this.at)) this.at += 3 // a CDO token
+      if (this.#text.startsWith('!--', this.#at)) this.#at += 3 // a CDO token
       return 'other'
     }
     if (c === '@') {
       // an at-keyword token, else a delim
-      if (this.startsIdentSequence(0)) this.identSequence()
+      if (this.#startsIdentSequence(0)) this.#identSequence()
       return 'other'
     }
     if (c === '\\') {
-      if (!this.validEscape(-1)) return 'other' // a parse error: a delim
-      this.at--
-      return this.identLike()
+      if (!this.#validEscape(-1)) return 'other' // a parse error: a delim
+      this.#at--
+      return this.#identLike()
     }
     if (isDigit(c)) {
-      this.at--
-      return this.numeric()
+      this.#at--
+      return this.#numeric()
     }
     if (isIdentStart(c)) {
-      this.at--
-      return this.identLike()
+      this.#at--
+      return this.#identLike()
     }
     return 'other'
   }
 
   /** §4.3.2 consume comments: one left open runs to the end. */
-  private comments(): 'closed' | 'unclosed' {
-    while (this.text.startsWith('/*', this.at)) {
-      const end = this.text.indexOf('*/', this.at + 2)
+  #comments(): 'closed' | 'unclosed' {
+    while (this.#text.startsWith('/*', this.#at)) {
+      const end = this.#text.indexOf('*/', this.#at + 2)
       if (end === -1) {
-        this.at = this.text.length
+        this.#at = this.#text.length
         return 'unclosed'
       }
-      this.at = end + 2
+      this.#at = end + 2
     }
     return 'closed'
   }
 
   /** §4.3.3 consume a numeric token: a number, then a unit or a `%`. */
-  private numeric(): Token {
-    this.number()
-    if (this.startsIdentSequence(0)) this.identSequence()
-    else if (this.text[this.at] === '%') this.at++
+  #numeric(): Token {
+    this.#number()
+    if (this.#startsIdentSequence(0)) this.#identSequence()
+    else if (this.#text[this.#at] === '%') this.#at++
     return 'other'
   }
 
   /** §4.3.4 consume an ident-like token: `url(` with no quote after its spaces is a url token, any other name and `(` a function. */
-  private identLike(): Token {
-    const name = this.identSequence()
-    if (this.text[this.at] !== '(') return 'other'
-    this.at++
+  #identLike(): Token {
+    const name = this.#identSequence()
+    if (this.#text[this.#at] !== '(') return 'other'
+    this.#at++
     if (!/^url$/i.test(name)) return 'function' // ASCII case-insensitive
     while (
-      isWhitespace(this.text[this.at]) &&
-      isWhitespace(this.text[this.at + 1])
+      isWhitespace(this.#text[this.#at]) &&
+      isWhitespace(this.#text[this.#at + 1])
     )
-      this.at++
-    const next = this.text[this.at]
-    const firstAfterSpaces = isWhitespace(next) ? this.text[this.at + 1] : next
+      this.#at++
+    const next = this.#text[this.#at]
+    const firstAfterSpaces = isWhitespace(next)
+      ? this.#text[this.#at + 1]
+      : next
     if (firstAfterSpaces === '"' || firstAfterSpaces === "'") return 'function'
-    return this.url()
+    return this.#url()
   }
 
   /** §4.3.5 consume a string token: an unescaped newline makes it bad; the end, unclosed. */
-  private string(ending: string): Token {
+  #string(ending: string): Token {
     for (;;) {
-      const c = this.text[this.at++]
+      const c = this.#text[this.#at++]
       if (c === undefined) return 'unclosed'
       if (c === ending) return 'other'
       if (c === '\n') {
-        this.at-- // reconsumed: it isn't the string's
+        this.#at-- // reconsumed: it isn't the string's
         return 'bad-string'
       }
       if (c !== '\\') continue
-      const next = this.text[this.at]
+      const next = this.#text[this.#at]
       if (next === undefined) continue // the end comes next
-      if (next === '\n') this.at++
-      else this.escapedCodePoint()
+      if (next === '\n') this.#at++
+      else this.#escapedCodePoint()
     }
   }
 
   /** §4.3.6 consume a url token: a quote, a `(`, a character it can't hold or a space inside make it bad. */
-  private url(): Token {
-    while (isWhitespace(this.text[this.at])) this.at++
+  #url(): Token {
+    while (isWhitespace(this.#text[this.#at])) this.#at++
     for (;;) {
-      const c = this.text[this.at++]
+      const c = this.#text[this.#at++]
       if (c === undefined) return 'unclosed'
       if (c === ')') return 'other'
       if (isWhitespace(c)) {
-        while (isWhitespace(this.text[this.at])) this.at++
-        const next = this.text[this.at]
+        while (isWhitespace(this.#text[this.#at])) this.#at++
+        const next = this.#text[this.#at]
         if (next === undefined) return 'unclosed'
         if (next === ')') {
-          this.at++
+          this.#at++
           return 'other'
         }
-        return this.badUrlRemnants()
+        return this.#badUrlRemnants()
       }
       if (c === '"' || c === "'" || c === '(' || isNonPrintable(c))
-        return this.badUrlRemnants()
+        return this.#badUrlRemnants()
       if (c === '\\') {
-        if (!this.validEscape(-1)) return this.badUrlRemnants()
-        this.escapedCodePoint()
+        if (!this.#validEscape(-1)) return this.#badUrlRemnants()
+        this.#escapedCodePoint()
       }
     }
   }
 
   /** §4.3.14 consume the remnants of a bad url: up to the first `)` not escaped, or the end. */
-  private badUrlRemnants(): Token {
+  #badUrlRemnants(): Token {
     for (;;) {
-      const c = this.text[this.at++]
+      const c = this.#text[this.#at++]
       if (c === undefined || c === ')') return 'bad-url'
-      if (c === '\\' && this.validEscape(-1)) this.escapedCodePoint()
+      if (c === '\\' && this.#validEscape(-1)) this.#escapedCodePoint()
     }
   }
 
   /** §4.3.7 consume an escaped code point, the `\` already consumed: up to six hex digits and one space, or the next code point. */
-  private escapedCodePoint(): string {
-    const c = this.text[this.at]
+  #escapedCodePoint(): string {
+    const c = this.#text[this.#at]
     if (c === undefined) {
       this.endedInEscape = true
       return '\uFFFD'
     }
-    this.at++
+    this.#at++
     if (!isHexDigit(c)) return c
     let hex = c
-    while (hex.length < 6 && isHexDigit(this.text[this.at]))
-      hex += this.text[this.at++]
-    if (isWhitespace(this.text[this.at])) this.at++
+    while (hex.length < 6 && isHexDigit(this.#text[this.#at]))
+      hex += this.#text[this.#at++]
+    if (isWhitespace(this.#text[this.#at])) this.#at++
     const code = parseInt(hex, 16)
     const replaced =
       code === 0 || (code >= 0xd800 && code <= 0xdfff) || code > 0x10ffff
@@ -252,29 +257,29 @@ class Tokenizer {
   }
 
   /** §4.3.8 check if two code points are a valid escape, from `at + offset`: -1 is the spec's current code point, 0 its next. */
-  private validEscape(offset: number): boolean {
+  #validEscape(offset: number): boolean {
     return (
-      this.text[this.at + offset] === '\\' &&
-      this.text[this.at + offset + 1] !== '\n'
+      this.#text[this.#at + offset] === '\\' &&
+      this.#text[this.#at + offset + 1] !== '\n'
     )
   }
 
   /** §4.3.9 check if three code points would start an ident sequence, from `at + offset` (as `validEscape`). */
-  private startsIdentSequence(offset: number): boolean {
-    const first = this.text[this.at + offset]
-    const second = this.text[this.at + offset + 1]
+  #startsIdentSequence(offset: number): boolean {
+    const first = this.#text[this.#at + offset]
+    const second = this.#text[this.#at + offset + 1]
     if (first === '-')
       return (
-        isIdentStart(second) || second === '-' || this.validEscape(offset + 1)
+        isIdentStart(second) || second === '-' || this.#validEscape(offset + 1)
       )
     if (isIdentStart(first)) return true
-    return this.validEscape(offset)
+    return this.#validEscape(offset)
   }
 
   /** §4.3.10 check if three code points would start a number, from `at + offset` (as `validEscape`). */
-  private startsNumber(offset: number): boolean {
+  #startsNumber(offset: number): boolean {
     const [first, second, third] = [0, 1, 2].map(
-      (i) => this.text[this.at + offset + i],
+      (i) => this.#text[this.#at + offset + i],
     )
     if (first === '+' || first === '-')
       return isDigit(second) || (second === '.' && isDigit(third))
@@ -283,41 +288,41 @@ class Tokenizer {
   }
 
   /** §4.3.11 consume an ident sequence, escapes read: what it names. */
-  private identSequence(): string {
+  #identSequence(): string {
     let name = ''
     for (;;) {
-      const c = this.text[this.at]
+      const c = this.#text[this.#at]
       if (isIdentCodePoint(c)) {
         name += c
-        this.at++
-      } else if (this.validEscape(0)) {
-        this.at++
-        name += this.escapedCodePoint()
+        this.#at++
+      } else if (this.#validEscape(0)) {
+        this.#at++
+        name += this.#escapedCodePoint()
       } else return name
     }
   }
 
   /** §4.3.12 consume a number: a sign, digits, a fraction, an exponent. */
-  private number(): void {
+  #number(): void {
     const digits = () => {
-      while (isDigit(this.text[this.at])) this.at++
+      while (isDigit(this.#text[this.#at])) this.#at++
     }
-    if (this.text[this.at] === '+' || this.text[this.at] === '-') this.at++
+    if (this.#text[this.#at] === '+' || this.#text[this.#at] === '-') this.#at++
     digits()
-    if (this.text[this.at] === '.' && isDigit(this.text[this.at + 1])) {
-      this.at++
+    if (this.#text[this.#at] === '.' && isDigit(this.#text[this.#at + 1])) {
+      this.#at++
       digits()
     }
-    const e = this.text[this.at]
-    const afterE = this.text[this.at + 1]
+    const e = this.#text[this.#at]
+    const afterE = this.#text[this.#at + 1]
     if (e !== 'e' && e !== 'E') return
     if (isDigit(afterE))
-      this.at++ // the e
+      this.#at++ // the e
     else if (
       (afterE === '+' || afterE === '-') &&
-      isDigit(this.text[this.at + 2])
+      isDigit(this.#text[this.#at + 2])
     )
-      this.at += 2 // the e and its sign
+      this.#at += 2 // the e and its sign
     else return
     digits()
   }

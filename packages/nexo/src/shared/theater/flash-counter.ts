@@ -79,51 +79,50 @@ interface Transition {
  * many), so the transitions found always alternate up and down.
  */
 class Transitions {
+  readonly #kind: Kind
   readonly found: Transition[] = []
-  private darkest: ColorSample
-  private brightest: ColorSample
+  #darkest: ColorSample
+  #brightest: ColorSample
 
-  constructor(
-    first: ColorSample,
-    private readonly kind: Kind,
-  ) {
-    this.darkest = this.brightest = first
+  constructor(first: ColorSample, kind: Kind) {
+    this.#kind = kind
+    this.#darkest = this.#brightest = first
   }
 
   /** Takes the next sample; counts a transition when it makes one. */
   add(sample: ColorSample): void {
-    this.widen(sample)
-    const transition = this.transitionTo(sample)
-    if (transition) this.count(transition, sample)
+    this.#widen(sample)
+    const transition = this.#transitionTo(sample)
+    if (transition) this.#count(transition, sample)
   }
 
-  private widen(sample: ColorSample): void {
-    if (luminance(sample) < luminance(this.darkest)) this.darkest = sample
-    if (luminance(sample) > luminance(this.brightest)) this.brightest = sample
+  #widen(sample: ColorSample): void {
+    if (luminance(sample) < luminance(this.#darkest)) this.#darkest = sample
+    if (luminance(sample) > luminance(this.#brightest)) this.#brightest = sample
   }
 
   /** The transition `sample` ends, if any: up from the darkest unless the last went up, else down from the brightest. */
-  private transitionTo(sample: ColorSample): Transition | null {
+  #transitionTo(sample: ColorSample): Transition | null {
     const lastWentUp = this.found.at(-1)?.up // undefined: none yet
     const up =
-      lastWentUp === true ? null : this.between(this.darkest, sample, true)
+      lastWentUp === true ? null : this.#between(this.#darkest, sample, true)
     if (up || lastWentUp === false) return up
-    return this.between(this.brightest, sample, false)
+    return this.#between(this.#brightest, sample, false)
   }
 
-  private between(
+  #between(
     turn: ColorSample,
     sample: ColorSample,
     up: boolean,
   ): Transition | null {
-    if (!changeBetween(turn, sample)[this.kind]) return null
+    if (!changeBetween(turn, sample)[this.#kind]) return null
     return { t: sample.t, up }
   }
 
   /** The sample that ends a transition is where the next one is measured from. */
-  private count(transition: Transition, sample: ColorSample): void {
+  #count(transition: Transition, sample: ColorSample): void {
     this.found.push(transition)
-    this.darkest = this.brightest = sample
+    this.#darkest = this.#brightest = sample
   }
 }
 

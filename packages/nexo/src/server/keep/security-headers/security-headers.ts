@@ -90,8 +90,8 @@ const NO_HASHES: PageHashes = { scripts: [], styles: [] }
 
 /** The headers that don't change per request, resolved once: the default, the knob's value, or nothing. */
 class FixedHeaders {
-  private readonly always: [string, string][]
-  private readonly https: [string, string][]
+  readonly #always: [string, string][]
+  readonly #https: [string, string][]
 
   constructor(options: SecurityHeadersOptions) {
     const chosen = (knob: Knob) => options[knob] ?? DEFAULTS[knob]
@@ -100,14 +100,14 @@ class FixedHeaders {
         const value = chosen(knob)
         return value === false ? [] : [[HEADERS[knob], value]]
       })
-    this.always = entries(SENT_ALWAYS)
-    this.https = entries(['strictTransportSecurity'])
+    this.#always = entries(SENT_ALWAYS)
+    this.#https = entries(['strictTransportSecurity'])
   }
 
   /** Each header and its value, for a request to `url`: HSTS only over HTTPS. */
   headersFor(url: URL): [string, string][] {
-    const https = url.protocol === 'https:' ? this.https : []
-    return [...this.always, ...https]
+    const https = url.protocol === 'https:' ? this.#https : []
+    return [...this.#always, ...https]
   }
 }
 

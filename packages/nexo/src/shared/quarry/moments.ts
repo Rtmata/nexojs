@@ -47,7 +47,11 @@ interface CalendarDay {
 
 /** Exact moments (a `Date`), written for the reader's clock and calendar. */
 export class Moments {
-  constructor(private readonly formats: Formats) {}
+  readonly #formats: Formats
+
+  constructor(formats: Formats) {
+    this.#formats = formats
+  }
 
   /**
    * The day of a moment, in the reader's time zone by default. Fields add to
@@ -56,7 +60,7 @@ export class Moments {
    */
   date(moment: Date, options: Intl.DateTimeFormatOptions = {}): string {
     ensureMoment(moment)
-    return this.formats.instant(withFullDate(options)).format(moment)
+    return this.#formats.instant(withFullDate(options)).format(moment)
   }
 
   /**
@@ -66,15 +70,15 @@ export class Moments {
   relative(moment: Date, options: RelativeOptions = {}): string {
     ensureMoment(moment)
     const { units, now, timeZone, ...shown } = options
-    const calendar = this.calendarIn(timeZone)
+    const calendar = this.#calendarIn(timeZone)
     const distance = new Distance(moment, now ?? new Date(), calendar)
     const [count, unit] = distance.in(ensureUnits(units ?? DEFAULT_UNITS))
-    const format = this.formats.relative({ numeric: 'auto', ...shown })
+    const format = this.#formats.relative({ numeric: 'auto', ...shown })
     return format.format(count, unit)
   }
 
-  private calendarIn(timeZone?: string): (moment: Date) => CalendarDay {
-    const format = this.formats.calendarDay(timeZone)
+  #calendarIn(timeZone?: string): (moment: Date) => CalendarDay {
+    const format = this.#formats.calendarDay(timeZone)
     return (moment) => calendarDay(format.formatToParts(moment))
   }
 }
@@ -84,53 +88,53 @@ export class Moments {
  * towards zero, as `ago` does for years: never overstated.
  */
 class Distance {
-  private readonly elapsed: number
-  private readonly from: CalendarDay
-  private readonly to: CalendarDay
+  readonly #elapsed: number
+  readonly #from: CalendarDay
+  readonly #to: CalendarDay
 
   constructor(
     moment: Date,
     now: Date,
     calendar: (moment: Date) => CalendarDay,
   ) {
-    this.elapsed = moment.getTime() - now.getTime()
-    this.from = calendar(now)
-    this.to = calendar(moment)
+    this.#elapsed = moment.getTime() - now.getTime()
+    this.#from = calendar(now)
+    this.#to = calendar(moment)
   }
 
   /** The largest of `units` it reaches; a zero of the smallest when it reaches none. */
   in(units: readonly RelativeUnit[]): [number, RelativeUnit] {
-    const usable = this.usable(units)
+    const usable = this.#usable(units)
     const ordered = LADDER.filter((unit) => usable.includes(unit))
     const unit =
-      ordered.find((each) => this.count(each) !== 0) ?? ordered.at(-1)!
+      ordered.find((each) => this.#count(each) !== 0) ?? ordered.at(-1)!
     // + 0 turns -0 (a moment just past) into 0: Intl writes -0 as past.
-    return [this.count(unit) + 0, unit]
+    return [this.#count(unit) + 0, unit]
   }
 
   /** Under a day, calendar units step aside when a unit of elapsed time can answer. */
-  private usable(units: readonly RelativeUnit[]): readonly RelativeUnit[] {
-    if (Math.abs(this.elapsed) >= DAY) return units
+  #usable(units: readonly RelativeUnit[]): readonly RelativeUnit[] {
+    if (Math.abs(this.#elapsed) >= DAY) return units
     const clock = units.filter((unit) => ELAPSED[unit] !== undefined)
     return clock.length > 0 ? clock : units
   }
 
-  private count(unit: RelativeUnit): number {
+  #count(unit: RelativeUnit): number {
     const length = ELAPSED[unit]
-    if (length !== undefined) return Math.trunc(this.elapsed / length)
-    if (unit === 'day') return this.days()
-    if (unit === 'week') return Math.trunc(this.days() / 7)
-    return unit === 'month' ? this.months() : Math.trunc(this.months() / 12)
+    if (length !== undefined) return Math.trunc(this.#elapsed / length)
+    if (unit === 'day') return this.#days()
+    if (unit === 'week') return Math.trunc(this.#days() / 7)
+    return unit === 'month' ? this.#months() : Math.trunc(this.#months() / 12)
   }
 
-  private days(): number {
-    return (dayNumber(this.to) - dayNumber(this.from)) / DAY
+  #days(): number {
+    return (dayNumber(this.#to) - dayNumber(this.#from)) / DAY
   }
 
-  private months(): number {
-    return this.elapsed < 0
-      ? -wholeMonths(this.to, this.from)
-      : wholeMonths(this.from, this.to)
+  #months(): number {
+    return this.#elapsed < 0
+      ? -wholeMonths(this.#to, this.#from)
+      : wholeMonths(this.#from, this.#to)
   }
 }
 

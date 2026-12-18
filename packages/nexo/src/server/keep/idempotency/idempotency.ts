@@ -57,46 +57,48 @@ const LONGEST_TIMER_MS = 2 ** 31 - 1
 
 /** One key at a time: looked up, refused, replayed or recorded. */
 class KeyedAnswers {
-  private readonly store: IdempotencyStore
-  private readonly ttl: number
-  private readonly scope: (ctx: Context) => string | null
+  readonly #answeredRouteless: (ctx: Context) => boolean
+  readonly #store: IdempotencyStore
+  readonly #ttl: number
+  readonly #scope: (ctx: Context) => string | null
 
   constructor(
     options: IdempotencyOptions,
-    private readonly answeredRouteless: (ctx: Context) => boolean,
+    answeredRouteless: (ctx: Context) => boolean,
   ) {
-    this.store = options.store ?? new MemoryStore()
-    this.ttl = options.ttl ?? 60 * 60 * 1000
-    if (!Number.isFinite(this.ttl) || this.ttl <= 0)
+    this.#answeredRouteless = answeredRouteless
+    this.#store = options.store ?? new MemoryStore()
+    this.#ttl = options.ttl ?? 60 * 60 * 1000
+    if (!Number.isFinite(this.#ttl) || this.#ttl <= 0)
       throw new Error(
-        `keep: idempotency: ttl takes a number of milliseconds above 0, not ${this.ttl}`,
+        `keep: idempotency: ttl takes a number of milliseconds above 0, not ${this.#ttl}`,
       )
-    this.scope = options.scope ?? clientOf
+    this.#scope = options.scope ?? clientOf
   }
 
   async answer(ctx: Context, handler: Handler): Promise<Response> {
     const key = ctx.request.headers.get(KEY_HEADER)
     if (!key || SAFE_METHODS.has(ctx.request.method)) return handler(ctx)
     // a key with a client and one without live apart: no key a client sends can be written as another client's
-    const client = this.scope(ctx)
+    const client = this.#scope(ctx)
     const storeKey =
       client === null
         ? `anonymous:${key}`
         : `scoped:${await digest(client)}:${key}`
     const fingerprint = await fingerprintOf(ctx.request)
     const claim = { owner: mint(), fingerprint, response: null }
-    if (await this.store.claim(storeKey, claim, this.ttl))
-      return this.first(
+    if (await this.#store.claim(storeKey, claim, this.#ttl))
+      return this.#first(
         { key, storeKey, claim, scoped: client !== null },
         ctx,
         handler,
       )
     // Another try holds the key. If it expired between claim and get, treat it as still running (409).
-    return this.again((await this.store.get(storeKey)) ?? claim, fingerprint)
+    return this.#again((await this.#store.get(storeKey)) ?? claim, fingerprint)
   }
 
   /** A key seen before: the same request gets the recording, another is a mistake, one still running must wait. */
-  private again(known: Recorded, fingerprint: string): Response {
+  #again(known: Recorded, fingerprint: string): Response {
     if (known.fingerprint !== fingerprint)
       return refused(422, 'another request')
     if (!known.response)
@@ -111,7 +113,7 @@ class KeyedAnswers {
    * again), a stream of events (it may never end) or an answer too big to
    * keep frees the key.
    */
-  private async first(
+  async #first(
     { key, storeKey, claim, scoped }: Claimed,
     ctx: Context,
     handler: Handler,
@@ -121,7 +123,7 @@ class KeyedAnswers {
     const renewal = setInterval(
       async () => {
         try {
-          await this.store.renew(storeKey, owner, this.ttl)
+          await this.#store.renew(storeKey, owner, this.#ttl)
         } catch (error) {
           console.error(
             `keep: idempotency: can't renew the claim on key "${key}"; once its ttl ends a retry would run again\n`,
@@ -129,23 +131,23 @@ class KeyedAnswers {
           )
         }
       },
-      Math.min(this.ttl / 2, LONGEST_TIMER_MS),
+      Math.min(this.#ttl / 2, LONGEST_TIMER_MS),
     )
     try {
       const response = await handler(ctx)
       const took = Date.now() - started
-      if (took > this.ttl)
+      if (took > this.#ttl)
         console.warn(
-          `keep: idempotency: the answer to key "${key}" took ${took} ms, longer than ttl (${this.ttl} ms); raise ttl: a retry can come as late as the answer`,
+          `keep: idempotency: the answer to key "${key}" took ${took} ms, longer than ttl (${this.#ttl} ms); raise ttl: a retry can come as late as the answer`,
         )
 
       // a server error, a stream of events, or the flow's own answer for a path no route has (nothing changed) is sent as it is, the key freed
       if (
         response.status >= 500 ||
         isEventStream(response) ||
-        this.answeredRouteless(ctx)
+        this.#answeredRouteless(ctx)
       ) {
-        await this.free(key, storeKey, owner)
+        await this.#free(key, storeKey, owner)
         return response
       }
 
@@ -155,7 +157,7 @@ class KeyedAnswers {
         console.warn(
           `keep: idempotency: the answer to key "${key}" is too big to keep; a retry would run again`,
         )
-        await this.free(key, storeKey, owner)
+        await this.#free(key, storeKey, owner)
         return sent
       }
       // a key that is everyone's never hands one client's cookie to another
@@ -164,14 +166,14 @@ class KeyedAnswers {
           ([name]) => name.toLowerCase() !== 'set-cookie',
         )
       // awaited inside the try, so a store failing here frees the key in the catch
-      await this.store.set(
+      await this.#store.set(
         storeKey,
         { owner, fingerprint, response: kept },
-        this.ttl,
+        this.#ttl,
       )
       return sent
     } catch (error) {
-      await this.free(key, storeKey, owner)
+      await this.#free(key, storeKey, owner)
       throw error
     } finally {
       clearInterval(renewal)
@@ -183,9 +185,9 @@ class KeyedAnswers {
    * key, never thrown: the error or the answer that led here is what
    * matters. The key then stays taken (409) until its ttl ends.
    */
-  private async free(key: string, storeKey: string, owner: string) {
+  async #free(key: string, storeKey: string, owner: string) {
     try {
-      await this.store.delete(storeKey, owner)
+      await this.#store.delete(storeKey, owner)
     } catch (error) {
       console.error(
         `keep: idempotency: can't free key "${key}"; retries get 409 until its ttl ends\n`,

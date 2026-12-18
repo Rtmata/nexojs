@@ -51,36 +51,35 @@ const COPY_SUFFIXES: Record<Encoding, string> = { br: 'br', gzip: 'gz' }
  *   build.asset('/app.js')                          // '/_built/client-5f3a9c.js'
  */
 export class Build {
+  readonly #manifest: Manifest
   /** The prerendered pages, by `keyOf`. */
-  private readonly pages: ReadonlySet<string>
+  readonly #pages: ReadonlySet<string>
   /** The pages built under a report-only policy, by `keyOf`, and what each names by hash. */
-  private readonly reportOnly: ReadonlyMap<string, PageHashes>
+  readonly #reportOnly: ReadonlyMap<string, PageHashes>
   /** Longest prefix first, so `/media/covers/` wins over `/media/`. */
-  private readonly cache: readonly (readonly [string, CacheOption])[]
+  readonly #cache: readonly (readonly [string, CacheOption])[]
   /** The public folder; with `hosts`, one per host instead. */
-  private readonly folder: SafeFolder
-  private readonly hostFolders: ReadonlyMap<string, SafeFolder> | null
+  readonly #folder: SafeFolder
+  readonly #hostFolders: ReadonlyMap<string, SafeFolder> | null
 
-  private constructor(
-    dir: string,
-    private readonly manifest: Manifest,
-  ) {
+  private constructor(dir: string, manifest: Manifest) {
+    this.#manifest = manifest
     const publicDir = join(dir, 'public')
     // with hosts the manifest names pages by whole URL, else by path (read against any origin): kept by `keyOf`, as a request is looked up
     const key = (page: string) =>
-      this.keyOf(new URL(page, 'http://path.invalid'))
-    this.pages = new Set(manifest.pages.map(key))
-    this.reportOnly = new Map(
+      this.#keyOf(new URL(page, 'http://path.invalid'))
+    this.#pages = new Set(manifest.pages.map(key))
+    this.#reportOnly = new Map(
       Object.entries(manifest.reportOnly).map(([page, hashes]) => [
         key(page),
         hashes,
       ]),
     )
-    this.cache = Object.entries(manifest.cache).sort(
+    this.#cache = Object.entries(manifest.cache).sort(
       ([a], [b]) => b.length - a.length,
     )
-    this.folder = new SafeFolder(publicDir)
-    this.hostFolders =
+    this.#folder = new SafeFolder(publicDir)
+    this.#hostFolders =
       manifest.hosts &&
       new Map(
         manifest.hosts.map((h) => [h, new SafeFolder(join(publicDir, h))]),
@@ -121,8 +120,8 @@ export class Build {
    * throws: in production a missing file is a bug to see, not a 404 to find.
    */
   asset(path: string): string {
-    if (Object.hasOwn(this.manifest.assets, path))
-      return this.manifest.assets[path]!
+    if (Object.hasOwn(this.#manifest.assets, path))
+      return this.#manifest.assets[path]!
     throw new Error(
       `keep: ctx.asset: ${path} is not in the build; check it is a script's \`at\`, a stylesheet or a file in a static folder, then run the build again`,
     )
@@ -130,8 +129,8 @@ export class Build {
 
   /** The chunks a script imports, from the manifest: `[]` for a script without, or a path the build doesn't know. */
   preloads(path: string): readonly string[] {
-    return Object.hasOwn(this.manifest.preloads, path)
-      ? this.manifest.preloads[path]!
+    return Object.hasOwn(this.#manifest.preloads, path)
+      ? this.#manifest.preloads[path]!
       : []
   }
 
@@ -141,24 +140,24 @@ export class Build {
    */
   isPage(method: string, url: URL): boolean {
     if (method !== 'GET' && method !== 'HEAD') return false
-    return this.pages.has(this.keyOf(url))
+    return this.#pages.has(this.#keyOf(url))
   }
 
   /** What the page a URL names was built naming by hash, for its report-only header; `null` for a page built without one. */
   reportOnlyHashes(url: URL): PageHashes | null {
-    return this.reportOnly.get(this.keyOf(url)) ?? null
+    return this.#reportOnly.get(this.#keyOf(url)) ?? null
   }
 
   /** A page's key: its path, or with hosts its host and path (`es.museo.mx/arcade`), whatever protocol, port or query the URL brings. */
-  private keyOf(url: URL): string {
-    return this.manifest.hosts ? url.hostname + url.pathname : url.pathname
+  #keyOf(url: URL): string {
+    return this.#manifest.hosts ? url.hostname + url.pathname : url.pathname
   }
 
   /** The file on disk a URL path names in the build (at a host's folder, with hosts), or `null`: what windmill's `image()` reads (`ctx.images`). */
   async locate(urlPath: string, hostname: string): Promise<string | null> {
-    const folder = this.hostFolders
-      ? this.hostFolders.get(hostname)
-      : this.folder
+    const folder = this.#hostFolders
+      ? this.#hostFolders.get(hostname)
+      : this.#folder
     const pathname = filePathOf(urlPath)
     if (!folder || pathname === null) return null
     return folder.locate(pathname.slice(1))
@@ -170,9 +169,9 @@ export class Build {
    * conditionals, `Range` and `Accept-Encoding`.
    */
   async serve(url: URL, headers: Headers): Promise<Response | null> {
-    const folder = this.hostFolders
-      ? this.hostFolders.get(url.hostname)
-      : this.folder
+    const folder = this.#hostFolders
+      ? this.#hostFolders.get(url.hostname)
+      : this.#folder
     const pathname = filePathOf(url.pathname)
     if (!folder || pathname === null) return null
 
@@ -197,7 +196,7 @@ export class Build {
     if (
       found.name.endsWith('.html') &&
       pageAt !== url.pathname &&
-      this.pages.has(this.keyOf(new URL(pageAt, url)))
+      this.#pages.has(this.#keyOf(new URL(pageAt, url)))
     )
       return new Response(null, {
         status: 308,
@@ -220,7 +219,7 @@ export class Build {
         )
     const copy = copies.find((c) => c.encoding === wanted) ?? null
 
-    const cacheControl = cacheControlOf(this.cacheFor(pathname))
+    const cacheControl = cacheControlOf(this.#cacheFor(pathname))
     const vary = copies.length > 0
     return new FileResponse(found.target, cacheControl, { copy, vary }).answer(
       headers,
@@ -228,10 +227,10 @@ export class Build {
   }
 
   /** A URL path's rule: the service worker asked every time (a new one must reach the browser at once), hashed files a year, a static folder's own rule, else ask every time. */
-  private cacheFor(pathname: string): CacheOption | undefined {
-    if (pathname === this.manifest.serviceWorker) return undefined
+  #cacheFor(pathname: string): CacheOption | undefined {
+    if (pathname === this.#manifest.serviceWorker) return undefined
     if (pathname.startsWith(HASHED_FOLDER)) return 'immutable'
-    return this.cache.find(([prefix]) => pathname.startsWith(prefix))?.[1]
+    return this.#cache.find(([prefix]) => pathname.startsWith(prefix))?.[1]
   }
 }
 

@@ -53,34 +53,39 @@ export function navigationUrl(): UrlSource {
 const LEAVING = 'boat:leave'
 
 class NavigationUrl implements UrlSource {
-  constructor(private readonly nav: Navigation) {}
+  readonly #nav: Navigation
+
+  constructor(nav: Navigation) {
+    this.#nav = nav
+  }
 
   /** A document with no entry (an opaque origin) has `currentEntry` null: then the address bar's URL. */
   current(): URL {
-    return new URL(this.nav.currentEntry?.url ?? location.href)
+    return new URL(this.#nav.currentEntry?.url ?? location.href)
   }
 
   entry(): string {
-    return this.nav.currentEntry?.key ?? ''
+    return this.#nav.currentEntry?.key ?? ''
   }
 
   go(url: URL, options?: { replace?: boolean }): void {
     const history = options?.replace ? 'replace' : 'push'
-    this.nav.navigate(url.href, { history })
+    this.#nav.navigate(url.href, { history })
   }
 
   leave(url: URL, options?: { replace?: boolean }): void {
     const history = options?.replace ? 'replace' : 'push'
-    this.nav.navigate(url.href, { history, info: LEAVING })
+    this.#nav.navigate(url.href, { history, info: LEAVING })
   }
 
   listen(listener: SourceListener, { signal }: { signal: AbortSignal }): void {
-    const onNavigate = (event: NavigateEvent) => this.navigated(event, listener)
-    this.nav.addEventListener('navigate', onNavigate, { signal })
+    const onNavigate = (event: NavigateEvent) =>
+      this.#navigated(event, listener)
+    this.#nav.addEventListener('navigate', onNavigate, { signal })
   }
 
   /** What the router claims is intercepted; the rest the browser keeps. */
-  private navigated(event: NavigateEvent, listener: SourceListener): void {
+  #navigated(event: NavigateEvent, listener: SourceListener): void {
     if (!event.canIntercept || event.downloadRequest || event.formData) return
     if (event.info === LEAVING) return
     if (event.hashChange) return // a jump within the page: the browser scrolls, nothing reloads
@@ -150,19 +155,23 @@ interface EntryState {
 }
 
 class PushStateUrl implements UrlSource {
-  private listener?: SourceListener
+  readonly #address: Address
+
+  #listener?: SourceListener
   /**
    * The entry the next popstate is compared with: the last one the router
    * wrote or arrived at (its key, or none on an entry it didn't write). A
    * jump within that page onto an entry with a key takes its place; a jump
    * onto one without a key leaves it as it was.
    */
-  private heard?: Heard
+  #heard?: Heard
 
-  constructor(private readonly address: Address) {}
+  constructor(address: Address) {
+    this.#address = address
+  }
 
   current(): URL {
-    return this.address.read(location.href)
+    return this.#address.read(location.href)
   }
 
   entry(): string {
@@ -171,7 +180,7 @@ class PushStateUrl implements UrlSource {
 
   /** A real navigation; one that would reach nothing (a hash app's own path with no server behind it) leaves the page as it is, and is reported. */
   leave(url: URL, options?: { replace?: boolean }): void {
-    if (!this.address.reaches(url))
+    if (!this.#address.reaches(url))
       return reportError(
         new Error(
           `boat: nothing answers ${url.href}: no route has it, and behind ${location.protocol} there is no server; the page stays. Give it a route, or a notFound page`,
@@ -183,32 +192,32 @@ class PushStateUrl implements UrlSource {
 
   /** `pushState` fires nothing: the router hears it from here. */
   go(url: URL, options?: { replace?: boolean }): void {
-    const href = this.address.write(url)
+    const href = this.#address.write(url)
     const state: EntryState = { nexoEntry: newEntryKey() }
     if (options?.replace) history.replaceState(state, '', href)
     else history.pushState(state, '', href)
-    this.heard = { url, key: state.nexoEntry }
-    this.listener?.arrived(url, options?.replace ? 'replace' : 'push')
+    this.#heard = { url, key: state.nexoEntry }
+    this.#listener?.arrived(url, options?.replace ? 'replace' : 'push')
   }
 
   /** Back and forward to what the router claims; a `#hash` jump within the page, or an entry it doesn't own, is the browser's (and bridge's). */
   listen(listener: SourceListener, { signal }: { signal: AbortSignal }): void {
-    this.listener = listener
+    this.#listener = listener
     manualScroll(signal)
     if (history.state === null) {
       const state: EntryState = { nexoEntry: newEntryKey() }
       history.replaceState(state, '') // the first entry has its key too
     }
-    this.heard = { url: this.current(), key: entryKey() }
+    this.#heard = { url: this.current(), key: entryKey() }
     const onPop = () => {
       const arriving = { url: this.current(), key: entryKey() }
-      if (this.heard && jumpWithinPage(arriving, this.heard)) {
+      if (this.#heard && jumpWithinPage(arriving, this.#heard)) {
         // a jump onto an entry without a key keeps the entry before as the one compared
-        if (arriving.key !== undefined) this.heard = arriving
+        if (arriving.key !== undefined) this.#heard = arriving
         return
       }
       if (!listener.claims(arriving.url)) return
-      this.heard = arriving
+      this.#heard = arriving
       listener.arrived(arriving.url, 'traverse')
     }
     addEventListener('popstate', onPop, { signal })
@@ -289,48 +298,48 @@ export function memoryUrl(
 }
 
 class MemoryUrl implements UrlSource {
-  private readonly entries: URL[]
-  private at = 0
-  private listener?: SourceListener
+  readonly #entries: URL[]
+  #at = 0
+  #listener?: SourceListener
 
   constructor(start: URL) {
-    this.entries = [start]
+    this.#entries = [start]
   }
 
   current(): URL {
-    return this.entries[this.at]!
+    return this.#entries[this.#at]!
   }
 
   /** The entry's place in the list. */
   entry(): string {
-    return String(this.at)
+    return String(this.#at)
   }
 
   go(url: URL, options?: { replace?: boolean }): void {
-    if (options?.replace) this.entries[this.at] = url
-    else this.entries.splice(++this.at, Infinity, url)
-    this.listener?.arrived(url, options?.replace ? 'replace' : 'push')
+    if (options?.replace) this.#entries[this.#at] = url
+    else this.#entries.splice(++this.#at, Infinity, url)
+    this.#listener?.arrived(url, options?.replace ? 'replace' : 'push')
   }
 
   listen(listener: SourceListener, { signal }: { signal: AbortSignal }): void {
-    this.listener = listener
-    signal.addEventListener('abort', () => (this.listener = undefined), {
+    this.#listener = listener
+    signal.addEventListener('abort', () => (this.#listener = undefined), {
       once: true,
     })
   }
 
   back(): void {
-    this.move(-1)
+    this.#move(-1)
   }
 
   forward(): void {
-    this.move(1)
+    this.#move(1)
   }
 
-  private move(by: number): void {
-    const to = this.at + by
-    if (to < 0 || to >= this.entries.length) return
-    this.at = to
-    this.listener?.arrived(this.current(), 'traverse')
+  #move(by: number): void {
+    const to = this.#at + by
+    if (to < 0 || to >= this.#entries.length) return
+    this.#at = to
+    this.#listener?.arrived(this.current(), 'traverse')
   }
 }

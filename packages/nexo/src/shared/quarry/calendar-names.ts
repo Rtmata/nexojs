@@ -19,12 +19,16 @@ const MONDAY = 1
 
 /** Months and weekdays by number. Any fixed year works: only the name is read. */
 export class CalendarNames {
-  constructor(private readonly formats: Formats) {}
+  readonly #formats: Formats
+
+  constructor(formats: Formats) {
+    this.#formats = formats
+  }
 
   /** `9` → `'septiembre'`; `{ style: 'short' }` → `'sept'`. From 1 to 12. */
   month(month: number, options: NameOptions = {}): string {
     ensureBetween(month, 12, 'month')
-    return this.formats
+    return this.#formats
       .date({ month: options.style ?? 'long' })
       .format(utcDate(2024, month - 1, 1))
   }
@@ -32,7 +36,7 @@ export class CalendarNames {
   /** `7` → `'domingo'`; `{ style: 'short' }` → `'dom'`. ISO: 1 is Monday, 7 Sunday. */
   weekday(day: number, options: NameOptions = {}): string {
     ensureBetween(day, 7, 'weekday')
-    return this.formats
+    return this.#formats
       .date({ weekday: options.style ?? 'long' })
       .format(utcDate(2024, 0, day)) // 1 January 2024 is a Monday
   }
@@ -44,15 +48,15 @@ export class CalendarNames {
 
   /** The seven days, from the one the language's week starts on. */
   weekdays(options?: NameOptions): WeekdayName[] {
-    const first = this.firstDay()
+    const first = this.#firstDay()
     return Array.from({ length: 7 }, (_, i) => {
       const day = ((first - 1 + i) % 7) + 1
       return { day, name: this.weekday(day, options) }
     })
   }
 
-  private firstDay(): number {
-    const week = new Intl.Locale(this.formats.lang).getWeekInfo?.()
+  #firstDay(): number {
+    const week = new Intl.Locale(this.#formats.lang).getWeekInfo?.()
     return week?.firstDay ?? MONDAY
   }
 }

@@ -10,25 +10,29 @@ import { isSlot, type Placed, type SlotResolver } from './slots'
  *   rawText.render('style', {}, items)   // 'a::after { content: "<\/style" }'
  */
 export class RawText {
-  constructor(private readonly slots: SlotResolver) {}
+  readonly #slots: SlotResolver
+
+  constructor(slots: SlotResolver) {
+    this.#slots = slots
+  }
 
   render(
     tag: 'script' | 'style',
     props: Record<string, unknown>,
     items: readonly Placed[],
   ): string {
-    return KINDS[tag](props).write(this.join(tag, items))
+    return KINDS[tag](props).write(this.#join(tag, items))
   }
 
-  private join(tag: string, items: readonly Placed[]): string {
-    return items.map((item) => this.plainText(tag, item)).join('')
+  #join(tag: string, items: readonly Placed[]): string {
+    return items.map((item) => this.#plainText(tag, item)).join('')
   }
 
-  private plainText(tag: string, { child, scope }: Placed): string {
+  #plainText(tag: string, { child, scope }: Placed): string {
     const text = textOf(child) ?? rawOf(child)
     if (text !== undefined) return text
     if (isSlot(child))
-      return this.join(tag, this.slots.content(child.props, scope))
+      return this.#join(tag, this.#slots.content(child.props, scope))
     throw new Error(
       `omino: <${tag}> only accepts text. Put markup and components outside it, or pass them as raw() text`,
     )

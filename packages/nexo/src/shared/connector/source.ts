@@ -122,32 +122,35 @@ export function untrack<T>(fn: () => T): T {
  * computed nobody observes isn't, so sources never keep it alive.
  */
 export class Dependencies {
-  private seen = new Map<Source, number>()
-  private previous = new Map<Source, number>()
-  private live = false
+  readonly #owner: Observer
+  #seen = new Map<Source, number>()
+  #previous = new Map<Source, number>()
+  #live = false
 
-  constructor(private readonly owner: Observer) {}
+  constructor(owner: Observer) {
+    this.#owner = owner
+  }
 
   /** A run starts: what it reads replaces what the last one read. */
   begin(): void {
-    this.previous = this.seen
-    this.seen = new Map()
+    this.#previous = this.#seen
+    this.#seen = new Map()
   }
 
   add(source: Source): void {
-    this.seen.set(source, source[VERSION])
-    if (this.live) source[SUBSCRIBE](this.owner)
+    this.#seen.set(source, source[VERSION])
+    if (this.#live) source[SUBSCRIBE](this.#owner)
   }
 
   /** A run ended: stop hearing from what it no longer reads. */
   end(): void {
-    if (this.live) this.dropUnread()
-    this.previous = new Map()
+    if (this.#live) this.#dropUnread()
+    this.#previous = new Map()
   }
 
   /** In read order, stopping early: a branch no longer taken isn't worked out. */
   changed(): boolean {
-    for (const [source, version] of this.seen) {
+    for (const [source, version] of this.#seen) {
       source[REFRESH]()
       if (source[VERSION] !== version) return true
     }
@@ -155,23 +158,23 @@ export class Dependencies {
   }
 
   connect(): void {
-    this.live = true
-    for (const source of this.seen.keys()) source[SUBSCRIBE](this.owner)
+    this.#live = true
+    for (const source of this.#seen.keys()) source[SUBSCRIBE](this.#owner)
   }
 
   /** Also from what the last run read: an observer may end in the middle of a run. */
   disconnect(): void {
-    this.live = false
-    for (const source of this.previous.keys()) source[UNSUBSCRIBE](this.owner)
-    for (const source of this.seen.keys()) source[UNSUBSCRIBE](this.owner)
+    this.#live = false
+    for (const source of this.#previous.keys()) source[UNSUBSCRIBE](this.#owner)
+    for (const source of this.#seen.keys()) source[UNSUBSCRIBE](this.#owner)
   }
 
   list(): Source[] {
-    return [...this.seen.keys()]
+    return [...this.#seen.keys()]
   }
 
-  private dropUnread(): void {
-    for (const source of this.previous.keys())
-      if (!this.seen.has(source)) source[UNSUBSCRIBE](this.owner)
+  #dropUnread(): void {
+    for (const source of this.#previous.keys())
+      if (!this.#seen.has(source)) source[UNSUBSCRIBE](this.#owner)
   }
 }

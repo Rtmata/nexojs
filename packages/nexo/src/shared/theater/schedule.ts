@@ -40,8 +40,8 @@ export function schedule(slots: Slot[]): Timetable {
 class Placer {
   readonly starts: number[] = []
   end = 0
-  private previous = { start: 0, end: 0 }
-  private readonly labels = new Map<string, number>()
+  #previous = { start: 0, end: 0 }
+  readonly #labels = new Map<string, number>()
 
   mark(label: string): void {
     if (label === 'previous') {
@@ -49,27 +49,27 @@ class Placer {
         'theater: "previous" is not a label name: it means the segment before',
       )
     }
-    this.labels.set(label, this.previous.end)
+    this.#labels.set(label, this.#previous.end)
   }
 
   place(length: number, position: Position): void {
-    const start = Math.max(0, this.baseOf(position) + (position.delay ?? 0))
+    const start = Math.max(0, this.#baseOf(position) + (position.delay ?? 0))
     this.starts.push(start)
-    this.previous = { start, end: start + length }
+    this.#previous = { start, end: start + length }
     this.end = Math.max(this.end, start + length)
   }
 
-  private baseOf(position: Position): number {
+  #baseOf(position: Position): number {
     if (position.at !== undefined) return position.at
-    if (position.with === undefined) return this.previous.end
-    if (position.with === 'previous') return this.previous.start
-    return this.labelAt(position.with)
+    if (position.with === undefined) return this.#previous.end
+    if (position.with === 'previous') return this.#previous.start
+    return this.#labelAt(position.with)
   }
 
-  private labelAt(label: string): number {
-    const at = this.labels.get(label)
+  #labelAt(label: string): number {
+    const at = this.#labels.get(label)
     if (at !== undefined) return at
-    const known = [...this.labels.keys()].join(', ') || 'none yet'
+    const known = [...this.#labels.keys()].join(', ') || 'none yet'
     throw new RangeError(
       `theater: no label "${label}" before this segment (labels: ${known})`,
     )

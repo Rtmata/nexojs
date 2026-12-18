@@ -14,18 +14,18 @@ export const HEX = 'data-bridge-hex'
  * watches, so one that leaves the page is let go with it.
  */
 export class HexTrail {
-  private readonly visible = new Set<Element>()
+  readonly #history: HistoryKeeper
+
+  readonly #visible = new Set<Element>()
   /** What the observer watches now: content scanned again adds nothing. */
-  private readonly watching = new WeakSet<Element>()
-  private readonly observer = new IntersectionObserver((entries) =>
-    this.update(entries),
+  readonly #watching = new WeakSet<Element>()
+  readonly #observer = new IntersectionObserver((entries) =>
+    this.#update(entries),
   )
 
-  constructor(
-    private readonly history: HistoryKeeper,
-    signal: AbortSignal,
-  ) {
-    signal.addEventListener('abort', () => this.observer.disconnect(), {
+  constructor(history: HistoryKeeper, signal: AbortSignal) {
+    this.#history = history
+    signal.addEventListener('abort', () => this.#observer.disconnect(), {
       once: true,
     })
   }
@@ -33,30 +33,30 @@ export class HexTrail {
   scan(root: ParentNode): void {
     for (const marker of candidates(root, `[${HEX}]`)) {
       const life = lives.around(marker)
-      if (this.watching.has(marker) || life.aborted) continue
-      this.watching.add(marker)
-      this.observer.observe(marker)
+      if (this.#watching.has(marker) || life.aborted) continue
+      this.#watching.add(marker)
+      this.#observer.observe(marker)
       const leave = () => {
-        this.watching.delete(marker)
-        this.observer.unobserve(marker)
-        this.visible.delete(marker)
+        this.#watching.delete(marker)
+        this.#observer.unobserve(marker)
+        this.#visible.delete(marker)
       }
       life.addEventListener('abort', leave, { once: true })
     }
   }
 
-  private update(entries: IntersectionObserverEntry[]): void {
+  #update(entries: IntersectionObserverEntry[]): void {
     for (const entry of entries) {
-      if (entry.isIntersecting) this.visible.add(entry.target)
-      else this.visible.delete(entry.target)
+      if (entry.isIntersecting) this.#visible.add(entry.target)
+      else this.#visible.delete(entry.target)
     }
-    const top = topmost([...this.visible].filter((m) => m.isConnected))
-    if (top) this.follow(top)
+    const top = topmost([...this.#visible].filter((m) => m.isConnected))
+    if (top) this.#follow(top)
   }
 
-  private follow(marker: Element): void {
+  #follow(marker: Element): void {
     const url = new URL(marker.getAttribute(HEX)!, location.href)
-    if (url.href !== location.href) this.history.readdress(url)
+    if (url.href !== location.href) this.#history.readdress(url)
   }
 }
 

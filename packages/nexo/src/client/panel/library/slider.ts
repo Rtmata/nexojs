@@ -26,70 +26,76 @@ export const slider = panel({
 })
 
 class Slider {
-  private readonly marks = new Marks()
-  private readonly thumbs: HTMLInputElement[]
+  readonly #el: HTMLElement
+  readonly #valuetext: string
+  readonly #marks = new Marks()
+  readonly #thumbs: HTMLInputElement[]
 
-  constructor(
-    private readonly el: HTMLElement,
-    private readonly valuetext: string,
-    signal: AbortSignal,
-  ) {
-    this.thumbs = thumbsOf(el)
-    this.repaint()
-    const form = this.thumbs[0]!.form
-    form?.addEventListener('reset', () => after(() => this.repaint(), signal), {
-      signal,
+  constructor(el: HTMLElement, valuetext: string, signal: AbortSignal) {
+    this.#el = el
+    this.#valuetext = valuetext
+    this.#thumbs = thumbsOf(el)
+    this.#repaint()
+    const form = this.#thumbs[0]!.form
+    form?.addEventListener(
+      'reset',
+      () => after(() => this.#repaint(), signal),
+      {
+        signal,
+      },
+    )
+    signal.addEventListener('abort', () => this.#marks.restore(), {
+      once: true,
     })
-    signal.addEventListener('abort', () => this.marks.restore(), { once: true })
   }
 
   changed(thumb: HTMLInputElement): void {
-    if (!this.thumbs.includes(thumb)) return
-    this.keepOrder(thumb)
-    this.repaint()
+    if (!this.#thumbs.includes(thumb)) return
+    this.#keepOrder(thumb)
+    this.#repaint()
   }
 
-  private repaint(): void {
-    for (const thumb of this.thumbs) this.paint(thumb)
-    this.bounds()
+  #repaint(): void {
+    for (const thumb of this.#thumbs) this.#paint(thumb)
+    this.#bounds()
   }
 
   /** Thumbs don't cross: one stops at its neighbour. */
-  private keepOrder(thumb: HTMLInputElement): void {
-    const at = this.thumbs.indexOf(thumb)
-    const lower = this.thumbs[at - 1]
-    const upper = this.thumbs[at + 1]
+  #keepOrder(thumb: HTMLInputElement): void {
+    const at = this.#thumbs.indexOf(thumb)
+    const lower = this.#thumbs[at - 1]
+    const upper = this.#thumbs[at + 1]
     if (lower && thumb.valueAsNumber < lower.valueAsNumber)
       thumb.value = lower.value
     if (upper && thumb.valueAsNumber > upper.valueAsNumber)
       thumb.value = upper.value
   }
 
-  private paint(thumb: HTMLInputElement): void {
-    this.marks.style(thumb, '--slider-fill', `${fraction(thumb) * 100}%`)
-    if (this.valuetext)
-      this.marks.set(
+  #paint(thumb: HTMLInputElement): void {
+    this.#marks.style(thumb, '--slider-fill', `${fraction(thumb) * 100}%`)
+    if (this.#valuetext)
+      this.#marks.set(
         thumb,
         'aria-valuetext',
-        this.valuetext.replaceAll('{value}', thumb.value),
+        this.#valuetext.replaceAll('{value}', thumb.value),
       )
   }
 
   /** APG multi-thumb: each thumb's range is bounded by its neighbours. */
-  private bounds(): void {
-    if (this.thumbs.length < 2) return
-    this.thumbs.forEach((thumb, i) => this.bound(thumb, i))
+  #bounds(): void {
+    if (this.#thumbs.length < 2) return
+    this.#thumbs.forEach((thumb, i) => this.#bound(thumb, i))
     const percent = (t: HTMLInputElement) => `${fraction(t) * 100}%`
-    this.marks.style(this.el, '--slider-from', percent(this.thumbs[0]!))
-    this.marks.style(this.el, '--slider-to', percent(this.thumbs.at(-1)!))
+    this.#marks.style(this.#el, '--slider-from', percent(this.#thumbs[0]!))
+    this.#marks.style(this.#el, '--slider-to', percent(this.#thumbs.at(-1)!))
   }
 
   /** The end thumbs keep the native bounds: nothing written there. */
-  private bound(thumb: HTMLInputElement, i: number): void {
-    const lower = this.thumbs[i - 1]
-    const upper = this.thumbs[i + 1]
-    if (lower) this.marks.set(thumb, 'aria-valuemin', lower.value)
-    if (upper) this.marks.set(thumb, 'aria-valuemax', upper.value)
+  #bound(thumb: HTMLInputElement, i: number): void {
+    const lower = this.#thumbs[i - 1]
+    const upper = this.#thumbs[i + 1]
+    if (lower) this.#marks.set(thumb, 'aria-valuemin', lower.value)
+    if (upper) this.#marks.set(thumb, 'aria-valuemax', upper.value)
   }
 }
 

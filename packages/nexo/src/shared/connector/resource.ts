@@ -43,6 +43,7 @@ export type ResourceOptions = EffectOptions
  * `value` never throws; a failure is in `error` and goes to `onError`.
  */
 export class Resource<T> {
+  readonly #loader: Loader<any, T>
   readonly value: ReadonlyView<T | undefined>
   readonly error: ReadonlyView<unknown>
   readonly status: ReadonlyView<ResourceStatus>
@@ -50,36 +51,37 @@ export class Resource<T> {
   readonly hasValue: Computed<boolean>
   /** Ends it: no more loads, the one in flight is aborted, a load in progress leaves it `idle`. */
   readonly dispose: Dispose
-  private readonly valueState = signal<T | undefined>(undefined)
-  private readonly errorState = signal<unknown>(undefined)
-  private readonly statusState: Signal<ResourceStatus>
-  private readonly attempt = signal(0)
-  private readonly onError: (error: unknown) => void
-  private load?: AbortController
+  readonly #valueState = signal<T | undefined>(undefined)
+  readonly #errorState = signal<unknown>(undefined)
+  readonly #statusState: Signal<ResourceStatus>
+  readonly #attempt = signal(0)
+  readonly #onError: (error: unknown) => void
+  #load?: AbortController
 
   constructor(
     sources: WatchSource<unknown> | readonly WatchSource<unknown>[],
-    private readonly loader: Loader<any, T>,
+    loader: Loader<any, T>,
     options: ResourceOptions = {},
   ) {
+    this.#loader = loader
     // A function source becomes a computed here, so reading it now for the first status is the same read the watch makes.
     const readables = (isList(sources) ? sources : [sources]).map(readableOf)
-    this.statusState = signal<ResourceStatus>(
+    this.#statusState = signal<ResourceStatus>(
       allDefined(readables) ? 'loading' : 'idle',
     )
-    this.value = this.valueState.asReadonly()
-    this.error = this.errorState.asReadonly()
-    this.status = this.statusState.asReadonly()
-    this.isLoading = computed(() => isBusy(this.statusState.get()))
-    this.hasValue = computed(() => this.valueState.get() !== undefined)
-    this.onError = options.onError ?? report
-    const stopWatching = this.watchSources(readables, isList(sources), options)
+    this.value = this.#valueState.asReadonly()
+    this.error = this.#errorState.asReadonly()
+    this.status = this.#statusState.asReadonly()
+    this.isLoading = computed(() => isBusy(this.#statusState.get()))
+    this.hasValue = computed(() => this.#valueState.get() !== undefined)
+    this.#onError = options.onError ?? report
+    const stopWatching = this.#watchSources(readables, isList(sources), options)
     const ended = new AbortController()
     this.dispose = () => {
       ended.abort()
       stopWatching()
-      if (isBusy(this.statusState.peek()))
-        this.write(this.valueState.peek(), undefined, 'idle')
+      if (isBusy(this.#statusState.peek()))
+        this.#write(this.#valueState.peek(), undefined, 'idle')
     }
     options.signal?.addEventListener('abort', this.dispose, {
       once: true,
@@ -90,35 +92,35 @@ export class Resource<T> {
 
   /** Load again with the same sources; the value stays while it does. */
   reload(): void {
-    this.attempt.update((n) => n + 1)
+    this.#attempt.update((n) => n + 1)
   }
 
   /** A value of your own, as an optimistic update: the load in flight is dropped. */
   set(value: T | undefined): void {
-    this.load?.abort()
-    this.write(value, undefined, 'local')
+    this.#load?.abort()
+    this.#write(value, undefined, 'local')
   }
 
   update(fn: (value: T | undefined) => T | undefined): void {
-    this.set(fn(this.valueState.peek()))
+    this.set(fn(this.#valueState.peek()))
   }
 
   toJSON(): T | undefined {
-    return this.valueState.peek()
+    return this.#valueState.peek()
   }
 
   /** Its sources plus `attempt`: a reload is one more source changing. */
-  private watchSources(
+  #watchSources(
     readables: Readable<unknown>[],
     givenAsList: boolean,
     options: ResourceOptions,
   ): Dispose {
     const unwrap = givenAsList ? (v: unknown[]) => v : (v: unknown[]) => v[0]
     return watch(
-      [this.attempt, ...readables],
+      [this.#attempt, ...readables],
       ([, ...now], before, run) =>
-        this.start(now, before?.slice(1), unwrap, run),
-      { ...options, immediate: true, onError: (e) => this.runFailed(e) },
+        this.#start(now, before?.slice(1), unwrap, run),
+      { ...options, immediate: true, onError: (e) => this.#runFailed(e) },
     )
   }
 
@@ -127,83 +129,80 @@ export class Resource<T> {
    * first, or a source threw after the run aborted the one in flight)
    * would leave `loading` or `reloading` true forever.
    */
-  private runFailed(error: unknown): void {
-    const loadAlive = this.load !== undefined && !this.load.signal.aborted
-    if (isBusy(this.statusState.peek()) && !loadAlive)
-      this.write(this.valueState.peek(), error, 'error')
-    callOnError(this.onError, error)
+  #runFailed(error: unknown): void {
+    const loadAlive = this.#load !== undefined && !this.#load.signal.aborted
+    if (isBusy(this.#statusState.peek()) && !loadAlive)
+      this.#write(this.#valueState.peek(), error, 'error')
+    callOnError(this.#onError, error)
   }
 
-  private start(
+  #start(
     now: unknown[],
     before: unknown[] | undefined,
     unwrap: (values: unknown[]) => unknown,
     run: RunContext,
   ): void {
-    if (now.includes(undefined)) return this.idle()
-    const load = this.nextLoad(run.signal)
-    this.begin(before !== undefined && sameValues(now, before))
-    void this.awaitLoad(
-      () => this.loader(unwrap(now), { signal: load.signal }),
+    if (now.includes(undefined)) return this.#idle()
+    const load = this.#nextLoad(run.signal)
+    this.#begin(before !== undefined && sameValues(now, before))
+    void this.#awaitLoad(
+      () => this.#loader(unwrap(now), { signal: load.signal }),
       load,
     )
   }
 
-  private idle(): void {
-    this.load?.abort()
-    this.write(undefined, undefined, 'idle')
+  #idle(): void {
+    this.#load?.abort()
+    this.#write(undefined, undefined, 'idle')
   }
 
   /** New sources mean the old value would be false data; a reload keeps it. */
-  private begin(reloading: boolean): void {
-    if (reloading) this.write(this.valueState.peek(), undefined, 'reloading')
-    else this.write(undefined, undefined, 'loading')
+  #begin(reloading: boolean): void {
+    if (reloading) this.#write(this.#valueState.peek(), undefined, 'reloading')
+    else this.#write(undefined, undefined, 'loading')
   }
 
   /** Its own controller, aborted by the run's signal or by `set`. */
-  private nextLoad(runSignal: AbortSignal): AbortController {
-    this.load?.abort()
+  #nextLoad(runSignal: AbortSignal): AbortController {
+    this.#load?.abort()
     const load = new AbortController()
     const abort = () => load.abort(runSignal.reason)
     runSignal.addEventListener('abort', abort, {
       once: true,
       signal: load.signal,
     })
-    this.load = load
+    this.#load = load
     return load
   }
 
-  private async awaitLoad(
+  async #awaitLoad(
     call: () => PromiseLike<T> | T,
     load: AbortController,
   ): Promise<void> {
     try {
-      this.resolve(await call(), load)
+      this.#resolve(await call(), load)
     } catch (error) {
-      this.reject(error, load)
+      this.#reject(error, load)
     }
   }
 
-  private resolve(value: T, load: AbortController): void {
-    if (!load.signal.aborted) this.write(value, undefined, 'ready')
+  #resolve(value: T, load: AbortController): void {
+    if (!load.signal.aborted) this.#write(value, undefined, 'ready')
   }
 
   /** A stale load writes nothing, but a real error is still reported. */
-  private reject(error: unknown, load: AbortController): void {
+  #reject(error: unknown, load: AbortController): void {
     if (isOwnCancel(load.signal, error)) return
-    if (!load.signal.aborted) this.write(this.valueState.peek(), error, 'error')
-    callOnError(this.onError, error)
+    if (!load.signal.aborted)
+      this.#write(this.#valueState.peek(), error, 'error')
+    callOnError(this.#onError, error)
   }
 
-  private write(
-    value: T | undefined,
-    error: unknown,
-    status: ResourceStatus,
-  ): void {
+  #write(value: T | undefined, error: unknown, status: ResourceStatus): void {
     batch(() => {
-      this.valueState.set(value)
-      this.errorState.set(error)
-      this.statusState.set(status)
+      this.#valueState.set(value)
+      this.#errorState.set(error)
+      this.#statusState.set(status)
     })
   }
 }

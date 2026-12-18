@@ -20,32 +20,34 @@ export type FileOf = (path: string, request: Request) => Promise<string | null>
  * `ctx.clientAddress` and `ctx.images`.
  */
 export class Contexts {
-  private readonly asset: (path: string) => string
-  private readonly preloads: (path: string) => readonly string[]
+  readonly #router: KeepRouter
+  readonly #fileOf: FileOf
+  readonly #deployed: Deployed
+  readonly #asset: (path: string) => string
+  readonly #preloads: (path: string) => readonly string[]
 
-  constructor(
-    private readonly router: KeepRouter,
-    private readonly fileOf: FileOf,
-    private readonly deployed: Deployed = {},
-  ) {
-    this.asset = deployed.asset ?? ((path) => path)
-    this.preloads = deployed.preloads ?? (() => [])
+  constructor(router: KeepRouter, fileOf: FileOf, deployed: Deployed = {}) {
+    this.#router = router
+    this.#fileOf = fileOf
+    this.#deployed = deployed
+    this.#asset = deployed.asset ?? ((path) => path)
+    this.#preloads = deployed.preloads ?? (() => [])
   }
 
   /** `socketAddress`: the address of the connection, when the server knows it. */
   forRequest(request: Request, socketAddress?: string): Context {
-    const lang = this.languageOf(request)
-    const { clientAddress } = this.deployed
+    const lang = this.#languageOf(request)
+    const { clientAddress } = this.#deployed
     return {
       request,
       url: new URL(request.url),
       params: {},
       lang,
       link: this.link(lang),
-      asset: this.asset,
-      preloads: this.preloads,
+      asset: this.#asset,
+      preloads: this.#preloads,
       clientAddress: clientAddress ? clientAddress(request) : socketAddress,
-      images: { fileOf: (path) => this.fileOf(path, request) },
+      images: { fileOf: (path) => this.#fileOf(path, request) },
     }
   }
 
@@ -54,13 +56,13 @@ export class Contexts {
    * its routes use). Called as a method, so a router class keeps its `this`.
    */
   link(lang: string | undefined): Link {
-    return this.router.linkFor ? this.router.linkFor(lang) : noLinks
+    return this.#router.linkFor ? this.#router.linkFor(lang) : noLinks
   }
 
   /** A broken rule (or header) must not take the request down. */
-  private languageOf(request: Request): string | undefined {
+  #languageOf(request: Request): string | undefined {
     try {
-      return this.router.langOf?.(request)
+      return this.#router.langOf?.(request)
     } catch (error) {
       console.error('keep: could not read the request language\n', error)
       return undefined

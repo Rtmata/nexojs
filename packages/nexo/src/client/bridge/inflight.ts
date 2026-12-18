@@ -14,25 +14,25 @@ import { announce } from './events'
  * `data-active`, so the site's CSS can show it.
  */
 export class Inflight {
-  private readonly flights = new Map<string, Flight>()
+  readonly #flights = new Map<string, Flight>()
   /** How many requests each target has seen start: a navigation can tell whether anything came after it. */
-  private readonly started = new Map<string, number>()
+  readonly #started = new Map<string, number>()
 
   start(targets: string[], trigger: Element, busy: Element[]): Flight {
     if (targets.includes(TOP)) this.abortAll()
-    for (const [name, flight] of [...this.flights])
+    for (const [name, flight] of [...this.#flights])
       if (name === TOP || overlaps(targets, name)) flight.cancel()
-    const flight = new Flight(trigger, busy, () => this.forget(flight))
+    const flight = new Flight(trigger, busy, () => this.#forget(flight))
     for (const name of targets) {
-      this.flights.set(name, flight)
-      this.started.set(name, (this.started.get(name) ?? 0) + 1)
+      this.#flights.set(name, flight)
+      this.#started.set(name, (this.#started.get(name) ?? 0) + 1)
     }
     return flight
   }
 
   /** How many requests each target has seen start so far: what `startedSince` compares with later. */
   counts(): ReadonlyMap<string, number> {
-    return new Map(this.started)
+    return new Map(this.#started)
   }
 
   /** Whether a request started since `before` (a `counts()`) on these targets, on a segment inside or around one (the same place, as for `start`), or on the whole page; a whole page among the targets counts any. Segments are looked up in the document as it is now: one no longer on the page overlaps nothing. */
@@ -40,7 +40,7 @@ export class Inflight {
     before: ReadonlyMap<string, number>,
     targets: string[],
   ): boolean {
-    for (const [name, started] of this.started) {
+    for (const [name, started] of this.#started) {
       if (started === (before.get(name) ?? 0)) continue
       if (name === TOP || targets.includes(TOP) || overlaps(targets, name))
         return true
@@ -50,67 +50,70 @@ export class Inflight {
 
   /** Something is still running on one of these targets, inside or around one (a whole page covers them all). */
   running(targets: string[]): boolean {
-    return [...this.flights.keys()].some(
+    return [...this.#flights.keys()].some(
       (name) => name === TOP || overlaps(targets, name),
     )
   }
 
   /** Every request in flight: a whole page asked for, or bridge stopped. */
   abortAll(): void {
-    for (const flight of new Set(this.flights.values())) flight.cancel()
+    for (const flight of new Set(this.#flights.values())) flight.cancel()
   }
 
-  private forget(flight: Flight): void {
-    for (const [name, f] of this.flights)
-      if (f === flight) this.flights.delete(name)
+  #forget(flight: Flight): void {
+    for (const [name, f] of this.#flights)
+      if (f === flight) this.#flights.delete(name)
   }
 }
 
 export class Flight {
-  private readonly controller = new AbortController()
-  /** Aborted when the flight ends: what listens for it while it flies stops listening then. */
-  private readonly over = new AbortController()
-  private ended = false
+  readonly #trigger: Element
+  readonly #busy: Element[]
+  readonly #onEnd: () => void
 
-  constructor(
-    private readonly trigger: Element,
-    private readonly busy: Element[],
-    private readonly onEnd: () => void,
-  ) {
+  readonly #controller = new AbortController()
+  /** Aborted when the flight ends: what listens for it while it flies stops listening then. */
+  readonly #over = new AbortController()
+  #ended = false
+
+  constructor(trigger: Element, busy: Element[], onEnd: () => void) {
+    this.#trigger = trigger
+    this.#busy = busy
+    this.#onEnd = onEnd
     trigger.setAttribute(ACTIVE, '')
     for (const element of busy) element.setAttribute('aria-busy', 'true')
   }
 
   get signal(): AbortSignal {
-    return this.controller.signal
+    return this.#controller.signal
   }
 
   get aborted(): boolean {
-    return this.controller.signal.aborted
+    return this.#controller.signal.aborted
   }
 
   /** The `{ signal }` rule: the caller's abort cancels it, as a newer navigation would — while it flies; the listener goes when it ends. */
   cancelsWith(signal?: AbortSignal): void {
     if (signal?.aborted) return this.cancel() // aborted meanwhile (a bridge:fetch listener): no event comes again
-    const options = { once: true, signal: this.over.signal }
+    const options = { once: true, signal: this.#over.signal }
     signal?.addEventListener('abort', () => this.cancel(), options)
   }
 
   /** Clears the marks once; a cancelled flight that later settles changes nothing. */
   end(): void {
-    if (this.ended) return
-    this.ended = true
-    this.over.abort()
-    this.trigger.removeAttribute(ACTIVE)
-    for (const element of this.busy) element.removeAttribute('aria-busy')
-    this.onEnd()
+    if (this.#ended) return
+    this.#ended = true
+    this.#over.abort()
+    this.#trigger.removeAttribute(ACTIVE)
+    for (const element of this.#busy) element.removeAttribute('aria-busy')
+    this.#onEnd()
   }
 
   /** `bridge:cancel` and the marks cleared; nothing once it ended: there is no request left to cancel. */
   cancel(): void {
-    if (this.aborted || this.ended) return
-    this.controller.abort()
-    announce(this.trigger, 'bridge:cancel', {})
+    if (this.aborted || this.#ended) return
+    this.#controller.abort()
+    announce(this.#trigger, 'bridge:cancel', {})
     this.end()
   }
 }

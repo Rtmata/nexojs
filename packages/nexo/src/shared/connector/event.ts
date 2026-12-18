@@ -38,18 +38,18 @@ type Payload<T> = [T] extends [void] ? [value?: T] : [value: T]
 export class TypedEvent<T> {
   readonly name?: string
   readonly label: string
-  private readonly subscriptions = new Set<Subscription<T>>()
-  private readonly onError: (error: unknown) => void
+  readonly #subscriptions = new Set<Subscription<T>>()
+  readonly #onError: (error: unknown) => void
 
   constructor(options: EventOptions = {}) {
     this.name = options.name
     this.label = label('event', options.name)
-    this.onError = options.onError ?? report
+    this.#onError = options.onError ?? report
   }
 
   /** How many listen. */
   get size(): number {
-    return this.subscriptions.size
+    return this.#subscriptions.size
   }
 
   /** Listen; the returned function stops it. */
@@ -57,11 +57,11 @@ export class TypedEvent<T> {
     const { signal } = options
     if (signal?.aborted) return () => {}
     const off = () => {
-      this.subscriptions.delete(subscription)
+      this.#subscriptions.delete(subscription)
       unlisten(signal, off)
     }
     const subscription = { fn, once: options.once ?? false, off }
-    this.subscriptions.add(subscription)
+    this.#subscriptions.add(subscription)
     signal?.addEventListener('abort', off, { once: true })
     return off
   }
@@ -73,10 +73,10 @@ export class TypedEvent<T> {
    * call it again.
    */
   readonly emit = (...[value]: Payload<T>): void => {
-    for (const subscription of [...this.subscriptions]) {
-      if (!this.subscriptions.has(subscription)) continue
+    for (const subscription of [...this.#subscriptions]) {
+      if (!this.#subscriptions.has(subscription)) continue
       if (subscription.once) subscription.off()
-      this.call(subscription.fn, value as T)
+      this.#call(subscription.fn, value as T)
     }
   }
 
@@ -97,17 +97,17 @@ export class TypedEvent<T> {
 
   /** Stop every listener, and let go of their abort listeners. */
   clear(): void {
-    for (const subscription of [...this.subscriptions]) subscription.off()
+    for (const subscription of [...this.#subscriptions]) subscription.off()
   }
 
   /** A listener's error, thrown or rejected, goes to `onError`. */
-  private call(fn: Listener<T>, value: T): void {
+  #call(fn: Listener<T>, value: T): void {
     try {
       const result = fn(value)
       if (isThenable(result))
-        result.then(undefined, (error) => callOnError(this.onError, error))
+        result.then(undefined, (error) => callOnError(this.#onError, error))
     } catch (error) {
-      callOnError(this.onError, error)
+      callOnError(this.#onError, error)
     }
   }
 }

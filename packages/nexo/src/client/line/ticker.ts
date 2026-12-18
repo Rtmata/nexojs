@@ -48,25 +48,35 @@ export function ticker(
 }
 
 class Ticker {
-  private last: number | null = null
+  readonly #tick: (time: FrameTime) => void
+  readonly #source: FrameSource
+  readonly #maxDt: number
+  readonly #signal: AbortSignal
+
+  #last: number | null = null
 
   constructor(
-    private readonly tick: (time: FrameTime) => void,
-    private readonly source: FrameSource,
-    private readonly maxDt: number,
-    private readonly signal: AbortSignal,
-  ) {}
-
-  next(): void {
-    this.source.request((now) => this.frame(now))
+    tick: (time: FrameTime) => void,
+    source: FrameSource,
+    maxDt: number,
+    signal: AbortSignal,
+  ) {
+    this.#tick = tick
+    this.#source = source
+    this.#maxDt = maxDt
+    this.#signal = signal
   }
 
-  private frame(now: number): void {
-    if (this.signal.aborted) return
-    const dt = this.last === null ? FIRST_DT : Math.max(0, now - this.last)
-    this.last = now
+  next(): void {
+    this.#source.request((now) => this.#frame(now))
+  }
+
+  #frame(now: number): void {
+    if (this.#signal.aborted) return
+    const dt = this.#last === null ? FIRST_DT : Math.max(0, now - this.#last)
+    this.#last = now
     try {
-      this.tick({ now, dt: Math.min(dt, this.maxDt) })
+      this.#tick({ now, dt: Math.min(dt, this.#maxDt) })
     } catch (error) {
       reportError(error)
     }

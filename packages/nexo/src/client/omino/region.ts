@@ -25,37 +25,49 @@ interface Content {
  * the region's `order`: `out-in` by default.
  */
 export class Region {
-  private readonly start = document.createComment('')
-  private readonly end = document.createComment('')
-  private current?: Content
-  private text?: Text
-  private version = 0
+  readonly #owner: Life
+  readonly #build: BuildInto
+  readonly #motions: Motions
+  readonly #order: SwapOrder
+  /** The phase of the tree being built: the first content's refs wait on it. */
+  #firstPhase?: InsertedPhase
+
+  readonly #start = document.createComment('')
+  readonly #end = document.createComment('')
+  #current?: Content
+  #text?: Text
+  #version = 0
   /** An `out-in` exit still playing: what comes next waits for it too. */
-  private leaving?: Promise<void>
+  #leaving?: Promise<void>
 
   constructor(
-    private readonly owner: Life,
-    private readonly build: BuildInto,
-    private readonly motions: Motions,
-    private readonly order: SwapOrder = 'out-in',
-    /** The phase of the tree being built: the first content's refs wait on it. */
-    private firstPhase?: InsertedPhase,
-  ) {}
+    owner: Life,
+    build: BuildInto,
+    motions: Motions,
+    order: SwapOrder = 'out-in',
+    firstPhase?: InsertedPhase,
+  ) {
+    this.#owner = owner
+    this.#build = build
+    this.#motions = motions
+    this.#order = order
+    this.#firstPhase = firstPhase
+  }
 
   /** The markers, to place where the region goes. */
   nodes(): Node[] {
-    return markers(this.start, this.end)
+    return markers(this.#start, this.#end)
   }
 
   show(child: Child): void {
-    if (this.updateText(child)) return
-    const phase = this.firstPhase
-    this.firstPhase = undefined
-    if (phase) return void this.insert(child, phase)
-    const old = this.current
-    const text = this.text
-    this.current = this.text = undefined
-    this.swapOrKeep(child, old, text)
+    if (this.#updateText(child)) return
+    const phase = this.#firstPhase
+    this.#firstPhase = undefined
+    if (phase) return void this.#insert(child, phase)
+    const old = this.#current
+    const text = this.#text
+    this.#current = this.#text = undefined
+    this.#swapOrKeep(child, old, text)
   }
 
   /**
@@ -63,83 +75,79 @@ export class Region {
    * there (`in-out`, `together`), the old stays in charge. Once the old has
    * left (`out-in`), nothing is in charge: the region is empty.
    */
-  private swapOrKeep(
-    child: Child,
-    old: Content | undefined,
-    text?: Text,
-  ): void {
+  #swapOrKeep(child: Child, old: Content | undefined, text?: Text): void {
     try {
-      this.swap(child, old, ++this.version)
+      this.#swap(child, old, ++this.#version)
     } catch (error) {
       if (old && !old.life.signal.aborted) {
-        this.current = old
-        this.text = text
+        this.#current = old
+        this.#text = text
       }
       throw error
     }
   }
 
-  private swap(child: Child, old: Content | undefined, version: number): void {
-    if (this.order === 'in-out')
-      return void then(this.come(child), () => this.go(old))
-    if (this.order === 'together') {
-      this.come(child)
-      this.go(old)
+  #swap(child: Child, old: Content | undefined, version: number): void {
+    if (this.#order === 'in-out')
+      return void then(this.#come(child), () => this.#go(old))
+    if (this.#order === 'together') {
+      this.#come(child)
+      this.#go(old)
       return
     }
-    const leaving = both(this.leaving, this.go(old))
-    this.leaving = leaving
-    then(leaving, () => this.after(child, version, leaving))
+    const leaving = both(this.#leaving, this.#go(old))
+    this.#leaving = leaving
+    then(leaving, () => this.#after(child, version, leaving))
   }
 
   /** The `out-in` second half: only the latest change comes in, and only while the region lives. */
-  private after(child: Child, version: number, leaving?: Promise<void>): void {
-    if (this.leaving === leaving) this.leaving = undefined
-    if (version !== this.version || this.owner.signal.aborted) return
+  #after(child: Child, version: number, leaving?: Promise<void>): void {
+    if (this.#leaving === leaving) this.#leaving = undefined
+    if (version !== this.#version || this.#owner.signal.aborted) return
     try {
-      this.come(child)
+      this.#come(child)
     } catch (error) {
       reportError(error) // after the old left: nothing to go back to, the region stays empty
     }
   }
 
   /** The new content: in, its refs run, then its entry. */
-  private come(child: Child): Promise<void> | undefined {
+  #come(child: Child): Promise<void> | undefined {
     const phase = new InsertedPhase()
-    const content = this.insert(child, phase)
+    const content = this.#insert(child, phase)
     phase.release()
-    return this.motions.enter(rangeOf(content), content.life.signal)
+    return this.#motions.enter(rangeOf(content), content.life.signal)
   }
 
   /** The old content: its exit, then its life ends and its nodes leave. */
-  private go(old: Content | undefined): Promise<void> | undefined {
+  #go(old: Content | undefined): Promise<void> | undefined {
     if (!old) return undefined
-    const leaving = this.motions.leave(rangeOf(old), old.life.signal)
+    const leaving = this.#motions.leave(rangeOf(old), old.life.signal)
     return then(leaving, () => removeRange(old))
   }
 
-  private updateText(child: Child): boolean {
+  #updateText(child: Child): boolean {
     const text = textOf(child)
-    if (text === undefined || !this.text) return false
-    this.text.data = text
+    if (text === undefined || !this.#text) return false
+    this.#text.data = text
     return true
   }
 
   /** A build that throws ends the life it began on: what the content started (effects, listeners) ends with it. */
-  private insert(child: Child, phase: InsertedPhase): Content {
-    const life = this.owner.child()
+  #insert(child: Child, phase: InsertedPhase): Content {
+    const life = this.#owner.child()
     let nodes: Node[]
     try {
-      nodes = isNothing(child) ? [] : this.build(child, life, phase)
+      nodes = isNothing(child) ? [] : this.#build(child, life, phase)
     } catch (error) {
       life.end()
       throw error
     }
-    this.text = isText(nodes) ? (nodes[0] as Text) : undefined
+    this.#text = isText(nodes) ? (nodes[0] as Text) : undefined
     const fragment = rangeFragment(nodes)
-    this.current = contentOf(life, fragment)
-    this.end.before(fragment)
-    return this.current
+    this.#current = contentOf(life, fragment)
+    this.#end.before(fragment)
+    return this.#current
   }
 }
 

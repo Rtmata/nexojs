@@ -48,14 +48,18 @@ export interface NavigationParts {
  *   new Navigation({ trigger: link, wanted, swapper, options, session, fallback }).run()
  */
 export class Navigation {
-  /** How many requests each target had seen start when this one started (its own counted): what a later request is told apart from. */
-  private startedAtStart: ReadonlyMap<string, number> = new Map()
-  private outcome: Outcome = 'cancelled'
+  readonly #parts: NavigationParts
 
-  constructor(private readonly parts: NavigationParts) {}
+  /** How many requests each target had seen start when this one started (its own counted): what a later request is told apart from. */
+  #startedAtStart: ReadonlyMap<string, number> = new Map()
+  #outcome: Outcome = 'cancelled'
+
+  constructor(parts: NavigationParts) {
+    this.#parts = parts
+  }
 
   async run(): Promise<Outcome> {
-    const { trigger, wanted, swapper } = this.parts
+    const { trigger, wanted, swapper } = this.#parts
     const detail = {
       url: wanted.url,
       method: wanted.method,
@@ -63,76 +67,79 @@ export class Navigation {
     }
     const announced = () => announce(trigger, 'bridge:fetch', detail)
     // The second `stopped`: a bridge:fetch listener aborted it: nothing starts, nothing else is cancelled
-    if (this.stopped || !announced() || this.stopped) return 'cancelled'
-    await this.fly(this.start())
-    return this.outcome
+    if (this.#stopped || !announced() || this.#stopped) return 'cancelled'
+    await this.#fly(this.#start())
+    return this.#outcome
   }
 
   /** The page already in hand (a landing that came whole, a kept page going back in): no request, the rest the same. */
   async arrive(loaded: Loaded): Promise<Outcome> {
-    if (this.stopped) return 'cancelled'
-    const flight = this.start()
+    if (this.#stopped) return 'cancelled'
+    const flight = this.#start()
     try {
-      await this.show(loaded, flight)
-      return this.outcome
+      await this.#show(loaded, flight)
+      return this.#outcome
     } finally {
       flight.end()
     }
   }
 
   /** A caller that aborted before the start: nothing starts, so no other navigation on the targets is cancelled for it. */
-  private get stopped(): boolean {
-    return this.parts.signal?.aborted === true
+  get #stopped(): boolean {
+    return this.#parts.signal?.aborted === true
   }
 
-  private start(): Flight {
-    const { swapper, trigger, session, signal } = this.parts
+  #start(): Flight {
+    const { swapper, trigger, session, signal } = this.#parts
     const { targets } = swapper
     const flight = session.inflight.start(targets, trigger, swapper.busy())
-    this.startedAtStart = session.inflight.counts()
+    this.#startedAtStart = session.inflight.counts()
     flight.cancelsWith(signal)
     return flight
   }
 
   /** The request, then the response put in. No response: the fallback may send it again. An aborted one ends quietly, its successor took over — even when its response still arrives. */
-  private async fly(flight: Flight): Promise<void> {
+  async #fly(flight: Flight): Promise<void> {
     try {
       let loaded: Loaded
       try {
-        loaded = await this.load(flight)
+        loaded = await this.#load(flight)
       } catch (error) {
         if (flight.aborted) return
         flight.end() // before a retry starts its own, so none is cancelled
-        this.outcome = await this.parts.fallback.retry(error, this.onceMore())
+        this.#outcome = await this.#parts.fallback.retry(
+          error,
+          this.#onceMore(),
+        )
         return
       }
-      if (!flight.aborted) await this.show(loaded, flight)
+      if (!flight.aborted) await this.#show(loaded, flight)
     } finally {
       flight.end()
     }
   }
 
-  private load(flight: Flight): Promise<Loaded> {
-    const { swapper, session, wanted } = this.parts
+  #load(flight: Flight): Promise<Loaded> {
+    const { swapper, session, wanted } = this.#parts
     const segments = swapper.segments()
     return session.loader.load({ ...wanted, segments }, flight.signal)
   }
 
   /** The response put in; one that can't be — the swapper refuses it, or the swap breaks — lands where the swapper says, as a navigation of its own once this one's flight is over. A response came, so nothing is sent again. */
-  private async show(loaded: Loaded, flight: Flight): Promise<void> {
+  async #show(loaded: Loaded, flight: Flight): Promise<void> {
     try {
-      const prepared = this.parts.swapper.prepare(
+      const prepared = this.#parts.swapper.prepare(
         loaded,
-        this.parts.session.history,
+        this.#parts.session.history,
       )
-      await this.take(loaded, prepared, flight)
+      await this.#take(loaded, prepared, flight)
     } catch (error) {
       if (flight.aborted) return
       flight.end()
-      this.outcome = await this.land(loaded, error)
+      this.#outcome = await this.#land(loaded, error)
       return
     }
-    this.followUp(loaded)
+    this.#followUp(loaded)
   }
 
   /**
@@ -140,33 +147,33 @@ export class Navigation {
    * still goes in unless cancelled), `bridge:swap` before, `bridge:swapped`
    * on each new element after.
    */
-  private async take(
+  async #take(
     loaded: Loaded,
     prepared: Prepared,
     flight: Flight,
   ): Promise<void> {
-    const { trigger, swapper, fallback } = this.parts
+    const { trigger, swapper, fallback } = this.#parts
     if (prepared.outdated) {
-      this.outcome = 'left'
-      return fallback.outdated(this.destination(loaded.url))
+      this.#outcome = 'left'
+      return fallback.outdated(this.#destination(loaded.url))
     }
     const detail = { ...loaded, targets: swapper.targets }
     if (loaded.status >= 400 && !announce(trigger, 'bridge:fail', detail))
       return
-    await this.swap(loaded, prepared, flight)
+    await this.#swap(loaded, prepared, flight)
   }
 
   /** A flight cancelled while the swap waited (for stylesheets, for the transition's capture) swaps nothing: its successor took over. */
-  private async swap(
+  async #swap(
     loaded: Loaded,
     prepared: Prepared,
     flight: Flight,
   ): Promise<void> {
     const swap = () => prepared.apply()
-    const detail = { ...loaded, targets: this.parts.swapper.targets, swap }
-    if (!announce(this.parts.trigger, 'bridge:swap', detail)) return
+    const detail = { ...loaded, targets: this.#parts.swapper.targets, swap }
+    if (!announce(this.#parts.trigger, 'bridge:swap', detail)) return
     if (!(await ready(prepared, flight))) return
-    await this.change(loaded, prepared, flight)
+    await this.#change(loaded, prepared, flight)
   }
 
   /**
@@ -179,12 +186,12 @@ export class Navigation {
    * listener's own navigation (an eager segment that arrived, a `reload`)
    * then finds nothing running here to wait on or cancel.
    */
-  private async change(
+  async #change(
     loaded: Loaded,
     prepared: Prepared,
     flight: Flight,
   ): Promise<void> {
-    const change = this.changeFor(loaded)
+    const change = this.#changeFor(loaded)
     const before = { scrollY, focused: document.activeElement } // before a live leave moves the focus out, and before new content can shorten the page
     change.begin()
     await prepared.leave(!change.snapshots)
@@ -198,44 +205,47 @@ export class Navigation {
     }
     flight.end()
     if (!elements) return
-    this.outcome = 'swapped'
-    this.done(loaded, elements, before)
+    this.#outcome = 'swapped'
+    this.#done(loaded, elements, before)
   }
 
   /** The change of view: the trigger's word, else the arriving page's `<html>`. */
-  private changeFor(loaded: Loaded): ViewChange {
+  #changeFor(loaded: Loaded): ViewChange {
     const root = loaded.page.documentElement
     const arriving = root.getAttribute(`${ATTRIBUTE_PREFIX}transition`)
-    const says = joined(this.parts.options.transition, transitionSays(arriving))
+    const says = joined(
+      this.#parts.options.transition,
+      transitionSays(arriving),
+    )
     const where = { from: new URL(location.href), to: loaded.url }
-    return new ViewChange(this.parts.trigger, says, {
-      direction: this.direction(),
+    return new ViewChange(this.#parts.trigger, says, {
+      direction: this.#direction(),
       ...where,
     })
   }
 
   /** A return says back or forward; else a replace replaces, anything else goes forward. */
-  private direction(): Direction {
-    const { direction, history } = this.parts.options
+  #direction(): Direction {
+    const { direction, history } = this.#parts.options
     return direction ?? (history === 'replace' ? 'replace' : 'forward')
   }
 
   /** Scrolled, focused, titled and recorded (the entry starts where the page is now, with the page's title) and `bridge:swapped` on each new element: the trigger may have left with the old content. `before`: the scroll and the focus as they were. */
-  private done(
+  #done(
     loaded: Loaded,
     elements: Element[],
     before: { scrollY: number; focused: Element | null },
   ): void {
-    const arrived = this.destination(loaded.url)
-    this.scroll(elements, arrived.hash)
-    new FocusMove(this.parts.options.focus, arrived.hash).after(
+    const arrived = this.#destination(loaded.url)
+    this.#scroll(elements, arrived.hash)
+    new FocusMove(this.#parts.options.focus, arrived.hash).after(
       elements,
       before.focused,
     )
-    this.retitle(loaded.page.title)
+    this.#retitle(loaded.page.title)
     // the content is in: a pushState past the browser's limit (Firefox and Safari throw) is reported, the new content still comes to life, and the page is not asked for again
     try {
-      this.record(arrived, before.scrollY)
+      this.#record(arrived, before.scrollY)
     } catch (error) {
       reportError(error)
     }
@@ -243,13 +253,13 @@ export class Navigation {
   }
 
   /** A change of page — recorded, or a return to an entry — takes the title the response brought (segments come with their page's `<title>`); none leaves it. */
-  private retitle(title: string): void {
-    const { history, direction } = this.parts.options
+  #retitle(title: string): void {
+    const { history, direction } = this.#parts.options
     if ((history || direction) && title) document.title = title
   }
 
-  private record(arrived: URL, scrollBefore: number): void {
-    const { options, swapper, session } = this.parts
+  #record(arrived: URL, scrollBefore: number): void {
+    const { options, swapper, session } = this.#parts
     session.history.record(
       arrived,
       options.history,
@@ -259,17 +269,17 @@ export class Navigation {
   }
 
   /** The page the response came from, with the `#hash` the link named: fetch never sends it, the browser keeps it. */
-  private destination(url: URL): URL {
+  #destination(url: URL): URL {
     const arrived = new URL(url)
-    arrived.hash = this.parts.wanted.url.hash
+    arrived.hash = this.#parts.wanted.url.hash
     return arrived
   }
 
   /** The `#hash` wins, as it does for the browser; else the option. */
-  private scroll(elements: Element[], hash: string): void {
+  #scroll(elements: Element[], hash: string): void {
     const anchor = elementOfHash(hash)
     if (anchor) return anchor.scrollIntoView()
-    const { scroll } = this.parts.options
+    const { scroll } = this.#parts.options
     // a new page starts at the top at once, as the browser's own navigation, whatever the page's scroll-behavior
     if (scroll === 'top') scrollTo({ top: 0, behavior: 'instant' })
     if (scroll === 'target') elements[0]?.scrollIntoView()
@@ -281,60 +291,66 @@ export class Navigation {
    * segments) goes in as it is; a fragment means the page it points at is
    * fetched whole, by GET. Nothing is resent either way.
    */
-  private land(loaded: Loaded, error: unknown): Promise<Outcome> {
-    const landing = this.parts.swapper.landing()
-    const own = this.parts.options.history ?? 'push'
+  #land(loaded: Loaded, error: unknown): Promise<Outcome> {
+    const landing = this.#parts.swapper.landing()
+    const own = this.#parts.options.history ?? 'push'
     const again: Again | null = landing
-      ? (history = own) => this.landAnotherWay(landing, loaded, history)
+      ? (history = own) => this.#landAnotherWay(landing, loaded, history)
       : null
-    return this.parts.fallback.land(loaded, error, again)
+    return this.#parts.fallback.land(loaded, error, again)
   }
 
   /** The page the response pointed at, brought another way: whole as it came, or fetched whole. */
-  private landAnotherWay(
+  #landAnotherWay(
     swapper: Swapper,
     loaded: Loaded,
     history: 'push' | 'replace',
   ): Promise<Outcome> {
-    const next = this.landingNavigation(swapper, loaded.url, history)
+    const next = this.#landingNavigation(swapper, loaded.url, history)
     return loaded.whole ? next.arrive(loaded) : next.run()
   }
 
   /** The landing navigation: a new page, so an entry and the top; a GET, with the fallback of one. */
-  private landingNavigation(
+  #landingNavigation(
     swapper: Swapper,
     url: URL,
     history: 'push' | 'replace',
   ): Navigation {
-    const options: Options = { ...this.parts.options, history, scroll: 'top' }
-    const wanted = { url: this.destination(url), method: 'GET' }
-    const fallback = this.parts.fallback.landing(wanted)
-    return new Navigation({ ...this.parts, wanted, swapper, options, fallback })
+    const options: Options = { ...this.#parts.options, history, scroll: 'top' }
+    const wanted = { url: this.#destination(url), method: 'GET' }
+    const fallback = this.#parts.fallback.landing(wanted)
+    return new Navigation({
+      ...this.#parts,
+      wanted,
+      swapper,
+      options,
+      fallback,
+    })
   }
 
   /** A stale page shown going back: when a newer one arrives, the visitor is still there and nothing else was asked for these targets meanwhile (a click on the restored content stands), it is shown as a navigation of its own. */
-  private followUp(loaded: Loaded): void {
+  #followUp(loaded: Loaded): void {
     void loaded.revalidated?.then((changed) => {
-      const { session, swapper, wanted } = this.parts
+      const { session, swapper, wanted } = this.#parts
       const here = samePage(new URL(location.href), loaded.url)
       const untouched = !session.inflight.startedSince(
-        this.startedAtStart,
+        this.#startedAtStart,
         swapper.targets,
       )
       if (changed && here && untouched)
         void new Navigation({
-          ...this.parts,
+          ...this.#parts,
           wanted: { ...wanted, stale: false },
         }).run()
     })
   }
 
   /** The same request once more, same key, and not a third time: null when it has no key or may not. */
-  private onceMore(): (() => Promise<Outcome>) | null {
-    const { wanted, options } = this.parts
+  #onceMore(): (() => Promise<Outcome>) | null {
+    const { wanted, options } = this.#parts
     if (!wanted.key || !options.retry) return null
     const next = new Navigation({
-      ...this.parts,
+      ...this.#parts,
       options: { ...options, retry: false },
     })
     return () => next.run()

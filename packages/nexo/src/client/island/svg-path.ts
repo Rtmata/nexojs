@@ -121,59 +121,63 @@ export function pathCommands(d: string): Command[] {
 
 /** A cursor over a `d` text: letters, numbers, the arc's one-digit flags, and what separates them. */
 class Scanner {
-  private at = 0
+  readonly #text: string
 
-  constructor(private readonly text: string) {}
+  #at = 0
+
+  constructor(text: string) {
+    this.#text = text
+  }
 
   done(): boolean {
-    return this.at >= this.text.length
+    return this.#at >= this.#text.length
   }
 
   /** Spaces and at most one comma. */
   space(): void {
-    this.skipWhite()
-    if (this.text[this.at] === ',') (this.at++, this.skipWhite())
+    this.#skipWhite()
+    if (this.#text[this.#at] === ',') (this.#at++, this.#skipWhite())
   }
 
   letter(): string {
-    const letter = this.text[this.at]!
-    if (!(letter.toLowerCase() in ARITY)) throw this.wrong('a command letter')
-    this.at++
+    const letter = this.#text[this.#at]!
+    if (!(letter.toLowerCase() in ARITY)) throw this.#wrong('a command letter')
+    this.#at++
     this.space()
     return letter
   }
 
   startsNumber(): boolean {
-    return /[-+.\d]/.test(this.text[this.at] ?? '')
+    return /[-+.\d]/.test(this.#text[this.#at] ?? '')
   }
 
   number(): number {
     const found = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/.exec(
-      this.text.slice(this.at),
+      this.#text.slice(this.#at),
     )
-    if (!found) throw this.wrong('a number')
-    this.at += found[0].length
+    if (!found) throw this.#wrong('a number')
+    this.#at += found[0].length
     this.space()
     return Number(found[0])
   }
 
   /** An arc's flag is one digit, so `a1 1 0 01 1 1` reads as flags 0 and 1. */
   flag(): number {
-    const digit = this.text[this.at]
-    if (digit !== '0' && digit !== '1') throw this.wrong('a flag, 0 or 1')
-    this.at++
+    const digit = this.#text[this.#at]
+    if (digit !== '0' && digit !== '1') throw this.#wrong('a flag, 0 or 1')
+    this.#at++
     this.space()
     return Number(digit)
   }
 
-  private skipWhite(): void {
-    while (/\s/.test(this.text[this.at] ?? '')) this.at++
+  #skipWhite(): void {
+    while (/\s/.test(this.#text[this.#at] ?? '')) this.#at++
   }
 
-  private wrong(wanted: string): Error {
-    const near = JSON.stringify(this.text.slice(this.at, this.at + 12))
+  #wrong(wanted: string): Error {
+    const near = JSON.stringify(this.#text.slice(this.#at, this.#at + 12))
     return new Error(
-      `island: svgPath: ${wanted} was expected at character ${this.at}, which reads ${near}`,
+      `island: svgPath: ${wanted} was expected at character ${this.#at}, which reads ${near}`,
     )
   }
 }

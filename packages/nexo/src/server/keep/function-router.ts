@@ -7,9 +7,11 @@ import type { KeepRouter } from './keep'
  * first and the function answers everything else.
  */
 export class FunctionRouter implements KeepRouter {
-  constructor(
-    private readonly answer: (request: Request) => Response | Promise<Response>,
-  ) {}
+  readonly #answer: (request: Request) => Response | Promise<Response>
+
+  constructor(answer: (request: Request) => Response | Promise<Response>) {
+    this.#answer = answer
+  }
 
   match(): null {
     return null
@@ -19,7 +21,7 @@ export class FunctionRouter implements KeepRouter {
     return []
   }
 
-  notFoundHandler = (ctx: Context) => this.answer(ctx.request)
+  notFoundHandler = (ctx: Context) => this.#answer(ctx.request)
 
   errorHandler = () => new Response('Internal Server Error', { status: 500 })
 }

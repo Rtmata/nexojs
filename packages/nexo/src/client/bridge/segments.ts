@@ -25,10 +25,14 @@ import type { Prepared, Swapper } from './swapper'
  * whole page, with its URL.
  */
 export class BySegments implements Swapper {
+  readonly #options: Options
+
   constructor(
     readonly targets: string[],
-    private readonly options: Options,
-  ) {}
+    options: Options,
+  ) {
+    this.#options = options
+  }
 
   /** Twins ride along in the request, so one response refreshes them too. */
   segments(): string[] {
@@ -37,7 +41,7 @@ export class BySegments implements Swapper {
 
   /** The targets, plus the segment named by `data-bridge-busy`. */
   busy(): Element[] {
-    const { busy } = this.options
+    const { busy } = this.#options
     const names = busy ? [...this.targets, busy] : this.targets
     return names
       .map((name) => segmentIn(document, name))
@@ -46,7 +50,7 @@ export class BySegments implements Swapper {
 
   /** A fragment brings no head to compare, so it is never outdated. */
   prepare(loaded: Loaded): Prepared {
-    const swaps = this.swapsFor(loaded)
+    const swaps = this.#swapsFor(loaded)
     const leaving = () => leavingOf(swaps)
     const leave = new Leave()
     return {
@@ -73,18 +77,18 @@ export class BySegments implements Swapper {
   }
 
   /** What goes where: the targets, or the failure segment for an error. */
-  private swapsFor(loaded: Loaded): Swap[] {
+  #swapsFor(loaded: Loaded): Swap[] {
     return loaded.status < 400
-      ? pairAll(this.targets, loaded.page, this.options.swap)
-      : this.errorSwaps(loaded.page)
+      ? pairAll(this.targets, loaded.page, this.#options.swap)
+      : this.#errorSwaps(loaded.page)
   }
 
   landing(): Swapper {
     return new WholePage()
   }
 
-  private errorSwaps(page: Document): Swap[] {
-    const into = this.options.fail ? [this.options.fail] : this.targets
+  #errorSwaps(page: Document): Swap[] {
+    const into = this.#options.fail ? [this.#options.fail] : this.targets
     return into.map((name) => errorSwap(name, page))
   }
 }

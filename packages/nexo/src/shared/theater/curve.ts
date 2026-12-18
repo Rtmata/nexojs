@@ -29,16 +29,20 @@ const STEP_MS = 0.01
  *   curve.at(200) // 0.875
  */
 export class EasedCurve implements Curve {
+  readonly #easing: Easing
+
   constructor(
-    private readonly easing: Easing,
+    easing: Easing,
     readonly duration: number,
-  ) {}
+  ) {
+    this.#easing = easing
+  }
 
   /** Before the start it is at the start: even a duration of 0 has one. After the end, its easing's end, as WAAPI. */
   at(ms: number): number {
-    if (ms >= this.duration) return this.easing(1)
-    if (ms <= 0) return this.easing(0)
-    return this.easing(ms / this.duration)
+    if (ms >= this.duration) return this.#easing(1)
+    if (ms <= 0) return this.#easing(0)
+    return this.#easing(ms / this.duration)
   }
 
   velocityAt(ms: number): number {
@@ -47,7 +51,7 @@ export class EasedCurve implements Curve {
   }
 
   toCss(): string {
-    return toCss(this.easing, this.duration)
+    return toCss(this.#easing, this.duration)
   }
 }
 

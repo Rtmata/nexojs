@@ -58,83 +58,85 @@ interface Params {
 const SLOP = 8
 
 class Gesture {
-  private readonly marks = new Marks()
-  private track: PointerTrack | null = null
+  readonly #el: HTMLElement
+  readonly #params: Params
+  readonly #signal: AbortSignal
+  readonly #marks = new Marks()
+  #track: PointerTrack | null = null
 
-  constructor(
-    private readonly el: HTMLElement,
-    private readonly params: Params,
-    private readonly signal: AbortSignal,
-  ) {
+  constructor(el: HTMLElement, params: Params, signal: AbortSignal) {
+    this.#el = el
+    this.#params = params
+    this.#signal = signal
     const action = { x: 'pan-y', y: 'pan-x', both: 'none' }[params.axis]
-    this.marks.style(el, 'touch-action', action)
-    signal.addEventListener('abort', () => this.abort(), { once: true })
+    this.#marks.style(el, 'touch-action', action)
+    signal.addEventListener('abort', () => this.#abort(), { once: true })
   }
 
   /** One pointer at a time, followed by the shared `PointerTrack` theater's drag uses too (one tracker, one velocity). */
   down(event: PointerEvent): void {
-    if (event.button !== 0 || this.track) return
-    this.marks.toggle(this.el, 'data-flung', false)
+    if (event.button !== 0 || this.#track) return
+    this.#marks.toggle(this.#el, 'data-flung', false)
     const events = {
       move: (track: PointerTrack) => {
-        if (this.params.follow) this.follow(track)
+        if (this.#params.follow) this.#follow(track)
       },
       end: (track: PointerTrack, released: boolean) =>
-        this.ended(track, released),
+        this.#ended(track, released),
     }
-    this.track = new PointerTrack(event, events, this.signal)
+    this.#track = new PointerTrack(event, events, this.#signal)
   }
 
   /** Released or cancelled: a tap, a swipe, or nothing (`pointercancel`). */
-  private ended(track: PointerTrack, released: boolean): void {
-    if (released) this.recognize(track)
-    this.stopFollowing()
+  #ended(track: PointerTrack, released: boolean): void {
+    if (released) this.#recognize(track)
+    this.#stopFollowing()
   }
 
   /** A press that hardly moved is a tap; one that went far or fast enough, a swipe. */
-  private recognize(track: PointerTrack): void {
+  #recognize(track: PointerTrack): void {
     const { x: dx, y: dy } = track.offset
-    if (Math.hypot(dx, dy) < SLOP) emit(this.el, 'gesture:tap', null)
-    else this.swipe(dx, dy, track)
+    if (Math.hypot(dx, dy) < SLOP) emit(this.#el, 'gesture:tap', null)
+    else this.#swipe(dx, dy, track)
   }
 
   /** The pointer is let go: free for the next one, and what `follow` wrote is cleared. */
-  private stopFollowing(): void {
-    this.track = null
-    if (!this.params.follow) return
-    this.marks.style(this.el, '--gesture-x', '')
-    this.marks.style(this.el, '--gesture-y', '')
-    this.marks.toggle(this.el, 'data-gesturing', false)
+  #stopFollowing(): void {
+    this.#track = null
+    if (!this.#params.follow) return
+    this.#marks.style(this.#el, '--gesture-x', '')
+    this.#marks.style(this.#el, '--gesture-y', '')
+    this.#marks.toggle(this.#el, 'data-gesturing', false)
   }
 
-  private abort(): void {
-    this.stopFollowing()
-    this.marks.restore()
+  #abort(): void {
+    this.#stopFollowing()
+    this.#marks.restore()
   }
 
-  private swipe(dx: number, dy: number, track: PointerTrack): void {
-    const horizontal = this.isHorizontal(dx, dy)
+  #swipe(dx: number, dy: number, track: PointerTrack): void {
+    const horizontal = this.#isHorizontal(dx, dy)
     const distance = Math.abs(horizontal ? dx : dy)
     const velocity = Math.abs(track.velocity[horizontal ? 'x' : 'y'])
-    if (distance < this.params.threshold && velocity < this.params.velocity)
+    if (distance < this.#params.threshold && velocity < this.#params.velocity)
       return
     const direction = directionOf(horizontal, horizontal ? dx : dy)
-    this.marks.toggle(this.el, 'data-flung', true)
-    emit(this.el, 'gesture:swipe', { direction, distance, velocity })
+    this.#marks.toggle(this.#el, 'data-flung', true)
+    emit(this.#el, 'gesture:swipe', { direction, distance, velocity })
   }
 
-  private isHorizontal(dx: number, dy: number): boolean {
-    if (this.params.axis !== 'both') return this.params.axis === 'x'
+  #isHorizontal(dx: number, dy: number): boolean {
+    if (this.#params.axis !== 'both') return this.#params.axis === 'x'
     return Math.abs(dx) >= Math.abs(dy)
   }
 
-  private follow(track: PointerTrack): void {
+  #follow(track: PointerTrack): void {
     const { x: dx, y: dy } = track.offset
-    const x = this.params.axis === 'y' ? 0 : dx
-    const y = this.params.axis === 'x' ? 0 : dy
-    this.marks.style(this.el, '--gesture-x', `${x}px`)
-    this.marks.style(this.el, '--gesture-y', `${y}px`)
-    this.marks.toggle(this.el, 'data-gesturing', true)
+    const x = this.#params.axis === 'y' ? 0 : dx
+    const y = this.#params.axis === 'x' ? 0 : dy
+    this.#marks.style(this.#el, '--gesture-x', `${x}px`)
+    this.#marks.style(this.#el, '--gesture-y', `${y}px`)
+    this.#marks.toggle(this.#el, 'data-gesturing', true)
   }
 }
 

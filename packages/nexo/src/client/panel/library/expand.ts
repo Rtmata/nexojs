@@ -13,28 +13,35 @@ export interface Hierarchy<N extends HTMLElement> {
 }
 
 export class Expansion<N extends HTMLElement> {
+  readonly #tree: Hierarchy<N>
+  readonly #marks: Marks
+  readonly #shell: (node: N) => HTMLElement
+
   /**
    * `shell(node)` is what hides with the node: the node itself (a row), or
    * the list item around a link that is the treeitem (tree).
    */
   constructor(
-    private readonly tree: Hierarchy<N>,
-    private readonly marks: Marks,
-    private readonly shell: (node: N) => HTMLElement = (node) => node,
+    tree: Hierarchy<N>,
+    marks: Marks,
+    shell: (node: N) => HTMLElement = (node) => node,
   ) {
-    for (const node of tree.all()) this.prepare(node)
+    this.#tree = tree
+    this.#marks = marks
+    this.#shell = shell
+    for (const node of tree.all()) this.#prepare(node)
   }
 
   /** Parents say whether they're open (closed unless the author said otherwise); the rest stay hidden. */
-  private prepare(node: N): void {
+  #prepare(node: N): void {
     if (!this.isParent(node)) return
-    this.marks.default(node, 'aria-expanded', 'false')
+    this.#marks.default(node, 'aria-expanded', 'false')
     if (!this.isOpen(node))
-      for (const child of this.tree.children(node)) this.hide(child)
+      for (const child of this.#tree.children(node)) this.#hide(child)
   }
 
   isParent(node: N): boolean {
-    return this.tree.children(node).length > 0
+    return this.#tree.children(node).length > 0
   }
 
   isOpen(node: N): boolean {
@@ -43,33 +50,33 @@ export class Expansion<N extends HTMLElement> {
 
   /** Nodes that can be seen: every ancestor open. */
   visible(): N[] {
-    return this.tree.all().filter((node) => !this.shell(node).hidden)
+    return this.#tree.all().filter((node) => !this.#shell(node).hidden)
   }
 
   open(node: N): boolean {
     if (!this.isParent(node) || this.isOpen(node)) return false
-    this.marks.set(node, 'aria-expanded', 'true')
-    for (const child of this.tree.children(node)) this.show(child)
+    this.#marks.set(node, 'aria-expanded', 'true')
+    for (const child of this.#tree.children(node)) this.#show(child)
     return true
   }
 
   close(node: N): boolean {
     if (!this.isOpen(node)) return false
-    this.marks.set(node, 'aria-expanded', 'false')
-    for (const child of this.tree.children(node)) this.hide(child)
+    this.#marks.set(node, 'aria-expanded', 'false')
+    for (const child of this.#tree.children(node)) this.#hide(child)
     return true
   }
 
   /** Shown with its open descendants, as they were before the parent closed. */
-  private show(node: N): void {
-    this.marks.toggle(this.shell(node), 'hidden', false)
+  #show(node: N): void {
+    this.#marks.toggle(this.#shell(node), 'hidden', false)
     if (this.isOpen(node))
-      for (const child of this.tree.children(node)) this.show(child)
+      for (const child of this.#tree.children(node)) this.#show(child)
   }
 
-  private hide(node: N): void {
-    this.marks.toggle(this.shell(node), 'hidden', true)
-    for (const child of this.tree.children(node)) this.hide(child)
+  #hide(node: N): void {
+    this.#marks.toggle(this.#shell(node), 'hidden', true)
+    for (const child of this.#tree.children(node)) this.#hide(child)
   }
 }
 
@@ -81,29 +88,32 @@ export class Expansion<N extends HTMLElement> {
  * a treegrid would lie flat without one.
  */
 export class Leveled<N extends HTMLElement> implements Hierarchy<N> {
-  constructor(
-    private readonly nodes: () => N[],
-    private readonly next: (node: N) => N | undefined,
-  ) {}
+  readonly #nodes: () => N[]
+  readonly #next: (node: N) => N | undefined
+
+  constructor(nodes: () => N[], next: (node: N) => N | undefined) {
+    this.#nodes = nodes
+    this.#next = next
+  }
 
   all(): N[] {
-    return this.nodes()
+    return this.#nodes()
   }
 
   /** The nodes after it one level deeper, until one that isn't deeper. */
   children(node: N): N[] {
-    const own = this.level(node)
+    const own = this.#level(node)
     const children: N[] = []
     for (
-      let after = this.next(node);
-      after && this.level(after) > own;
-      after = this.next(after)
+      let after = this.#next(node);
+      after && this.#level(after) > own;
+      after = this.#next(after)
     )
-      if (this.level(after) === own + 1) children.push(after)
+      if (this.#level(after) === own + 1) children.push(after)
     return children
   }
 
-  private level(node: N): number {
+  #level(node: N): number {
     const written = node.getAttribute('aria-level')
     const level = Number(written ?? 1)
     if (Number.isInteger(level) && level >= 1) return level
@@ -118,24 +128,27 @@ export class Leveled<N extends HTMLElement> implements Hierarchy<N> {
  * link that starts it), its children the items of the list inside it.
  */
 export class Nested<N extends HTMLElement> implements Hierarchy<N> {
-  constructor(
-    private readonly root: HTMLElement,
-    private readonly itemOf: (li: HTMLLIElement) => N,
-  ) {}
+  readonly #root: HTMLElement
+  readonly #itemOf: (li: HTMLLIElement) => N
+
+  constructor(root: HTMLElement, itemOf: (li: HTMLLIElement) => N) {
+    this.#root = root
+    this.#itemOf = itemOf
+  }
 
   all(): N[] {
-    return [...this.root.querySelectorAll('li')].map(this.itemOf)
+    return [...this.#root.querySelectorAll('li')].map(this.#itemOf)
   }
 
   children(node: N): N[] {
     const list = node.closest('li')?.querySelector(':scope > ul, :scope > ol')
     return [...(list?.querySelectorAll(':scope > li') ?? [])].map((li) =>
-      this.itemOf(li as HTMLLIElement),
+      this.#itemOf(li as HTMLLIElement),
     )
   }
 
   parent(node: N): N | undefined {
     const li = node.closest('li')?.parentElement?.closest('li')
-    return li ? this.itemOf(li) : undefined
+    return li ? this.#itemOf(li) : undefined
   }
 }

@@ -28,14 +28,14 @@ import { inside, isPublicName, isPublicPath } from './safe-folder'
  */
 export class FolderIndex {
   /** NFC path → the path as written on disk. */
-  private files: Map<string, string> | null = null
-  private folders = new Set<string>()
-  private generation = 0
-  private stale = false
-  private readonly walker: FolderWalker
-  private readonly watcher: FolderWatcher
-  private readonly settle = new Debounce(
-    () => this.rebuild(),
+  #files: Map<string, string> | null = null
+  #folders = new Set<string>()
+  #generation = 0
+  #stale = false
+  readonly #walker: FolderWalker
+  readonly #watcher: FolderWatcher
+  readonly #settle = new Debounce(
+    () => this.#rebuild(),
     QUIET_MS,
     REBUILD_AT_LEAST_EVERY_MS,
   )
@@ -45,11 +45,11 @@ export class FolderIndex {
     /** `false`: no index at all — every request asks the disk, nothing is walked or watched. */
     readonly watched = true,
   ) {
-    this.walker = new FolderWalker(dir)
-    this.watcher = new FolderWatcher(dir, {
-      changed: () => this.changed(),
+    this.#walker = new FolderWalker(dir)
+    this.#watcher = new FolderWatcher(dir, {
+      changed: () => this.#changed(),
       // Can't watch any more: forget the list, so every request asks the disk.
-      gaveUp: () => this.forget(),
+      gaveUp: () => this.#forget(),
     })
   }
 
@@ -60,69 +60,69 @@ export class FolderIndex {
    * indexed): ask the disk.
    */
   find(relative: string): string | undefined | null {
-    if (!this.files || this.stale) return null
-    const found = this.files.get(relative.normalize('NFC'))
-    return found ?? (this.watcher.watching ? undefined : null)
+    if (!this.#files || this.#stale) return null
+    const found = this.#files.get(relative.normalize('NFC'))
+    return found ?? (this.#watcher.watching ? undefined : null)
   }
 
   /** The files it knows, as `a/b.png` paths. */
   get known(): readonly string[] {
-    return this.files ? [...this.files.values()] : []
+    return this.#files ? [...this.#files.values()] : []
   }
 
   async start(): Promise<void> {
     if (!this.watched) return // served from disk, as Express's serve-static and Caddy's file_server do
     if (!(await isFolder(this.dir))) return // gone since keep checked it
-    this.watcher.start()
-    if (this.watcher.watching) await this.rebuild()
+    this.#watcher.start()
+    if (this.#watcher.watching) await this.#rebuild()
   }
 
   stop(): void {
-    this.watcher.stop()
-    this.forget()
+    this.#watcher.stop()
+    this.#forget()
   }
 
-  private forget(): void {
-    this.settle.cancel()
-    this.files = null
+  #forget(): void {
+    this.#settle.cancel()
+    this.#files = null
   }
 
-  private changed(): void {
-    this.stale = true
-    this.settle.trigger()
+  #changed(): void {
+    this.#stale = true
+    this.#settle.trigger()
   }
 
   /** Only the newest rebuild may land; an older, slower walk is dropped. */
-  private async rebuild(): Promise<void> {
-    const generation = ++this.generation
-    const found = await this.walker.walk()
-    if (generation !== this.generation || this.lostWatch()) return
-    this.files = found?.files ?? null
-    const added = found ? this.addsFolders(found.folders) : false
-    if (found) this.folders = found.folders
-    if (added) return this.coverNewFolders()
-    this.stale = this.settle.pending
+  async #rebuild(): Promise<void> {
+    const generation = ++this.#generation
+    const found = await this.#walker.walk()
+    if (generation !== this.#generation || this.#lostWatch()) return
+    this.#files = found?.files ?? null
+    const added = found ? this.#addsFolders(found.folders) : false
+    if (found) this.#folders = found.folders
+    if (added) return this.#coverNewFolders()
+    this.#stale = this.#settle.pending
   }
 
   /** Can't watch any more: a walk that lands would claim too much. */
-  private lostWatch(): boolean {
-    return !this.watcher.watching
+  #lostWatch(): boolean {
+    return !this.#watcher.watching
   }
 
   /** Whether a walk found folders the last one didn't (the first walk adds none). */
-  private addsFolders(folders: Set<string>): boolean {
-    if (this.folders.size === 0) return false
-    return [...folders].some((folder) => !this.folders.has(folder))
+  #addsFolders(folders: Set<string>): boolean {
+    if (this.#folders.size === 0) return false
+    return [...folders].some((folder) => !this.#folders.has(folder))
   }
 
   /**
    * Watch again so the new folders are covered, stay aside while the
    * watcher settles on them, then look again for files written meanwhile.
    */
-  private coverNewFolders(): void {
-    this.watcher.restart()
-    this.stale = true
-    this.settle.trigger(NEW_FOLDER_SETTLE_MS)
+  #coverNewFolders(): void {
+    this.#watcher.restart()
+    this.#stale = true
+    this.#settle.trigger(NEW_FOLDER_SETTLE_MS)
   }
 }
 
@@ -156,16 +156,16 @@ export class FolderWalker {
       root = await realpath(this.dir)
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null // gone since keep checked it: nothing to say
-      return this.unreadable(error)
+      return this.#unreadable(error)
     }
     const found: Walk = { files: new Map(), folders: new Set() }
-    return this.walkInto('', root, found)
+    return this.#walkInto('', root, found)
       .then(() => found)
-      .catch((error) => this.unreadable(error))
+      .catch((error) => this.#unreadable(error))
   }
 
   /** Said, not swallowed: the server goes on, looking files up on disk. */
-  private unreadable(error: unknown): null {
+  #unreadable(error: unknown): null {
     console.warn(
       `keep: ${this.dir} could not be indexed; files are looked up on disk instead\n`,
       error,
@@ -173,32 +173,27 @@ export class FolderWalker {
     return null
   }
 
-  private async walkInto(relative: string, root: string, found: Walk) {
+  async #walkInto(relative: string, root: string, found: Walk) {
     found.folders.add(relative)
     const entries = await readdir(join(this.dir, relative), {
       withFileTypes: true,
     })
     const visible = entries.filter((entry) => isPublicName(entry.name))
     await Promise.all(
-      visible.map((entry) => this.visit(entry, relative, root, found)),
+      visible.map((entry) => this.#visit(entry, relative, root, found)),
     )
   }
 
-  private async visit(
-    entry: Dirent,
-    parent: string,
-    root: string,
-    found: Walk,
-  ) {
+  async #visit(entry: Dirent, parent: string, root: string, found: Walk) {
     const relative = parent ? `${parent}/${entry.name}` : entry.name
-    if (entry.isDirectory()) return this.walkInto(relative, root, found)
-    if (entry.isFile() || (await this.isServableLink(entry, relative, root))) {
+    if (entry.isDirectory()) return this.#walkInto(relative, root, found)
+    if (entry.isFile() || (await this.#isServableLink(entry, relative, root))) {
       found.files.set(relative.normalize('NFC'), relative)
     }
   }
 
   /** A symlink counts when it leads to a file inside; a plain file needs no syscall. */
-  private async isServableLink(
+  async #isServableLink(
     entry: Dirent,
     relative: string,
     root: string,
@@ -225,51 +220,54 @@ interface WatchListener {
  * for the system: see `FolderIndex`) is reported once and left to the disk.
  */
 export class FolderWatcher {
-  private watcher: FSWatcher | null = null
+  readonly #listener: WatchListener
+  #watcher: FSWatcher | null = null
 
   constructor(
     readonly dir: string,
-    private readonly listener: WatchListener,
-  ) {}
+    listener: WatchListener,
+  ) {
+    this.#listener = listener
+  }
 
   get watching(): boolean {
-    return this.watcher !== null
+    return this.#watcher !== null
   }
 
   start(): void {
     try {
-      this.watcher = watch(this.dir, { recursive: true }, (_, name) =>
-        this.heard(name),
+      this.#watcher = watch(this.dir, { recursive: true }, (_, name) =>
+        this.#heard(name),
       )
-      this.watcher.on('error', (error) => this.giveUp(error))
+      this.#watcher.on('error', (error) => this.#giveUp(error))
     } catch (error) {
-      this.giveUp(error)
+      this.#giveUp(error)
     }
   }
 
   /** Watch again, so folders created since are covered too. */
   restart(): void {
     if (!this.watching) return
-    this.watcher!.close()
+    this.#watcher!.close()
     this.start()
   }
 
   stop(): void {
-    this.watcher?.close()
-    this.watcher = null
+    this.#watcher?.close()
+    this.#watcher = null
   }
 
-  private heard(name: string | Buffer | null): void {
-    if (name === null || isPublicPath(String(name))) this.listener.changed()
+  #heard(name: string | Buffer | null): void {
+    if (name === null || isPublicPath(String(name))) this.#listener.changed()
   }
 
-  private giveUp(error: unknown): void {
+  #giveUp(error: unknown): void {
     console.warn(
       `⚠ keep: can't watch "${this.dir}" for changes, so its files are looked up on disk for every request\n`,
       error,
     )
     this.stop()
-    this.listener.gaveUp()
+    this.#listener.gaveUp()
   }
 }
 
@@ -278,36 +276,39 @@ export class FolderWatcher {
  * at least every `maxWait` ms while triggers keep coming.
  */
 class Debounce {
-  private timer: ReturnType<typeof setTimeout> | null = null
-  private since: number | null = null
+  readonly #action: () => unknown
+  readonly #wait: number
+  readonly #maxWait: number
+  #timer: ReturnType<typeof setTimeout> | null = null
+  #since: number | null = null
 
-  constructor(
-    private readonly action: () => unknown,
-    private readonly wait: number,
-    private readonly maxWait: number,
-  ) {}
+  constructor(action: () => unknown, wait: number, maxWait: number) {
+    this.#action = action
+    this.#wait = wait
+    this.#maxWait = maxWait
+  }
 
   get pending(): boolean {
-    return this.timer !== null
+    return this.#timer !== null
   }
 
   /** Run after `delay` ms of quiet (the usual wait unless given). */
-  trigger(delay = this.wait): void {
-    this.since ??= Date.now()
-    const overdue = Date.now() - this.since >= this.maxWait
-    if (this.timer) clearTimeout(this.timer)
-    this.timer = setTimeout(() => this.fire(), overdue ? 0 : delay)
+  trigger(delay = this.#wait): void {
+    this.#since ??= Date.now()
+    const overdue = Date.now() - this.#since >= this.#maxWait
+    if (this.#timer) clearTimeout(this.#timer)
+    this.#timer = setTimeout(() => this.#fire(), overdue ? 0 : delay)
   }
 
   cancel(): void {
-    if (this.timer) clearTimeout(this.timer)
-    this.timer = null
-    this.since = null
+    if (this.#timer) clearTimeout(this.#timer)
+    this.#timer = null
+    this.#since = null
   }
 
-  private fire(): void {
+  #fire(): void {
     this.cancel()
-    this.action()
+    this.#action()
   }
 }
 

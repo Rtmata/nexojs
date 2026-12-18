@@ -17,30 +17,32 @@ export type Resolve = (ctx: Context) => string
  * itself.
  */
 export class RedirectSource {
+  readonly #variants: Variants
   readonly languages: string[]
 
   constructor(
     readonly label: string,
-    private readonly variants: Variants,
+    variants: Variants,
   ) {
+    this.#variants = variants
     this.languages = variants.languages
   }
 
   /** Throws when the target's name is the source's own: every visit would loop. */
   ensureNotNamed(to: string): void {
-    if (to === this.label) throw this.loop(to)
+    if (to === this.label) throw this.#loop(to)
   }
 
   /** Throws when the target can't be filled from each source path, or would loop. */
   ensureReaches(to: string, target: Variants): void {
-    this.ensureLanguages(to, target)
-    for (const [source, pattern] of this.pairs(target)) {
-      if (pattern.shape === source.shape) throw this.loop(to)
-      this.ensureParams(to, source, pattern)
+    this.#ensureLanguages(to, target)
+    for (const [source, pattern] of this.#pairs(target)) {
+      if (pattern.shape === source.shape) throw this.#loop(to)
+      this.#ensureParams(to, source, pattern)
     }
   }
 
-  private ensureLanguages(to: string, target: Variants): void {
+  #ensureLanguages(to: string, target: Variants): void {
     if (target.single) return
     const lacking = this.languages.filter((l) => !target.has(l))
     if (lacking.length === 0) return
@@ -54,15 +56,15 @@ export class RedirectSource {
    * language's, or every one when the source has a single path (the
    * request's language picks).
    */
-  private pairs(target: Variants): [Pattern, Pattern][] {
-    return this.variants.entries().flatMap(([lang, source]) => {
+  #pairs(target: Variants): [Pattern, Pattern][] {
+    return this.#variants.entries().flatMap(([lang, source]) => {
       if (target.single) return [[source, target.in(undefined)]]
       if (lang !== undefined) return [[source, target.in(lang)]]
       return target.entries().map(([, p]): [Pattern, Pattern] => [source, p])
     })
   }
 
-  private ensureParams(to: string, source: Pattern, target: Pattern): void {
+  #ensureParams(to: string, source: Pattern, target: Pattern): void {
     const missing = target.params.filter(
       (n) => n !== '*' && !source.params.includes(n),
     )
@@ -72,7 +74,7 @@ export class RedirectSource {
     )
   }
 
-  private loop(to: string): Error {
+  #loop(to: string): Error {
     return new Error(
       `boat: redirect from "${this.label}" to "${to}" would send visitors back to the same URL forever. Point it at another route`,
     )
@@ -85,18 +87,20 @@ export class RedirectSource {
  * it arrives and `check()` can make sure each has a GET route.
  */
 export class Redirects {
+  readonly #names: NameBook
+  readonly #languages: Languages<string>
   /** Every redirect to a route name, to check at startup that it has a GET route. */
-  private readonly targets: {
+  readonly #targets: {
     from: RedirectSource
     to: string
     /** The paths of the route() the redirect was given. */
     aimed: Variants
   }[] = []
 
-  constructor(
-    private readonly names: NameBook,
-    private readonly languages: Languages<string>,
-  ) {}
+  constructor(names: NameBook, languages: Languages<string>) {
+    this.#names = names
+    this.#languages = languages
+  }
 
   /**
    * How a target finds its location for a request:
@@ -110,19 +114,19 @@ export class Redirects {
   resolverFor(to: RedirectTarget, from: RedirectSource): Resolve {
     if (typeof to === 'function') return to
     if (typeof to !== 'string')
-      return this.toRoute(to.name, Variants.of(to), from)
+      return this.#toRoute(to.name, Variants.of(to), from)
     if (isAbsolute(to)) return () => to
-    return this.toPath(to, from)
+    return this.#toPath(to, from)
   }
 
   /** Remember a redirect to a route(), so `check()` can find its GET route and the route can be checked when it arrives. */
   track(from: RedirectSource, target: RouteDef<string, any>): void {
-    this.targets.push({ from, to: target.name, aimed: Variants.of(target) })
+    this.#targets.push({ from, to: target.name, aimed: Variants.of(target) })
   }
 
   /** A name just arrived: every redirect waiting for it must reach it, and aim at these same paths. */
   ensureArrival(name: string, variants: Variants): void {
-    for (const { from, aimed } of this.targets.filter((t) => t.to === name)) {
+    for (const { from, aimed } of this.#targets.filter((t) => t.to === name)) {
       from.ensureReaches(name, variants)
       ensureSamePaths(name, aimed, variants)
     }
@@ -133,7 +137,9 @@ export class Redirects {
    * GET route: a browser follows a redirect with GET.
    */
   check(): void {
-    const missing = this.targets.filter((w) => !this.names.answers(w.to, 'GET'))
+    const missing = this.#targets.filter(
+      (w) => !this.#names.answers(w.to, 'GET'),
+    )
     if (missing.length === 0) return
     const list = missing.map(
       (w) => `redirect from "${w.from.label}" goes to "${w.to}"`,
@@ -143,7 +149,7 @@ export class Redirects {
     )
   }
 
-  private toPath(to: string, from: RedirectSource): Resolve {
+  #toPath(to: string, from: RedirectSource): Resolve {
     const end = to.search(/[?#]/)
     const pattern = new Pattern(end === -1 ? to : to.slice(0, end))
     const suffix = end === -1 ? '' : to.slice(end)
@@ -157,22 +163,18 @@ export class Redirects {
   }
 
   /** A route()'s own paths, checked against the source now. */
-  private toRoute(
-    name: string,
-    variants: Variants,
-    from: RedirectSource,
-  ): Resolve {
+  #toRoute(name: string, variants: Variants, from: RedirectSource): Resolve {
     from.ensureNotNamed(name)
     from.ensureReaches(name, variants)
     // A route already registered under this name must be this same route.
-    const known = this.names.get(name)
+    const known = this.#names.get(name)
     if (known) ensureSamePaths(name, variants, known)
-    return (ctx) => this.locate(variants, ctx)
+    return (ctx) => this.#locate(variants, ctx)
   }
 
-  private locate(variants: Variants, ctx: Context): string {
+  #locate(variants: Variants, ctx: Context): string {
     const pattern = variants.in(
-      variants.firstOf([ctx.lang, this.languages.default]),
+      variants.firstOf([ctx.lang, this.#languages.default]),
     )
     return pattern.fill(pattern.pick(ctx.params))
   }

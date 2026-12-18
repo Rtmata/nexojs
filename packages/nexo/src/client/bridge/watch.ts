@@ -18,85 +18,92 @@ const MARGIN = '0px 0px 50% 0px'
  * it, and a kept page that comes back is scanned again.
  */
 export class Watch {
-  private readonly taken = new WeakSet<Element>()
+  readonly #selector: string
+  readonly #role: string
+  readonly #act: (element: Element) => void
+
+  readonly #taken = new WeakSet<Element>()
   /** Released elements still in view: they wait to leave it first. */
-  private readonly resting = new WeakSet<Element>()
+  readonly #resting = new WeakSet<Element>()
   /** What the observer watches now: a scan of content that is already watched adds nothing. */
-  private readonly watching = new WeakSet<Element>()
-  private readonly observer = new IntersectionObserver(
-    (entries) => this.seen(entries),
+  readonly #watching = new WeakSet<Element>()
+  readonly #observer = new IntersectionObserver(
+    (entries) => this.#seen(entries),
     { rootMargin: MARGIN },
   )
 
   constructor(
-    private readonly selector: string,
-    private readonly role: string,
-    private readonly act: (element: Element) => void,
+    selector: string,
+    role: string,
+    act: (element: Element) => void,
     signal: AbortSignal,
   ) {
-    signal.addEventListener('abort', () => this.observer.disconnect(), {
+    this.#selector = selector
+    this.#role = role
+    this.#act = act
+    signal.addEventListener('abort', () => this.#observer.disconnect(), {
       once: true,
     })
   }
 
   scan(root: ParentNode): void {
-    for (const element of candidates(root, this.selector)) {
-      if (this.taken.has(element)) continue
-      const when = this.whenOf(element)
-      if (when === 'eager') this.take(element)
-      else if (when === 'viewport') this.observe(element)
+    for (const element of candidates(root, this.#selector)) {
+      if (this.#taken.has(element)) continue
+      const when = this.#whenOf(element)
+      if (when === 'eager') this.#take(element)
+      else if (when === 'viewport') this.#observe(element)
     }
   }
 
   /** The element's own value, else the closest ancestor's — unless that ancestor is a candidate itself: its value is spent on it. */
-  private whenOf(element: Element): string | null {
-    const name = `${ATTRIBUTE_PREFIX}${this.role}`
+  #whenOf(element: Element): string | null {
+    const name = `${ATTRIBUTE_PREFIX}${this.#role}`
     const carrier = element.closest(`[${name}]`)
     if (!carrier) return null
-    if (carrier !== element && carrier.matches(this.selector)) return null
+    if (carrier !== element && carrier.matches(this.#selector)) return null
     return carrier.getAttribute(name)
   }
 
   /** Counted as taken already: it will not act. */
   skip(element: Element): void {
-    this.taken.add(element)
+    this.#taken.add(element)
   }
 
   /** Taken once more, when it comes into view again. */
   release(element: Element): void {
-    this.taken.delete(element)
-    this.resting.add(element)
-    this.observe(element)
+    this.#taken.delete(element)
+    this.#resting.add(element)
+    this.#observe(element)
   }
 
   /** Watched until it is taken or its segment's life ends. */
-  private observe(element: Element): void {
-    if (this.watching.has(element)) return
+  #observe(element: Element): void {
+    if (this.#watching.has(element)) return
     const life = lives.around(element)
     if (life.aborted) return
-    this.watching.add(element)
-    this.observer.observe(element)
-    const leave = () => this.unobserve(element)
+    this.#watching.add(element)
+    this.#observer.observe(element)
+    const leave = () => this.#unobserve(element)
     life.addEventListener('abort', leave, { once: true })
   }
 
-  private unobserve(element: Element): void {
-    this.watching.delete(element)
-    this.observer.unobserve(element)
+  #unobserve(element: Element): void {
+    this.#watching.delete(element)
+    this.#observer.unobserve(element)
   }
 
-  private seen(entries: IntersectionObserverEntry[]): void {
+  #seen(entries: IntersectionObserverEntry[]): void {
     for (const { isIntersecting, target } of entries) {
-      if (!isIntersecting) this.resting.delete(target)
-      else if (!this.resting.has(target)) this.take(target)
+      if (!isIntersecting) this.#resting.delete(target)
+      else if (!this.#resting.has(target)) this.#take(target)
     }
   }
 
-  private take(element: Element): void {
-    this.unobserve(element)
-    if (this.taken.has(element)) return
-    this.taken.add(element)
-    this.act(element)
+  #take(element: Element): void {
+    this.#unobserve(element)
+    if (this.#taken.has(element)) return
+    this.#taken.add(element)
+    this.#act(element)
   }
 }
 

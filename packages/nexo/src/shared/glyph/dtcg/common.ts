@@ -48,18 +48,21 @@ export const EASING_CURVES: Record<string, readonly number[]> = {
 
 /** Collects every mistake, then throws them as one message (CONTRIBUTING: code throws). */
 export class Mistakes {
-  private readonly lines = new Set<string>() // a value met twice (light, then dark) is one mistake
+  readonly #where: string
+  readonly #lines = new Set<string>() // a value met twice (light, then dark) is one mistake
 
-  constructor(private readonly where: string) {}
+  constructor(where: string) {
+    this.#where = where
+  }
 
   /** Records the mistake and gives undefined, so a reader can return it where a value was due: "no value, mistake noted". */
   add(line: string): undefined {
-    this.lines.add(line)
+    this.#lines.add(line)
     return undefined
   }
 
   throwIfAny(): void {
-    if (this.lines.size > 0)
-      throw new Error(`glyph: ${this.where}: ${[...this.lines].join('; ')}`)
+    if (this.#lines.size > 0)
+      throw new Error(`glyph: ${this.#where}: ${[...this.#lines].join('; ')}`)
   }
 }

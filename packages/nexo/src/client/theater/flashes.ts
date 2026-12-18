@@ -43,16 +43,16 @@ const WHITE: RGB = { r: 255, g: 255, b: 255 }
  * colour CSS computes, with its alpha.
  */
 class ColorReader {
-  private readonly context = new OffscreenCanvas(1, 1).getContext('2d', {
+  readonly #context = new OffscreenCanvas(1, 1).getContext('2d', {
     willReadFrequently: true,
   })!
 
   /** `color` composited over `under`. */
   over(color: string, under: RGB): RGB {
-    this.context.clearRect(0, 0, 1, 1)
-    this.context.fillStyle = color
-    this.context.fillRect(0, 0, 1, 1)
-    const pixel = this.context.getImageData(0, 0, 1, 1).data
+    this.#context.clearRect(0, 0, 1, 1)
+    this.#context.fillStyle = color
+    this.#context.fillRect(0, 0, 1, 1)
+    const pixel = this.#context.getImageData(0, 0, 1, 1).data
     const [r = 0, g = 0, b = 0, alpha = 0] = pixel
     return mix(under, { r, g, b }, alpha / 255)
   }

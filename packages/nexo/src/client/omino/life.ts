@@ -5,17 +5,17 @@ import type { Scheduler } from './reactivity'
  * parent's. Each component and each region's content has its own.
  */
 export class Life {
-  private readonly controller = new AbortController()
+  readonly #controller = new AbortController()
 
   constructor(parent?: AbortSignal) {
     if (!parent) return
-    if (parent.aborted) this.controller.abort(parent.reason)
-    const end = () => this.controller.abort(parent.reason)
+    if (parent.aborted) this.#controller.abort(parent.reason)
+    const end = () => this.#controller.abort(parent.reason)
     parent.addEventListener('abort', end, { once: true, signal: this.signal })
   }
 
   get signal(): AbortSignal {
-    return this.controller.signal
+    return this.#controller.signal
   }
 
   child(): Life {
@@ -23,7 +23,7 @@ export class Life {
   }
 
   end(): void {
-    this.controller.abort()
+    this.#controller.abort()
   }
 }
 
@@ -33,20 +33,20 @@ export class Life {
  * queued as the tree is built, children first, and run in that order.
  */
 export class InsertedPhase implements Scheduler {
-  private readonly waiting: (() => void)[] = []
+  readonly #waiting: (() => void)[] = []
 
   schedule(run: () => void): () => unknown {
-    this.waiting.push(run)
-    return () => this.drop(run)
+    this.#waiting.push(run)
+    return () => this.#drop(run)
   }
 
   /** The nodes are in the document: run what waited. */
   release(): void {
-    for (const run of this.waiting.splice(0)) run()
+    for (const run of this.#waiting.splice(0)) run()
   }
 
-  private drop(run: () => void): void {
-    const at = this.waiting.indexOf(run)
-    if (at >= 0) this.waiting.splice(at, 1)
+  #drop(run: () => void): void {
+    const at = this.#waiting.indexOf(run)
+    if (at >= 0) this.#waiting.splice(at, 1)
   }
 }

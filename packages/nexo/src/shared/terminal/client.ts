@@ -20,10 +20,13 @@ export interface Transport {
  * before they leave, so a mistake fails here, not on the server.
  */
 export class Client<T extends Table> {
-  constructor(
-    private readonly table: T,
-    private readonly transport: Transport,
-  ) {}
+  readonly #table: T
+  readonly #transport: Transport
+
+  constructor(table: T, transport: Transport) {
+    this.#table = table
+    this.#transport = transport
+  }
 
   async exec<K extends keyof T & string>(
     name: K,
@@ -31,10 +34,10 @@ export class Client<T extends Table> {
       ? [args?: undefined, options?: ExecOptions]
       : [args: ArgsOf<T[K]>, options?: ExecOptions]
   ): Promise<ResultOf<T[K]>> {
-    const spec = this.table[name]
+    const spec = this.#table[name]
     if (!spec) throw unknownCommand(name)
     const sent = spec.args ? checked(spec.args, args, name) : undefined
-    return (await this.transport.send(
+    return (await this.#transport.send(
       { name, args: sent, read: spec.read ?? false },
       { signal: options?.signal },
     )) as ResultOf<T[K]>

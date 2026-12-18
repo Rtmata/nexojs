@@ -19,14 +19,17 @@ import type { Params, Prerender, RouteHandler } from './types'
  *   (route(), handler, options?)        a route(): a name, one path or one per language
  */
 export class Registration {
+  /** The `route()` it came from, whose paths are already parsed. */
+  readonly #def?: RouteDef<string, any>
+
   constructor(
     readonly name: string | undefined,
     readonly paths: RoutePaths,
     readonly handler: RouteHandler<Params, any>,
     readonly only: readonly string[] | undefined,
-    /** The `route()` it came from, whose paths are already parsed. */
-    private readonly def?: RouteDef<string, any>,
+    def?: RouteDef<string, any>,
   ) {
+    this.#def = def
     ensurePaths(this.label, paths)
   }
 
@@ -48,7 +51,7 @@ export class Registration {
 
   /** Its paths, parsed (once per `route()` definition). */
   variants(): Variants {
-    if (this.def) return Variants.of(this.def)
+    if (this.#def) return Variants.of(this.#def)
     return new Variants(this.label, this.paths)
   }
 

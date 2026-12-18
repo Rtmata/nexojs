@@ -35,28 +35,28 @@ const INSTALLED_BEFORE_PAUSE_MS = 60 * 60 * 1000
  */
 class PageClock {
   /** What the page last asked of an animation, when it paused or played it itself. */
-  private readonly intents = new WeakMap<Animation, 'paused' | 'playing'>()
-  private readonly times = new WeakMap<Animation, number>()
+  readonly #intents = new WeakMap<Animation, 'paused' | 'playing'>()
+  readonly #times = new WeakMap<Animation, number>()
   /** When the page made an animation (the page's `performance.now()`), until its first step. */
-  private readonly madeAtMs = new WeakMap<Animation, number>()
-  private readonly pause = Animation.prototype.pause
-  private readonly play = Animation.prototype.play
-  private readonly finish = Animation.prototype.finish
+  readonly #madeAtMs = new WeakMap<Animation, number>()
+  readonly #pause = Animation.prototype.pause
+  readonly #play = Animation.prototype.play
+  readonly #finish = Animation.prototype.finish
   /** The platform's own `currentTime`, before the page's seeks are wrapped. */
-  private readonly currentTime = Object.getOwnPropertyDescriptor(
+  readonly #currentTime = Object.getOwnPropertyDescriptor(
     Animation.prototype,
     'currentTime',
   )!
 
   /** Wraps the page's ways to start, link, pause, resume, finish and seek (sent in by `INSTALL`). */
   watch(): void {
-    this.watchAnimate()
-    this.watchTimeline()
-    this.watchPause()
-    this.watchPlay()
-    this.watchReverse()
-    this.watchFinish()
-    this.watchSeeks()
+    this.#watchAnimate()
+    this.#watchTimeline()
+    this.#watchPause()
+    this.#watchPlay()
+    this.#watchReverse()
+    this.#watchFinish()
+    this.#watchSeeks()
   }
 
   /**
@@ -66,7 +66,7 @@ class PageClock {
    * passed. CSS animations and transitions are made by the browser's style
    * update, with no call to wrap: `advance(0)` holds those.
    */
-  private watchAnimate(): void {
+  #watchAnimate(): void {
     const clock = this
     const { animate } = Element.prototype
     Element.prototype.animate = function (
@@ -74,8 +74,8 @@ class PageClock {
       ...args: Parameters<Element['animate']>
     ) {
       const animation = animate.apply(this, args)
-      clock.hold(animation)
-      clock.madeAtMs.set(animation, performance.now())
+      clock.#hold(animation)
+      clock.#madeAtMs.set(animation, performance.now())
       return animation
     }
   }
@@ -85,7 +85,7 @@ class PageClock {
    * scroll's from then on: the hold it got when it was made is let go, or
    * it would stay at its start whatever the page scrolls.
    */
-  private watchTimeline(): void {
+  #watchTimeline(): void {
     const clock = this
     const timeline = Object.getOwnPropertyDescriptor(
       Animation.prototype,
@@ -95,27 +95,27 @@ class PageClock {
       ...timeline,
       set(this: Animation, next: AnimationTimeline | null) {
         timeline.set!.call(this, next)
-        if (!clock.isOnClock(this) && clock.intents.get(this) !== 'paused')
-          clock.play.call(this)
+        if (!clock.#isOnClock(this) && clock.#intents.get(this) !== 'paused')
+          clock.#play.call(this)
       },
     })
   }
 
-  private watchPause(): void {
+  #watchPause(): void {
     const clock = this
     Animation.prototype.pause = function (this: Animation) {
-      clock.intents.set(this, 'paused')
-      clock.pause.call(this)
+      clock.#intents.set(this, 'paused')
+      clock.#pause.call(this)
     }
   }
 
   /** `play` resumes on the document's real timeline: held at once, or the real time until the next advance would count. */
-  private watchPlay(): void {
+  #watchPlay(): void {
     const clock = this
     Animation.prototype.play = function (this: Animation) {
-      clock.intents.set(this, 'playing')
-      clock.play.call(this)
-      clock.hold(this)
+      clock.#intents.set(this, 'playing')
+      clock.#play.call(this)
+      clock.#hold(this)
     }
   }
 
@@ -124,15 +124,15 @@ class PageClock {
    * on the next frame; under this clock time moves in steps, so the rate
    * is set at once (setting `playbackRate` keeps the current time).
    */
-  private watchReverse(): void {
+  #watchReverse(): void {
     const clock = this
     const { reverse } = Animation.prototype
     Animation.prototype.reverse = function (this: Animation) {
       const rate = -this.playbackRate
-      clock.intents.set(this, 'playing')
+      clock.#intents.set(this, 'playing')
       reverse.call(this)
       this.playbackRate = rate
-      clock.hold(this)
+      clock.#hold(this)
     }
   }
 
@@ -142,28 +142,28 @@ class PageClock {
    * a finished animation shows its end whatever its time reads (WAAPI
    * keeps the larger of its last time and its end).
    */
-  private watchFinish(): void {
+  #watchFinish(): void {
     const clock = this
     Animation.prototype.finish = function (this: Animation) {
-      clock.finish.call(this)
-      clock.times.set(this, Number(this.currentTime ?? 0))
+      clock.#finish.call(this)
+      clock.#times.set(this, Number(this.currentTime ?? 0))
     }
   }
 
   /** A page's seeks, held there like `play`, as the real timeline would carry them on. */
-  private watchSeeks(): void {
+  #watchSeeks(): void {
     const clock = this
     Object.defineProperty(Animation.prototype, 'currentTime', {
-      ...this.currentTime,
+      ...this.#currentTime,
       set(this: Animation, time: CSSNumberish | null) {
-        clock.seekTo(this, time)
-        clock.hold(this)
+        clock.#seekTo(this, time)
+        clock.#hold(this)
       },
     })
   }
 
-  private seekTo(animation: Animation, time: CSSNumberish | null): void {
-    this.currentTime.set!.call(animation, time)
+  #seekTo(animation: Animation, time: CSSNumberish | null): void {
+    this.#currentTime.set!.call(animation, time)
   }
 
   /**
@@ -171,15 +171,15 @@ class PageClock {
    * a scroll or view timeline moves with the scroll, and its times are
    * percentages: seeking it in ms would throw.
    */
-  private isOnClock(animation: Animation): boolean {
+  #isOnClock(animation: Animation): boolean {
     return animation.timeline === document.timeline
   }
 
   /** Paused by the clock where it is now, and remembered there. */
-  private hold(animation: Animation): void {
-    if (!this.isOnClock(animation)) return
-    this.pause.call(animation)
-    this.times.set(animation, Number(animation.currentTime ?? 0))
+  #hold(animation: Animation): void {
+    if (!this.#isOnClock(animation)) return
+    this.#pause.call(animation)
+    this.#times.set(animation, Number(animation.currentTime ?? 0))
   }
 
   /**
@@ -190,10 +190,10 @@ class PageClock {
   seek(ms: number): void {
     const now = performance.now()
     for (const animation of document.getAnimations()) {
-      if (!this.isOnClock(animation)) continue
-      const madeAtMs = this.madeAtMs.get(animation)
-      this.madeAtMs.delete(animation)
-      this.step(
+      if (!this.#isOnClock(animation)) continue
+      const madeAtMs = this.#madeAtMs.get(animation)
+      this.#madeAtMs.delete(animation)
+      this.#step(
         animation,
         madeAtMs === undefined ? ms : Math.min(ms, now - madeAtMs),
       )
@@ -205,16 +205,16 @@ class PageClock {
    * (rate 0, or already finished). An animation CSS
    * pauses is held where CSS stopped it, until CSS lets it go.
    */
-  private step(animation: Animation, ms: number): void {
-    const intent = this.intents.get(animation)
-    if (intent === 'paused' || this.standsStill(animation)) return
-    if (intent !== 'playing' && this.pausedByCss(animation))
-      this.hold(animation)
-    else this.move(animation, ms)
+  #step(animation: Animation, ms: number): void {
+    const intent = this.#intents.get(animation)
+    if (intent === 'paused' || this.#standsStill(animation)) return
+    if (intent !== 'playing' && this.#pausedByCss(animation))
+      this.#hold(animation)
+    else this.#move(animation, ms)
   }
 
   /** Rate 0 (nothing to move, and `finish` would throw), or finished where it plays to: moving it would only swap its resolved `finished`. */
-  private standsStill(animation: Animation): boolean {
+  #standsStill(animation: Animation): boolean {
     if (animation.playbackRate === 0) return true
     return animation.playState === 'finished'
   }
@@ -224,7 +224,7 @@ class PageClock {
    * own `pause` detaches a CSS animation from that property, so its
    * playState no longer says. A page's `play` overrides CSS, as WAAPI's.
    */
-  private pausedByCss(animation: Animation): boolean {
+  #pausedByCss(animation: Animation): boolean {
     const target = (animation.effect as KeyframeEffect | null)?.target
     if (!(animation instanceof CSSAnimation) || !target) return false
     const pseudo = (animation.effect as KeyframeEffect).pseudoElement
@@ -239,14 +239,14 @@ class PageClock {
    * says; at its end (or its start, in reverse) it finishes, so
    * `finished` resolves.
    */
-  private move(animation: Animation, ms: number): void {
+  #move(animation: Animation, ms: number): void {
     const rate = animation.playbackRate
     const end = Number(animation.effect?.getComputedTiming().endTime ?? 0)
-    const now = this.timeOf(animation) + ms * rate
-    this.pause.call(animation)
-    this.times.set(animation, now)
-    if (rate > 0 ? now >= end : now <= 0) this.finish.call(animation)
-    else this.seekTo(animation, now)
+    const now = this.#timeOf(animation) + ms * rate
+    this.#pause.call(animation)
+    this.#times.set(animation, now)
+    if (rate > 0 ? now >= end : now <= 0) this.#finish.call(animation)
+    else this.#seekTo(animation, now)
   }
 
   /**
@@ -255,9 +255,9 @@ class PageClock {
    * at), so the real time it ran before is not counted; if something else
    * moved it since (its start time, its timing), that.
    */
-  private timeOf(animation: Animation): number {
+  #timeOf(animation: Animation): number {
     const current = Number(animation.currentTime ?? 0)
-    const set = this.times.get(animation)
+    const set = this.#times.get(animation)
     if (set === undefined) return animation.playbackRate < 0 ? current : 0
     return Math.abs(current - set) > 0.5 ? current : set
   }
@@ -284,7 +284,11 @@ function seekInPage(ms: number): void {
 
 /** The clock `testClock` returns: one way to make it. */
 class TestClock {
-  constructor(private readonly page: ClockPage) {}
+  readonly #page: ClockPage
+
+  constructor(page: ClockPage) {
+    this.#page = page
+  }
 
   /**
    * Moves both clocks `ms` on, a frame at a time. Even `advance(0)` takes
@@ -299,8 +303,8 @@ class TestClock {
     let left = ms
     do {
       const step = Math.min(left, FRAME_MS)
-      await this.page.clock.runFor(step)
-      await this.page.evaluate(seekInPage, step)
+      await this.#page.clock.runFor(step)
+      await this.#page.evaluate(seekInPage, step)
       left -= step
     } while (left > 0)
   }

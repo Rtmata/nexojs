@@ -32,14 +32,18 @@ export function focusOf(value: string | null): Focus {
  * was decided before.
  */
 export class FocusMove {
-  constructor(
-    private readonly rule: Focus,
-    private readonly hash: string,
-  ) {}
+  readonly #rule: Focus
+  readonly #hash: string
+
+  constructor(rule: Focus, hash: string) {
+    this.#rule = rule
+    this.#hash = hash
+  }
 
   /** `elements`: what is new; `before`: what had the focus before the swap. */
   after(elements: Element[], before: Element | null): void {
-    const { rule, hash } = this
+    const rule = this.#rule
+    const hash = this.#hash
     if (rule === 'none') return
     if (rule === 'auto') return focusArrived({ elements, before, hash })
     if (rule === 'keep') return void keepFocus(before)

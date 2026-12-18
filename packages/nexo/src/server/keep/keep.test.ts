@@ -541,7 +541,7 @@ describe('serving safely while listening', () => {
     const server = keep({ router: boat().get('/sse', endless) })
     const log = spyOn(console, 'log').mockImplementation(() => {})
     await server.listen(0)
-    const url = (server as any).running.url
+    const url = server.url!
     const open = await fetch(new URL('/sse', url))
     const started = Date.now()
     await server.stop({ grace: 100 })
@@ -558,7 +558,7 @@ describe('starting, stopping and options', () => {
     const listening = server.listen(0)
     await server.stop()
     await listening
-    expect((server as any).running).toBeNull()
+    expect(server.url).toBeNull()
     log.mockRestore()
   })
 

@@ -56,28 +56,28 @@ interface Params {
 }
 
 class Splitter {
-  private readonly marks = new Marks()
-  private readonly primary: HTMLElement
-  private readonly container: HTMLElement
-  private before?: number
-  private pointer?: number
+  readonly #el: HTMLElement
+  readonly #params: Params
+  readonly #marks = new Marks()
+  readonly #primary: HTMLElement
+  readonly #container: HTMLElement
+  #before?: number
+  #pointer?: number
 
-  constructor(
-    private readonly el: HTMLElement,
-    private readonly params: Params,
-    signal: AbortSignal,
-  ) {
-    this.primary = primaryOf(el)
-    this.container = el.parentElement!
-    this.prepare()
-    this.listen(signal)
-    this.announce()
-    signal.addEventListener('abort', () => this.end(), { once: true })
+  constructor(el: HTMLElement, params: Params, signal: AbortSignal) {
+    this.#el = el
+    this.#params = params
+    this.#primary = primaryOf(el)
+    this.#container = el.parentElement!
+    this.#prepare()
+    this.#listen(signal)
+    this.#announce()
+    signal.addEventListener('abort', () => this.#end(), { once: true })
   }
 
   /** Side by side (`vertical` separator) resizes the inline size; stacked, the block size. */
-  private get inline(): boolean {
-    return this.params.orientation === 'vertical'
+  get #inline(): boolean {
+    return this.#params.orientation === 'vertical'
   }
 
   /**
@@ -86,143 +86,144 @@ class Splitter {
    * connect (a closed dialog, a hidden tab), both boxes are empty, and a
    * layout may move it to the other side later.
    */
-  private primaryAfter(): boolean {
-    const pane = this.primary.getBoundingClientRect()
-    const separator = this.el.getBoundingClientRect()
-    return this.inline ? pane.left > separator.left : pane.top > separator.top
+  #primaryAfter(): boolean {
+    const pane = this.#primary.getBoundingClientRect()
+    const separator = this.#el.getBoundingClientRect()
+    return this.#inline ? pane.left > separator.left : pane.top > separator.top
   }
 
-  private prepare(): void {
-    const { el, marks } = this
+  #prepare(): void {
+    const el = this.#el
+    const marks = this.#marks
     marks.set(el, 'role', 'separator')
     marks.default(el, 'tabindex', '0')
-    marks.set(el, 'aria-orientation', this.params.orientation)
+    marks.set(el, 'aria-orientation', this.#params.orientation)
     marks.set(el, 'aria-valuemin', '0')
     marks.set(el, 'aria-valuemax', '100')
     marks.style(el, 'touch-action', 'none')
   }
 
-  private listen(signal: AbortSignal): void {
+  #listen(signal: AbortSignal): void {
     const on = { signal }
-    this.el.addEventListener('keydown', (e) => this.key(e), on)
-    this.el.addEventListener('pointerdown', (e) => this.grab(e), on)
-    this.el.addEventListener('pointermove', (e) => this.drag(e), on)
+    this.#el.addEventListener('keydown', (e) => this.#key(e), on)
+    this.#el.addEventListener('pointerdown', (e) => this.#grab(e), on)
+    this.#el.addEventListener('pointermove', (e) => this.#drag(e), on)
     for (const type of [
       'pointerup',
       'pointercancel',
       'lostpointercapture',
     ] as const)
-      this.el.addEventListener(type, (e) => this.released(e), on)
+      this.#el.addEventListener(type, (e) => this.#released(e), on)
   }
 
-  private size(): number {
-    const box = this.primary.getBoundingClientRect()
-    return this.inline ? box.width : box.height
+  #size(): number {
+    const box = this.#primary.getBoundingClientRect()
+    return this.#inline ? box.width : box.height
   }
 
-  private span(): number {
-    const box = this.container.getBoundingClientRect()
-    return this.inline ? box.width : box.height
+  #span(): number {
+    const box = this.#container.getBoundingClientRect()
+    return this.#inline ? box.width : box.height
   }
 
-  private max(): number {
-    return Math.min(this.params.max, this.span())
+  #max(): number {
+    return Math.min(this.#params.max, this.#span())
   }
 
-  private key(event: KeyboardEvent): void {
+  #key(event: KeyboardEvent): void {
     if (event.altKey || event.ctrlKey || event.metaKey) return // the browser's (Alt+← is back)
     if (event.key === 'Enter') {
       event.preventDefault()
-      return this.collapse()
+      return this.#collapse()
     }
-    const by = this.stepFor(event)
+    const by = this.#stepFor(event)
     if (by === undefined) return
     event.preventDefault()
-    this.resize(this.target(by))
+    this.#resize(this.#target(by))
   }
 
   /** Where `by` lands: an edge for ±Infinity (Home / End), else a step from here. */
-  private target(by: number): number {
-    if (by === -Infinity) return this.params.min
-    if (by === Infinity) return this.max()
-    return this.size() + by
+  #target(by: number): number {
+    if (by === -Infinity) return this.#params.min
+    if (by === Infinity) return this.#max()
+    return this.#size() + by
   }
 
   /**
    * The key's change of the primary pane in px: an arrow moves the
    * separator its way, so with the pane after it the sign turns; Home / End.
    */
-  private stepFor(event: KeyboardEvent): number | undefined {
-    const step = this.params.step * (event.shiftKey ? 10 : 1)
-    const toward = this.primaryAfter() ? -step : step
-    const [less, more] = this.inline
+  #stepFor(event: KeyboardEvent): number | undefined {
+    const step = this.#params.step * (event.shiftKey ? 10 : 1)
+    const toward = this.#primaryAfter() ? -step : step
+    const [less, more] = this.#inline
       ? ['ArrowLeft', 'ArrowRight']
       : ['ArrowUp', 'ArrowDown']
     return { [less]: -toward, [more]: toward, ...EDGES }[event.key]
   }
 
-  private grab(event: PointerEvent): void {
-    if (event.button !== 0 || this.pointer !== undefined) return
-    this.pointer = event.pointerId
-    this.el.setPointerCapture(event.pointerId)
-    this.marks.toggle(this.el, 'data-dragging', true)
+  #grab(event: PointerEvent): void {
+    if (event.button !== 0 || this.#pointer !== undefined) return
+    this.#pointer = event.pointerId
+    this.#el.setPointerCapture(event.pointerId)
+    this.#marks.toggle(this.#el, 'data-dragging', true)
   }
 
   /** Only the dragging pointer ends the drag (a second finger doesn't). */
-  private released(event: PointerEvent): void {
-    if (event.pointerId !== this.pointer) return
-    this.pointer = undefined
-    this.marks.toggle(this.el, 'data-dragging', false)
+  #released(event: PointerEvent): void {
+    if (event.pointerId !== this.#pointer) return
+    this.#pointer = undefined
+    this.#marks.toggle(this.#el, 'data-dragging', false)
   }
 
   /** The pane's edge on the separator's side follows the pointer. */
-  private drag(event: PointerEvent): void {
-    if (!this.el.hasPointerCapture(event.pointerId)) return
-    const box = this.primary.getBoundingClientRect()
-    const at = this.inline ? event.clientX : event.clientY
-    const [start, end] = this.inline
+  #drag(event: PointerEvent): void {
+    if (!this.#el.hasPointerCapture(event.pointerId)) return
+    const box = this.#primary.getBoundingClientRect()
+    const at = this.#inline ? event.clientX : event.clientY
+    const [start, end] = this.#inline
       ? [box.left, box.right]
       : [box.top, box.bottom]
-    this.resize(this.primaryAfter() ? end - at : at - start)
+    this.#resize(this.#primaryAfter() ? end - at : at - start)
   }
 
   /** Enter: to nothing (below `min` too), remembering the size; again, back to it. */
-  private collapse(): void {
-    const before = this.before
+  #collapse(): void {
+    const before = this.#before
     if (before !== undefined) {
-      this.before = undefined
-      return this.apply(before)
+      this.#before = undefined
+      return this.#apply(before)
     }
-    this.before = this.size()
-    this.apply(0)
+    this.#before = this.#size()
+    this.#apply(0)
   }
 
   /** A size the visitor chose: what was collapsed is forgotten. */
-  private resize(px: number): void {
-    this.before = undefined
-    this.apply(Math.min(this.max(), Math.max(this.params.min, px)))
+  #resize(px: number): void {
+    this.#before = undefined
+    this.#apply(Math.min(this.#max(), Math.max(this.#params.min, px)))
   }
 
-  private apply(px: number): void {
+  #apply(px: number): void {
     const size = Math.round(px)
-    this.marks.style(this.container, '--splitter-size', `${size}px`)
-    this.marks.toggle(this.el, 'data-collapsed', size === 0)
-    this.announce()
-    emit(this.el, 'splitter:resize', { size, value: this.value() })
+    this.#marks.style(this.#container, '--splitter-size', `${size}px`)
+    this.#marks.toggle(this.#el, 'data-collapsed', size === 0)
+    this.#announce()
+    emit(this.#el, 'splitter:resize', { size, value: this.#value() })
   }
 
   /** The pane's share of the container; nothing to share (0 wide) is 0. */
-  private value(): number {
-    const span = this.span()
-    return span ? Math.round((this.size() / span) * 100) : 0
+  #value(): number {
+    const span = this.#span()
+    return span ? Math.round((this.#size() / span) * 100) : 0
   }
 
-  private announce(): void {
-    this.marks.set(this.el, 'aria-valuenow', String(this.value()))
+  #announce(): void {
+    this.#marks.set(this.#el, 'aria-valuenow', String(this.#value()))
   }
 
-  private end(): void {
-    this.marks.restore()
+  #end(): void {
+    this.#marks.restore()
   }
 }
 

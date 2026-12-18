@@ -50,44 +50,53 @@ function isPhases(value: unknown): value is string[] {
 }
 
 class Sequence {
-  private readonly marks = new Marks()
-  private running = false
+  readonly #el: Element
+  readonly #params: { phases: string[]; command: string; on: string }
+  readonly #signal: AbortSignal
+  readonly #marks = new Marks()
+  #running = false
 
   constructor(
-    private readonly el: Element,
-    private readonly params: { phases: string[]; command: string; on: string },
-    private readonly signal: AbortSignal,
+    el: Element,
+    params: { phases: string[]; command: string; on: string },
+    signal: AbortSignal,
   ) {
+    this.#el = el
+    this.#params = params
+    this.#signal = signal
     const { command, on } = params
     const commanded = (e: Event) =>
-      (e as Event & { command?: string }).command === command && void this.run()
+      (e as Event & { command?: string }).command === command &&
+      void this.#run()
     el.addEventListener('command', commanded, { signal })
-    if (on) el.addEventListener(on, () => void this.run(), { signal })
-    signal.addEventListener('abort', () => this.marks.restore(), { once: true })
+    if (on) el.addEventListener(on, () => void this.#run(), { signal })
+    signal.addEventListener('abort', () => this.#marks.restore(), {
+      once: true,
+    })
   }
 
-  private async run(): Promise<void> {
-    if (this.running) return
-    this.running = true
+  async #run(): Promise<void> {
+    if (this.#running) return
+    this.#running = true
     try {
-      for (const phase of this.params.phases) {
-        await this.enter(phase)
-        if (this.signal.aborted) return
+      for (const phase of this.#params.phases) {
+        await this.#enter(phase)
+        if (this.#signal.aborted) return
       }
-      this.marks.toggle(this.el, 'data-phase', false)
-      emit(this.el, 'sequence:done', null)
+      this.#marks.toggle(this.#el, 'data-phase', false)
+      emit(this.#el, 'sequence:done', null)
     } finally {
-      this.running = false
+      this.#running = false
     }
   }
 
   /** One phase: announced, then waited for (animations and `waitUntil`, 4 s at most). */
-  private async enter(phase: string): Promise<void> {
+  async #enter(phase: string): Promise<void> {
     const waits: Promise<unknown>[] = []
-    this.marks.set(this.el, 'data-phase', phase)
+    this.#marks.set(this.#el, 'data-phase', phase)
     const waitUntil = (p: Promise<unknown>) =>
       void waits.push(atMost(p.catch(reportError)))
-    emit(this.el, 'sequence:phase', { phase, waitUntil })
-    await Promise.all([animationsDone(this.el), ...waits])
+    emit(this.#el, 'sequence:phase', { phase, waitUntil })
+    await Promise.all([animationsDone(this.#el), ...waits])
   }
 }

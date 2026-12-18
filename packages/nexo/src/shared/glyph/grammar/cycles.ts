@@ -32,22 +32,24 @@ function loopFrom(set: TokenSet, property: string): string[] | undefined {
 
 /** A depth-first walk of one scheme's references; a name met again on the way is a loop. */
 class LoopSearch {
-  private readonly finished = new Set<string>()
+  readonly #set: TokenSet
+  readonly #scheme: ColorScheme
+  readonly #finished = new Set<string>()
 
-  constructor(
-    private readonly set: TokenSet,
-    private readonly scheme: ColorScheme,
-  ) {}
+  constructor(set: TokenSet, scheme: ColorScheme) {
+    this.#set = set
+    this.#scheme = scheme
+  }
 
   from(property: string, path: readonly string[]): string[] | undefined {
     const at = path.indexOf(property)
     if (at >= 0) return [...path.slice(at), property]
-    if (this.finished.has(property)) return undefined
-    for (const next of this.set.referencesOf(property, this.scheme)) {
+    if (this.#finished.has(property)) return undefined
+    for (const next of this.#set.referencesOf(property, this.#scheme)) {
       const loop = this.from(next, [...path, property])
       if (loop) return loop
     }
-    this.finished.add(property)
+    this.#finished.add(property)
     return undefined
   }
 }

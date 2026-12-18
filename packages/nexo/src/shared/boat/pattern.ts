@@ -66,7 +66,7 @@ export class Pattern {
         `boat: "${this.path}" has no param ${quoted(unknown)}. Give only the params its path names`,
       )
     }
-    const path = this.segments.flatMap((s) => this.fillSegment(s, values))
+    const path = this.segments.flatMap((s) => this.#fillSegment(s, values))
     return `/${path.join('/')}`
   }
 
@@ -89,19 +89,19 @@ export class Pattern {
     return 0
   }
 
-  private fillSegment(segment: Segment, values: LinkParams): string[] {
+  #fillSegment(segment: Segment, values: LinkParams): string[] {
     if (segment.kind === 'static') return [encodeURIComponent(segment.value)]
     const name = segment.kind === 'param' ? segment.name : '*'
-    const value = this.valueFor(segment, name, values)
+    const value = this.#valueFor(segment, name, values)
     if (value === undefined) return [] // '/covers' captured '*' as ''
     // A wildcard's empty parts are dropped: '/evil.com' must never fill '/*' as '//evil.com', another host.
     const parts =
       segment.kind === 'wildcard' ? value.split('/').filter(Boolean) : [value]
-    return parts.map((part) => this.encode(part, name, value))
+    return parts.map((part) => this.#encode(part, name, value))
   }
 
   /** A param's value as text; a missing one is fine only for a wildcard. */
-  private valueFor(segment: Segment, name: string, values: LinkParams) {
+  #valueFor(segment: Segment, name: string, values: LinkParams) {
     const value = Object.hasOwn(values, name) ? values[name] : undefined // never Object.prototype's
     if (value !== undefined && value !== '') return String(value)
     if (segment.kind === 'wildcard') return undefined
@@ -114,7 +114,7 @@ export class Pattern {
    * '.' and '..' survive encoding and browsers collapse them; a '/' or '\'
    * would be encoded, and a URL holding one matches no route: refuse both.
    */
-  private encode(part: string, name: string, value: string | number): string {
+  #encode(part: string, name: string, value: string | number): string {
     if (part === '.' || part === '..') {
       throw new Error(
         `boat: "${this.path}" can't take "${value}" as "${name}": it would point somewhere else`,

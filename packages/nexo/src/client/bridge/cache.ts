@@ -23,29 +23,35 @@ interface Entry {
 }
 
 export class ResponseCache {
-  private readonly entries = new Map<string, Entry>()
+  readonly #now: () => number
+  readonly #limit: number
+
+  readonly #entries = new Map<string, Entry>()
   /** Changes with every `clear()`: what was asked for in an older era is not kept. */
-  private _era = 0
+  #era = 0
 
   constructor(
     readonly ttl: number,
-    private readonly now: () => number = () => Date.now(),
-    private readonly limit = 50,
-  ) {}
+    now: () => number = () => Date.now(),
+    limit = 50,
+  ) {
+    this.#now = now
+    this.#limit = limit
+  }
 
   get era(): number {
-    return this._era
+    return this.#era
   }
 
   /** A fresh entry: what a navigation ahead may reuse. `>`, not `>=`: an entry fresh for 0 ms (`no-cache`) is stale the moment it is stored. */
   get(key: string): Cached | undefined {
-    const entry = this.entries.get(key)
-    return entry && entry.freshUntil > this.now() ? entry.cached : undefined
+    const entry = this.#entries.get(key)
+    return entry && entry.freshUntil > this.#now() ? entry.cached : undefined
   }
 
   /** Any entry, fresh or stale. */
   getStale(key: string): Cached | undefined {
-    return this.entries.get(key)?.cached
+    return this.#entries.get(key)?.cached
   }
 
   /**
@@ -57,16 +63,16 @@ export class ResponseCache {
     key: string,
     cached: Cached,
     freshFor: number = this.ttl,
-    era: number = this._era,
+    era: number = this.#era,
   ): void {
-    if (era !== this._era) return
-    this.entries.delete(key)
-    this.entries.set(key, { cached, freshUntil: this.now() + freshFor })
-    if (this.entries.size > this.limit) this.entries.delete(this.oldest())
+    if (era !== this.#era) return
+    this.#entries.delete(key)
+    this.#entries.set(key, { cached, freshUntil: this.#now() + freshFor })
+    if (this.#entries.size > this.#limit) this.#entries.delete(this.#oldest())
   }
 
-  private oldest(): string {
-    return this.entries.keys().next().value!
+  #oldest(): string {
+    return this.#entries.keys().next().value!
   }
 
   has(key: string): boolean {
@@ -75,7 +81,7 @@ export class ResponseCache {
 
   /** After a change on the server, nothing kept can be trusted, nor anything asked for before it. */
   clear(): void {
-    this.entries.clear()
-    this._era++
+    this.#entries.clear()
+    this.#era++
   }
 }

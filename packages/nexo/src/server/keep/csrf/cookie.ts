@@ -7,9 +7,11 @@ import { PLAIN_COOKIE, SECURE_COOKIE } from './vocabulary'
  * there, a plain cookie carries it.
  */
 export class TokenCookie {
+  readonly #secure: boolean
   readonly name: string
 
-  constructor(private readonly secure: boolean) {
+  constructor(secure: boolean) {
+    this.#secure = secure
     this.name = secure ? SECURE_COOKIE : PLAIN_COOKIE
   }
 
@@ -25,7 +27,7 @@ export class TokenCookie {
 
   /** A `Set-Cookie` value: for the whole site, this browser session, never readable by scripts, sent on same-site navigations. */
   write(token: string): string {
-    const secure = this.secure ? '; Secure' : ''
+    const secure = this.#secure ? '; Secure' : ''
     return `${this.name}=${token}; Path=/; HttpOnly; SameSite=Lax${secure}`
   }
 }

@@ -232,106 +232,105 @@ export function boat<const L extends string = string>(
  * `Languages` reads a request's language.
  */
 class BoatRouter<L extends string> implements Router<L> {
-  readonly get = this.register('GET')
-  readonly post = this.register('POST')
-  readonly put = this.register('PUT')
-  readonly patch = this.register('PATCH')
-  readonly delete = this.register('DELETE')
+  readonly get = this.#register('GET')
+  readonly post = this.#register('POST')
+  readonly put = this.#register('PUT')
+  readonly patch = this.#register('PATCH')
+  readonly delete = this.#register('DELETE')
   readonly href: Link<L>
 
-  private readonly langs: Languages<L>
-  private readonly table: RouteTable
-  private readonly names = new NameBook()
-  private readonly links: Links<L>
-  private readonly redirects: Redirects
-  private notFoundAnswer: Handler = () =>
-    new Response('Not Found', { status: 404 })
-  private errorAnswer: ErrorHandler = () =>
+  readonly #langs: Languages<L>
+  readonly #table: RouteTable
+  readonly #names = new NameBook()
+  readonly #links: Links<L>
+  readonly #redirects: Redirects
+  #notFoundAnswer: Handler = () => new Response('Not Found', { status: 404 })
+  #errorAnswer: ErrorHandler = () =>
     new Response('Internal Server Error', { status: 500 })
 
   constructor(options?: BoatOptions<L>) {
-    this.langs = new Languages(options?.languages ?? [], options?.langFrom)
-    this.table = new RouteTable(this.langs)
-    this.links = new Links(this.names, this.langs)
-    this.redirects = new Redirects(this.names, this.langs)
+    this.#langs = new Languages(options?.languages ?? [], options?.langFrom)
+    this.#table = new RouteTable(this.#langs)
+    this.#links = new Links(this.#names, this.#langs)
+    this.#redirects = new Redirects(this.#names, this.#langs)
     this.href = ((target: any, params?: any, lang?: string) =>
-      this.links.href(target, params, lang)) as Link<L>
+      this.#links.href(target, params, lang)) as Link<L>
   }
 
   redirect(...args: unknown[]): this {
     const declared = RedirectDeclaration.read(args)
     const variants = declared.variants()
     const source = new RedirectSource(declared.label, variants)
-    const resolve = this.redirects.resolverFor(declared.to, source)
+    const resolve = this.#redirects.resolverFor(declared.to, source)
     const handler = (ctx: Context) => redirect(resolve(ctx), declared.status)
     const redirectInfo = { status: declared.status, to: declared.to }
-    this.add('GET', declared.registrationWith(handler), variants, redirectInfo)
+    this.#add('GET', declared.registrationWith(handler), variants, redirectInfo)
     // a route() target: check() looks for its GET route, and the route is checked when it arrives
-    if (isRouteDef(declared.to)) this.redirects.track(source, declared.to)
+    if (isRouteDef(declared.to)) this.#redirects.track(source, declared.to)
     return this
   }
 
   check(): void {
-    this.redirects.check()
+    this.#redirects.check()
   }
 
   notFound(handler: Handler): this {
-    this.notFoundAnswer = handler
+    this.#notFoundAnswer = handler
     return this
   }
 
   onError(handler: ErrorHandler): this {
-    this.errorAnswer = handler
+    this.#errorAnswer = handler
     return this
   }
 
   match(method: string, pathname: string, lang?: string): Match | null {
-    return this.table.match(method, pathname, lang)
+    return this.#table.match(method, pathname, lang)
   }
 
   allowed(pathname: string): Method[] {
-    return this.table.allowed(pathname)
+    return this.#table.allowed(pathname)
   }
 
   alternates(ctx: { url: URL; lang?: string }): Partial<Record<L, string>> {
-    return this.links.alternates(
+    return this.#links.alternates(
       this.match('GET', ctx.url.pathname, ctx.lang),
       ctx.url,
     )
   }
 
   langOf(request: Request): L | undefined {
-    return this.langs.of(request)
+    return this.#langs.of(request)
   }
 
   linkFor(lang: string | undefined): Link<L> {
-    return this.links.bound(lang)
+    return this.#links.bound(lang)
   }
 
   prerendered(origin: string): Promise<Prerendered> {
-    return prerenderedOf(this.table.routes, this.langs, origin)
+    return prerenderedOf(this.#table.routes, this.#langs, origin)
   }
 
   get languages(): readonly L[] {
-    return this.langs.list
+    return this.#langs.list
   }
 
   get routes(): readonly Route[] {
-    return this.table.routes
+    return this.#table.routes
   }
 
   get notFoundHandler(): Handler {
-    return this.notFoundAnswer
+    return this.#notFoundAnswer
   }
 
   get errorHandler(): ErrorHandler {
-    return this.errorAnswer
+    return this.#errorAnswer
   }
 
-  private register(method: Method): Register<L> {
+  #register(method: Method): Register<L> {
     return ((...args: unknown[]) => {
       const registration = Registration.read(args)
-      this.add(method, registration, registration.variants())
+      this.#add(method, registration, registration.variants())
       return this
     }) as Register<L>
   }
@@ -340,7 +339,7 @@ class BoatRouter<L extends string> implements Router<L> {
    * Check the whole registration first, then store it: a failed one leaves
    * nothing behind (no route, no name).
    */
-  private add(
+  #add(
     method: Method,
     registration: Registration,
     variants: Variants,
@@ -363,26 +362,26 @@ class BoatRouter<L extends string> implements Router<L> {
         `boat: route "${registration.label}" has params; give prerender the params of each page: { params: () => [...] }`,
       )
     // its languages: exactly the declared ones, or its { only }
-    registration.ensureLanguages(variants, this.langs)
+    registration.ensureLanguages(variants, this.#langs)
     // no other route answers the same URLs
     const routes = variants
       .entries()
       .map(([lang, pattern]) =>
-        this.route(method, pattern, lang, registration, redirectInfo),
+        this.#route(method, pattern, lang, registration, redirectInfo),
       )
-    this.table.ensureFree(routes)
+    this.#table.ensureFree(routes)
     // its name: a known one has the same paths; a new one is reached by every redirect waiting for it
     const { name } = registration
-    const newName = name !== undefined && this.names.isNew(name, variants)
-    if (newName) this.redirects.ensureArrival(name, variants)
+    const newName = name !== undefined && this.#names.isNew(name, variants)
+    if (newName) this.#redirects.ensureArrival(name, variants)
 
     // Everything checked: store the name, the method it answers, the routes.
-    if (newName) this.names.add(name, variants)
-    if (name !== undefined) this.names.addMethod(name, method)
-    routes.forEach((route) => this.table.add(route))
+    if (newName) this.#names.add(name, variants)
+    if (name !== undefined) this.#names.addMethod(name, method)
+    routes.forEach((route) => this.#table.add(route))
   }
 
-  private route(
+  #route(
     method: Method,
     pattern: Pattern,
     lang: string | undefined,
@@ -390,7 +389,7 @@ class BoatRouter<L extends string> implements Router<L> {
     redirectInfo: Route['redirect'],
   ): Route {
     const handler: Handler = (ctx) =>
-      this.answer(registration.handler, ctx, lang)
+      this.#answer(registration.handler, ctx, lang)
     const route: Route = {
       method,
       pattern,
@@ -408,7 +407,7 @@ class BoatRouter<L extends string> implements Router<L> {
    * a page with nothing to load. A route without languages keeps the
    * request's (from `langFrom`).
    */
-  private async answer(
+  async #answer(
     handler: RouteHandler<Params, any>,
     ctx: Context,
     lang: string | undefined,
@@ -422,19 +421,25 @@ class BoatRouter<L extends string> implements Router<L> {
     if (typeof handler === 'function') return handler(routeCtx)
     if (handler.load === undefined) return handler.page(routeCtx)
     const data = await handler.load(routeCtx)
-    if (isNotFound(data)) return this.notFoundAnswer(routeCtx)
+    if (isNotFound(data)) return this.#notFoundAnswer(routeCtx)
     return data instanceof Response ? data : handler.page(data, routeCtx)
   }
 }
 
 /** One call to `router.redirect(from, to, options?)`, from a path or a route(). */
 class RedirectDeclaration {
+  readonly #from: `/${string}` | RouteDef<string, any>
+  readonly #only: readonly string[] | undefined
+
   private constructor(
-    private readonly from: `/${string}` | RouteDef<string, any>,
+    from: `/${string}` | RouteDef<string, any>,
     readonly to: RedirectTarget,
     readonly status: RedirectStatus,
-    private readonly only: readonly string[] | undefined,
-  ) {}
+    only: readonly string[] | undefined,
+  ) {
+    this.#from = from
+    this.#only = only
+  }
 
   static read(args: readonly unknown[]): RedirectDeclaration {
     const [from, to, options] = args
@@ -447,12 +452,12 @@ class RedirectDeclaration {
 
   /** The source's name, or its path. */
   get label(): string {
-    const { from } = this
+    const from = this.#from
     return typeof from === 'string' ? from : from.name
   }
 
   variants(): Variants {
-    const { from } = this
+    const from = this.#from
     return typeof from === 'string'
       ? new Variants(from, from)
       : Variants.of(from)
@@ -460,7 +465,7 @@ class RedirectDeclaration {
 
   /** The route that answers the source URLs with this redirect. */
   registrationWith(handler: Handler): Registration {
-    return Registration.read([this.from, handler, { only: this.only }])
+    return Registration.read([this.#from, handler, { only: this.#only }])
   }
 }
 

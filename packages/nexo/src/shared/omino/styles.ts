@@ -255,40 +255,40 @@ function ensureNoClosingTag(name: string, css: string): void {
  * so a Content Security Policy that names it lets them in.
  */
 export class PageSheets {
-  private readonly sheets = new Map<string, ComponentStyles>()
-  private readonly pageWide = new Map<string, PageSheet>()
+  readonly #sheets = new Map<string, ComponentStyles>()
+  readonly #pageWide = new Map<string, PageSheet>()
 
   constructor(readonly nonce?: string) {}
 
   add(styles: ComponentStyles): void {
-    const known = this.sheets.get(styles.name)
+    const known = this.#sheets.get(styles.name)
     if (known && known.css !== styles.css) throw sameScope(styles)
-    this.sheets.set(styles.name, styles)
+    this.#sheets.set(styles.name, styles)
   }
 
   /** Once per page by name; one name with two different CSS is an error. */
   addPageWide(sheet: PageSheet): void {
-    const known = this.pageWide.get(sheet.name)
+    const known = this.#pageWide.get(sheet.name)
     if (known && known.css !== sheet.css) throw samePageSheet(sheet.name)
-    this.pageWide.set(sheet.name, sheet)
+    this.#pageWide.set(sheet.name, sheet)
   }
 
   into(html: string): string {
-    if (this.sheets.size === 0 && this.pageWide.size === 0) return html
+    if (this.#sheets.size === 0 && this.#pageWide.size === 0) return html
     const at = html.search(/<\/head>/i)
-    if (at < 0) return this.html() + html
-    return html.slice(0, at) + this.html() + html.slice(at)
+    if (at < 0) return this.#html() + html
+    return html.slice(0, at) + this.#html() + html.slice(at)
   }
 
   /** The page-wide sheets first: a component's own CSS is unlayered and wins anyway. */
-  private html(): string {
+  #html(): string {
     const nonce =
       this.nonce === undefined ? '' : ` nonce="${escapeHtml(this.nonce)}"`
-    const pageWide = [...this.pageWide.values()].map(
+    const pageWide = [...this.#pageWide.values()].map(
       (sheet) =>
         `<style${nonce} ${PAGE_SHEET}="${escapeHtml(sheet.name)}">${sheet.css}</style>`,
     )
-    const own = [...this.sheets.values()].map(
+    const own = [...this.#sheets.values()].map(
       (styles) =>
         `<style${nonce} ${COMPONENT_STYLE}="${escapeHtml(styles.name)}">${pageCss(styles)}</style>`,
     )

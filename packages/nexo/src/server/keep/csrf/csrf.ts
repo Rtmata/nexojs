@@ -47,19 +47,19 @@ export function csrf(
 
 /** The three proofs and the exemptions, applied to one request at a time. */
 class Judge {
-  private readonly proofs: readonly Proof[]
-  private readonly except: readonly string[]
-  private readonly whenSilent: Verdict
+  readonly #proofs: readonly Proof[]
+  readonly #except: readonly string[]
+  readonly #whenSilent: Verdict
 
   constructor(options: CsrfOptions) {
     const trusted = new Set((options.trusted ?? []).map(originOf))
-    this.proofs = [
+    this.#proofs = [
       new FetchSite(trusted),
       new OriginHeader(trusted),
       new IssuedToken(),
     ]
-    this.except = options.except ?? []
-    this.whenSilent = options.strict ? 'outside' : 'here'
+    this.#except = options.except ?? []
+    this.#whenSilent = options.strict ? 'outside' : 'here'
   }
 
   async guard(
@@ -68,30 +68,30 @@ class Judge {
     builtPage: boolean,
   ): Promise<Response> {
     const token = RequestToken.for(ctx.request)
-    if (await this.refuses(ctx, token.value)) return refused()
+    if (await this.#refuses(ctx, token.value)) return refused()
     const response = await handler({ ...ctx, csrf: token.forHandler() })
     return builtPage ? response : token.withCookie(response)
   }
 
-  private async refuses(ctx: Context, token: string): Promise<boolean> {
+  async #refuses(ctx: Context, token: string): Promise<boolean> {
     if (SAFE_METHODS.has(ctx.request.method)) return false
-    if (this.exempt(ctx.url.pathname)) return false
-    return (await this.verdict(ctx.request, token)) === 'outside'
+    if (this.#exempt(ctx.url.pathname)) return false
+    return (await this.#verdict(ctx.request, token)) === 'outside'
   }
 
-  private exempt(pathname: string): boolean {
-    return this.except.some((path) =>
+  #exempt(pathname: string): boolean {
+    return this.#except.some((path) =>
       path.endsWith('/') ? pathname.startsWith(path) : pathname === path,
     )
   }
 
   /** The first proof with something to say decides; silence falls to the `strict` knob. */
-  private async verdict(request: Request, token: string): Promise<Verdict> {
-    for (const proof of this.proofs) {
+  async #verdict(request: Request, token: string): Promise<Verdict> {
+    for (const proof of this.#proofs) {
       const verdict = await proof.judge(request, token)
       if (verdict) return verdict
     }
-    return this.whenSilent
+    return this.#whenSilent
   }
 }
 
@@ -100,13 +100,18 @@ class Judge {
  * hands out, only if the handler read it (as Django's `get_token`).
  */
 class RequestToken {
-  private wasRead = false
+  readonly #cookie: TokenCookie
+  readonly #fresh: boolean
+  #wasRead = false
 
   private constructor(
     readonly value: string,
-    private readonly cookie: TokenCookie,
-    private readonly fresh: boolean,
-  ) {}
+    cookie: TokenCookie,
+    fresh: boolean,
+  ) {
+    this.#cookie = cookie
+    this.#fresh = fresh
+  }
 
   static for(request: Request): RequestToken {
     const cookie = TokenCookie.for(new URL(request.url))
@@ -119,7 +124,7 @@ class RequestToken {
     const requestToken = this
     return {
       get token() {
-        requestToken.wasRead = true
+        requestToken.#wasRead = true
         return requestToken.value
       },
     }
@@ -131,9 +136,9 @@ class RequestToken {
    * since some responses, a redirect, come with their headers sealed).
    */
   withCookie(response: Response): Response {
-    if (!this.fresh || !this.wasRead) return response
+    if (!this.#fresh || !this.#wasRead) return response
     const copy = new Response(response.body, response)
-    copy.headers.append('set-cookie', this.cookie.write(this.value))
+    copy.headers.append('set-cookie', this.#cookie.write(this.value))
     return copy
   }
 }

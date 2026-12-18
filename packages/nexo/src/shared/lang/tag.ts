@@ -83,7 +83,7 @@ function bestOf<T extends string>(close: readonly T[], wanted: Spoken) {
  */
 class Spoken {
   /** Bounded: tags come from visitors' headers, with no end to their variety. */
-  private static readonly known = new BoundedCache<string, Spoken | null>(256)
+  static readonly #known = new BoundedCache<string, Spoken | null>(256)
 
   private constructor(
     readonly canonical: string,
@@ -94,10 +94,10 @@ class Spoken {
   ) {}
 
   static of(tag: string): Spoken | null {
-    return Spoken.known.remember(normalizeTag(tag), () => Spoken.parse(tag))
+    return Spoken.#known.remember(normalizeTag(tag), () => Spoken.#parse(tag))
   }
 
-  private static parse(tag: string): Spoken | null {
+  static #parse(tag: string): Spoken | null {
     const locale = localeOf(tag)
     if (!locale) return null
     const { script, region } = locale.maximize()

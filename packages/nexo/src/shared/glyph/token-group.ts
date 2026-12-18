@@ -59,7 +59,7 @@ export function cssValue(type: TokenType, value: unknown): string | undefined {
  * `--<group>-<name>`, the one rule, and is read through `var()` of it.
  */
 export class TokenGroup {
-  private readonly tokens: Readonly<Record<string, unknown>>
+  readonly #tokens: Readonly<Record<string, unknown>>
 
   /** `tokens` is copied, `{ light, dark }` too: changing the object given later changes nothing here. */
   constructor(
@@ -75,51 +75,53 @@ export class TokenGroup {
       token,
       isRecord(value) ? Object.freeze({ ...value }) : value,
     ])
-    this.tokens = Object.freeze(Object.fromEntries(copied))
+    this.#tokens = Object.freeze(Object.fromEntries(copied))
   }
 
   /** name → `var(--<group>-<name>)`, the leaves of the token object. */
   references(): Record<string, string> {
     const names = this.tokenNames()
-    return Object.fromEntries(names.map((n) => [n, `var(${this.property(n)})`]))
+    return Object.fromEntries(
+      names.map((n) => [n, `var(${this.#property(n)})`]),
+    )
   }
 
   /** One `--<group>-<name>: value;` per token, or per token of `names`. */
   declarations(names: readonly string[] = this.tokenNames()): string[] {
     return names.map(
       (token) =>
-        `${this.property(token)}: ${this.written(token, this.tokens[token])};`,
+        `${this.#property(token)}: ${this.#written(token, this.#tokens[token])};`,
     )
   }
 
   /** Whether a colour depends on the scheme: `light-dark()` needs `color-scheme`. */
   hasLightDark(): boolean {
-    return Object.values(this.tokens).some(isLightDark)
+    return Object.values(this.#tokens).some(isLightDark)
   }
 
   tokenNames(): string[] {
-    return Object.keys(this.tokens)
+    return Object.keys(this.#tokens)
   }
 
   has(token: string): boolean {
-    return Object.hasOwn(this.tokens, token)
+    return Object.hasOwn(this.#tokens, token)
   }
 
   /** The token's value as written: a value of the type, a reference or `{ light, dark }`. */
   valueOf(token: string): unknown {
-    return this.has(token) ? this.tokens[token] : undefined
+    return this.has(token) ? this.#tokens[token] : undefined
   }
 
   /** The same group with `changes` over its values: a theme's group. */
   with(changes: Readonly<Record<string, unknown>>): TokenGroup {
-    return new TokenGroup(this.name, this.type, { ...this.tokens, ...changes })
+    return new TokenGroup(this.name, this.type, { ...this.#tokens, ...changes })
   }
 
-  private property(token: string): string {
+  #property(token: string): string {
     return `--${this.name}-${token}`
   }
 
-  private written(token: string, value: unknown): string {
+  #written(token: string, value: unknown): string {
     const css = cssValue(this.type, value)
     const where = `${this.name}.${token}`
     if (css === undefined)

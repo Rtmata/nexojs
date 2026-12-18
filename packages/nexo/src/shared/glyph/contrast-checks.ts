@@ -78,82 +78,81 @@ export function lineOf(shortfall: ThemeError | string): string {
 
 /** One pair of one set, measured in each scheme it can show: what falls short. */
 class PairShortfalls {
-  constructor(
-    private readonly set: TokenSet,
-    private readonly check: ContrastCheck,
-  ) {}
+  readonly #set: TokenSet
+  readonly #check: ContrastCheck
+
+  constructor(set: TokenSet, check: ContrastCheck) {
+    this.#set = set
+    this.#check = check
+  }
 
   errors(): (ThemeError | string)[] {
     try {
-      return this.measured().flatMap((m) => this.shortfall(m))
+      return this.#measured().flatMap((m) => this.#shortfall(m))
     } catch (error) {
-      if (error instanceof TranslucentColor) return [this.translucent(error)]
-      return [`${this.pair()}: ${unprefixed(error)}`]
+      if (error instanceof TranslucentColor) return [this.#translucent(error)]
+      return [`${this.#pair()}: ${unprefixed(error)}`]
     }
   }
 
   /** Both schemes, or one when the theme fixes it or the colours are the same in both. */
-  private measured(): Measured[] {
-    const fixed = this.set.fixedScheme()
-    if (fixed) return [{ ...this.in(fixed), scheme: undefined }]
-    const [light, dark] = [this.in('light'), this.in('dark')]
+  #measured(): Measured[] {
+    const fixed = this.#set.fixedScheme()
+    if (fixed) return [{ ...this.#in(fixed), scheme: undefined }]
+    const [light, dark] = [this.#in('light'), this.#in('dark')]
     const same =
       light.foreground === dark.foreground &&
       light.background === dark.background
     return same ? [{ ...light, scheme: undefined }] : [light, dark]
   }
 
-  private in(scheme: ColorScheme): Measured {
-    const resolver = new Resolver(this.set, scheme)
-    const [foreground, background] = [this.check[0], this.check[1]].map(
+  #in(scheme: ColorScheme): Measured {
+    const resolver = new Resolver(this.#set, scheme)
+    const [foreground, background] = [this.#check[0], this.#check[1]].map(
       (name) => resolver.value(propertyOf(name)),
     )
     return { scheme, foreground: foreground!, background: background! }
   }
 
-  private shortfall({
-    scheme,
-    foreground,
-    background,
-  }: Measured): ThemeError[] {
-    const measure = checkPair(foreground, background, this.check[2])
+  #shortfall({ scheme, foreground, background }: Measured): ThemeError[] {
+    const measure = checkPair(foreground, background, this.#check[2])
     if (measure.passes) return []
     const ratio = Math.floor(measure.ratio * 100) / 100 // never shown higher than it is
-    return [this.lowContrast(ratio, measure.required, scheme)]
+    return [this.#lowContrast(ratio, measure.required, scheme)]
   }
 
-  private lowContrast(
+  #lowContrast(
     ratio: number,
     required: number,
     scheme?: ColorScheme,
   ): ThemeError {
     const label = scheme ? ` (${scheme})` : ''
-    const message = `${this.pair()}${label}: ${ratio}:1, needs ${required}:1`
-    const background = pathOf(this.check[1])
+    const message = `${this.#pair()}${label}: ${ratio}:1, needs ${required}:1`
+    const background = pathOf(this.#check[1])
     const data = { background, ratio, required, ...(scheme ? { scheme } : {}) }
-    return { path: pathOf(this.check[0]), code: 'lowContrast', data, message }
+    return { path: pathOf(this.#check[0]), code: 'lowContrast', data, message }
   }
 
   /** The translucent side is where to fix it. */
-  private translucent(error: TranslucentColor): ThemeError {
+  #translucent(error: TranslucentColor): ThemeError {
     const { value } = error
-    const message = `${this.pair()}: ${unprefixed(error)}`
-    const side = this.sideShowing(value)
+    const message = `${this.#pair()}: ${unprefixed(error)}`
+    const side = this.#sideShowing(value)
     return { path: pathOf(side), code: 'translucent', data: { value }, message }
   }
 
   /** Which of the pair's names resolves to `value`, in either scheme. */
-  private sideShowing(value: string): string {
+  #sideShowing(value: string): string {
     const schemes: ColorScheme[] = ['light', 'dark']
     const shows = (name: string) =>
       schemes.some(
-        (s) => new Resolver(this.set, s).value(propertyOf(name)) === value,
+        (s) => new Resolver(this.#set, s).value(propertyOf(name)) === value,
       )
-    return shows(this.check[0]) ? this.check[0] : this.check[1]
+    return shows(this.#check[0]) ? this.#check[0] : this.#check[1]
   }
 
-  private pair(): string {
-    return `${this.check[0]} on ${this.check[1]}`
+  #pair(): string {
+    return `${this.#check[0]} on ${this.#check[1]}`
   }
 }
 

@@ -38,24 +38,27 @@ export interface SegmentProps {
  * finishes; the picker takes the segments it wants and ignores the rest.
  */
 export class SegmentPicker {
-  private readonly found = new Map<string, string>()
+  readonly #wanted: readonly string[]
+  readonly #found = new Map<string, string>()
 
-  constructor(private readonly wanted: readonly string[]) {}
+  constructor(wanted: readonly string[]) {
+    this.#wanted = wanted
+  }
 
   offer(instance: Component<any>, html: string): void {
     if (!(instance instanceof Segment)) return
     const name = instance.props.name as string
-    if (this.wanted.includes(name) && !this.found.has(name))
-      this.found.set(name, html)
+    if (this.#wanted.includes(name) && !this.#found.has(name))
+      this.#found.set(name, html)
   }
 
   /** Whether the page had any of the wanted segments. */
   foundAny(): boolean {
-    return this.found.size > 0
+    return this.#found.size > 0
   }
 
   /** The wanted segments found, joined; a segment the page lacks adds nothing. */
   html(): string {
-    return this.wanted.map((name) => this.found.get(name) ?? '').join('')
+    return this.#wanted.map((name) => this.#found.get(name) ?? '').join('')
   }
 }

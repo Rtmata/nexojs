@@ -48,6 +48,7 @@ export interface Defined<D> {
  * never changes.
  */
 export class TokenSet<D = unknown> {
+  readonly #made?: TokenSet
   /** Type only, never set: the groups as written, so TS checks a theme against them. */
   declare readonly shape?: D
 
@@ -56,12 +57,14 @@ export class TokenSet<D = unknown> {
     readonly checks: readonly ContrastCheck[],
     readonly refersTo: readonly TokenSet[],
     readonly colorScheme?: ThemeScheme,
-    private readonly made?: TokenSet,
-  ) {}
+    made?: TokenSet,
+  ) {
+    this.#made = made
+  }
 
   /** The token object's set every theme of it was made from: itself, for tokens. */
   get origin(): TokenSet {
-    return this.made ?? this
+    return this.#made ?? this
   }
 
   /** The scheme it always shows, if any: `inherit` may show either. */
@@ -140,12 +143,12 @@ export class TokenSet<D = unknown> {
     const changed = (g: TokenGroup) =>
       Object.hasOwn(changes, g.name) ? g.with(changes[g.name]!) : g
     const groups = this.groups.map(changed)
-    const checks = [...this.checks, ...more.checks.filter(this.isNew, this)]
+    const checks = [...this.checks, ...more.checks.filter(this.#isNew, this)]
     const scheme = more.colorScheme ?? this.colorScheme
     return new TokenSet(groups, checks, this.refersTo, scheme, this.origin)
   }
 
-  private isNew(check: ContrastCheck): boolean {
+  #isNew(check: ContrastCheck): boolean {
     return !this.checks.some((known) => known.join() === check.join())
   }
 }

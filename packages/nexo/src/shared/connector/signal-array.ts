@@ -54,13 +54,13 @@ export interface SignalArray<T> extends Pick<ReadonlyArray<T>, Reads> {}
  *   log.set(0, 'edited')   // to change an item, replace it
  */
 export class SignalArray<T> implements Iterable<T> {
-  private readonly items: T[]
-  private readonly cells = new KeySignals<number, T | undefined>()
-  private readonly lengthSignal: Signal<number>
+  readonly #items: T[]
+  readonly #cells = new KeySignals<number, T | undefined>()
+  readonly #lengthSignal: Signal<number>
 
   constructor(items?: Iterable<T> | null) {
-    this.items = [...(items ?? [])]
-    this.lengthSignal = signal(this.items.length)
+    this.#items = [...(items ?? [])]
+    this.#lengthSignal = signal(this.#items.length)
   }
 
   get [Symbol.toStringTag](): string {
@@ -68,109 +68,112 @@ export class SignalArray<T> implements Iterable<T> {
   }
 
   get length(): number {
-    return this.lengthSignal.get()
+    return this.#lengthSignal.get()
   }
 
   /** As `Array#at`: negative counts from the end, a fraction is cut, `NaN` is 0. */
   at(index: number): T | undefined {
     index = Math.trunc(index) || 0
-    if (index < 0) return this.fromEnd(index)
-    if (index >= this.items.length) return this.outside()
-    return this.cells.read(index, this.items[index])
+    if (index < 0) return this.#fromEnd(index)
+    if (index >= this.#items.length) return this.#outside()
+    return this.#cells.read(index, this.#items[index])
   }
 
   [Symbol.iterator](): ArrayIterator<T> {
-    return this.read().values()
+    return this.#read().values()
   }
 
   set(index: number, value: T): void {
-    this.change(() => (this.items[index] = value))
+    this.#change(() => (this.#items[index] = value))
   }
 
   push(...values: T[]): number {
-    return this.change(() => this.items.push(...values))
+    return this.#change(() => this.#items.push(...values))
   }
 
   pop(): T | undefined {
-    return this.change(() => this.items.pop())
+    return this.#change(() => this.#items.pop())
   }
 
   shift(): T | undefined {
-    return this.change(() => this.items.shift())
+    return this.#change(() => this.#items.shift())
   }
 
   unshift(...values: T[]): number {
-    return this.change(() => this.items.unshift(...values))
+    return this.#change(() => this.#items.unshift(...values))
   }
 
   /** The arguments go to the native one as given: only a missing count removes to the end. */
   splice(...args: [start: number, deleteCount?: number, ...items: T[]]): T[] {
-    return this.change(() =>
-      this.items.splice(...(args as [number, number, ...T[]])),
+    return this.#change(() =>
+      this.#items.splice(...(args as [number, number, ...T[]])),
     )
   }
 
   sort(compare?: (a: T, b: T) => number): this {
-    this.change(() => this.items.sort(compare))
+    this.#change(() => this.#items.sort(compare))
     return this
   }
 
   reverse(): this {
-    this.change(() => this.items.reverse())
+    this.#change(() => this.#items.reverse())
     return this
   }
 
   fill(value: T, start?: number, end?: number): this {
-    this.change(() => this.items.fill(value, start, end))
+    this.#change(() => this.#items.fill(value, start, end))
     return this
   }
 
   copyWithin(target: number, start: number, end?: number): this {
-    this.change(() => this.items.copyWithin(target, start, end))
+    this.#change(() => this.#items.copyWithin(target, start, end))
     return this
   }
 
   /** What JSON can hold: a plain array. */
   toJSON(): T[] {
-    return [...this.items]
+    return [...this.#items]
   }
 
   /** The length and every item. */
-  private read(): readonly T[] {
-    const length = this.lengthSignal.get()
-    for (let i = 0; i < length; i++) this.cells.read(i, this.items[i])
-    return this.items
+  #read(): readonly T[] {
+    const length = this.#lengthSignal.get()
+    for (let i = 0; i < length; i++) this.#cells.read(i, this.#items[i])
+    return this.#items
   }
 
   /** Counting from the end depends on the length too. */
-  private fromEnd(index: number): T | undefined {
-    const at = this.lengthSignal.get() + index
-    return at < 0 ? undefined : this.cells.read(at, this.items[at])
+  #fromEnd(index: number): T | undefined {
+    const at = this.#lengthSignal.get() + index
+    return at < 0 ? undefined : this.#cells.read(at, this.#items[at])
   }
 
-  private outside(): undefined {
-    this.lengthSignal.get()
+  #outside(): undefined {
+    this.#lengthSignal.get()
     return undefined
   }
 
-  private change<R>(native: () => R): R {
+  #change<R>(native: () => R): R {
     ensureOutsideComputed('a SignalArray')
     const result = native()
     batch(() => {
-      this.cells.writeAll((index) => this.items[index])
-      this.lengthSignal.set(this.items.length)
+      this.#cells.writeAll((index) => this.#items[index])
+      this.#lengthSignal.set(this.#items.length)
     })
     return result
   }
-}
 
-for (const name of READS) {
-  Object.defineProperty(SignalArray.prototype, name, {
-    value(this: SignalArray<unknown>, ...args: unknown[]) {
-      const items = (this as unknown as { read(): unknown[] }).read()
-      return (items[name] as Function).apply(items, args)
-    },
-    writable: true,
-    configurable: true,
-  })
+  // the reading methods, made inside the class: only code here reaches #read
+  static {
+    for (const name of READS) {
+      Object.defineProperty(this.prototype, name, {
+        value(this: SignalArray<unknown>, ...args: unknown[]) {
+          const items = this.#read()
+          return (items[name] as Function).apply(items, args)
+        },
+        writable: true,
+        configurable: true,
+      })
+    }
+  }
 }

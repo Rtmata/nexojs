@@ -35,41 +35,45 @@ export const hoverIntent = panel({
 })
 
 class HoverIntent {
-  private readonly marks = new Marks()
-  private timer?: ReturnType<typeof setTimeout>
-  private active = false
+  readonly #el: Element
+  readonly #delays: { start: number; end: number }
+  readonly #marks = new Marks()
+  #timer?: ReturnType<typeof setTimeout>
+  #active = false
 
   constructor(
-    private readonly el: Element,
-    private readonly delays: { start: number; end: number },
+    el: Element,
+    delays: { start: number; end: number },
     signal: AbortSignal,
   ) {
-    signal.addEventListener('abort', () => this.end(), { once: true })
+    this.#el = el
+    this.#delays = delays
+    signal.addEventListener('abort', () => this.#end(), { once: true })
   }
 
   entered(): void {
-    this.wait(this.delays.start, true)
+    this.#wait(this.#delays.start, true)
   }
 
   left(): void {
-    this.wait(this.delays.end, false)
+    this.#wait(this.#delays.end, false)
   }
 
   /** Each change waits its delay; a change back meanwhile calls it off. */
-  private wait(ms: number, active: boolean): void {
-    clearTimeout(this.timer)
-    if (this.active === active) return
-    this.timer = setTimeout(() => this.become(active), ms)
+  #wait(ms: number, active: boolean): void {
+    clearTimeout(this.#timer)
+    if (this.#active === active) return
+    this.#timer = setTimeout(() => this.#become(active), ms)
   }
 
-  private become(active: boolean): void {
-    this.active = active
-    this.marks.toggle(this.el, 'data-intent', active)
-    emit(this.el, active ? 'hover-intent:enter' : 'hover-intent:leave', null)
+  #become(active: boolean): void {
+    this.#active = active
+    this.#marks.toggle(this.#el, 'data-intent', active)
+    emit(this.#el, active ? 'hover-intent:enter' : 'hover-intent:leave', null)
   }
 
-  private end(): void {
-    clearTimeout(this.timer)
-    this.marks.restore()
+  #end(): void {
+    clearTimeout(this.#timer)
+    this.#marks.restore()
   }
 }

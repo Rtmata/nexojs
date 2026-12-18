@@ -17,42 +17,42 @@ function squaredDistances(
 
 /** The 1D transform along one row or column, its scratch arrays made once. */
 class Pass {
-  private readonly f: Float64Array
-  private readonly v: Int32Array
-  private readonly z: Float64Array
+  readonly #f: Float64Array
+  readonly #v: Int32Array
+  readonly #z: Float64Array
 
   constructor(size: number) {
-    this.f = new Float64Array(size)
-    this.v = new Int32Array(size)
-    this.z = new Float64Array(size + 1)
+    this.#f = new Float64Array(size)
+    this.#v = new Int32Array(size)
+    this.#z = new Float64Array(size + 1)
   }
 
   /** The `n` cells from `start`, `step` apart, replaced by their distances. */
   run(grid: Float64Array, start: number, step: number, n: number): void {
-    for (let q = 0; q < n; q++) this.f[q] = grid[start + q * step]!
-    this.envelope(n)
+    for (let q = 0; q < n; q++) this.#f[q] = grid[start + q * step]!
+    this.#envelope(n)
     let k = 0
     for (let q = 0; q < n; q++) {
-      while (this.z[k + 1]! < q) k++
-      grid[start + q * step] = (q - this.v[k]!) ** 2 + this.f[this.v[k]!]!
+      while (this.#z[k + 1]! < q) k++
+      grid[start + q * step] = (q - this.#v[k]!) ** 2 + this.#f[this.#v[k]!]!
     }
   }
 
   /** The lower envelope of the parabolas rooted at each cell. */
-  private envelope(n: number): void {
+  #envelope(n: number): void {
     let k = 0
-    this.v[0] = 0
-    ;[this.z[0], this.z[1]] = [-Infinity, Infinity]
+    this.#v[0] = 0
+    ;[this.#z[0], this.#z[1]] = [-Infinity, Infinity]
     for (let q = 1; q < n; q++) {
-      let s = this.meet(q, this.v[k]!)
-      while (s <= this.z[k]!) s = this.meet(q, this.v[--k]!)
-      ;[this.v[++k], this.z[k], this.z[k + 1]] = [q, s, Infinity]
+      let s = this.#meet(q, this.#v[k]!)
+      while (s <= this.#z[k]!) s = this.#meet(q, this.#v[--k]!)
+      ;[this.#v[++k], this.#z[k], this.#z[k + 1]] = [q, s, Infinity]
     }
   }
 
   /** Where the parabolas of cells `q` and `p` cross. */
-  private meet(q: number, p: number): number {
-    return (this.f[q]! + q * q - (this.f[p]! + p * p)) / (2 * q - 2 * p)
+  #meet(q: number, p: number): number {
+    return (this.#f[q]! + q * q - (this.#f[p]! + p * p)) / (2 * q - 2 * p)
   }
 }
 

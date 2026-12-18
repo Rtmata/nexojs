@@ -31,31 +31,41 @@ function thresholdOf(amount: InViewOptions['amount'] = 'some'): number {
  * only: no piece lists it.
  */
 export class Visits {
-  private visit: AbortController | null = null
+  readonly #enter: Visit
+  readonly #threshold: number
+  /** Called when a visit ends: with `once`, stop watching the element. */
+  readonly #ended: () => void
+  readonly #once: boolean
+
+  #visit: AbortController | null = null
   /** With `once`, the one visit already began: a later entry in the same batch starts none. */
-  private spent = false
+  #spent = false
 
   constructor(
-    private readonly enter: Visit,
-    private readonly threshold: number,
-    /** Called when a visit ends: with `once`, stop watching the element. */
-    private readonly ended: () => void = () => {},
-    private readonly once = false,
-  ) {}
+    enter: Visit,
+    threshold: number,
+    ended: () => void = () => {},
+    once = false,
+  ) {
+    this.#enter = enter
+    this.#threshold = threshold
+    this.#ended = ended
+    this.#once = once
+  }
 
   /** Starts a visit when the entry is inside, ends it when outside. */
   seen(entry: IntersectionObserverEntry): void {
     const inside =
-      entry.isIntersecting && entry.intersectionRatio >= this.threshold
-    if (inside && !this.visit && !this.spent) this.start(entry)
+      entry.isIntersecting && entry.intersectionRatio >= this.#threshold
+    if (inside && !this.#visit && !this.#spent) this.#start(entry)
     if (!inside) this.end()
   }
 
   end(): void {
-    if (!this.visit) return
-    this.visit.abort()
-    this.visit = null
-    this.ended()
+    if (!this.#visit) return
+    this.#visit.abort()
+    this.#visit = null
+    this.#ended()
   }
 
   /**
@@ -64,11 +74,11 @@ export class Visits {
    * visit stays started, so whatever `enter` hooked to its signal before
    * throwing still ends when the element leaves.
    */
-  private start(entry: IntersectionObserverEntry): void {
-    this.visit = new AbortController()
-    this.spent = this.once
+  #start(entry: IntersectionObserverEntry): void {
+    this.#visit = new AbortController()
+    this.#spent = this.#once
     try {
-      this.enter(entry, { signal: this.visit.signal })
+      this.#enter(entry, { signal: this.#visit.signal })
     } catch (error) {
       reportError(error)
     }
@@ -96,44 +106,43 @@ export function inView(
 
 /** One IntersectionObserver over the elements, and each element's visits. */
 class Watch {
-  private readonly visits: Map<Element, Visits>
-  private readonly observer: IntersectionObserver
+  readonly #options: InViewOptions
 
-  constructor(
-    elements: Element[],
-    enter: Visit,
-    private readonly options: InViewOptions,
-  ) {
+  readonly #visits: Map<Element, Visits>
+  readonly #observer: IntersectionObserver
+
+  constructor(elements: Element[], enter: Visit, options: InViewOptions) {
+    this.#options = options
     const threshold = thresholdOf(options.amount)
     const visits = (el: Element) =>
-      new Visits(enter, threshold, this.endedOf(el), this.options.once)
-    this.visits = new Map(elements.map((el) => [el, visits(el)]))
-    this.observer = this.observerOf(threshold)
-    for (const el of elements) this.observer.observe(el)
-    options.signal.addEventListener('abort', () => this.stop(), { once: true })
+      new Visits(enter, threshold, this.#endedOf(el), this.#options.once)
+    this.#visits = new Map(elements.map((el) => [el, visits(el)]))
+    this.#observer = this.#observerOf(threshold)
+    for (const el of elements) this.#observer.observe(el)
+    options.signal.addEventListener('abort', () => this.#stop(), { once: true })
   }
 
   /** With `once`, the end of the first visit (the element leaving) stops watching it. */
-  private endedOf(el: Element): (() => void) | undefined {
-    if (!this.options.once) return undefined
-    return () => this.observer.unobserve(el)
+  #endedOf(el: Element): (() => void) | undefined {
+    if (!this.#options.once) return undefined
+    return () => this.#observer.unobserve(el)
   }
 
-  private observerOf(threshold: number): IntersectionObserver {
-    const { root, margin: rootMargin } = this.options
+  #observerOf(threshold: number): IntersectionObserver {
+    const { root, margin: rootMargin } = this.#options
     const seen = (entries: IntersectionObserverEntry[]) =>
-      entries.forEach((e) => this.seen(e))
+      entries.forEach((e) => this.#seen(e))
     return new IntersectionObserver(seen, { root, rootMargin, threshold })
   }
 
   /** A batch already handed over when a visit stopped everything opens nothing more. */
-  private seen(entry: IntersectionObserverEntry): void {
-    if (this.options.signal.aborted) return
-    this.visits.get(entry.target)!.seen(entry)
+  #seen(entry: IntersectionObserverEntry): void {
+    if (this.#options.signal.aborted) return
+    this.#visits.get(entry.target)!.seen(entry)
   }
 
-  private stop(): void {
-    this.observer.disconnect()
-    for (const visit of this.visits.values()) visit.end()
+  #stop(): void {
+    this.#observer.disconnect()
+    for (const visit of this.#visits.values()) visit.end()
   }
 }

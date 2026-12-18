@@ -20,13 +20,17 @@ export interface Proof {
  * another site — which is fine when that site's `Origin` is trusted.
  */
 export class FetchSite implements Proof {
-  constructor(private readonly trusted: ReadonlySet<string>) {}
+  readonly #trusted: ReadonlySet<string>
+
+  constructor(trusted: ReadonlySet<string>) {
+    this.#trusted = trusted
+  }
 
   judge(request: Request): Verdict | null {
     const site = request.headers.get('sec-fetch-site')
     if (site === null) return null
     if (site === 'same-origin' || site === 'none') return 'here'
-    return this.trusted.has(request.headers.get('origin') ?? '')
+    return this.#trusted.has(request.headers.get('origin') ?? '')
       ? 'here'
       : 'outside'
   }
@@ -39,12 +43,16 @@ export class FetchSite implements Proof {
  * outside.
  */
 export class OriginHeader implements Proof {
-  constructor(private readonly trusted: ReadonlySet<string>) {}
+  readonly #trusted: ReadonlySet<string>
+
+  constructor(trusted: ReadonlySet<string>) {
+    this.#trusted = trusted
+  }
 
   judge(request: Request): Verdict | null {
     const origin = request.headers.get('origin')
     if (origin === null) return null
-    if (this.trusted.has(origin)) return 'here'
+    if (this.#trusted.has(origin)) return 'here'
     return sameOrigin(origin, new URL(request.url)) ? 'here' : 'outside'
   }
 }

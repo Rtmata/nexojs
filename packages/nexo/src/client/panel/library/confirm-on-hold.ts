@@ -38,29 +38,37 @@ export const confirmOnHold = panel({
 })
 
 class ConfirmOnHold {
-  private readonly hold: Hold
-  private readonly marks = new Marks()
-  private readonly live: HTMLElement
-  private isArmed = false
+  readonly #el: HTMLElement
+  readonly #params: { duration: number; prompt: string }
+  readonly #signal: AbortSignal
+  readonly #hold: Hold
+  readonly #marks = new Marks()
+  readonly #live: HTMLElement
+  #isArmed = false
 
   constructor(
-    private readonly el: HTMLElement,
-    private readonly params: { duration: number; prompt: string },
-    private readonly signal: AbortSignal,
+    el: HTMLElement,
+    params: { duration: number; prompt: string },
+    signal: AbortSignal,
   ) {
+    this.#el = el
+    this.#params = params
+    this.#signal = signal
     // Held to the end: a pointer's release still to come makes a click (a key makes none: its keydown's default is prevented)
     const held = () => {
       swallowNextClick(el, signal)
-      this.confirm()
+      this.#confirm()
     }
-    this.hold = new Hold(params.duration, Infinity, held, signal)
-    this.marks.style(el, '--hold-duration', `${params.duration}ms`)
-    this.live = liveRegion(el, signal)
-    signal.addEventListener('abort', () => this.marks.restore(), { once: true })
+    this.#hold = new Hold(params.duration, Infinity, held, signal)
+    this.#marks.style(el, '--hold-duration', `${params.duration}ms`)
+    this.#live = liveRegion(el, signal)
+    signal.addEventListener('abort', () => this.#marks.restore(), {
+      once: true,
+    })
   }
 
   get holding(): boolean {
-    return this.hold.holding
+    return this.#hold.holding
   }
 
   /**
@@ -74,25 +82,25 @@ class ConfirmOnHold {
     event.preventDefault()
     event.stopImmediatePropagation()
     if (event.detail !== 0) return
-    if (this.isArmed) this.confirm()
-    else this.arm()
+    if (this.#isArmed) this.#confirm()
+    else this.#arm()
   }
 
   down(event: PointerEvent): void {
     if (event.button !== 0) return
     this.press()
-    followPointer(event.pointerId, { up: () => this.release() }, this.signal)
+    followPointer(event.pointerId, { up: () => this.release() }, this.#signal)
   }
 
   press(): void {
-    this.hold.start()
-    this.marks.toggle(this.el, 'data-holding', true)
+    this.#hold.start()
+    this.#marks.toggle(this.#el, 'data-holding', true)
   }
 
   /** Let go before the end: no confirmation (Up Reversal). */
   release(): void {
-    this.hold.cancel()
-    this.marks.toggle(this.el, 'data-holding', false)
+    this.#hold.cancel()
+    this.#marks.toggle(this.#el, 'data-holding', false)
   }
 
   keyDown(event: KeyboardEvent): void {
@@ -104,28 +112,28 @@ class ConfirmOnHold {
 
   /** Released early by keyboard: the timing-free path, arm then confirm. No click follows: keyDown prevented it. */
   keyUp(event: KeyboardEvent): void {
-    if (!isActivation(event) || !this.hold.holding) return
+    if (!isActivation(event) || !this.#hold.holding) return
     this.release()
-    if (!this.isArmed) return this.arm()
-    this.confirm()
+    if (!this.#isArmed) return this.#arm()
+    this.#confirm()
   }
 
   disarm(): void {
-    this.isArmed = false
-    this.marks.toggle(this.el, 'data-armed', false)
-    this.live.textContent = ''
+    this.#isArmed = false
+    this.#marks.toggle(this.#el, 'data-armed', false)
+    this.#live.textContent = ''
   }
 
-  private arm(): void {
-    this.isArmed = true
-    this.marks.toggle(this.el, 'data-armed', true)
-    this.live.textContent = this.params.prompt
+  #arm(): void {
+    this.#isArmed = true
+    this.#marks.toggle(this.#el, 'data-armed', true)
+    this.#live.textContent = this.#params.prompt
   }
 
-  private confirm(): void {
+  #confirm(): void {
     this.release()
     this.disarm()
-    emit(this.el, 'confirm-on-hold:confirm', null)
+    emit(this.#el, 'confirm-on-hold:confirm', null)
   }
 }
 

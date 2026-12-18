@@ -30,7 +30,11 @@ export interface Picked<T> {
  *   // { value: 'Fighter', lang: 'en', fallback: true }
  */
 export class VersionPicker {
-  constructor(private readonly languages: readonly string[]) {}
+  readonly #languages: readonly string[]
+
+  constructor(languages: readonly string[]) {
+    this.#languages = languages
+  }
 
   /** `lang` missing: the default, the first of `languages`. */
   pick<T, K extends string>(
@@ -42,12 +46,12 @@ export class VersionPicker {
     // The keys of declared languages ('es-MX' counts for 'es') that hold a value.
     const keys = Object.keys(values).filter(
       (key) =>
-        matchTag(this.languages, key) !== undefined && filled(values[key]),
+        matchTag(this.#languages, key) !== undefined && filled(values[key]),
     )
-    const own = matchTag(keys, lang ?? this.languages[0]!)
+    const own = matchTag(keys, lang ?? this.#languages[0]!)
     if (own !== undefined)
       return { value: values[own]!, lang: own, fallback: false }
-    for (const language of this.languages) {
+    for (const language of this.#languages) {
       const key = matchTag(keys, language)
       if (key !== undefined)
         return { value: values[key]!, lang: key, fallback: true }

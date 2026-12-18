@@ -120,81 +120,84 @@ export interface Oscillator {
 
 /** Bounces: it overshoots and swings back, ever smaller. */
 class Underdamped implements Oscillator {
-  private readonly frequency: number
-  private readonly cosine: number
-  private readonly sine: number
+  readonly #decay: number
+  readonly #frequency: number
+  readonly #cosine: number
+  readonly #sine: number
 
   constructor(
-    private readonly decay: number,
+    decay: number,
     naturalFrequency: number,
     dampingRatio: number,
     release: Release,
   ) {
-    this.frequency =
+    this.#decay = decay
+    this.#frequency =
       naturalFrequency * Math.sqrt(1 - dampingRatio * dampingRatio)
-    this.cosine = release.offset
-    this.sine = (release.velocity + decay * release.offset) / this.frequency
+    this.#cosine = release.offset
+    this.#sine = (release.velocity + decay * release.offset) / this.#frequency
   }
 
   offset(t: number): number {
-    return Math.exp(-this.decay * t) * this.wave(this.frequency * t)
+    return Math.exp(-this.#decay * t) * this.#wave(this.#frequency * t)
   }
 
   velocity(t: number): number {
-    const angle = this.frequency * t
-    const turn = this.sine * Math.cos(angle) - this.cosine * Math.sin(angle)
-    const inside = this.frequency * turn - this.decay * this.wave(angle)
-    return Math.exp(-this.decay * t) * inside
+    const angle = this.#frequency * t
+    const turn = this.#sine * Math.cos(angle) - this.#cosine * Math.sin(angle)
+    const inside = this.#frequency * turn - this.#decay * this.#wave(angle)
+    return Math.exp(-this.#decay * t) * inside
   }
 
   /** The envelope: a bounce never swings past it, whatever the phase at `t`. */
   reach(t: number): number {
-    return Math.exp(-this.decay * t) * Math.hypot(this.cosine, this.sine)
+    return Math.exp(-this.#decay * t) * Math.hypot(this.#cosine, this.#sine)
   }
 
-  private wave(angle: number): number {
-    return this.cosine * Math.cos(angle) + this.sine * Math.sin(angle)
+  #wave(angle: number): number {
+    return this.#cosine * Math.cos(angle) + this.#sine * Math.sin(angle)
   }
 }
 
 /** Arrives as fast as it can without overshooting. */
 class Critical implements Oscillator {
-  private readonly start: number
-  private readonly slope: number
+  readonly #naturalFrequency: number
+  readonly #start: number
+  readonly #slope: number
 
-  constructor(
-    private readonly naturalFrequency: number,
-    release: Release,
-  ) {
-    this.start = release.offset
-    this.slope = release.velocity + naturalFrequency * release.offset
+  constructor(naturalFrequency: number, release: Release) {
+    this.#naturalFrequency = naturalFrequency
+    this.#start = release.offset
+    this.#slope = release.velocity + naturalFrequency * release.offset
   }
 
   offset(t: number): number {
-    return Math.exp(-this.naturalFrequency * t) * (this.start + this.slope * t)
+    return (
+      Math.exp(-this.#naturalFrequency * t) * (this.#start + this.#slope * t)
+    )
   }
 
   velocity(t: number): number {
-    const line = this.start + this.slope * t
+    const line = this.#start + this.#slope * t
     return (
-      Math.exp(-this.naturalFrequency * t) *
-      (this.slope - this.naturalFrequency * line)
+      Math.exp(-this.#naturalFrequency * t) *
+      (this.#slope - this.#naturalFrequency * line)
     )
   }
 
   /** At most one turning point: past it, it only comes closer. */
   reach(t: number): number {
-    const turn = 1 / this.naturalFrequency - this.start / this.slope // ±Infinity or NaN when it has none
+    const turn = 1 / this.#naturalFrequency - this.#start / this.#slope // ±Infinity or NaN when it has none
     return farthest(this, t, turn)
   }
 }
 
 /** Creeps in: two decays, the slow one last. */
 class Overdamped implements Oscillator {
-  private readonly fast: number
-  private readonly slow: number
-  private readonly fastPart: number
-  private readonly slowPart: number
+  readonly #fast: number
+  readonly #slow: number
+  readonly #fastPart: number
+  readonly #slowPart: number
 
   constructor(
     naturalFrequency: number,
@@ -202,27 +205,27 @@ class Overdamped implements Oscillator {
     release: Release,
   ) {
     const spread = naturalFrequency * Math.sqrt(dampingRatio * dampingRatio - 1)
-    this.slow = -dampingRatio * naturalFrequency + spread
-    this.fast = -dampingRatio * naturalFrequency - spread
-    const pull = release.velocity - this.slow * release.offset
-    this.fastPart = pull / (this.fast - this.slow)
-    this.slowPart = release.offset - this.fastPart
+    this.#slow = -dampingRatio * naturalFrequency + spread
+    this.#fast = -dampingRatio * naturalFrequency - spread
+    const pull = release.velocity - this.#slow * release.offset
+    this.#fastPart = pull / (this.#fast - this.#slow)
+    this.#slowPart = release.offset - this.#fastPart
   }
 
   offset(t: number): number {
-    const slow = this.slowPart * Math.exp(this.slow * t)
-    return slow + this.fastPart * Math.exp(this.fast * t)
+    const slow = this.#slowPart * Math.exp(this.#slow * t)
+    return slow + this.#fastPart * Math.exp(this.#fast * t)
   }
 
   velocity(t: number): number {
-    const slow = this.slowPart * this.slow * Math.exp(this.slow * t)
-    return slow + this.fastPart * this.fast * Math.exp(this.fast * t)
+    const slow = this.#slowPart * this.#slow * Math.exp(this.#slow * t)
+    return slow + this.#fastPart * this.#fast * Math.exp(this.#fast * t)
   }
 
   /** At most one turning point: past it, it only comes closer. */
   reach(t: number): number {
-    const ratio = -(this.slowPart * this.slow) / (this.fastPart * this.fast)
-    const turn = Math.log(ratio) / (this.fast - this.slow) // NaN when it has none
+    const ratio = -(this.#slowPart * this.#slow) / (this.#fastPart * this.#fast)
+    const turn = Math.log(ratio) / (this.#fast - this.#slow) // NaN when it has none
     return farthest(this, t, turn)
   }
 }
@@ -272,14 +275,14 @@ export function oscillatorOf(physics: Physics, release: Release): Oscillator {
  */
 export class SpringCurve implements Curve {
   readonly duration: number
-  private readonly oscillator: Oscillator
+  readonly #oscillator: Oscillator
 
   constructor(options: SpringOptions = {}) {
-    this.oscillator = oscillatorOf(physicsOf(options), {
+    this.#oscillator = oscillatorOf(physicsOf(options), {
       offset: -1,
       velocity: options.velocity ?? 0,
     })
-    this.duration = restTime(this.oscillator, {
+    this.duration = restTime(this.#oscillator, {
       delta: options.restDelta ?? DEFAULT_REST_DELTA,
       speed: options.restSpeed ?? DEFAULT_REST_SPEED,
     })
@@ -287,12 +290,12 @@ export class SpringCurve implements Curve {
 
   at(ms: number): number {
     if (ms >= this.duration) return 1
-    return 1 + this.oscillator.offset(Math.max(ms, 0) / 1000)
+    return 1 + this.#oscillator.offset(Math.max(ms, 0) / 1000)
   }
 
   velocityAt(ms: number): number {
     if (ms >= this.duration) return 0
-    return this.oscillator.velocity(Math.max(ms, 0) / 1000)
+    return this.#oscillator.velocity(Math.max(ms, 0) / 1000)
   }
 
   toCss(): string {

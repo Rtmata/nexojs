@@ -3,20 +3,20 @@ import { FrameLoop, type FrameSource, type FrameTime } from './frame'
 
 /** Frames on demand: `tick(now)` runs what was requested. */
 class ManualFrames implements FrameSource {
-  private waiting: ((now: number) => void)[] = []
+  #waiting: ((now: number) => void)[] = []
 
   request(callback: (now: number) => void): void {
-    this.waiting.push(callback)
+    this.#waiting.push(callback)
   }
 
   tick(now: number): void {
-    const callbacks = this.waiting
-    this.waiting = []
+    const callbacks = this.#waiting
+    this.#waiting = []
     for (const callback of callbacks) callback(now)
   }
 
   get pending(): number {
-    return this.waiting.length
+    return this.#waiting.length
   }
 }
 

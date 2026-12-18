@@ -26,34 +26,32 @@ export const typewriter = panel({
 })
 
 class Typewriter {
-  private readonly units: string[]
-  private readonly shown: HTMLElement
-  private readonly restore: () => void
-  private readonly timer: ReturnType<typeof setInterval>
-  private at = 0
+  readonly #el: HTMLElement
+  readonly #units: string[]
+  readonly #shown: HTMLElement
+  readonly #restore: () => void
+  readonly #timer: ReturnType<typeof setInterval>
+  #at = 0
 
-  constructor(
-    private readonly el: HTMLElement,
-    interval: number,
-    signal: AbortSignal,
-  ) {
+  constructor(el: HTMLElement, interval: number, signal: AbortSignal) {
+    this.#el = el
     const { text, shown, restore } = speakingText(el)
-    this.units = graphemes(text)
-    this.shown = shown
-    this.restore = restore
-    this.timer = setInterval(() => this.step(), interval)
-    signal.addEventListener('abort', () => this.stop(), { once: true })
+    this.#units = graphemes(text)
+    this.#shown = shown
+    this.#restore = restore
+    this.#timer = setInterval(() => this.#step(), interval)
+    signal.addEventListener('abort', () => this.#stop(), { once: true })
   }
 
-  private step(): void {
-    this.shown.textContent = this.units.slice(0, ++this.at).join('')
-    if (this.at < this.units.length) return
-    this.stop()
-    emit(this.el, 'typewriter:done', null)
+  #step(): void {
+    this.#shown.textContent = this.#units.slice(0, ++this.#at).join('')
+    if (this.#at < this.#units.length) return
+    this.#stop()
+    emit(this.#el, 'typewriter:done', null)
   }
 
-  private stop(): void {
-    clearInterval(this.timer)
-    this.restore()
+  #stop(): void {
+    clearInterval(this.#timer)
+    this.#restore()
   }
 }

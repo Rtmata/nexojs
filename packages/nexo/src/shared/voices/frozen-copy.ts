@@ -13,68 +13,64 @@ import { isContainer, pathText, type Group } from './group'
  * that changes by itself), is refused with a clear error.
  */
 export class FrozenCopy {
-  private readonly copies = new Map<object, unknown>()
+  readonly #copies = new Map<object, unknown>()
   /** The groups above the one being copied: reaching one again is a cycle. */
-  private readonly ancestors = new Set<object>()
+  readonly #ancestors = new Set<object>()
   /** Getters found on the way, all reported at once at the end. */
-  private readonly getters: string[][] = []
+  readonly #getters: string[][] = []
 
   private constructor() {}
 
   /** The frozen copy of `value`. Nothing outside it changes. */
   static of(value: unknown): unknown {
     const copier = new FrozenCopy()
-    const copy = copier.copyOf(value, [])
-    copier.ensureNoGetters()
+    const copy = copier.#copyOf(value, [])
+    copier.#ensureNoGetters()
     return copy
   }
 
-  private copyOf(value: unknown, path: readonly string[]): unknown {
+  #copyOf(value: unknown, path: readonly string[]): unknown {
     if (!isContainer(value)) return value
-    if (this.ancestors.has(value)) throw cycleAt(path)
-    return this.copies.get(value) ?? this.copyContainer(value, path)
+    if (this.#ancestors.has(value)) throw cycleAt(path)
+    return this.#copies.get(value) ?? this.#copyContainer(value, path)
   }
 
-  private copyContainer(value: unknown[] | Group, path: readonly string[]) {
-    this.ancestors.add(value)
-    const entries = this.entriesOf(value, path).map(
-      ([key, inner]) => [key, this.copyOf(inner, [...path, key])] as const,
+  #copyContainer(value: unknown[] | Group, path: readonly string[]) {
+    this.#ancestors.add(value)
+    const entries = this.#entriesOf(value, path).map(
+      ([key, inner]) => [key, this.#copyOf(inner, [...path, key])] as const,
     )
-    this.ancestors.delete(value)
+    this.#ancestors.delete(value)
     const copy = Array.isArray(value)
       ? entries.map(([, inner]) => inner)
       : Object.fromEntries(entries)
-    this.copies.set(value, Object.freeze(copy))
+    this.#copies.set(value, Object.freeze(copy))
     return copy
   }
 
   /** Its entries as data, holes in a list included (as undefined); getters are noted. */
-  private entriesOf(value: unknown[] | Group, path: readonly string[]) {
+  #entriesOf(value: unknown[] | Group, path: readonly string[]) {
     const keys = Array.isArray(value)
       ? [...value.keys()].map(String)
       : Object.keys(value)
     return keys.map((key): [string, unknown] => [
       key,
-      this.dataOf(value, key, path),
+      this.#dataOf(value, key, path),
     ])
   }
 
-  private dataOf(
-    value: unknown[] | Group,
-    key: string,
-    path: readonly string[],
-  ) {
+  #dataOf(value: unknown[] | Group, key: string, path: readonly string[]) {
     const descriptor = Object.getOwnPropertyDescriptor(value, key)
     if (!descriptor || 'value' in descriptor) return descriptor?.value
-    this.getters.push([...path, key])
+    this.#getters.push([...path, key])
     return undefined
   }
 
-  private ensureNoGetters(): void {
-    if (this.getters.length === 0) return
-    const list = this.getters.map((path) => `"${pathText(path)}"`).join(', ')
+  #ensureNoGetters(): void {
+    if (this.#getters.length === 0) return
+    const list = this.#getters.map((path) => `"${pathText(path)}"`).join(', ')
     throw new Error(
-      `voices: ${list} ${this.getters.length === 1 ? 'is a getter' : 'are getters'}, but messages are values and functions, and each language is a plain object. Write a changing message as a function: () => …`,
+      `voices: ${list} ${this.#getters.length === 1 ? 'is a getter' : 'are getters'}, but messages are values and functions, and each language is a plain object. Write a changing message as a function: () => …`,
     )
   }
 }

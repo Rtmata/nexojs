@@ -28,64 +28,70 @@ export interface Debounced<A extends unknown[]> {
  * the last call's arguments run when it ends, or at `maxWait`.
  */
 class Debouncer<A extends unknown[]> {
+  readonly #fn: (...args: A) => unknown
+  readonly #ms: number
+  readonly #options: DebounceOptions
   readonly pending: Signal<boolean> = signal(false)
-  private args?: A
-  private timer?: ReturnType<typeof setTimeout>
-  private maxTimer?: ReturnType<typeof setTimeout>
+  #args?: A
+  #timer?: ReturnType<typeof setTimeout>
+  #maxTimer?: ReturnType<typeof setTimeout>
 
   constructor(
-    private readonly fn: (...args: A) => unknown,
-    private readonly ms: number,
-    private readonly options: DebounceOptions,
+    fn: (...args: A) => unknown,
+    ms: number,
+    options: DebounceOptions,
   ) {
+    this.#fn = fn
+    this.#ms = ms
+    this.#options = options
     options.signal?.addEventListener('abort', () => this.cancel(), {
       once: true,
     })
   }
 
   call(args: A): void {
-    if (this.options.signal?.aborted) return
-    const burstStarts = this.timer === undefined
-    this.restart()
-    if (burstStarts && this.options.leading) return this.run(args)
-    this.hold(args)
+    if (this.#options.signal?.aborted) return
+    const burstStarts = this.#timer === undefined
+    this.#restart()
+    if (burstStarts && this.#options.leading) return this.#run(args)
+    this.#hold(args)
   }
 
   flush(): void {
-    const args = this.args
+    const args = this.#args
     this.cancel()
-    if (args) this.run(args)
+    if (args) this.#run(args)
   }
 
   cancel(): void {
-    clearTimeout(this.timer)
-    clearTimeout(this.maxTimer)
-    this.timer = this.maxTimer = this.args = undefined
+    clearTimeout(this.#timer)
+    clearTimeout(this.#maxTimer)
+    this.#timer = this.#maxTimer = this.#args = undefined
     this.pending.set(false)
   }
 
-  private hold(args: A): void {
-    this.args = args
+  #hold(args: A): void {
+    this.#args = args
     this.pending.set(true)
-    this.startMaxWait()
+    this.#startMaxWait()
   }
 
-  private restart(): void {
-    clearTimeout(this.timer)
-    this.timer = setTimeout(() => this.flush(), this.ms)
+  #restart(): void {
+    clearTimeout(this.#timer)
+    this.#timer = setTimeout(() => this.flush(), this.#ms)
   }
 
-  private startMaxWait(): void {
-    const { maxWait } = this.options
-    if (maxWait === undefined || this.maxTimer !== undefined) return
-    this.maxTimer = setTimeout(() => this.flush(), maxWait)
+  #startMaxWait(): void {
+    const { maxWait } = this.#options
+    if (maxWait === undefined || this.#maxTimer !== undefined) return
+    this.#maxTimer = setTimeout(() => this.flush(), maxWait)
   }
 
   /** It runs from a timer: an error, thrown or rejected, goes to `onError`, as an effect's. */
-  private run(args: A): void {
-    const onError = this.options.onError ?? report
+  #run(args: A): void {
+    const onError = this.#options.onError ?? report
     try {
-      const result = this.fn(...args)
+      const result = this.#fn(...args)
       if (isThenable(result))
         result.then(undefined, (error) => callOnError(onError, error))
     } catch (error) {

@@ -33,46 +33,46 @@ const WHEN_ACTIVE_CHANGES: MutationObserverInit = {
 const MEASURES = ['x', 'y', 'width', 'height'] as const
 
 class Indicator {
-  private readonly marks = new Marks()
-  private readonly resized = new ResizeObserver(() => this.measure())
-  private watched?: Element
+  readonly #el: HTMLElement
+  readonly #active: string
+  readonly #marks = new Marks()
+  readonly #resized = new ResizeObserver(() => this.#measure())
+  #watched?: Element
 
-  constructor(
-    private readonly el: HTMLElement,
-    private readonly active: string,
-    signal: AbortSignal,
-  ) {
+  constructor(el: HTMLElement, active: string, signal: AbortSignal) {
+    this.#el = el
+    this.#active = active
     // The container's own style is what `measure` writes: that alone measures nothing again
     const changed = new MutationObserver((records) => {
       const ownStyle = (r: MutationRecord) =>
         r.target === el && r.attributeName === 'style'
-      if (!records.every(ownStyle)) this.measure()
+      if (!records.every(ownStyle)) this.#measure()
     })
-    this.resized.observe(el)
+    this.#resized.observe(el)
     changed.observe(el, WHEN_ACTIVE_CHANGES)
-    el.addEventListener('scroll', () => this.measure(), {
+    el.addEventListener('scroll', () => this.#measure(), {
       signal,
       passive: true,
     })
-    signal.addEventListener('abort', () => this.end(changed), { once: true }) // before the first measure: a bad selector throws there, and attach aborts
-    this.measure()
+    signal.addEventListener('abort', () => this.#end(changed), { once: true }) // before the first measure: a bad selector throws there, and attach aborts
+    this.#measure()
   }
 
-  private measure(): void {
-    const item = this.el.querySelector(this.active)
-    if (!item) return this.forget()
-    this.watch(item)
+  #measure(): void {
+    const item = this.#el.querySelector(this.#active)
+    if (!item) return this.#forget()
+    this.#watch(item)
     const box = item.getBoundingClientRect()
-    const [x, y] = this.origin()
-    this.set('x', box.left - x)
-    this.set('y', box.top - y)
-    this.set('width', box.width)
-    this.set('height', box.height)
+    const [x, y] = this.#origin()
+    this.#set('x', box.left - x)
+    this.#set('y', box.top - y)
+    this.#set('width', box.width)
+    this.#set('height', box.height)
   }
 
   /** Where the container's padding box starts, in viewport terms, its scrolling undone. */
-  private origin(): [number, number] {
-    const { el } = this
+  #origin(): [number, number] {
+    const el = this.#el
     const box = el.getBoundingClientRect()
     return [
       box.left + el.clientLeft - el.scrollLeft,
@@ -81,28 +81,28 @@ class Indicator {
   }
 
   /** No active item: nothing to point at, and no item's size to follow. */
-  private forget(): void {
+  #forget(): void {
     for (const measure of MEASURES)
-      this.marks.style(this.el, `--indicator-${measure}`, '')
-    if (this.watched) this.resized.unobserve(this.watched)
-    this.watched = undefined
+      this.#marks.style(this.#el, `--indicator-${measure}`, '')
+    if (this.#watched) this.#resized.unobserve(this.#watched)
+    this.#watched = undefined
   }
 
   /** The active item's own size matters too (a web font arriving). */
-  private watch(item: Element): void {
-    if (item === this.watched) return
-    if (this.watched) this.resized.unobserve(this.watched)
-    this.resized.observe(item)
-    this.watched = item
+  #watch(item: Element): void {
+    if (item === this.#watched) return
+    if (this.#watched) this.#resized.unobserve(this.#watched)
+    this.#resized.observe(item)
+    this.#watched = item
   }
 
-  private set(name: (typeof MEASURES)[number], px: number): void {
-    this.marks.style(this.el, `--indicator-${name}`, `${px}px`)
+  #set(name: (typeof MEASURES)[number], px: number): void {
+    this.#marks.style(this.#el, `--indicator-${name}`, `${px}px`)
   }
 
-  private end(changed: MutationObserver): void {
-    this.resized.disconnect()
+  #end(changed: MutationObserver): void {
+    this.#resized.disconnect()
     changed.disconnect()
-    this.marks.restore()
+    this.#marks.restore()
   }
 }

@@ -53,12 +53,9 @@ interface FileGroup {
 class DtcgWriter {
   readonly mistakes = new Mistakes('writeDtcg')
   /** Each group name once, its parts in the order the objects were given. */
-  private readonly groups = new Map<string, FileGroup>()
+  readonly #groups = new Map<string, FileGroup>()
   /** `color-primary` → its path and type: every property a reference may name. */
-  private readonly targets = new Map<
-    string,
-    { path: string; type: TokenType }
-  >()
+  readonly #targets = new Map<string, { path: string; type: TokenType }>()
 
   constructor(sources: readonly Defined<unknown>[]) {
     const given = sources.flatMap((source, index) =>
@@ -66,9 +63,9 @@ class DtcgWriter {
     )
     // One file group per name: a DTCG group has one $type
     for (const { group } of given) {
-      const known = this.groups.get(group.name)
+      const known = this.#groups.get(group.name)
       if (!known) {
-        this.groups.set(group.name, { type: group.type, parts: [group] })
+        this.#groups.set(group.name, { type: group.type, parts: [group] })
         continue
       }
       if (known.type !== group.type)
@@ -88,39 +85,39 @@ class DtcgWriter {
             `${path}: token objects ${earlier + 1} and ${index + 1} given (${nameOf(sources[earlier]!)}, ${nameOf(source)}) both define it; keep it in one`,
           )
         givenBy.set(path, index)
-        this.targets.set(`${group.name}-${t}`, { path, type: group.type })
+        this.#targets.set(`${group.name}-${t}`, { path, type: group.type })
       }
   }
 
   files(): DtcgOutput {
-    const tokens = this.lightTokens()
-    const tokenGroups = [...this.groups.values()].flatMap(
+    const tokens = this.#lightTokens()
+    const tokenGroups = [...this.#groups.values()].flatMap(
       (fileGroup) => fileGroup.parts,
     )
     if (!tokenGroups.some((g) => g.hasLightDark())) return { tokens }
     const contexts = {
-      light: [this.dualOnly('light')],
-      dark: [this.dualOnly('dark')],
+      light: [this.#dualOnly('light')],
+      dark: [this.#dualOnly('dark')],
     }
     return { tokens, resolver: resolverOf(tokens, contexts) }
   }
 
   /** Every group, a `{ light, dark }` colour by its light value (the resolver holds the dark one). */
-  private lightTokens(): Json {
+  #lightTokens(): Json {
     return Object.fromEntries(
-      [...this.groups].map(([name, { type, parts }]) => [
+      [...this.#groups].map(([name, { type, parts }]) => [
         name,
         {
           $type: DTCG_TYPE[type],
-          ...this.tokensOfAll(parts, 'light', () => true),
+          ...this.#tokensOfAll(parts, 'light', () => true),
         },
       ]),
     )
   }
 
   /** Only the `{ light, dark }` colours, for a resolver context. */
-  private dualOnly(scheme: 'light' | 'dark'): Json {
-    const dual = [...this.groups].filter(([, { parts }]) =>
+  #dualOnly(scheme: 'light' | 'dark'): Json {
+    const dual = [...this.#groups].filter(([, { parts }]) =>
       parts.some((g) => g.hasLightDark()),
     )
     return Object.fromEntries(
@@ -128,7 +125,7 @@ class DtcgWriter {
         name,
         {
           $type: 'color',
-          ...this.tokensOfAll(parts, scheme, (g, t) =>
+          ...this.#tokensOfAll(parts, scheme, (g, t) =>
             isLightDark(g.valueOf(t)),
           ),
         },
@@ -137,16 +134,16 @@ class DtcgWriter {
   }
 
   /** The tokens of every part of one file group, together. */
-  private tokensOfAll(
+  #tokensOfAll(
     parts: readonly TokenGroup[],
     scheme: 'light' | 'dark',
     keep: (g: TokenGroup, token: string) => boolean,
   ): Json {
-    const each = parts.map((g) => this.tokensOf(g, scheme, (t) => keep(g, t)))
+    const each = parts.map((g) => this.#tokensOf(g, scheme, (t) => keep(g, t)))
     return Object.assign({}, ...each) as Json
   }
 
-  private tokensOf(
+  #tokensOf(
     g: TokenGroup,
     scheme: 'light' | 'dark',
     keep: (token: string) => boolean,
@@ -157,38 +154,34 @@ class DtcgWriter {
         const written = g.valueOf(t)
         const side = isLightDark(written) ? written[scheme] : written
         const where = `${g.name}.${t}`
-        return [t, { $value: this.value(g.type, side, where) }]
+        return [t, { $value: this.#value(g.type, side, where) }]
       }),
     )
   }
 
-  private value(type: TokenType, value: unknown, where: string): unknown {
+  #value(type: TokenType, value: unknown, where: string): unknown {
     const name = typeof value === 'string' ? referenceName(value) : undefined
-    if (name !== undefined) return this.reference(name, value as string, where)
-    return this.writers[type](value, where)
+    if (name !== undefined) return this.#reference(name, value as string, where)
+    return this.#writers[type](value, where)
   }
 
-  private readonly writers: Record<
+  readonly #writers: Record<
     TokenType,
     (value: unknown, where: string) => unknown
   > = {
-    color: (v, w) => this.color(v, w),
-    dimension: (v, w) => this.dimension(v, w),
+    color: (v, w) => this.#color(v, w),
+    dimension: (v, w) => this.#dimension(v, w),
     fontFamily: (v) => families(String(v)),
-    fontWeight: (v, w) => this.weight(v, w),
-    shadow: (v, w) => this.shadow(String(v), w),
+    fontWeight: (v, w) => this.#weight(v, w),
+    shadow: (v, w) => this.#shadow(String(v), w),
     duration: (v) => ({ value: v, unit: 'ms' }),
-    easing: (v, w) => this.easing(String(v), w),
+    easing: (v, w) => this.#easing(String(v), w),
     number: (v) => v,
   }
 
   /** `name` is the property `text` (`var(--name)`) points to. */
-  private reference(
-    name: string,
-    text: string,
-    where: string,
-  ): string | undefined {
-    const target = this.targets.get(name)
+  #reference(name: string, text: string, where: string): string | undefined {
+    const target = this.#targets.get(name)
     if (target) return `{${target.path}}`
     return this.mistakes.add(
       `${where}: ${text} points to a token none of these define; pass its token object too`,
@@ -196,7 +189,7 @@ class DtcgWriter {
   }
 
   /** sRGB components and the 6-digit hex, or a colour outside sRGB in its own space; alpha when not opaque. */
-  private color(value: unknown, where: string): unknown {
+  #color(value: unknown, where: string): unknown {
     try {
       const text = String(value)
       const rgb = readColor(text)
@@ -208,7 +201,7 @@ class DtcgWriter {
     }
   }
 
-  private dimension(value: unknown, where: string): unknown {
+  #dimension(value: unknown, where: string): unknown {
     const found = dimensionOf(String(value).trim())
     if (found && (found.unit === 'px' || found.unit === 'rem'))
       return { value: found.value, unit: found.unit }
@@ -218,7 +211,7 @@ class DtcgWriter {
     )
   }
 
-  private weight(value: unknown, where: string): unknown {
+  #weight(value: unknown, where: string): unknown {
     const n = typeof value === 'number' ? value : weightNumber(String(value))
     if (n !== undefined && n >= 1 && n <= 1000) return n
     return this.mistakes.add(
@@ -226,7 +219,7 @@ class DtcgWriter {
     )
   }
 
-  private easing(text: string, where: string): unknown {
+  #easing(text: string, where: string): unknown {
     const curve = curveOf(text)
     if (curve) return curve
     return this.mistakes.add(
@@ -235,44 +228,44 @@ class DtcgWriter {
   }
 
   /** Each layer as DTCG's shadow object; a reference stays one, slot by slot. */
-  private shadow(text: string, where: string): unknown {
+  #shadow(text: string, where: string): unknown {
     const split = splitTop(text, ',')
-    if (split === undefined) return this.notALayer(text, where)
-    const layers = split.map((layer) => this.layer(layer, where))
+    if (split === undefined) return this.#notALayer(text, where)
+    const layers = split.map((layer) => this.#layer(layer, where))
     if (layers.includes(undefined)) return undefined
     return layers.length === 1 ? layers[0] : layers
   }
 
-  private layer(layer: string, where: string): Json | undefined {
-    const { inset, lengths, colors } = this.partsOf(layer)
-    if (!fitsLayer(lengths, colors)) return this.notALayer(layer, where)
+  #layer(layer: string, where: string): Json | undefined {
+    const { inset, lengths, colors } = this.#partsOf(layer)
+    if (!fitsLayer(lengths, colors)) return this.#notALayer(layer, where)
     const [offsetX, offsetY, blur = ZERO, spread = ZERO] = lengths.map((l) =>
-      this.value('dimension', l, where),
+      this.#value('dimension', l, where),
     )
-    const color = this.value('color', colors[0], where)
+    const color = this.#value('color', colors[0], where)
     const shape = { color, offsetX, offsetY, blur, spread }
     return inset ? { ...shape, inset } : shape
   }
 
-  private notALayer(layer: string, where: string): undefined {
+  #notALayer(layer: string, where: string): undefined {
     return this.mistakes.add(
       `${where}: ${JSON.stringify(layer)} has no DTCG form; a shadow layer is two to four lengths and a colour`,
     )
   }
 
   /** A shadow layer's parts by role: whether it is inset, its lengths, the rest (its colour). */
-  private partsOf(layer: string) {
+  #partsOf(layer: string) {
     const parts = splitTop(layer, ' ') ?? []
     const inset = parts.some((p) => p.toLowerCase() === 'inset')
     const rest = parts.filter((p) => p.toLowerCase() !== 'inset')
-    const lengths = rest.filter((p) => this.isLength(p))
-    return { inset, lengths, colors: rest.filter((p) => !this.isLength(p)) }
+    const lengths = rest.filter((p) => this.#isLength(p))
+    return { inset, lengths, colors: rest.filter((p) => !this.#isLength(p)) }
   }
 
   /** A length, or a reference to a dimension token; anything else in a layer is its colour. */
-  private isLength(part: string): boolean {
+  #isLength(part: string): boolean {
     const name = referenceName(part)
-    if (name !== undefined) return this.targets.get(name)?.type === 'dimension'
+    if (name !== undefined) return this.#targets.get(name)?.type === 'dimension'
     const found = dimensionOf(part)
     return found !== undefined && isLength(found)
   }

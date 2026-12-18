@@ -57,43 +57,48 @@ const SETTLE = 150
 const KEPT_PAGES = 10
 
 export class HistoryKeeper implements PageKeeper {
+  readonly #restore: Restore
+  /** The response cache's era: a change (any POST) starts a new one, and the pages kept before it are let go with the cache. */
+  readonly #cache: { readonly era: number }
+
   /** The entry the browser is on. */
-  private current: Entry
+  #current: Entry
   /**
    * The entry whose content the page shows: the current one, except while
    * a travel's restore is still on its way — the next travel then starts
    * from what is really there, not from an entry that never arrived. Read
    * for its `content` and `targets` only.
    */
-  private shown: Entry
-  private settling: ReturnType<typeof setTimeout> | undefined
+  #shown: Entry
+  #settling: ReturnType<typeof setTimeout> | undefined
   /** The travel under way, if any: the scroll goes back only for the one that is still it. */
-  private trip: object | null = null
+  #trip: object | null = null
   /** A URL a scroll marker asked for, waiting for the page to settle; null when the address bar is right as it is. */
-  private markerUrl: string | null = null
+  #markerUrl: string | null = null
   /** Pages whole-page swaps took out, oldest first. */
-  private pages: Kept[] = []
+  #pages: Kept[] = []
 
   constructor(
-    private readonly restore: Restore,
-    /** The response cache's era: a change (any POST) starts a new one, and the pages kept before it are let go with the cache. */
-    private readonly cache: { readonly era: number },
+    restore: Restore,
+    cache: { readonly era: number },
     signal: AbortSignal,
   ) {
+    this.#restore = restore
+    this.#cache = cache
     history.scrollRestoration = 'manual'
-    this.current = this.shown = this.entryLeftBehind() ?? this.firstEntry()
-    this.write('replaceState', this.current)
+    this.#current = this.#shown = this.#entryLeftBehind() ?? this.#firstEntry()
+    this.#write('replaceState', this.#current)
     const travel = (event: PopStateEvent) =>
-      this.travel(entryOf(event.state?.bridge))
+      this.#travel(entryOf(event.state?.bridge))
     addEventListener('popstate', travel, { signal })
-    addEventListener('scroll', () => this.settle(), { passive: true, signal })
-    signal.addEventListener('abort', () => this.stop(), { once: true })
+    addEventListener('scroll', () => this.#settle(), { passive: true, signal })
+    signal.addEventListener('abort', () => this.#stop(), { once: true })
   }
 
   /** bridge stopped: the browser restores scroll again, and no pending write is left. */
-  private stop(): void {
+  #stop(): void {
     history.scrollRestoration = 'auto'
-    clearTimeout(this.settling)
+    clearTimeout(this.#settling)
   }
 
   /** Called after a swap and its scroll, with the scroll as it was before them: `push` adds an entry, `replace` rewrites the current one; either starts where the page is now. */
@@ -104,31 +109,31 @@ export class HistoryKeeper implements PageKeeper {
     scrollBefore: number,
   ): void {
     if (!mode) return
-    this.rememberScroll(scrollBefore)
-    const swapped = [...this.current.targets, ...targets]
+    this.#rememberScroll(scrollBefore)
+    const swapped = [...this.#current.targets, ...targets]
     const content = stamp()
-    const index = this.current.index + (mode === 'push' ? 1 : 0)
+    const index = this.#current.index + (mode === 'push' ? 1 : 0)
     const entry = { url: url.href, targets: swapped, scrollY, content, index }
-    this.write(mode === 'push' ? 'pushState' : 'replaceState', entry) // first: one the browser refuses (past its limit) never becomes the current entry
-    this.current = this.shown = entry
+    this.#write(mode === 'push' ? 'pushState' : 'replaceState', entry) // first: one the browser refuses (past its limit) never becomes the current entry
+    this.#current = this.#shown = entry
   }
 
   /** A whole-page swap took out the page `shown` was showing: kept, with the oldest let go past the limit, and any from before a change. */
   keep(left: LeftPage): void {
-    const { era } = this.cache
-    const still = this.pages.filter((kept) => kept.era === era)
-    const entry = this.shown
-    this.pages = [...still, { entry, left, era }].slice(-KEPT_PAGES)
+    const { era } = this.#cache
+    const still = this.#pages.filter((kept) => kept.era === era)
+    const entry = this.#shown
+    this.#pages = [...still, { entry, left, era }].slice(-KEPT_PAGES)
   }
 
   /** The entry's address rewritten to a scroll marker's URL, once the page settles. */
   readdress(url: URL): void {
-    this.markerUrl = url.href
-    this.settle()
+    this.#markerUrl = url.href
+    this.#settle()
   }
 
   /** The entry bridge wrote when the page was left, found by a reload or by a return from another site: its scroll goes back. */
-  private entryLeftBehind(): Entry | null {
+  #entryLeftBehind(): Entry | null {
     const written = entryOf(history.state?.bridge)
     if (!written) return null
     scrollTo({ top: written.scrollY, behavior: 'instant' })
@@ -136,28 +141,28 @@ export class HistoryKeeper implements PageKeeper {
   }
 
   /** A first visit starts where the browser put the page: the top, or its `#hash`. */
-  private firstEntry(): Entry {
+  #firstEntry(): Entry {
     const content = stamp()
     return { url: location.href, targets: [], scrollY, content, index: 0 }
   }
 
   /** One write once the page settles (writing on every pixel or marker would hit the browser's rate limit): the scroll as it is then, so a reload or a return finds it — the browser's own restoration is off. While a travel is under way, the scroll is the page's on its way out, not this entry's: not written. */
-  private settle(): void {
-    if (this.trip) return
-    clearTimeout(this.settling)
-    this.settling = setTimeout(() => this.rememberScroll(scrollY), SETTLE)
+  #settle(): void {
+    if (this.#trip) return
+    clearTimeout(this.#settling)
+    this.#settling = setTimeout(() => this.#rememberScroll(scrollY), SETTLE)
   }
 
   /** The entry rewritten where the page is: a marker's URL if one is waiting, else the address bar as it stands — the page may have changed it itself (a tab, a filter), and that stays. */
-  private rememberScroll(y: number): void {
-    const url = this.markerUrl ?? location.href
-    this.markerUrl = null
-    this.current = { ...this.current, url, scrollY: y }
-    this.write('replaceState', this.current)
+  #rememberScroll(y: number): void {
+    const url = this.#markerUrl ?? location.href
+    this.#markerUrl = null
+    this.#current = { ...this.#current, url, scrollY: y }
+    this.#write('replaceState', this.#current)
   }
 
   /** A new entry starts with bridge's state alone; a rewrite keeps what else the page put in the entry. */
-  private write(how: 'pushState' | 'replaceState', entry: Entry): void {
+  #write(how: 'pushState' | 'replaceState', entry: Entry): void {
     const state =
       how === 'pushState'
         ? { bridge: entry }
@@ -178,55 +183,55 @@ export class HistoryKeeper implements PageKeeper {
    * failed, it was cancelled) leaves `shown` as it is, and stops there. The
    * scroll goes back only if no later travel took over meanwhile.
    */
-  private async travel(arriving: Entry | null): Promise<void> {
-    if (!arriving) return this.adopt()
-    const trip = this.depart()
+  async #travel(arriving: Entry | null): Promise<void> {
+    if (!arriving) return this.#adopt()
+    const trip = this.#depart()
     const url = new URL(arriving.url)
-    const direction = arriving.index < this.current.index ? 'back' : 'forward'
-    this.current = arriving
-    let targets = changedBetween(this.shown, arriving)
+    const direction = arriving.index < this.#current.index ? 'back' : 'forward'
+    this.#current = arriving
+    let targets = changedBetween(this.#shown, arriving)
     let allWentIn = true // nothing to bring: the page already shows the entry
-    const kept = targets.includes(TOP) ? this.take(arriving) : undefined
+    const kept = targets.includes(TOP) ? this.#take(arriving) : undefined
     if (kept) {
       allWentIn =
-        (await this.restore(url, [TOP], direction, kept.left)) === 'swapped'
-      if (this.trip !== trip) return
-      if (allWentIn) this.shown = kept.entry
+        (await this.#restore(url, [TOP], direction, kept.left)) === 'swapped'
+      if (this.#trip !== trip) return
+      if (allWentIn) this.#shown = kept.entry
       targets = changedBetween(kept.entry, arriving)
     }
     if (allWentIn && targets.length)
-      allWentIn = (await this.restore(url, targets, direction)) === 'swapped'
-    if (this.trip === trip) this.arrived(arriving, allWentIn)
+      allWentIn = (await this.#restore(url, targets, direction)) === 'swapped'
+    if (this.#trip === trip) this.#arrived(arriving, allWentIn)
   }
 
   /** The kept page `arriving` is reached from without a whole page (its own entry, or another state of the same page), taken out of the kept ones: it goes back in. None from before a change. */
-  private take(arriving: Entry): Kept | undefined {
-    const { era } = this.cache
-    const index = this.pages.findIndex(
+  #take(arriving: Entry): Kept | undefined {
+    const { era } = this.#cache
+    const index = this.#pages.findIndex(
       (kept) =>
         kept.era === era && !changedBetween(kept.entry, arriving).includes(TOP),
     )
-    return index < 0 ? undefined : this.pages.splice(index, 1)[0]
+    return index < 0 ? undefined : this.#pages.splice(index, 1)[0]
   }
 
   /** The travel is over and still the latest: when what it brought went in, the page shows the entry's content and its scroll goes back. */
-  private arrived(arriving: Entry, allWentIn: boolean): void {
-    this.trip = null
+  #arrived(arriving: Entry, allWentIn: boolean): void {
+    this.#trip = null
     if (!allWentIn) return
-    this.shown = arriving
+    this.#shown = arriving
     scrollTo({ top: arriving.scrollY, behavior: 'instant' }) // at once, as the browser's own return, whatever the page's scroll-behavior
   }
 
   /** A travel begins: a pending write of the scroll is dropped, it was the page we are leaving. */
-  private depart(): object {
-    clearTimeout(this.settling)
-    return (this.trip = {})
+  #depart(): object {
+    clearTimeout(this.#settling)
+    return (this.#trip = {})
   }
 
   /** The browser made an entry on this page by itself (a jump to a `#hash`): same page, so what it has swapped so far stands; the URL is the browser's. */
-  private adopt(): void {
-    this.current = { ...this.current, url: location.href, scrollY }
-    this.write('replaceState', this.current)
+  #adopt(): void {
+    this.#current = { ...this.#current, url: location.href, scrollY }
+    this.#write('replaceState', this.#current)
   }
 }
 

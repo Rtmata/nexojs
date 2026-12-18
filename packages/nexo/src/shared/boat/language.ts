@@ -54,7 +54,7 @@ interface LanguageReader {
  * first language is the default.
  */
 export class Languages<L extends string> {
-  private readonly reader: LanguageReader | undefined
+  readonly #reader: LanguageReader | undefined
 
   constructor(
     readonly list: readonly L[],
@@ -65,7 +65,7 @@ export class Languages<L extends string> {
         'boat: langFrom needs the languages to look for. Use boat({ languages: [...], langFrom })',
       )
     }
-    this.reader = from === undefined ? undefined : readerFor(from)
+    this.#reader = from === undefined ? undefined : readerFor(from)
   }
 
   get default(): L | undefined {
@@ -75,7 +75,7 @@ export class Languages<L extends string> {
   /** The declared language a request asks for, if any, by the `langFrom` rule. */
   of(request: Request): L | undefined {
     const url = new URL(request.url) // parsed once for every rule
-    return this.reader?.read(request, url, this.list) as L | undefined
+    return this.#reader?.read(request, url, this.list) as L | undefined
   }
 
   /**
@@ -93,12 +93,12 @@ export class Languages<L extends string> {
 
   /** Whether two languages may share one path: only if the language isn't read from it. */
   get canSharePaths(): boolean {
-    return this.reader !== undefined && !this.reader.readsPath
+    return this.#reader !== undefined && !this.#reader.readsPath
   }
 
   /** A URL for `path` in `lang`, for languages that share a path (subdomain, query). */
   urlInLanguage(url: URL, lang: string, path: string): string | undefined {
-    return this.reader?.urlInLanguage?.(url, lang, path, this.list)
+    return this.#reader?.urlInLanguage?.(url, lang, path, this.list)
   }
 }
 
@@ -173,54 +173,65 @@ class HeaderReader implements LanguageReader {
 
 /** `Cookie: lang=es` → 'es' (quoted values too). */
 class CookieReader implements LanguageReader {
+  readonly #name: string
   readonly readsPath = false
-  constructor(private readonly name: string) {}
+  constructor(name: string) {
+    this.#name = name
+  }
 
   read(request: Request, url: URL, languages: readonly string[]) {
-    return closest(languages, present(cookieValue(request, this.name)))
+    return closest(languages, present(cookieValue(request, this.#name)))
   }
 }
 
 /** `?lang=es` → 'es'. Links to other languages set the same parameter. */
 class QueryReader implements LanguageReader {
+  readonly #name: string
   readonly readsPath = false
-  constructor(private readonly name: string) {}
+  constructor(name: string) {
+    this.#name = name
+  }
 
   read(request: Request, url: URL, languages: readonly string[]) {
-    const value = url.searchParams.get(this.name)
+    const value = url.searchParams.get(this.#name)
     return closest(languages, present(value))
   }
 
   urlInLanguage(url: URL, lang: string, path: string) {
     const target = new URL(path, url)
-    target.searchParams.set(this.name, lang)
+    target.searchParams.set(this.#name, lang)
     return target.pathname + target.search
   }
 }
 
 /** The site's own rule. */
 class CustomReader implements LanguageReader {
+  readonly #rule: (request: Request) => string | undefined
   readonly readsPath = false
-  constructor(
-    private readonly rule: (request: Request) => string | undefined,
-  ) {}
+  constructor(rule: (request: Request) => string | undefined) {
+    this.#rule = rule
+  }
 
   read(request: Request, url: URL, languages: readonly string[]) {
-    return closest(languages, present(this.rule(request)))
+    return closest(languages, present(this.#rule(request)))
   }
 }
 
 /** Several rules in order: the first that finds a declared language answers. */
 class ChainReader implements LanguageReader {
-  constructor(private readonly readers: readonly LanguageReader[]) {}
+  readonly #readers: readonly LanguageReader[]
+
+  constructor(readers: readonly LanguageReader[]) {
+    this.#readers = readers
+  }
 
   /** It reads the path only when every rule does. */
   get readsPath(): boolean {
-    return this.readers.every((r) => r.readsPath)
+    return this.#readers.every((r) => r.readsPath)
   }
 
   read(request: Request, url: URL, languages: readonly string[]) {
-    for (const reader of this.readers) {
+    for (const reader of this.#readers) {
       const found = reader.read(request, url, languages)
       if (found !== undefined) return found
     }
@@ -234,7 +245,7 @@ class ChainReader implements LanguageReader {
     path: string,
     languages: readonly string[],
   ) {
-    for (const reader of this.readers) {
+    for (const reader of this.#readers) {
       const found = reader.urlInLanguage?.(url, lang, path, languages)
       if (found) return found
     }

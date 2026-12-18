@@ -31,9 +31,9 @@ export class PartialDate {
   static of(value: Year): PartialDate {
     const date =
       typeof value === 'number'
-        ? PartialDate.fromNumber(value)
-        : PartialDate.fromText(value)
-    date.ensurePossible(value)
+        ? PartialDate.#fromNumber(value)
+        : PartialDate.#fromText(value)
+    date.#ensurePossible(value)
     return date
   }
 
@@ -66,7 +66,7 @@ export class PartialDate {
     return last < now ? last : now
   }
 
-  private ensurePossible(value: Year): void {
+  #ensurePossible(value: Year): void {
     const { month, day } = this
     if (month !== undefined && (month < 1 || month > 12))
       throw impossible(value, `no month ${month}. Months go from 01 to 12`)
@@ -74,7 +74,7 @@ export class PartialDate {
       throw impossible(value, `no day ${day}. Check the day against its month`)
   }
 
-  private static fromNumber(value: number): PartialDate {
+  static #fromNumber(value: number): PartialDate {
     if (!Number.isInteger(value))
       throw new Error(
         `quarry: ${value} is not a year. Give a whole number, like 1991`,
@@ -82,7 +82,7 @@ export class PartialDate {
     return new PartialDate(value, 4)
   }
 
-  private static fromText(value: string): PartialDate {
+  static #fromText(value: string): PartialDate {
     const match = PARTIAL_ISO.exec(value)
     if (!match || (match[2] && match[1]!.length < 4)) throw notPartialIso(value)
     const [, year, month, day] = match

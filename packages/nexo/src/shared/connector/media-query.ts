@@ -15,33 +15,33 @@ export interface MediaQueryOptions {
  *   effect(() => layout(wide.get() ? 'two' : 'one'))
  */
 export class MediaQuery implements Readable<boolean> {
-  private readonly state: Signal<boolean>
+  readonly #state: Signal<boolean>
 
   constructor(
     readonly media: string,
     options: MediaQueryOptions = {},
   ) {
     const list = typeof matchMedia === 'function' ? matchMedia(media) : null
-    this.state = signal(list?.matches ?? options.fallback ?? false)
-    list?.addEventListener('change', (e) => this.state.set(e.matches), {
+    this.#state = signal(list?.matches ?? options.fallback ?? false)
+    list?.addEventListener('change', (e) => this.#state.set(e.matches), {
       signal: options.signal,
     })
   }
 
   /** As `MediaQueryList#matches`, tracked. */
   get matches(): boolean {
-    return this.state.get()
+    return this.#state.get()
   }
 
   get(): boolean {
-    return this.state.get()
+    return this.#state.get()
   }
 
   peek(): boolean {
-    return this.state.peek()
+    return this.#state.peek()
   }
 
   toJSON(): boolean {
-    return this.state.peek()
+    return this.#state.peek()
   }
 }

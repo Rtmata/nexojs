@@ -81,28 +81,28 @@ const EDGES: Record<string, number> = { Home: -Infinity, End: Infinity }
  * platform's own does this.
  */
 export class FocusGroup {
-  private readonly marks = new Marks()
-  private current?: HTMLElement
+  readonly #el: HTMLElement
+  readonly #spec: FocusSpec
+  readonly #marks = new Marks()
+  #current?: HTMLElement
 
-  constructor(
-    private readonly el: HTMLElement,
-    private readonly spec: FocusSpec,
-    signal: AbortSignal,
-  ) {
-    this.marks.default(el, 'role', spec.behavior) // each behavior's minimum role is its own name; never over native or explicit roles
-    this.settle(this.start())
-    el.addEventListener('keydown', (e) => this.key(e), { signal })
-    el.addEventListener('focusin', (e) => this.focused(e), { signal })
-    el.addEventListener('focusout', (e) => this.left(e), { signal })
-    this.watch(signal)
+  constructor(el: HTMLElement, spec: FocusSpec, signal: AbortSignal) {
+    this.#el = el
+    this.#spec = spec
+    this.#marks.default(el, 'role', spec.behavior) // each behavior's minimum role is its own name; never over native or explicit roles
+    this.settle(this.#start())
+    el.addEventListener('keydown', (e) => this.#key(e), { signal })
+    el.addEventListener('focusin', (e) => this.#focused(e), { signal })
+    el.addEventListener('focusout', (e) => this.#left(e), { signal })
+    this.#watch(signal)
   }
 
-  private watch(signal: AbortSignal): void {
+  #watch(signal: AbortSignal): void {
     const observer = new MutationObserver((records) => {
-      this.marks.restoreRemoved(records, this.el)
-      this.settle(this.current)
+      this.#marks.restoreRemoved(records, this.#el)
+      this.settle(this.#current)
     })
-    observer.observe(this.el, {
+    observer.observe(this.#el, {
       childList: true,
       subtree: true,
       attributeFilter: ['hidden', 'disabled', 'inert', 'class', 'style'],
@@ -111,7 +111,7 @@ export class FocusGroup {
       'abort',
       () => {
         observer.disconnect()
-        this.marks.restore()
+        this.#marks.restore()
       },
       { once: true },
     )
@@ -119,21 +119,21 @@ export class FocusGroup {
 
   /** Items: focusable, enabled, not inside a nested group that opts out or is its own. */
   items(): HTMLElement[] {
-    return [...this.el.querySelectorAll<HTMLElement>(INTERACTIVE)].filter(
-      (item) => this.owns(item),
+    return [...this.#el.querySelectorAll<HTMLElement>(INTERACTIVE)].filter(
+      (item) => this.#owns(item),
     )
   }
 
   /** Owned, enabled (a disabled fieldset included) and rendered: a hidden item would take the tab stop and lose the focus. */
-  private owns(item: HTMLElement): boolean {
+  #owns(item: HTMLElement): boolean {
     if (item.matches(':disabled') || item.closest('[inert]')) return false
     if (!isRendered(item)) return false
     const group = item.parentElement?.closest('[focusgroup]')
-    return group === this.el
+    return group === this.#el
   }
 
   /** On first entry: `focusgroupstart`, else the first item. */
-  private start(): HTMLElement | undefined {
+  #start(): HTMLElement | undefined {
     const items = this.items()
     return items.find((i) => i.hasAttribute('focusgroupstart')) ?? items[0]
   }
@@ -146,38 +146,38 @@ export class FocusGroup {
    */
   settle(current: HTMLElement | undefined): void {
     const items = this.items()
-    this.current = current && items.includes(current) ? current : items[0]
+    this.#current = current && items.includes(current) ? current : items[0]
     for (const item of items) {
-      const tabindex = item === this.current ? '0' : '-1'
+      const tabindex = item === this.#current ? '0' : '-1'
       if (item.getAttribute('tabindex') !== tabindex)
-        this.marks.set(item, 'tabindex', tabindex)
+        this.#marks.set(item, 'tabindex', tabindex)
     }
   }
 
-  private focused(event: FocusEvent): void {
-    const item = this.itemAround(event.target as Element)
+  #focused(event: FocusEvent): void {
+    const item = this.#itemAround(event.target as Element)
     if (item) this.settle(item)
   }
 
   /** Leaving the group with `nomemory`: the next entry starts over. */
-  private left(event: FocusEvent): void {
-    if (this.el.contains(event.relatedTarget as Node | null)) return
-    if (!this.spec.memory) this.settle(this.start())
+  #left(event: FocusEvent): void {
+    if (this.#el.contains(event.relatedTarget as Node | null)) return
+    if (!this.#spec.memory) this.settle(this.#start())
   }
 
   /** The item of this group the target is (or is inside); none for a nested group's. */
-  private itemAround(target: Element): HTMLElement | undefined {
+  #itemAround(target: Element): HTMLElement | undefined {
     const group = target.closest('[focusgroup]')
-    if (group !== this.el) return undefined
+    if (group !== this.#el) return undefined
     return this.items().find((item) => item.contains(target))
   }
 
-  private key(event: KeyboardEvent): void {
-    const from = this.itemAround(event.target as Element)
-    const step = this.stepFor(event.key)
+  #key(event: KeyboardEvent): void {
+    const from = this.#itemAround(event.target as Element)
+    const step = this.#stepFor(event.key)
     if (!from || step === undefined || takesText(event.target)) return
     if (event.altKey || event.ctrlKey || event.metaKey) return
-    const next = this.target(step, from)
+    const next = this.#target(step, from)
     if (!next) return
     event.preventDefault()
     this.settle(next)
@@ -185,25 +185,25 @@ export class FocusGroup {
   }
 
   /** -1 / +1 for arrows on the group's axis, ±Infinity for Home / End. */
-  private stepFor(key: string): number | undefined {
-    return this.arrows()[key] ?? EDGES[key]
+  #stepFor(key: string): number | undefined {
+    return this.#arrows()[key] ?? EDGES[key]
   }
 
   /** The axis's arrows; inline ones turn around right-to-left. */
-  private arrows(): Record<string, number> {
-    const rtl = getComputedStyle(this.el).direction === 'rtl'
+  #arrows(): Record<string, number> {
+    const rtl = getComputedStyle(this.#el).direction === 'rtl'
     const inline = { ArrowLeft: rtl ? 1 : -1, ArrowRight: rtl ? -1 : 1 }
-    if (this.spec.axis === 'inline') return inline
-    return this.spec.axis === 'block' ? BLOCK : { ...inline, ...BLOCK }
+    if (this.#spec.axis === 'inline') return inline
+    return this.#spec.axis === 'block' ? BLOCK : { ...inline, ...BLOCK }
   }
 
-  private target(step: number, from: HTMLElement): HTMLElement | undefined {
+  #target(step: number, from: HTMLElement): HTMLElement | undefined {
     const items = this.items()
     if (step === -Infinity) return items[0]
     if (step === Infinity) return items.at(-1)
     const at = items.indexOf(from) + step
     if (at >= 0 && at < items.length) return items[at]
-    return this.spec.wrap
+    return this.#spec.wrap
       ? items[(at + items.length) % items.length]
       : undefined
   }

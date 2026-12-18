@@ -150,17 +150,21 @@ export interface ThemeParts {
  * is checked — by kind in code, read as a colour when a person typed it.
  */
 export class ThemeDraft<D> {
-  private readonly tokens: TokenSet<D>
-  private readonly base: TokenSet<D>
+  readonly #parts: ThemeParts
+  readonly #check: ValueCheck
+  readonly #tokens: TokenSet<D>
+  readonly #base: TokenSet<D>
 
   /** `tokens` are the ones the theme is for; `base`, what it changes (them, or `from`). */
   constructor(
     sets: { tokens: TokenSet<D>; base: TokenSet<D> },
-    private readonly parts: ThemeParts,
-    private readonly check: ValueCheck,
+    parts: ThemeParts,
+    check: ValueCheck,
   ) {
-    this.tokens = sets.tokens
-    this.base = sets.base
+    this.#parts = parts
+    this.#check = check
+    this.#tokens = sets.tokens
+    this.#base = sets.base
   }
 
   /**
@@ -169,12 +173,12 @@ export class ThemeDraft<D> {
    * is measured once the rest is right.
    */
   errors(): ThemeError[] {
-    const written = this.written()
+    const written = this.#written()
     if (written.length > 0) return written
     const merged = this.merged()
-    const cycles = referenceCycles(merged, this.changedPaths())
+    const cycles = referenceCycles(merged, this.#changedPaths())
     if (cycles.length > 0) return cycles
-    const unreadable = unreadableColors(merged, this.changes())
+    const unreadable = unreadableColors(merged, this.#changes())
     if (unreadable.length > 0) return unreadable
     return contrastShortfalls(merged).map(asError)
   }
@@ -185,25 +189,25 @@ export class ThemeDraft<D> {
    * glyph can't read is a line of the contrast, as in `defineTokens`.
    */
   messages(): string[] {
-    if (this.base.origin !== this.tokens.origin) return [OTHER_TOKENS]
+    if (this.#base.origin !== this.#tokens.origin) return [OTHER_TOKENS]
     const written = [
-      ...this.written().map((error) => error.message),
-      ...checkProblems(this.base, this.parts.checks),
+      ...this.#written().map((error) => error.message),
+      ...checkProblems(this.#base, this.#parts.checks),
     ]
     if (written.length > 0) return written
     const merged = this.merged()
-    const cycles = referenceCycles(merged, this.changedPaths())
+    const cycles = referenceCycles(merged, this.#changedPaths())
     if (cycles.length > 0) return cycles.map((error) => error.message)
     return contrastShortfalls(merged).map(lineOf)
   }
 
-  private changes(): Record<string, Record<string, unknown>> {
-    return this.parts.changes as Record<string, Record<string, unknown>>
+  #changes(): Record<string, Record<string, unknown>> {
+    return this.#parts.changes as Record<string, Record<string, unknown>>
   }
 
   /** `color.surface`, … : each token the theme sets. */
-  private changedPaths(): string[] {
-    return Object.entries(this.changes()).flatMap(([group, tokens]) =>
+  #changedPaths(): string[] {
+    return Object.entries(this.#changes()).flatMap(([group, tokens]) =>
       Object.keys(tokens).map((token) => `${group}.${token}`),
     )
   }
@@ -211,27 +215,27 @@ export class ThemeDraft<D> {
   /** The theme, once `messages()` (code) or `errors()` (`themeFrom`) is empty. */
   theme(): Theme<D> {
     const set = this.merged()
-    const name = this.parts.name as string
-    const lines = [schemeDeclaration(set, this.tokens), ...set.declarations()]
+    const name = this.#parts.name as string
+    const lines = [schemeDeclaration(set, this.#tokens), ...set.declarations()]
     const own = themeSheet(name, [...lines, ...surfaceDeclarations(set)])
     return Object.freeze({ ...own, [DEFINITION]: set, [THEME_NAME]: name })
   }
 
-  private written(): ThemeError[] {
-    const { name, colorScheme, changes } = this.parts
+  #written(): ThemeError[] {
+    const { name, colorScheme, changes } = this.#parts
     return [
       ...nameProblems(name),
       ...schemeProblems(colorScheme),
-      ...changeProblems(this.base, changes, this.check),
+      ...changeProblems(this.#base, changes, this.#check),
     ]
   }
 
   /** Its base with its changes: the values it shows. */
   merged(): TokenSet<D> {
-    const { colorScheme, checks, changes } = this.parts
+    const { colorScheme, checks, changes } = this.#parts
     const scheme = colorScheme as ThemeScheme | undefined
     const groups = changes as Record<string, Record<string, unknown>>
-    return this.base.with(groups, { checks, colorScheme: scheme })
+    return this.#base.with(groups, { checks, colorScheme: scheme })
   }
 }
 

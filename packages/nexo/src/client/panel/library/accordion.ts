@@ -59,39 +59,46 @@ function storageKey(el: Element, key: string): string {
 
 /** The open sections, by id, kept for the session (GOV.UK `rememberExpanded`). */
 class Memory {
+  readonly #key: string
+  readonly #sections: HTMLDetailsElement[]
+  readonly #marks: Marks
+
   constructor(
-    private readonly key: string,
-    private readonly sections: HTMLDetailsElement[],
+    key: string,
+    sections: HTMLDetailsElement[],
     signal: AbortSignal,
-    private readonly marks: Marks,
+    marks: Marks,
   ) {
-    this.restore()
+    this.#key = key
+    this.#sections = sections
+    this.#marks = marks
+    this.#restore()
     for (const details of sections)
-      details.addEventListener('toggle', () => this.save(), { signal })
+      details.addEventListener('toggle', () => this.#save(), { signal })
     signal.addEventListener('abort', () => marks.restore(), { once: true })
   }
 
-  private restore(): void {
-    const open = this.read()
+  #restore(): void {
+    const open = this.#read()
     if (!open) return
-    for (const details of this.sections)
+    for (const details of this.#sections)
       if (details.id)
-        this.marks.toggle(details, 'open', open.includes(details.id))
+        this.#marks.toggle(details, 'open', open.includes(details.id))
   }
 
-  private save(): void {
-    const open = this.sections.filter((d) => d.open && d.id).map((d) => d.id)
+  #save(): void {
+    const open = this.#sections.filter((d) => d.open && d.id).map((d) => d.id)
     try {
-      sessionStorage.setItem(this.key, JSON.stringify(open))
+      sessionStorage.setItem(this.#key, JSON.stringify(open))
     } catch {
       /* storage refused (private mode, quota): the accordion still works */
     }
   }
 
   /** What the session kept, if it is a list of ids: anything else (an older shape, another's value) is left alone. */
-  private read(): string[] | undefined {
+  #read(): string[] | undefined {
     try {
-      const text = sessionStorage.getItem(this.key)
+      const text = sessionStorage.getItem(this.#key)
       const kept: unknown = text ? JSON.parse(text) : undefined
       return isIdList(kept) ? kept : undefined
     } catch {

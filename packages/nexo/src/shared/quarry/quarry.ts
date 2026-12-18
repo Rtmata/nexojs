@@ -163,103 +163,104 @@ quarry.for = (lang: string | null | undefined, fallback = 'en'): Quarry =>
  * `Intl.NumberFormat`'s `format`, so `const { slug } = quarry('en')` works.
  */
 class LanguageQuarry implements Quarry {
-  private readonly base: string
-  private readonly formats: Formats
-  private readonly numbers: Numbers
-  private readonly years: Years
-  private readonly slugger: Slugger
-  private readonly moments: Moments
-  private readonly durations: Durations
-  private readonly calendarNames: CalendarNames
-  private readonly displayNames: DisplayNames
+  readonly #base: string
+  readonly #formats: Formats
+  readonly #numbers: Numbers
+  readonly #years: Years
+  readonly #slugger: Slugger
+  readonly #moments: Moments
+  readonly #durations: Durations
+  readonly #calendarNames: CalendarNames
+  readonly #displayNames: DisplayNames
 
   constructor(readonly lang: string) {
-    this.base = baseOf(lang)
-    const words = wordsFor(this.base)
-    this.formats = new Formats(lang)
-    this.numbers = new Numbers(this.formats, words)
-    this.years = new Years(this.formats, words, this.numbers)
-    this.slugger = new Slugger(this.formats, this.base)
-    this.moments = new Moments(this.formats)
-    this.durations = new Durations(this.formats)
-    this.calendarNames = new CalendarNames(this.formats)
-    this.displayNames = new DisplayNames(this.formats)
+    this.#base = baseOf(lang)
+    const words = wordsFor(this.#base)
+    this.#formats = new Formats(lang)
+    this.#numbers = new Numbers(this.#formats, words)
+    this.#years = new Years(this.#formats, words, this.#numbers)
+    this.#slugger = new Slugger(this.#formats, this.#base)
+    this.#moments = new Moments(this.#formats)
+    this.#durations = new Durations(this.#formats)
+    this.#calendarNames = new CalendarNames(this.#formats)
+    this.#displayNames = new DisplayNames(this.#formats)
   }
 
   readonly number = (value: number, options?: Intl.NumberFormatOptions) =>
-    this.numbers.number(value, options)
+    this.#numbers.number(value, options)
 
   readonly ordinal = (value: number, options: OrdinalOptions = {}) =>
-    this.numbers.ordinal(value, options.gender)
+    this.#numbers.ordinal(value, options.gender)
 
-  readonly roman = (value: number) => this.numbers.roman(value)
+  readonly roman = (value: number) => this.#numbers.roman(value)
 
   readonly plural = (count: number, forms: PluralForms) =>
-    this.numbers.plural(count, forms)
+    this.#numbers.plural(count, forms)
 
   readonly list = (
     items: readonly string[],
     options?: Intl.ListFormatOptions,
-  ) => this.formats.list(options).format(items)
+  ) => this.#formats.list(options).format(items)
 
-  readonly capitalize = (text: string) => capitalize(text, this.lang, this.base)
+  readonly capitalize = (text: string) =>
+    capitalize(text, this.lang, this.#base)
 
-  readonly slug = (text: string) => this.slugger.slug(text)
+  readonly slug = (text: string) => this.#slugger.slug(text)
 
   readonly partialDate = (date: string | null, options?: PartialDateOptions) =>
-    this.years.partialDate(date, options)
+    this.#years.partialDate(date, options)
 
   readonly decade = (year: Year, options?: { short?: boolean }) =>
-    this.years.decade(year, options)
+    this.#years.decade(year, options)
 
-  readonly century = (year: Year) => this.years.century(year)
+  readonly century = (year: Year) => this.#years.century(year)
 
   readonly yearRange = (from: Year, to: Year, options?: CalendarOptions) =>
-    this.years.yearRange(from, to, options)
+    this.#years.yearRange(from, to, options)
 
-  readonly ago = (date: Year, now?: Date) => this.years.ago(date, now)
+  readonly ago = (date: Year, now?: Date) => this.#years.ago(date, now)
 
   readonly date = (moment: Date, options?: Intl.DateTimeFormatOptions) =>
-    this.moments.date(moment, options)
+    this.#moments.date(moment, options)
 
   readonly relative = (moment: Date, options?: RelativeOptions) =>
-    this.moments.relative(moment, options)
+    this.#moments.relative(moment, options)
 
   readonly bytes = (value: number, options?: BytesOptions) =>
-    bytes(this.numbers, value, options)
+    bytes(this.#numbers, value, options)
 
   readonly duration = (duration: Duration, options?: DurationOptions) =>
-    this.durations.duration(duration, options)
+    this.#durations.duration(duration, options)
 
   readonly month = (month: number, options?: NameOptions) =>
-    this.calendarNames.month(month, options)
+    this.#calendarNames.month(month, options)
 
   readonly weekday = (day: number, options?: NameOptions) =>
-    this.calendarNames.weekday(day, options)
+    this.#calendarNames.weekday(day, options)
 
   readonly months = (options?: NameOptions) =>
-    this.calendarNames.months(options)
+    this.#calendarNames.months(options)
 
   readonly weekdays = (options?: NameOptions) =>
-    this.calendarNames.weekdays(options)
+    this.#calendarNames.weekdays(options)
 
   readonly language = (code: string | null, options?: DisplayNameOptions) =>
-    this.displayNames.name('language', code, options)
+    this.#displayNames.name('language', code, options)
 
   readonly region = (code: string | null, options?: DisplayNameOptions) =>
-    this.displayNames.name('region', code, options)
+    this.#displayNames.name('region', code, options)
 
   readonly currency = (code: string | null, options?: DisplayNameOptions) =>
-    this.displayNames.name('currency', code, options)
+    this.#displayNames.name('currency', code, options)
 
   readonly script = (code: string | null, options?: DisplayNameOptions) =>
-    this.displayNames.name('script', code, options)
+    this.#displayNames.name('script', code, options)
 
   readonly calendar = (code: string | null, options?: DisplayNameOptions) =>
-    this.displayNames.name('calendar', code, options)
+    this.#displayNames.name('calendar', code, options)
 
   readonly field = (code: string | null, options?: DisplayNameOptions) =>
-    this.displayNames.name('dateTimeField', code, options)
+    this.#displayNames.name('dateTimeField', code, options)
 }
 
 /** The tag as `Intl` writes it, so 'ES', 'es' and 'es_es'… share one quarry. */

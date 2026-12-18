@@ -29,26 +29,30 @@ export function markLeaving(el: Element): void {
  * (a navigation cancelled during its leave).
  */
 export class UndoableLeave {
-  private inert = false
-  private focused: HTMLElement | null = null
+  readonly #el: Element
 
-  constructor(private readonly el: Element) {}
+  #inert = false
+  #focused: HTMLElement | null = null
+
+  constructor(el: Element) {
+    this.#el = el
+  }
 
   mark(): void {
-    this.inert = (this.el as HTMLElement).inert === true
+    this.#inert = (this.#el as HTMLElement).inert === true
     const active = document.activeElement
-    this.focused = this.el.contains(active) ? (active as HTMLElement) : null
-    markLeaving(this.el)
+    this.#focused = this.#el.contains(active) ? (active as HTMLElement) : null
+    markLeaving(this.#el)
   }
 
   undo(): void {
-    this.el.removeAttribute(EXITING)
-    if ('inert' in this.el) (this.el as HTMLElement).inert = this.inert
-    if (this.focusIsFree()) this.focused?.focus()
+    this.#el.removeAttribute(EXITING)
+    if ('inert' in this.#el) (this.#el as HTMLElement).inert = this.#inert
+    if (this.#focusIsFree()) this.#focused?.focus()
   }
 
   /** The focus goes back only where nothing took it meanwhile. */
-  private focusIsFree(): boolean {
+  #focusIsFree(): boolean {
     const active = document.activeElement
     return active === null || active === document.body
   }

@@ -27,18 +27,18 @@ type Kind = keyof typeof MOTION_STATE
  * passed, CSS has `@media`.
  */
 export class Motions {
-  private readonly authorMotions = {
+  readonly #authorMotions = {
     enter: new WeakMap<Element, MotionFn>(),
     exit: new WeakMap<Element, MotionFn>(),
   }
-  private readonly timeouts = new WeakMap<Element, number>()
+  readonly #timeouts = new WeakMap<Element, number>()
 
   /** Nexo's own props `enter`, `exit`, `exit-timeout`, from the element's props. */
   set(el: Element, name: string, value: unknown): void {
     if (value == null) return // not given
-    if (name === 'exit-timeout') this.timeouts.set(el, timeoutOf(el, value))
+    if (name === 'exit-timeout') this.#timeouts.set(el, timeoutOf(el, value))
     else if (typeof value === 'function')
-      this.authorMotions[name as Kind].set(el, value as MotionFn)
+      this.#authorMotions[name as Kind].set(el, value as MotionFn)
     else
       throw new Error(
         `omino: <${el.localName} ${name}> takes a function: (el, { signal, reducedMotion }) => Promise`,
@@ -49,7 +49,7 @@ export class Motions {
   leave(nodes: Node[], signal: AbortSignal): Promise<void> | undefined {
     const els = elementsIn(nodes)
     for (const el of els) markLeaving(el)
-    return this.waitAll(els, 'exit', signal)
+    return this.#waitAll(els, 'exit', signal)
   }
 
   enter(nodes: Node[], signal: AbortSignal): Promise<void> | undefined {
@@ -57,53 +57,49 @@ export class Motions {
     for (const el of els) el.setAttribute(MOTION_STATE.enter, '')
     const done = () =>
       els.forEach((el) => el.removeAttribute(MOTION_STATE.enter))
-    const waiting = this.waitAll(els, 'enter', signal)
+    const waiting = this.#waitAll(els, 'enter', signal)
     if (!waiting) return void done()
     return waiting.then(done)
   }
 
-  private waitAll(
+  #waitAll(
     els: Element[],
     kind: Kind,
     signal: AbortSignal,
   ): Promise<void> | undefined {
     const waits = els
-      .map((el) => this.waitFor(el, kind, signal))
+      .map((el) => this.#waitFor(el, kind, signal))
       .filter((w) => w !== undefined)
     if (waits.length === 0) return undefined
     return Promise.all(waits).then(() => {})
   }
 
-  private waitFor(
+  #waitFor(
     el: Element,
     kind: Kind,
     signal: AbortSignal,
   ): Promise<unknown> | undefined {
-    const fn = this.authorMotions[kind].get(el)
-    if (fn) return this.atMost(el, FIXED_WAIT_MS, this.run(fn, el, signal))
+    const fn = this.#authorMotions[kind].get(el)
+    if (fn) return this.#atMost(el, FIXED_WAIT_MS, this.#run(fn, el, signal))
     const animations = ending(el.getAnimations({ subtree: true })) // a spinner is no exit
     if (animations.length === 0) return undefined
-    return this.atMost(el, fallbackFor(animations), allFinished(animations))
+    return this.#atMost(el, fallbackFor(animations), allFinished(animations))
   }
 
   /** The author's motion as a promise: a synchronous throw rejects, like an async one. */
-  private run(
-    fn: MotionFn,
-    el: Element,
-    signal: AbortSignal,
-  ): Promise<unknown> {
+  #run(fn: MotionFn, el: Element, signal: AbortSignal): Promise<unknown> {
     return new Promise((done) =>
       done(fn(el, { signal, reducedMotion: reducedMotion() })),
     )
   }
 
   /** A motion that never finishes still ends: at `exit-timeout`, or the fallback. */
-  private atMost(
+  #atMost(
     el: Element,
     fallback: number,
     work: Promise<unknown>,
   ): Promise<unknown> {
-    const ms = this.timeouts.get(el) ?? fallback
+    const ms = this.#timeouts.get(el) ?? fallback
     const timeout = new Promise((done) => setTimeout(done, ms))
     return Promise.race([work.catch(reportError), timeout])
   }

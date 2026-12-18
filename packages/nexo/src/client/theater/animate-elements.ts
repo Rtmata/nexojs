@@ -139,16 +139,16 @@ function checkCall(
  * from a pass.)
  */
 class Call implements Playback {
+  readonly #animation: Animation
+
   readonly finished: Promise<Call>
   /** Seeked to its end (and not back before it): what a seek goes over doesn't run. */
-  private seeked = false
+  #seeked = false
 
-  constructor(
-    private readonly animation: Animation,
-    fn: () => unknown,
-  ) {
+  constructor(animation: Animation, fn: () => unknown) {
+    this.#animation = animation
     this.finished = animation.finished.then(() => {
-      if (!this.seeked && animation.playbackRate > 0) {
+      if (!this.#seeked && animation.playbackRate > 0) {
         try {
           fn()
         } catch (error) {
@@ -161,44 +161,44 @@ class Call implements Playback {
   }
 
   play(): void {
-    this.animation.play()
+    this.#animation.play()
   }
 
   pause(): void {
-    this.animation.pause()
+    this.#animation.pause()
   }
 
   reverse(): void {
-    this.animation.reverse()
+    this.#animation.reverse()
   }
 
   finish(): void {
-    this.animation.finish()
+    this.#animation.finish()
   }
 
   cancel(): void {
-    this.animation.cancel()
+    this.#animation.cancel()
   }
 
   get currentTime(): CSSNumberish | null {
-    return this.animation.currentTime
+    return this.#animation.currentTime
   }
 
   set currentTime(ms: CSSNumberish | null) {
-    const end = this.animation.effect?.getComputedTiming().endTime
-    this.seeked = Number(ms) >= Number(end) // a seek back before it leaves it to run when the clock passes it
-    this.animation.currentTime = ms
+    const end = this.#animation.effect?.getComputedTiming().endTime
+    this.#seeked = Number(ms) >= Number(end) // a seek back before it leaves it to run when the clock passes it
+    this.#animation.currentTime = ms
   }
 
   get playbackRate(): number {
-    return this.animation.playbackRate
+    return this.#animation.playbackRate
   }
 
   set playbackRate(rate: number) {
-    this.animation.playbackRate = rate
+    this.#animation.playbackRate = rate
   }
 
   get playState(): AnimationPlayState {
-    return this.animation.playState
+    return this.#animation.playState
   }
 }

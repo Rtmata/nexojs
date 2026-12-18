@@ -13,31 +13,31 @@ interface Built {
  *   new ClientScript('./src/client.ts', { publicEnv: env.public })
  */
 export class ClientScript {
-  private readonly built: Promise<Built>
+  readonly #built: Promise<Built>
 
   constructor(
     entry: string,
     options: { publicEnv?: Readonly<Record<string, string>> } = {},
   ) {
-    this.built = this.build(entry, options.publicEnv)
+    this.#built = this.#build(entry, options.publicEnv)
     // A failure surfaces in `ready()` or the first request; this only keeps it from being "unhandled" meanwhile.
-    this.built.catch(() => {})
+    this.#built.catch(() => {})
   }
 
   /** Resolves once the script is built; rejects with the build error. */
   async ready(): Promise<void> {
-    await this.built
+    await this.#built
   }
 
   /** The script, or a 304 when the request's `If-None-Match` already names it. */
   async handle(request: Request): Promise<Response> {
-    const { text, etag } = await this.built
+    const { text, etag } = await this.#built
     if (matches(request.headers.get('if-none-match'), etag))
       return new Response(null, { status: 304, headers: { etag } })
     return new Response(text, { headers: { ...SCRIPT_HEADERS, etag } })
   }
 
-  private async build(
+  async #build(
     entry: string,
     publicEnv: Readonly<Record<string, string>> | undefined,
   ): Promise<Built> {

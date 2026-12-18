@@ -11,22 +11,22 @@ const BISECTION_STEPS = 30
  * are the coefficients of ((a·t + b)·t + c)·t, not control points.
  */
 class BezierAxis {
-  private readonly c: number
-  private readonly b: number
-  private readonly a: number
+  readonly #c: number
+  readonly #b: number
+  readonly #a: number
 
   constructor(p1: number, p2: number) {
-    this.c = 3 * p1
-    this.b = 3 * (p2 - p1) - this.c
-    this.a = 1 - this.c - this.b
+    this.#c = 3 * p1
+    this.#b = 3 * (p2 - p1) - this.#c
+    this.#a = 1 - this.#c - this.#b
   }
 
   at(t: number): number {
-    return ((this.a * t + this.b) * t + this.c) * t
+    return ((this.#a * t + this.#b) * t + this.#c) * t
   }
 
   slopeAt(t: number): number {
-    return (3 * this.a * t + 2 * this.b) * t + this.c
+    return (3 * this.#a * t + 2 * this.#b) * t + this.#c
   }
 }
 

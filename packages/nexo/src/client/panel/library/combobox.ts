@@ -99,228 +99,238 @@ const KEYS: Keys = {
 }
 
 class Combobox {
-  private readonly options: Options
-  private readonly marks: Marks
-  private chosen?: string
+  readonly #input: HTMLInputElement
+  readonly #list: HTMLElement
+  readonly #setup: Setup
+  readonly #options: Options
+  readonly #marks: Marks
+  #chosen?: string
 
   constructor(
-    private readonly input: HTMLInputElement,
-    private readonly list: HTMLElement,
-    private readonly setup: Setup,
+    input: HTMLInputElement,
+    list: HTMLElement,
+    setup: Setup,
     signal: AbortSignal,
   ) {
-    this.marks = setup.marks
-    this.options = new Options(list, input, this.marks)
-    this.chosen = setup.source?.select.value
-    this.prepare()
-    this.listen(signal)
+    this.#input = input
+    this.#list = list
+    this.#setup = setup
+    this.#marks = setup.marks
+    this.#options = new Options(list, input, this.#marks)
+    this.#chosen = setup.source?.select.value
+    this.#prepare()
+    this.#listen(signal)
   }
 
-  private get mode(): string {
-    return this.input.getAttribute('aria-autocomplete') ?? 'list'
+  get #mode(): string {
+    return this.#input.getAttribute('aria-autocomplete') ?? 'list'
   }
 
-  private prepare(): void {
-    const { input, list, marks } = this
+  #prepare(): void {
+    const input = this.#input
+    const list = this.#list
+    const marks = this.#marks
     marks.set(input, 'role', 'combobox')
     marks.set(input, 'aria-expanded', 'false')
     marks.default(input, 'aria-controls', list.id)
     marks.default(input, 'aria-autocomplete', 'list')
     marks.default(input, 'autocomplete', 'off')
     marks.set(list, 'role', 'listbox')
-    this.roles()
+    this.#roles()
   }
 
   /** Every item of the list is an option, those the app adds later too. */
-  private roles(): void {
-    for (const child of this.list.children)
-      if (!child.hasAttribute('role')) this.marks.set(child, 'role', 'option')
+  #roles(): void {
+    for (const child of this.#list.children)
+      if (!child.hasAttribute('role')) this.#marks.set(child, 'role', 'option')
   }
 
-  private listen(signal: AbortSignal): void {
+  #listen(signal: AbortSignal): void {
     const on = { signal }
-    const source = this.setup.source
-    source?.onChanged(() => this.synced(source), signal)
-    this.input.addEventListener('input', (e) => this.typed(e), on)
-    this.input.addEventListener('keydown', (e) => this.key(e), on)
-    this.input.addEventListener('focusout', (e) => this.left(e), on)
-    this.list.addEventListener('pointerdown', (e) => e.preventDefault(), on)
-    this.list.addEventListener('click', (e) => this.picked(e), on)
+    const source = this.#setup.source
+    source?.onChanged(() => this.#synced(source), signal)
+    this.#input.addEventListener('input', (e) => this.#typed(e), on)
+    this.#input.addEventListener('keydown', (e) => this.#key(e), on)
+    this.#input.addEventListener('focusout', (e) => this.#left(e), on)
+    this.#list.addEventListener('pointerdown', (e) => e.preventDefault(), on)
+    this.#list.addEventListener('click', (e) => this.#picked(e), on)
     const added = new MutationObserver((records) => {
-      this.marks.restoreRemoved(records, this.list)
-      this.arrived()
+      this.#marks.restoreRemoved(records, this.#list)
+      this.#arrived()
     })
-    added.observe(this.list, { childList: true })
+    added.observe(this.#list, { childList: true })
     signal.addEventListener('abort', () => added.disconnect(), { once: true })
   }
 
   /** 229: Safari's confirming Enter can come after the composition ended, under that code. */
-  private key(event: KeyboardEvent): void {
+  #key(event: KeyboardEvent): void {
     if (event.isComposing || event.keyCode === 229) return
     if (KEYS[event.key]?.(this, event)) event.preventDefault()
   }
 
   /** ↓ opens (every option, whatever was typed) and moves into the list; Alt+↓ only opens (APG). */
   down(altKey: boolean): boolean {
-    const wasOpen = this.isOpen()
-    if (!wasOpen) this.unfilter()
-    this.open()
+    const wasOpen = this.#isOpen()
+    if (!wasOpen) this.#unfilter()
+    this.#open()
     if (!altKey)
-      this.options.activate(wasOpen ? this.options.step(1) : this.firstActive())
+      this.#options.activate(
+        wasOpen ? this.#options.step(1) : this.#firstActive(),
+      )
     return true
   }
 
   up(): boolean {
-    if (!this.isOpen()) this.unfilter()
-    this.open()
-    this.options.activate(
-      this.options.step(this.options.active ? -1 : Infinity),
+    if (!this.#isOpen()) this.#unfilter()
+    this.#open()
+    this.#options.activate(
+      this.#options.step(this.#options.active ? -1 : Infinity),
     )
     return true
   }
 
   /** Enter takes the active suggestion; with none, the form submits as usual. */
   enter(): boolean {
-    const active = this.isOpen() ? this.options.active : undefined
-    if (active) this.accept(active)
+    const active = this.#isOpen() ? this.#options.active : undefined
+    if (active) this.#accept(active)
     return active !== undefined
   }
 
   /** Escape closes; closed, it clears the text (free text only, APG's option). */
   escape(): boolean {
-    if (this.isOpen()) {
-      this.close()
+    if (this.#isOpen()) {
+      this.#close()
       return true
     }
-    if (this.setup.source || !this.input.value) return false
-    this.input.value = ''
-    this.refresh()
+    if (this.#setup.source || !this.#input.value) return false
+    this.#input.value = ''
+    this.#refresh()
     return true
   }
 
   /** Completed only once the input method is done composing. */
-  private typed(event: InputEvent): void {
-    this.refresh()
+  #typed(event: InputEvent): void {
+    this.#refresh()
     if (event.isComposing) return
-    if (this.mode === 'both' && event.inputType?.startsWith('insert'))
-      this.complete()
+    if (this.#mode === 'both' && event.inputType?.startsWith('insert'))
+      this.#complete()
   }
 
   /** The select changed on its own (a form reset, the app, new options, disabled): the input follows. */
-  private synced(source: SelectSource): void {
+  #synced(source: SelectSource): void {
     source.rebuild()
-    this.roles()
-    this.chosen = source.select.value
-    this.input.value = source.shown()
-    this.input.disabled = source.select.disabled
+    this.#roles()
+    this.#chosen = source.select.value
+    this.#input.value = source.shown()
+    this.#input.disabled = source.select.disabled
   }
 
   /** The list was filled (by the app, or bridge): roles, then shown if it has any. */
-  private arrived(): void {
-    this.roles()
-    if (document.activeElement === this.input) this.refresh()
+  #arrived(): void {
+    this.#roles()
+    if (document.activeElement === this.#input) this.#refresh()
   }
 
   /** Filtered to the text, open when anything is left. */
-  private refresh(): void {
-    this.filter()
-    this.options.clear()
-    if (this.options.enabled().length && this.input.value) this.open()
-    else this.close()
+  #refresh(): void {
+    this.#filter()
+    this.#options.clear()
+    if (this.#options.enabled().length && this.#input.value) this.#open()
+    else this.#close()
   }
 
-  private filter(): void {
-    const { filter } = this.setup
-    if (filter === 'none' || this.mode === 'none') return
-    const text = this.input.value.trim().toLowerCase()
-    for (const option of this.options.all())
-      this.marks.toggle(option, 'hidden', !matches(option, text, filter))
+  #filter(): void {
+    const { filter } = this.#setup
+    if (filter === 'none' || this.#mode === 'none') return
+    const text = this.#input.value.trim().toLowerCase()
+    for (const option of this.#options.all())
+      this.#marks.toggle(option, 'hidden', !matches(option, text, filter))
   }
 
-  private unfilter(): void {
-    for (const option of this.options.all())
-      this.marks.toggle(option, 'hidden', false)
+  #unfilter(): void {
+    for (const option of this.#options.all())
+      this.#marks.toggle(option, 'hidden', false)
   }
 
   /** `both`: the rest of the first suggestion, written in and selected (APG). */
-  private complete(): void {
-    const typed = this.input.value
-    const first = this.options
+  #complete(): void {
+    const typed = this.#input.value
+    const first = this.#options
       .enabled()
       .find((o) => optionText(o).toLowerCase().startsWith(typed.toLowerCase()))
     if (!first) return
-    this.options.activate(first)
-    this.input.value = typed + optionText(first).slice(typed.length)
-    this.input.setSelectionRange(typed.length, this.input.value.length)
+    this.#options.activate(first)
+    this.#input.value = typed + optionText(first).slice(typed.length)
+    this.#input.setSelectionRange(typed.length, this.#input.value.length)
   }
 
-  private picked(event: Event): void {
+  #picked(event: Event): void {
     const option = (event.target as Element).closest<HTMLElement>(
       '[role=option]',
     )
     if (option && option.getAttribute('aria-disabled') !== 'true')
-      this.accept(option)
+      this.#accept(option)
   }
 
   /** The option is the value now; `combobox:change` only when it's a different one. */
-  private accept(option: HTMLElement): void {
+  #accept(option: HTMLElement): void {
     const value = Options.valueOf(option)
-    this.input.value = optionText(option)
-    this.setup.source?.choose(value)
-    this.close()
-    if (value === this.chosen) return
-    this.chosen = value
-    emit(this.setup.el, 'combobox:change', { value, text: this.input.value })
+    this.#input.value = optionText(option)
+    this.#setup.source?.choose(value)
+    this.#close()
+    if (value === this.#chosen) return
+    this.#chosen = value
+    emit(this.#setup.el, 'combobox:change', { value, text: this.#input.value })
   }
 
   /** Leaving: closed; `both` takes the highlighted suggestion; a select never keeps a stray text. */
-  private left(event: FocusEvent): void {
-    if (this.list.contains(event.relatedTarget as Node | null)) return
+  #left(event: FocusEvent): void {
+    if (this.#list.contains(event.relatedTarget as Node | null)) return
     const active =
-      this.mode === 'both' && this.isOpen() ? this.options.active : undefined
-    if (active) return this.accept(active)
-    this.close()
-    this.settleSelect()
+      this.#mode === 'both' && this.#isOpen() ? this.#options.active : undefined
+    if (active) return this.#accept(active)
+    this.#close()
+    this.#settleSelect()
   }
 
   /** A select's input shows a real choice: the exact name typed, else the select's own. */
-  private settleSelect(): void {
-    const source = this.setup.source
+  #settleSelect(): void {
+    const source = this.#setup.source
     if (!source) return
-    const typed = this.input.value.trim().toLowerCase()
-    const named = this.options
+    const typed = this.#input.value.trim().toLowerCase()
+    const named = this.#options
       .all()
       .find((o) => optionText(o).toLowerCase() === typed)
     if (named && named.getAttribute('aria-disabled') !== 'true')
-      this.accept(named)
-    else this.input.value = source.shown()
+      this.#accept(named)
+    else this.#input.value = source.shown()
   }
 
   /** The suggestion ↓ starts on: the chosen one, else the first. */
-  private firstActive(): HTMLElement | undefined {
-    const text = this.input.value.trim().toLowerCase()
+  #firstActive(): HTMLElement | undefined {
+    const text = this.#input.value.trim().toLowerCase()
     return (
-      this.options
+      this.#options
         .enabled()
         .find((o) => optionText(o).toLowerCase() === text) ??
-      this.options.step(1)
+      this.#options.step(1)
     )
   }
 
-  private isOpen(): boolean {
-    return !this.list.hidden
+  #isOpen(): boolean {
+    return !this.#list.hidden
   }
 
-  private open(): void {
-    if (!this.options.enabled().length) return
-    this.marks.toggle(this.list, 'hidden', false)
-    this.input.setAttribute('aria-expanded', 'true')
+  #open(): void {
+    if (!this.#options.enabled().length) return
+    this.#marks.toggle(this.#list, 'hidden', false)
+    this.#input.setAttribute('aria-expanded', 'true')
   }
 
-  private close(): void {
-    this.marks.toggle(this.list, 'hidden', true)
-    this.input.setAttribute('aria-expanded', 'false')
-    this.options.clear()
+  #close(): void {
+    this.#marks.toggle(this.#list, 'hidden', true)
+    this.#input.setAttribute('aria-expanded', 'false')
+    this.#options.clear()
   }
 }
 

@@ -17,51 +17,48 @@ export class DebouncedValue<T> implements ReadonlyView<T> {
   readonly pending: ReadonlyView<boolean>
   /** Stops following the source; what's waiting is dropped. */
   readonly dispose: Dispose
-  private readonly value: Signal<T>
-  private readonly write: Debounced<[T]>
+  readonly #value: Signal<T>
+  readonly #write: Debounced<[T]>
 
   constructor(
     source: WatchSource<T>,
     ms: number,
     options: DebouncedValueOptions,
   ) {
-    this.value = signal(
+    this.#value = signal(
       untrack(() => readNow(source)),
       { name: options.name },
     )
-    this.write = debounce((now: T) => this.value.set(now), ms, options)
-    this.pending = this.write.pending
-    this.dispose = this.follow(source, options)
+    this.#write = debounce((now: T) => this.#value.set(now), ms, options)
+    this.pending = this.#write.pending
+    this.dispose = this.#follow(source, options)
   }
 
   get(): T {
-    return this.value.get()
+    return this.#value.get()
   }
 
   peek(): T {
-    return this.value.peek()
+    return this.#value.peek()
   }
 
   toJSON(): T {
-    return this.value.peek()
+    return this.#value.peek()
   }
 
   /** Skip the wait: the latest value arrives now. */
   flush(): void {
-    this.write.flush()
+    this.#write.flush()
   }
 
-  private follow(
-    source: WatchSource<T>,
-    options: DebouncedValueOptions,
-  ): Dispose {
-    const stop = watch(source, (now) => this.write(now), {
+  #follow(source: WatchSource<T>, options: DebouncedValueOptions): Dispose {
+    const stop = watch(source, (now) => this.#write(now), {
       scheduler: sync,
       signal: options.signal,
     })
     return () => {
       stop()
-      this.write.cancel()
+      this.#write.cancel()
     }
   }
 }

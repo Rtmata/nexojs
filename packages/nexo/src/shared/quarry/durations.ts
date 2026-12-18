@@ -21,7 +21,11 @@ const UNITS: readonly [DurationUnit, number][] = [
 
 /** Lengths of time, split into units and rounded to the smallest one shown. */
 export class Durations {
-  constructor(private readonly formats: Formats) {}
+  readonly #formats: Formats
+
+  constructor(formats: Formats) {
+    this.#formats = formats
+  }
 
   /** `{ minutes: 190 }` → `'3 h y 10 min'`; `{ minutes: 12.4 }` → `'12 min'`. */
   duration(duration: Duration, options: DurationOptions = {}): string {
@@ -32,14 +36,14 @@ export class Durations {
     const lastShownIndex = lastShownIndexOf(total, finestIndex, units)
     const parts = split(total, lastShownIndex)
     return Object.keys(parts).length > 0
-      ? this.formats.duration(shown).format(parts)
-      : this.none(UNITS[lastShownIndex]![0], shown)
+      ? this.#formats.duration(shown).format(parts)
+      : this.#none(UNITS[lastShownIndex]![0], shown)
   }
 
   /** `Intl` writes nothing for an all-zero duration unless told to show a unit. */
-  private none(unit: DurationUnit, shown: Intl.DurationFormatOptions): string {
+  #none(unit: DurationUnit, shown: Intl.DurationFormatOptions): string {
     const always = { ...shown, [`${unit}Display`]: 'always' }
-    return this.formats.duration(always).format({ [unit]: 0 })
+    return this.#formats.duration(always).format({ [unit]: 0 })
   }
 }
 

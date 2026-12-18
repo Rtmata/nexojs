@@ -31,60 +31,75 @@ interface Row<T> {
  * stay); a leaving row ends. ONE path: a diff of keys, no events.
  */
 export class ForList<T> {
-  private readonly start = document.createComment('')
-  private readonly end = document.createComment('')
-  private rows = new Map<unknown, Row<T>>()
-  private order: Row<T>[] = []
+  readonly #props: ForProps<T>
+  readonly #owner: Life
+  readonly #build: BuildInto
+  readonly #reactivity: Reactivity
+  readonly #motions: Motions
+  /** The phase of the tree being built: the first rows' refs wait on it. */
+  #firstPhase?: InsertedPhase
+
+  readonly #start = document.createComment('')
+  readonly #end = document.createComment('')
+  #rows = new Map<unknown, Row<T>>()
+  #order: Row<T>[] = []
   /** The reorder a move function still holds (it returned a promise). */
-  private waiting?: () => void
+  #waiting?: () => void
 
   constructor(
-    private readonly props: ForProps<T>,
-    private readonly owner: Life,
-    private readonly build: BuildInto,
-    private readonly reactivity: Reactivity,
-    private readonly motions: Motions,
-    /** The phase of the tree being built: the first rows' refs wait on it. */
-    private firstPhase?: InsertedPhase,
-  ) {}
+    props: ForProps<T>,
+    owner: Life,
+    build: BuildInto,
+    reactivity: Reactivity,
+    motions: Motions,
+    firstPhase?: InsertedPhase,
+  ) {
+    this.#props = props
+    this.#owner = owner
+    this.#build = build
+    this.#reactivity = reactivity
+    this.#motions = motions
+    this.#firstPhase = firstPhase
+  }
 
   nodes(): Node[] {
-    return markers(this.start, this.end)
+    return markers(this.#start, this.#end)
   }
 
   update(items: readonly T[]): void {
-    this.waiting?.() // a reorder a move still holds goes first: the rows below start from the DOM as it is
-    const treePhase = this.firstPhase // the first pass: mount releases the tree's phase, and new rows get no welcome
-    this.firstPhase = undefined
+    this.#waiting?.() // a reorder a move still holds goes first: the rows below start from the DOM as it is
+    const treePhase = this.#firstPhase // the first pass: mount releases the tree's phase, and new rows get no welcome
+    this.#firstPhase = undefined
     const phase = treePhase ?? new InsertedPhase()
 
     // The rows: the ones kept, with their new item and index, and the new ones built.
-    const next = this.reactivity.batch(() => this.rowsFor(items, phase))
+    const next = this.#reactivity.batch(() => this.#rowsFor(items, phase))
     const fresh = next.filter((row) => row.fresh)
 
     // The reorder, run once: the DOM in `next`'s order, and the list's with it, unless the list ended while a move held it.
     const reorder = once(() => {
-      if (this.owner.signal.aborted) return
-      this.leave(next)
-      this.place(next)
-      this.order = next
+      if (this.#owner.signal.aborted) return
+      this.#leave(next)
+      this.#place(next)
+      this.#order = next
     })
 
     // Once the move lets go: the reorder (if it didn't run it), then the new rows' welcome (their refs, then their entry), never between the move's measures, where a ref that scrolls or focuses would read as the others moving.
     const settle = once(() => {
       reorder()
-      if (treePhase || this.owner.signal.aborted) return
+      if (treePhase || this.#owner.signal.aborted) return
       phase.release()
-      for (const row of fresh) this.motions.enter(rangeOf(row), row.life.signal)
+      for (const row of fresh)
+        this.#motions.enter(rangeOf(row), row.life.signal)
     })
-    this.waiting = settle
+    this.#waiting = settle
 
     // The kept rows slide; a move that throws still leaves the list in order and its new rows welcomed.
-    const move = this.props.move
+    const move = this.#props.move
     let moving: unknown
-    if (move && this.order.length > 0) {
+    if (move && this.#order.length > 0) {
       try {
-        moving = this.moveRows(move, next, reorder)
+        moving = this.#moveRows(move, next, reorder)
       } catch (error) {
         settle()
         throw error
@@ -94,13 +109,13 @@ export class ForList<T> {
   }
 
   /** The kept rows slide, by CSS (`move`) or by the given function. Leaving rows are not handed over: holding them still for a slide would cancel their exit. */
-  private moveRows(
+  #moveRows(
     move: NonNullable<ForProps<T>['move']>,
     next: Row<T>[],
     reorder: () => void,
   ): unknown {
     const remaining = new Set(next)
-    const kept = this.order.filter((row) => remaining.has(row))
+    const kept = this.#order.filter((row) => remaining.has(row))
     const rows = kept.flatMap((row) => elementsIn(rangeOf(row)))
     if (typeof move === 'function') return move(rows, reorder)
     cssMove(rows, reorder)
@@ -111,16 +126,16 @@ export class ForList<T> {
    * first; the kept ones get their item and index only once all were, so a
    * template that throws leaves them as the DOM still shows them.
    */
-  private rowsFor(items: readonly T[], phase: InsertedPhase): Row<T>[] {
+  #rowsFor(items: readonly T[], phase: InsertedPhase): Row<T>[] {
     const seen = new Set<unknown>()
-    const keys = items.map((item, index) => this.keyOf(item, index, seen)) // all checked first: a duplicate builds nothing
+    const keys = items.map((item, index) => this.#keyOf(item, index, seen)) // all checked first: a duplicate builds nothing
     const built = new Set<Row<T>>()
     let rows: Row<T>[]
     try {
       rows = items.map((item, i) => {
-        const kept = this.rows.get(keys[i])
+        const kept = this.#rows.get(keys[i])
         if (kept) return kept
-        const made = this.row(keys[i], item, i, phase)
+        const made = this.#row(keys[i], item, i, phase)
         built.add(made)
         return made
       })
@@ -136,8 +151,8 @@ export class ForList<T> {
     return rows
   }
 
-  private keyOf(item: T, index: number, seen: Set<unknown>): unknown {
-    const key = this.props.key ? this.props.key(item, index) : item
+  #keyOf(item: T, index: number, seen: Set<unknown>): unknown {
+    const key = this.#props.key ? this.#props.key(item, index) : item
     if (seen.has(key))
       throw new Error(
         `omino: <For> has two items with the key ${String(key)}. Keys tell rows apart: give each item its own`,
@@ -146,18 +161,13 @@ export class ForList<T> {
     return key
   }
 
-  private row(
-    key: unknown,
-    item: T,
-    index: number,
-    phase: InsertedPhase,
-  ): Row<T> {
-    const { signal } = this.reactivity
-    const life = this.owner.child()
+  #row(key: unknown, item: T, index: number, phase: InsertedPhase): Row<T> {
+    const { signal } = this.#reactivity
+    const life = this.#owner.child()
     const row = { key, item: signal(item), index: signal(index), life }
     let fresh: DocumentFragment
     try {
-      fresh = this.content(row.item, row.index, life, phase)
+      fresh = this.#content(row.item, row.index, life, phase)
     } catch (error) {
       life.end() // a template that threw: what this row began ends with it
       throw error
@@ -166,36 +176,36 @@ export class ForList<T> {
   }
 
   /** Called once, untracked; an empty row still has a place. */
-  private content(
+  #content(
     item: ReactiveValue<T>,
     index: ReactiveValue<number>,
     life: Life,
     phase: InsertedPhase,
   ) {
-    const tree = this.reactivity.untrack(() =>
-      this.props.children(view(item), view(index)),
+    const tree = this.#reactivity.untrack(() =>
+      this.#props.children(view(item), view(index)),
     )
-    return rangeFragment(this.build(tree, life, phase))
+    return rangeFragment(this.#build(tree, life, phase))
   }
 
   /** Rows whose key is gone play their exit, then end and leave. */
-  private leave(next: Row<T>[]): void {
+  #leave(next: Row<T>[]): void {
     const kept = new Set(next.map((row) => row.key))
-    for (const row of this.order) if (!kept.has(row.key)) this.goes(row)
-    this.rows = new Map(next.map((row) => [row.key, row]))
+    for (const row of this.#order) if (!kept.has(row.key)) this.#goes(row)
+    this.#rows = new Map(next.map((row) => [row.key, row]))
   }
 
-  private goes(row: Row<T>): void {
+  #goes(row: Row<T>): void {
     const done = () => removeRange(row)
-    const leaving = this.motions.leave(rangeOf(row), row.life.signal)
+    const leaving = this.#motions.leave(rangeOf(row), row.life.signal)
     if (leaving) leaving.then(done, reportError)
     else done()
   }
 
   /** From the end: each row goes before the next one, unless it keeps its place. */
-  private place(next: Row<T>[]): void {
-    const inPlace = rowsInPlace(this.order, next)
-    let before: Node = this.end
+  #place(next: Row<T>[]): void {
+    const inPlace = rowsInPlace(this.#order, next)
+    let before: Node = this.#end
     for (let i = next.length - 1; i >= 0; i--) {
       const row = next[i]!
       if (!inPlace.has(row)) insert(row, before)

@@ -63,18 +63,26 @@ export const RETURN: BrowserLoad = {
  * no other way, the browser loads its URL as a plain GET.
  */
 export class BrowserFallback implements Fallback {
+  readonly #trigger: Element
+  readonly #wanted: Omit<Wanted, 'segments'>
+  readonly #load: BrowserLoad
+
   constructor(
-    private readonly trigger: Element,
-    private readonly wanted: Omit<Wanted, 'segments'>,
-    private readonly load: BrowserLoad = VISIT,
-  ) {}
+    trigger: Element,
+    wanted: Omit<Wanted, 'segments'>,
+    load: BrowserLoad = VISIT,
+  ) {
+    this.#trigger = trigger
+    this.#wanted = wanted
+    this.#load = load
+  }
 
   /** A keyed request goes once more, quietly; otherwise the page hears of it, and a GET is loaded by the browser. */
   async retry(error: unknown, again: Again | null): Promise<Outcome> {
     if (again) return again()
-    if (!failed(this.trigger, this.wanted, { error })) return 'cancelled'
-    if (this.wanted.method !== 'GET') return 'left'
-    this.load.go(this.wanted.url)
+    if (!failed(this.#trigger, this.#wanted, { error })) return 'cancelled'
+    if (this.#wanted.method !== 'GET') return 'left'
+    this.#load.go(this.#wanted.url)
     return 'left'
   }
 
@@ -83,20 +91,20 @@ export class BrowserFallback implements Fallback {
     error: unknown,
     again: Again | null,
   ): Promise<Outcome> {
-    if (!failed(this.trigger, this.wanted, { error, ...loaded }))
+    if (!failed(this.#trigger, this.#wanted, { error, ...loaded }))
       return 'cancelled'
-    if (again) return again(this.load.history)
-    this.load.go(loaded.url)
+    if (again) return again(this.#load.history)
+    this.#load.go(loaded.url)
     return 'left'
   }
 
   landing(wanted: Omit<Wanted, 'segments'>): Fallback {
-    return new BrowserFallback(this.trigger, wanted, this.load)
+    return new BrowserFallback(this.#trigger, wanted, this.#load)
   }
 
   /** The browser loads it the way the visitor arrived: a visit adds an entry, a return rewrites the one it is on. */
   outdated(url: URL): void {
-    this.load.go(url)
+    this.#load.go(url)
   }
 }
 
@@ -107,22 +115,30 @@ export class BrowserFallback implements Fallback {
  * eligible once more, so it is asked for again when it comes back into view.
  */
 export class QuietFallback implements Fallback {
+  readonly #trigger: Element
+  readonly #wanted: Omit<Wanted, 'segments'>
+  readonly #again: () => void
+
   constructor(
-    private readonly trigger: Element,
-    private readonly wanted: Omit<Wanted, 'segments'>,
-    private readonly again: () => void,
-  ) {}
+    trigger: Element,
+    wanted: Omit<Wanted, 'segments'>,
+    again: () => void,
+  ) {
+    this.#trigger = trigger
+    this.#wanted = wanted
+    this.#again = again
+  }
 
   /** Lazy content is a GET: nothing to send again on its own; asked for again on sight instead. */
   async retry(error: unknown): Promise<Outcome> {
-    failed(this.trigger, this.wanted, { error })
-    this.again()
+    failed(this.#trigger, this.#wanted, { error })
+    this.#again()
     return 'left'
   }
 
   async land(loaded: Loaded, error: unknown): Promise<Outcome> {
-    failed(this.trigger, this.wanted, { error, ...loaded })
-    this.again()
+    failed(this.#trigger, this.#wanted, { error, ...loaded })
+    this.#again()
     return 'left'
   }
 

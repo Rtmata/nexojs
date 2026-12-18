@@ -240,7 +240,11 @@ const SIZES = new Set([
  * differs. Typing with an IME writes once the composition ends.
  */
 export class Bindings {
-  constructor(private readonly holes: Holes) {}
+  readonly #holes: Holes
+
+  constructor(holes: Holes) {
+    this.#holes = holes
+  }
 
   bind(
     el: Element,
@@ -250,22 +254,17 @@ export class Bindings {
     at: Where,
   ): void {
     const writable = ensureWritable(el, name, target)
-    if (SIZES.has(name)) return this.size(el, name, writable, at)
+    if (SIZES.has(name)) return this.#size(el, name, writable, at)
     const kind = PICKERS[name]?.(el)
     if (!kind) throw notBindable(el, name)
-    this.listen(el, kind, writable, eventsOf(el, kind, on), at.signal)
-    if (kind.write) this.writeBack(el, kind, writable, at)
+    this.#listen(el, kind, writable, eventsOf(el, kind, on), at.signal)
+    if (kind.write) this.#writeBack(el, kind, writable, at)
   }
 
   /** Signal → DOM: now, or once inserted; and again when a select's options change. */
-  private writeBack(
-    el: Element,
-    kind: Kind,
-    writable: WritableLike,
-    at: Where,
-  ): void {
+  #writeBack(el: Element, kind: Kind, writable: WritableLike, at: Where): void {
     const write = () =>
-      this.holes.write(writable, (v) => kind.write!(el, v), at.signal)
+      this.#holes.write(writable, (v) => kind.write!(el, v), at.signal)
     if (kind.afterInsertion) at.inserted(write)
     else write()
     if (kind.watchOptions)
@@ -273,11 +272,11 @@ export class Bindings {
   }
 
   /** Sizes are layout: observed once the element is in the document. */
-  private size(el: Element, name: string, writable: WritableLike, at: Where) {
+  #size(el: Element, name: string, writable: WritableLike, at: Where) {
     at.inserted(() => sizes.observe(el, name, writable, at.signal))
   }
 
-  private listen(
+  #listen(
     el: Element,
     kind: Kind,
     writable: WritableLike,
@@ -310,8 +309,8 @@ function eventsOf(
 
 /** Several observers would be one per element: one per box, shared. */
 class Sizes {
-  private readonly observers = new Map<string, ResizeObserver>()
-  private readonly targets = new WeakMap<Element, Map<string, WritableLike>>()
+  readonly #observers = new Map<string, ResizeObserver>()
+  readonly #targets = new WeakMap<Element, Map<string, WritableLike>>()
 
   observe(
     el: Element,
@@ -320,29 +319,29 @@ class Sizes {
     signal: AbortSignal,
   ): void {
     const box = boxOf(name)
-    const observer = this.observerFor(box)
-    const targets = this.targets.get(el) ?? new Map()
+    const observer = this.#observerFor(box)
+    const targets = this.#targets.get(el) ?? new Map()
     targets.set(name, writable)
-    this.targets.set(el, targets)
+    this.#targets.set(el, targets)
     observer.observe(el, { box })
     signal.addEventListener('abort', () => observer.unobserve(el), {
       once: true,
     })
   }
 
-  private observerFor(box: ResizeObserverBoxOptions): ResizeObserver {
-    let observer = this.observers.get(box)
+  #observerFor(box: ResizeObserverBoxOptions): ResizeObserver {
+    let observer = this.#observers.get(box)
     if (!observer)
-      this.observers.set(
+      this.#observers.set(
         box,
-        (observer = new ResizeObserver((entries) => this.report(entries))),
+        (observer = new ResizeObserver((entries) => this.#report(entries))),
       )
     return observer
   }
 
-  private report(entries: ResizeObserverEntry[]): void {
+  #report(entries: ResizeObserverEntry[]): void {
     for (const entry of entries)
-      for (const [name, writable] of this.targets.get(entry.target) ?? [])
+      for (const [name, writable] of this.#targets.get(entry.target) ?? [])
         writable.set(sizeOf(entry, name))
   }
 }

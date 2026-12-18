@@ -14,10 +14,10 @@ const OWNER = `[${SEGMENT_ATTRIBUTE}], [${PERSIST}]`
  * page root is `<body>`, replaced only by a whole-page swap.
  */
 class Lives {
-  private readonly controllers = new WeakMap<Element, AbortController>()
+  readonly #controllers = new WeakMap<Element, AbortController>()
 
   of(element: Element): AbortSignal {
-    return this.controllerOf(element).signal
+    return this.#controllerOf(element).signal
   }
 
   /** The life an element is part of: its own when it lives on its own, else its closest owner's, else the page root's. */
@@ -27,31 +27,31 @@ class Lives {
 
   /** Whether the element already has a life (it arrived before). */
   has(element: Element): boolean {
-    return this.controllers.has(element)
+    return this.#controllers.has(element)
   }
 
   /** The element leaves: its life ends, and every life inside it. */
   end(element: Element): void {
-    this.controllers.get(element)?.abort()
+    this.#controllers.get(element)?.abort()
   }
 
   /** The element is back on the page after its life ended (a page kept as it was left): it and the owners inside whose lives ended start new ones. */
   renew(element: Element): void {
     for (const owner of [element, ...element.querySelectorAll(OWNER)])
-      if (this.controllers.get(owner)?.signal.aborted)
-        this.controllers.delete(owner)
+      if (this.#controllers.get(owner)?.signal.aborted)
+        this.#controllers.delete(owner)
   }
 
-  private controllerOf(element: Element): AbortController {
-    let controller = this.controllers.get(element)
+  #controllerOf(element: Element): AbortController {
+    let controller = this.#controllers.get(element)
     if (controller) return controller
     controller = new AbortController()
-    this.link(controller, ownerAbove(element))
-    this.controllers.set(element, controller)
+    this.#link(controller, ownerAbove(element))
+    this.#controllers.set(element, controller)
     return controller
   }
 
-  private link(controller: AbortController, owner: Element | null): void {
+  #link(controller: AbortController, owner: Element | null): void {
     if (!owner) return
     const parent = this.of(owner)
     const end = () => controller.abort(parent.reason)
@@ -99,27 +99,30 @@ export function arrivals(fn: Arrival, options: { signal: AbortSignal }): void {
  * call still gets every segment.
  */
 class Subscriber {
-  private readonly given = new WeakMap<Element, AbortSignal>()
+  readonly #fn: Arrival
+  readonly #signal: AbortSignal
 
-  constructor(
-    private readonly fn: Arrival,
-    private readonly signal: AbortSignal,
-  ) {}
+  readonly #given = new WeakMap<Element, AbortSignal>()
+
+  constructor(fn: Arrival, signal: AbortSignal) {
+    this.#fn = fn
+    this.#signal = signal
+  }
 
   /** An arrived element and the owners inside it, deepest first, itself last. */
   visit(root: Element): void {
-    const again = this.given.get(root)?.aborted === false
+    const again = this.#given.get(root)?.aborted === false
     const inside = [...root.querySelectorAll(OWNER)]
       .reverse()
-      .filter((element) => !again || !this.given.has(element))
-    for (const element of [...inside, root]) this.arrive(element)
+      .filter((element) => !again || !this.#given.has(element))
+    for (const element of [...inside, root]) this.#arrive(element)
   }
 
   /** Each life ends with its segment, or with this call's signal. */
-  private arrive(element: Element): void {
-    const life = AbortSignal.any([lives.of(element), this.signal])
-    this.given.set(element, life)
-    arrive(this.fn, element, life)
+  #arrive(element: Element): void {
+    const life = AbortSignal.any([lives.of(element), this.#signal])
+    this.#given.set(element, life)
+    arrive(this.#fn, element, life)
   }
 }
 

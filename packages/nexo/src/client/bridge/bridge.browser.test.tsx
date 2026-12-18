@@ -3038,21 +3038,21 @@ describe.if(chrome)(
       const w = window as unknown as Record<string, unknown>
       w.observed = () => observers.flatMap((targets) => [...targets])
       w.IntersectionObserver = class extends Native {
-        private readonly targets = new Set<Element>()
+        readonly #targets = new Set<Element>()
         constructor(...args: ConstructorParameters<typeof Native>) {
           super(...args)
-          observers.push(this.targets)
+          observers.push(this.#targets)
         }
         override observe(target: Element) {
-          this.targets.add(target)
+          this.#targets.add(target)
           super.observe(target)
         }
         override unobserve(target: Element) {
-          this.targets.delete(target)
+          this.#targets.delete(target)
           super.unobserve(target)
         }
         override disconnect() {
-          this.targets.clear()
+          this.#targets.clear()
           super.disconnect()
         }
       }

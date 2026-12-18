@@ -40,11 +40,14 @@ export interface ServeHooks {
  *   keep({ router }).use(commands.serve({ book: ({ id }, { fail }) => find(id) ?? fail('notFound') }))
  */
 export class CommandServer<T extends Table> implements ServeHooks {
-  constructor(
-    private readonly table: T,
-    private readonly handlers: Handlers<T>,
-    private readonly base = BASE,
-  ) {
+  readonly #table: T
+  readonly #handlers: Handlers<T>
+  readonly #base: string
+
+  constructor(table: T, handlers: Handlers<T>, base = BASE) {
+    this.#table = table
+    this.#handlers = handlers
+    this.#base = base
     for (const [name, spec] of Object.entries(table)) {
       const unchecked = spec.args && uncheckedAt(spec.args, 'args')
       if (unchecked) throw uncheckedArgs(name, unchecked)
@@ -58,30 +61,26 @@ export class CommandServer<T extends Table> implements ServeHooks {
     request: Request
   }): Promise<Response | undefined> => {
     const url = new URL(request.url)
-    if (!url.pathname.startsWith(`${this.base}/`)) return undefined
-    const name = nameIn(url.pathname.slice(this.base.length + 1))
-    return this.answer(name, request, url).catch((error) =>
+    if (!url.pathname.startsWith(`${this.#base}/`)) return undefined
+    const name = nameIn(url.pathname.slice(this.#base.length + 1))
+    return this.#answer(name, request, url).catch((error) =>
       unexpected(name, request, error),
     )
   }
 
-  private async answer(
-    name: string,
-    request: Request,
-    url: URL,
-  ): Promise<Response> {
-    const spec = this.table[name]
-    if (!spec || !Object.hasOwn(this.handlers, name))
+  async #answer(name: string, request: Request, url: URL): Promise<Response> {
+    const spec = this.#table[name]
+    if (!spec || !Object.hasOwn(this.#handlers, name))
       return reply('unknownCommand', `no command "${name}"`)
     const refusal = refused(spec, request)
     if (refusal) return refusal
     const checked = await argsOrRefusal(spec, request, url)
     if (checked instanceof Response) return checked
-    return this.run(name, spec, checked.args, request)
+    return this.#run(name, spec, checked.args, request)
   }
 
   /** The handler's answer, checked against `result` when there is one: what its schema doesn't name never leaves, and one that doesn't meet it is a bug (`internal`). */
-  private async run(
+  async #run(
     name: string,
     spec: CommandSpec,
     args: unknown,
@@ -89,7 +88,7 @@ export class CommandServer<T extends Table> implements ServeHooks {
   ): Promise<Response> {
     let result: unknown
     try {
-      result = await this.call(name, args, request)
+      result = await this.#call(name, args, request)
     } catch (error) {
       if (error instanceof Failure) return declared(spec, error)
       throw error
@@ -103,8 +102,8 @@ export class CommandServer<T extends Table> implements ServeHooks {
     return json(200, checked.value ?? null)
   }
 
-  private call(name: string, args: unknown, request: Request): unknown {
-    const handler = this.handlers[name] as (
+  #call(name: string, args: unknown, request: Request): unknown {
+    const handler = this.#handlers[name] as (
       args: unknown,
       run: Run<CommandSpec>,
     ) => unknown

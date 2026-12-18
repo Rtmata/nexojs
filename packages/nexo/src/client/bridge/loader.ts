@@ -44,18 +44,22 @@ export interface Wanted {
  * than the change, nor anything asked for while it ran.
  */
 export class Loader {
-  private readonly ahead = new Map<string, Promise<Cached>>()
-  /** What a prefetch brought and could not keep (an error, `no-store`), or could not bring: not asked ahead again until then. */
-  private readonly declined = new Map<string, number>()
+  readonly #cache: ResponseCache
 
-  constructor(private readonly cache: ResponseCache) {}
+  readonly #ahead = new Map<string, Promise<Cached>>()
+  /** What a prefetch brought and could not keep (an error, `no-store`), or could not bring: not asked ahead again until then. */
+  readonly #declined = new Map<string, number>()
+
+  constructor(cache: ResponseCache) {
+    this.#cache = cache
+  }
 
   async load(wanted: Wanted, signal: AbortSignal): Promise<Loaded> {
     const key = keyOf(wanted)
     if (wanted.method !== 'GET')
-      return parse(await this.sendChange(key, wanted, signal))
-    const reused = await this.reuse(key, wanted, signal)
-    return reused ?? parse(await this.fetchAndStore(key, wanted, signal))
+      return parse(await this.#sendChange(key, wanted, signal))
+    const reused = await this.#reuse(key, wanted, signal)
+    return reused ?? parse(await this.#fetchAndStore(key, wanted, signal))
   }
 
   /** Brings a GET into the cache ahead of time; nothing happens if it's there, on its way, or was declined lately. `priority`: `low` unless a click is about to use it. */
@@ -65,63 +69,66 @@ export class Loader {
     { priority }: { priority: RequestPriority },
   ): Promise<void> {
     const key = keyOf({ url, segments })
-    if (this.cache.has(key) || this.ahead.has(key) || this.isDeclined(key))
+    if (this.#cache.has(key) || this.#ahead.has(key) || this.#isDeclined(key))
       return Promise.resolve()
     const wanted = { url, method: 'GET', segments }
-    const request = this.fetchAndStore(key, wanted, NO_ABORT, priority)
-    const stored = request.finally(() => this.ahead.delete(key))
-    stored.catch(() => this.decline(key)) // a failed prefetch is the joiner's to handle, if any
-    this.ahead.set(key, stored)
+    const request = this.#fetchAndStore(key, wanted, NO_ABORT, priority)
+    const stored = request.finally(() => this.#ahead.delete(key))
+    stored.catch(() => this.#decline(key)) // a failed prefetch is the joiner's to handle, if any
+    this.#ahead.set(key, stored)
     return request.then(() => {})
   }
 
   /** Not worth asking ahead again for a while: the cache's own term. A change clears it with the rest. */
-  private decline(key: string): void {
-    this.declined.set(key, Date.now() + this.cache.ttl)
+  #decline(key: string): void {
+    this.#declined.set(key, Date.now() + this.#cache.ttl)
   }
 
   /** An expired decline is dropped when looked at, so the map doesn't grow with every page seen. */
-  private isDeclined(key: string): boolean {
-    const until = this.declined.get(key)
+  #isDeclined(key: string): boolean {
+    const until = this.#declined.get(key)
     if (until === undefined) return false
     if (until > Date.now()) return true
-    this.declined.delete(key)
+    this.#declined.delete(key)
     return false
   }
 
   /** A fresh entry, one on its way — waited for until `signal` aborts, the prefetch itself goes on — or, when stale will do, a stale one asked again behind. */
-  private async reuse(
+  async #reuse(
     key: string,
     wanted: Wanted,
     signal: AbortSignal,
   ): Promise<Loaded | undefined> {
-    const ahead = this.ahead.get(key)?.catch(() => undefined) // a failed prefetch: ask normally
+    const ahead = this.#ahead.get(key)?.catch(() => undefined) // a failed prefetch: ask normally
     // the prefetch is joined only on a cache miss: joined earlier, an abort after a hit would reject with nobody listening
     const fresh =
-      this.cache.get(key) ?? (ahead && (await rejectOnAbort(ahead, signal)))
+      this.#cache.get(key) ?? (ahead && (await rejectOnAbort(ahead, signal)))
     if (fresh) return parse(fresh)
-    const stale = wanted.stale ? this.cache.getStale(key) : undefined
+    const stale = wanted.stale ? this.#cache.getStale(key) : undefined
     if (!stale) return undefined
-    return { ...parse(stale), revalidated: this.revalidate(key, stale, wanted) }
+    return {
+      ...parse(stale),
+      revalidated: this.#revalidate(key, stale, wanted),
+    }
   }
 
   /** The stale entry asked again with its ETag: a 304 renews it, a page replaces it; an answer that can't be kept (an error) changes nothing. Without an ETag there is nothing cheap to ask. */
-  private async revalidate(
+  async #revalidate(
     key: string,
     stale: Cached,
     wanted: Wanted,
   ): Promise<boolean> {
     if (!stale.etag) return false
-    const { era } = this.cache
-    const answer = await this.ask(key, wanted, stale.etag)
+    const { era } = this.#cache
+    const answer = await this.#ask(key, wanted, stale.etag)
     if (!answer) return false
-    return this.renew(key, stale, answer, era)
+    return this.#renew(key, stale, answer, era)
   }
 
   /** A 304 keeps the stale page, renewed; anything else is the newer page — if it could be kept at all. */
-  private renew(key: string, stale: Cached, answer: Cached, era: number) {
+  #renew(key: string, stale: Cached, answer: Cached, era: number) {
     const unchanged = answer.status === 304
-    const kept = this.store(
+    const kept = this.#store(
       key,
       unchanged ? renewed(stale, answer) : answer,
       era,
@@ -130,58 +137,54 @@ export class Loader {
   }
 
   /** A conditional GET; null when it couldn't be made. */
-  private ask(
-    key: string,
-    wanted: Wanted,
-    etag: string,
-  ): Promise<Cached | null> {
+  #ask(key: string, wanted: Wanted, etag: string): Promise<Cached | null> {
     const headers = { 'if-none-match': etag }
-    return this.fetch(key, wanted, NO_ABORT, 'low', headers).catch(() => null)
+    return this.#fetch(key, wanted, NO_ABORT, 'low', headers).catch(() => null)
   }
 
   /** Any non-GET: from the moment it is sent, nothing kept can be trusted, nor a prefetch still on its way; the same once it is over, however it ended. */
-  private async sendChange(
+  async #sendChange(
     key: string,
     wanted: Wanted,
     signal: AbortSignal,
   ): Promise<Cached> {
-    this.forget()
+    this.#forget()
     try {
-      return await this.fetch(key, wanted, signal)
+      return await this.#fetch(key, wanted, signal)
     } finally {
-      this.forget()
+      this.#forget()
     }
   }
 
-  private forget(): void {
-    this.cache.clear()
-    this.ahead.clear()
-    this.declined.clear()
+  #forget(): void {
+    this.#cache.clear()
+    this.#ahead.clear()
+    this.#declined.clear()
   }
 
   /** Fetches and keeps the answer, for as long as it may be kept. */
-  private async fetchAndStore(
+  async #fetchAndStore(
     key: string,
     wanted: Wanted,
     signal: AbortSignal,
     priority: RequestPriority = 'auto',
   ): Promise<Cached> {
-    const { era } = this.cache
-    const cached = await this.fetch(key, wanted, signal, priority)
-    if (!this.store(key, cached, era)) this.decline(key)
+    const { era } = this.#cache
+    const cached = await this.#fetch(key, wanted, signal, priority)
+    if (!this.#store(key, cached, era)) this.#decline(key)
     return cached
   }
 
   /** Kept for as long as its headers allow; errors and `no-store` not at all. Whether it was kept. */
-  private store(key: string, cached: Cached, era: number): boolean {
+  #store(key: string, cached: Cached, era: number): boolean {
     const { status, cacheControl } = cached
-    const freshFor = freshnessOf(status, cacheControl, this.cache.ttl)
+    const freshFor = freshnessOf(status, cacheControl, this.#cache.ttl)
     if (freshFor === null) return false
-    this.cache.set(key, cached, freshFor, era)
+    this.#cache.set(key, cached, freshFor, era)
     return true
   }
 
-  private async fetch(
+  async #fetch(
     key: string,
     wanted: Wanted,
     signal: AbortSignal,

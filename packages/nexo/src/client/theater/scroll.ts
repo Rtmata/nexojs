@@ -88,23 +88,27 @@ export function givesOverflowToPage(el: Element): boolean {
 
 /** One scroll direction's measures (pattern: strategy, vertical or horizontal). */
 export class Direction {
-  constructor(private readonly vertical: boolean) {}
+  readonly #vertical: boolean
+
+  constructor(vertical: boolean) {
+    this.#vertical = vertical
+  }
 
   scrolled(el: Element): number {
-    return this.vertical ? el.scrollTop : el.scrollLeft
+    return this.#vertical ? el.scrollTop : el.scrollLeft
   }
 
   size(el: Element): number {
-    return this.vertical ? el.scrollHeight : el.scrollWidth
+    return this.#vertical ? el.scrollHeight : el.scrollWidth
   }
 
   viewport(el: Element): number {
-    return this.vertical ? el.clientHeight : el.clientWidth
+    return this.#vertical ? el.clientHeight : el.clientWidth
   }
 
   /** Where a box starts and how long it is, along this direction. */
   span(box: DOMRect): [number, number] {
-    return this.vertical ? [box.top, box.height] : [box.left, box.width]
+    return this.#vertical ? [box.top, box.height] : [box.left, box.width]
   }
 
   /** Where `el` starts in `scroller`'s content; the page's scroller counts from the page's top. */
@@ -129,22 +133,22 @@ export class Direction {
         this.startIn(el, scroller),
         this.span(el.getBoundingClientRect())[1],
       ]
-    const size = this.vertical ? el.offsetHeight : el.offsetWidth
+    const size = this.#vertical ? el.offsetHeight : el.offsetWidth
     if (scroller === document.scrollingElement)
-      return [this.pageStart(el), size]
-    const border = this.vertical ? scroller.clientTop : scroller.clientLeft
-    return [this.pageStart(el) - this.pageStart(scroller) - border, size]
+      return [this.#pageStart(el), size]
+    const border = this.#vertical ? scroller.clientTop : scroller.clientLeft
+    return [this.#pageStart(el) - this.#pageStart(scroller) - border, size]
   }
 
   /** Where `el`'s border box starts in the page, by its offsets: each offset parent's own offset and border added. */
-  private pageStart(el: HTMLElement): number {
+  #pageStart(el: HTMLElement): number {
     let start = 0
     for (let at: HTMLElement | null = el; at;) {
-      start += this.vertical ? at.offsetTop : at.offsetLeft
+      start += this.#vertical ? at.offsetTop : at.offsetLeft
       const parent = at.offsetParent as HTMLElement | null
-      if (parent === document.body) return start + this.bodyStart(parent)
+      if (parent === document.body) return start + this.#bodyStart(parent)
       if (!parent) break
-      start += this.vertical ? parent.clientTop : parent.clientLeft
+      start += this.#vertical ? parent.clientTop : parent.clientLeft
       at = parent
     }
     return start
@@ -155,10 +159,10 @@ export class Direction {
    * is positioned, then its padding box. Its own offsets are always 0, so
    * where it is comes from its box.
    */
-  private bodyStart(body: HTMLElement): number {
+  #bodyStart(body: HTMLElement): number {
     if (getComputedStyle(body).position === 'static') return 0
     const [start] = this.span(body.getBoundingClientRect())
-    const border = this.vertical ? body.clientTop : body.clientLeft
+    const border = this.#vertical ? body.clientTop : body.clientLeft
     return start + this.scrolled(pageScroller()) + border
   }
 }
@@ -169,38 +173,39 @@ export class Direction {
  */
 class Gauge {
   readonly source: Element
-  private readonly direction: Direction
-  private readonly from: RangePoint
-  private readonly to: RangePoint
-  private readonly subject?: Element
+  readonly #direction: Direction
+  readonly #from: RangePoint
+  readonly #to: RangePoint
+  readonly #subject?: Element
 
   constructor(options: ScrollOptions) {
     const { subject } = options
-    this.subject = subject
+    this.#subject = subject
     this.source = subject
       ? scrollerOf(subject)
       : (options.source ?? pageScroller())
-    this.direction = new Direction(vertical(options.axis))
-    this.from = rangePoint(options.rangeStart ?? 'cover 0%')
-    this.to = rangePoint(options.rangeEnd ?? 'cover 100%')
+    this.#direction = new Direction(vertical(options.axis))
+    this.#from = rangePoint(options.rangeStart ?? 'cover 0%')
+    this.#to = rangePoint(options.rangeEnd ?? 'cover 100%')
   }
 
   /** 0 to 1: how far through the timeline the scroll is now. */
   progress(): number {
-    const { direction, source } = this
+    const direction = this.#direction
+    const source = this.source
     const [scrolled, viewport] = [
       direction.scrolled(source),
       direction.viewport(source),
     ]
-    if (!this.subject)
+    if (!this.#subject)
       return scrollProgress(scrolled, direction.size(source), viewport)
-    const view = { ...this.subjectOf(this.subject), viewport }
-    return viewProgress(scrolled, view, this.from, this.to)
+    const view = { ...this.#subjectOf(this.#subject), viewport }
+    return viewProgress(scrolled, view, this.#from, this.#to)
   }
 
   /** The subject's start in the scroller's content, and its size, as laid out (its own transforms left out). */
-  private subjectOf(subject: Element) {
-    const [start, size] = this.direction.layoutIn(subject, this.source)
+  #subjectOf(subject: Element) {
+    const [start, size] = this.#direction.layoutIn(subject, this.source)
     return { subjectStart: start, subjectSize: size }
   }
 }
@@ -286,33 +291,41 @@ function seekersOf(
 
 /** Follows the scroll: reads it in a frame's read phase, writes in render. */
 class ScrollFollower {
+  readonly #seekers: ((p: number) => void)[]
+  readonly #gauge: Gauge
+  readonly #signal: AbortSignal
+
   constructor(
-    private readonly seekers: ((p: number) => void)[],
-    private readonly gauge: Gauge,
-    private readonly signal: AbortSignal,
-  ) {}
+    seekers: ((p: number) => void)[],
+    gauge: Gauge,
+    signal: AbortSignal,
+  ) {
+    this.#seekers = seekers
+    this.#gauge = gauge
+    this.#signal = signal
+  }
 
   listen(): void {
-    const update = () => this.update()
-    const page = this.gauge.source === document.scrollingElement
-    const listen = { passive: true, signal: this.signal }
-    const source = page ? window : this.gauge.source
+    const update = () => this.#update()
+    const page = this.#gauge.source === document.scrollingElement
+    const listen = { passive: true, signal: this.#signal }
+    const source = page ? window : this.#gauge.source
     source.addEventListener('scroll', update, listen)
     window.addEventListener('resize', update, listen)
     update()
   }
 
-  private update(): void {
+  #update(): void {
     frames().next('read', () => {
-      const progress = this.gauge.progress()
-      frames().next('render', () => this.seek(progress))
+      const progress = this.#gauge.progress()
+      frames().next('render', () => this.#seek(progress))
     })
   }
 
   /** A frame already asked for when the signal aborts must not bring back what was let go. */
-  private seek(progress: number): void {
-    if (this.signal.aborted) return
-    for (const seek of this.seekers) seek(progress)
+  #seek(progress: number): void {
+    if (this.#signal.aborted) return
+    for (const seek of this.#seekers) seek(progress)
   }
 }
 

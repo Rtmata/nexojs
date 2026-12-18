@@ -71,63 +71,60 @@ export interface MemoryStoreOptions {
  *   new MemoryStore({ maxEntries: 50_000 })
  */
 export class MemoryStore implements IdempotencyStore {
-  private readonly entries = new Map<
-    string,
-    { recorded: Recorded; until: number }
-  >()
-  private readonly maxEntries: number
-  private readonly now: () => number
+  readonly #entries = new Map<string, { recorded: Recorded; until: number }>()
+  readonly #maxEntries: number
+  readonly #now: () => number
 
   constructor(options: MemoryStoreOptions = {}) {
-    this.maxEntries = options.maxEntries ?? 10_000
-    this.now = options.now ?? (() => Date.now())
+    this.#maxEntries = options.maxEntries ?? 10_000
+    this.#now = options.now ?? (() => Date.now())
   }
 
   get(key: string): Recorded | undefined {
-    const entry = this.entries.get(key)
+    const entry = this.#entries.get(key)
     if (!entry) return undefined
-    if (entry.until > this.now()) return entry.recorded
-    this.entries.delete(key)
+    if (entry.until > this.#now()) return entry.recorded
+    this.#entries.delete(key)
     return undefined
   }
 
   /** Atomic by being synchronous: nothing runs between the check and the write. */
   claim(key: string, recorded: Recorded, ttl: number): boolean {
     if (this.get(key)) return false
-    this.write(key, recorded, ttl)
+    this.#write(key, recorded, ttl)
     return true
   }
 
   set(key: string, recorded: Recorded, ttl: number): void {
-    if (this.get(key)?.owner === recorded.owner) this.write(key, recorded, ttl)
+    if (this.get(key)?.owner === recorded.owner) this.#write(key, recorded, ttl)
   }
 
   renew(key: string, owner: string, ttl: number): void {
     const live = this.get(key)
-    if (live?.owner === owner) this.write(key, live, ttl)
+    if (live?.owner === owner) this.#write(key, live, ttl)
   }
 
   delete(key: string, owner: string): void {
-    if (this.get(key)?.owner === owner) this.entries.delete(key)
+    if (this.get(key)?.owner === owner) this.#entries.delete(key)
   }
 
-  private write(key: string, recorded: Recorded, ttl: number): void {
-    const now = this.now()
+  #write(key: string, recorded: Recorded, ttl: number): void {
+    const now = this.#now()
 
     // the dead, from the front: with one ttl, the first live one ends them
-    for (const [old, entry] of this.entries) {
+    for (const [old, entry] of this.#entries) {
       if (entry.until > now) break
-      this.entries.delete(old)
+      this.#entries.delete(old)
     }
 
     // deleted first, so the key goes last: the Map's order stays the order of expiry
-    this.entries.delete(key)
-    this.entries.set(key, { recorded, until: now + ttl })
+    this.#entries.delete(key)
+    this.#entries.set(key, { recorded, until: now + ttl })
 
     // past the cap, the oldest answered leave; claims still being answered stay
-    for (const [old, entry] of this.entries) {
-      if (this.entries.size <= this.maxEntries) break
-      if (entry.recorded.response) this.entries.delete(old)
+    for (const [old, entry] of this.#entries) {
+      if (this.#entries.size <= this.#maxEntries) break
+      if (entry.recorded.response) this.#entries.delete(old)
     }
   }
 }

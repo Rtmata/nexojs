@@ -42,13 +42,13 @@ function urlOf(element: Element): URL | null {
  * the focus never moves.
  */
 export class Lazy {
-  private readonly watch: Watch
+  readonly #session: Session
 
-  constructor(
-    private readonly session: Session,
-    signal: AbortSignal,
-  ) {
-    this.watch = new Watch(SELF_LOADING, 'load', (e) => this.load(e), signal)
+  readonly #watch: Watch
+
+  constructor(session: Session, signal: AbortSignal) {
+    this.#session = session
+    this.#watch = new Watch(SELF_LOADING, 'load', (e) => this.#load(e), signal)
   }
 
   /** `from`: the URL the content in `root` just came from. */
@@ -56,13 +56,13 @@ export class Lazy {
     if (from)
       for (const element of candidates(root, SELF_LOADING)) {
         const url = urlOf(element)
-        if (url && samePage(url, from)) this.watch.skip(element)
+        if (url && samePage(url, from)) this.#watch.skip(element)
       }
-    this.watch.scan(root)
+    this.#watch.scan(root)
   }
 
-  private load(element: Element): void {
-    if (element instanceof HTMLAnchorElement) return this.followLink(element)
+  #load(element: Element): void {
+    if (element instanceof HTMLAnchorElement) return this.#followLink(element)
     const url = urlOf(element)
     if (!url) return
     if (!sameOrigin(url.href, location.origin))
@@ -71,27 +71,27 @@ export class Lazy {
     const target: Target = { kind: 'segments', names: [name] }
     const read = optionsOf(element, target)
     const options = { ...read, history: null, focus: 'none' } as const
-    this.navigate(element, { url, method: 'GET' }, [name], options)
+    this.#navigate(element, { url, method: 'GET' }, [name], options)
   }
 
-  private followLink(link: HTMLAnchorElement): void {
+  #followLink(link: HTMLAnchorElement): void {
     if (!isPlainNavigation(plainClickOn(link))) return
     const options = { ...optionsOf(link), focus: 'none' } as const
     const url = urlOf(link)
     if (options.target.kind !== 'segments' || !url) return
-    this.navigate(link, { url, method: 'GET' }, options.target.names, options)
+    this.#navigate(link, { url, method: 'GET' }, options.target.names, options)
   }
 
-  private navigate(
+  #navigate(
     element: Element,
     wanted: Omit<Wanted, 'segments'>,
     names: string[],
     options: Options,
   ): void {
-    const { session } = this
-    if (session.inflight.running(names)) return this.watch.release(element)
+    const session = this.#session
+    if (session.inflight.running(names)) return this.#watch.release(element)
     const fallback = new QuietFallback(element, wanted, () =>
-      this.watch.release(element),
+      this.#watch.release(element),
     )
     const swapper = new BySegments(names, options)
     void new Navigation({

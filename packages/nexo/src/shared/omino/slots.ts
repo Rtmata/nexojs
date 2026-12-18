@@ -27,12 +27,12 @@ export interface Placed {
  */
 export class SlotResolver {
   /** Each component's children, flattened once however many slots read them. */
-  private readonly flattened = new WeakMap<Scoped, Placed[]>()
+  readonly #flattened = new WeakMap<Scoped, Placed[]>()
 
   /** What a <Slot> shows: the children marked for it, else its own fallback. */
   content(props: Record<string, unknown>, scope: Scope): Placed[] {
     const name = props.name as string | undefined
-    const picked = this.own(scope.children).filter(
+    const picked = this.#own(scope.children).filter(
       ({ child }) => slotOf(child) === name,
     )
     if (picked.length === 0) return this.flatten(props.children as Child, scope)
@@ -48,33 +48,35 @@ export class SlotResolver {
    * dropped, so both behave the same whether or not slots are involved.
    */
   flatten(children: Child, scope: Scope): Placed[] {
-    if (children instanceof Scoped) return this.unnamed(children)
+    if (children instanceof Scoped) return this.#unnamed(children)
     if (Array.isArray(children))
       return children.flatMap((c) => this.flatten(c, scope))
     if (isNothing(children)) return []
     if (children instanceof OminoElement)
-      return this.flattenElement(children, scope)
+      return this.#flattenElement(children, scope)
     return [{ child: children, scope }]
   }
 
-  private flattenElement(element: OminoElement, scope: Scope): Placed[] {
+  #flattenElement(element: OminoElement, scope: Scope): Placed[] {
     if (isSkipped(element)) return []
     if (element.type !== Fragment) return [{ child: element, scope }]
     return this.flatten(element.props.children as Child, scope)
   }
 
   /** Another component's `this.props.children` passed along: its default slot only. */
-  private unnamed(children: Scoped): Placed[] {
-    return this.own(children).filter(({ child }) => slotOf(child) === undefined)
+  #unnamed(children: Scoped): Placed[] {
+    return this.#own(children).filter(
+      ({ child }) => slotOf(child) === undefined,
+    )
   }
 
   /** A component's own children, named and unnamed alike. */
-  private own(children: Scoped | undefined): Placed[] {
+  #own(children: Scoped | undefined): Placed[] {
     if (!children) return []
-    let list = this.flattened.get(children)
+    let list = this.#flattened.get(children)
     if (!list) {
       list = this.flatten(children.children, children.scope)
-      this.flattened.set(children, list)
+      this.#flattened.set(children, list)
     }
     return list
   }
