@@ -1,6 +1,6 @@
 import type { Buffer, Indices } from './buffer'
 import { current, type Cable } from './cable'
-import { aim, type Framebuffer } from './framebuffer'
+import { aim, rowsBottomUpOf, type Framebuffer } from './framebuffer'
 import type { Program, Uniform } from './program'
 import {
   resetState,
@@ -165,8 +165,7 @@ function setUniforms(gl: WebGL2RenderingContext, draw: Draw): void {
  */
 export function projectionOf(gpu: Cable, target?: Framebuffer): number[] {
   const { width, height } = target?.texture ?? gpu.surface
-  const rowsBottomUp = target?.texture.rowsBottomUp ?? true // the surface's do
-  const flip = rowsBottomUp ? -1 : 1 // y down onto rows bottom up, or top down, as a batch places it
+  const flip = rowsBottomUpOf(target) ? -1 : 1 // y down onto rows bottom up, or top down, as a batch places it
   return [2 / width, 0, 0, 0, (2 * flip) / height, 0, -1, -flip, 1]
 }
 

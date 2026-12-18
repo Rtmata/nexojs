@@ -39,19 +39,19 @@ export function parallax(el: Element, options: ParallaxOptions): void {
   const preference = matchMedia(REDUCED_MOTION_QUERY)
 
   // Linked while the visitor doesn't ask for less motion; let go (back to where the page puts it) while they do.
-  let link: { layer: Playback; unlinked: AbortController } | null = null
+  let link: { layer: Playback; unlink: AbortController } | null = null
   const followPreference = () => {
     if (preference.matches && link) {
       link.layer.cancel() // gone, not kept where it is: the page's own place
-      link.unlinked.abort()
+      link.unlink.abort()
       link = null
     }
     if (preference.matches || link || signal.aborted) return
-    const unlinked = new AbortController()
+    const unlink = new AbortController()
     const layer = animate(el, keyframes, timing)
-    const linked = AbortSignal.any([signal, unlinked.signal])
+    const linked = AbortSignal.any([signal, unlink.signal])
     scroll(layer, { subject: el, axis, signal: linked })
-    link = { layer, unlinked }
+    link = { layer, unlink }
   }
   followPreference()
   preference.addEventListener('change', followPreference, { signal })

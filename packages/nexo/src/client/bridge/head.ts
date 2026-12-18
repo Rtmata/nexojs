@@ -32,7 +32,7 @@ export class HeadMerge {
     private readonly incoming: Document,
     url: URL,
   ) {
-    resolveUrls(incoming.head, baseOf(incoming, url))
+    resolveUrls(incoming.head, baseOf(incoming, url), url)
     this.incomingMarkup = new Set([...incoming.head.children].map(markupOf))
     this.currentMarkup = new Set([...document.head.children].map(markupOf))
     this.stale = replaceable(document.head).filter((e) => this.missing(e))
@@ -107,16 +107,19 @@ function baseOf(incoming: Document, url: URL): URL {
   return base ? new URL(base, url) : url
 }
 
-/** Each `href` and `src` under `head` that this page would read elsewhere than `base` says written whole; one already pointing the same (`/pages/2`, a full URL) stays as written, and so does one that can't be parsed. */
-function resolveUrls(head: HTMLHeadElement, base: URL): void {
-  for (const element of head.querySelectorAll('[href], [src]'))
+/** Each `href` and `src` under `head` that this page would read elsewhere than `base` says written whole — the `<base>`'s own against `url`, the page's address, as the browser reads it; one already pointing the same (`/pages/2`, a full URL) stays as written, and so does one that can't be parsed. */
+function resolveUrls(head: HTMLHeadElement, base: URL, url: URL): void {
+  for (const element of head.querySelectorAll('[href], [src]')) {
+    const against = element.localName === 'base' ? url : base
     for (const name of URL_ATTRIBUTES) {
-      const value = element.getAttribute(name) ?? ''
-      const meant = parsed(value, base.href)
+      const value = element.getAttribute(name)
+      if (value === null) continue
+      const meant = parsed(value, against.href)
       const here = parsed(value, document.baseURI)
-      if (element.hasAttribute(name) && meant && meant.href !== here?.href)
+      if (meant && meant.href !== here?.href)
         element.setAttribute(name, meant.href)
     }
+  }
 }
 
 const URL_ATTRIBUTES = ['href', 'src']
@@ -138,8 +141,10 @@ function markupOf(element: Element): string {
   const copy = element.cloneNode(true) as Element
   for (const name of ANSWER_ATTRIBUTES) copy.removeAttribute(name)
   for (const name of URL_ATTRIBUTES) {
-    const url = parsed(element.getAttribute(name) ?? '', document.baseURI)
-    if (element.hasAttribute(name) && url) copy.setAttribute(name, url.href)
+    const value = element.getAttribute(name)
+    if (value === null) continue
+    const url = parsed(value, document.baseURI)
+    if (url) copy.setAttribute(name, url.href)
   }
   return copy.outerHTML
 }

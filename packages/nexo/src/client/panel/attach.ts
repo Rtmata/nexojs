@@ -54,6 +54,7 @@ function connectOnce(
   live.set(name, controller)
   connected.set(el, live)
   const ok = tryConnect(el, name, panels, controller)
+  // Only its own entry: a reconnect during this failed connect may have taken the name
   if (!ok && live.get(name) === controller) live.delete(name)
 }
 

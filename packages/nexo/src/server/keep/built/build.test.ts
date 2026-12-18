@@ -30,7 +30,7 @@ beforeAll(async () => {
       assets: { '/app.js': '/_built/app-abc.js' },
       preloads: { '/app.js': ['/_built/chunk-abc.js'] },
       cache: { '/media/': 'immutable', '/covers/': 60_000 },
-      pages: ['/', '/en', '/about'],
+      pages: ['/', '/en', '/about', '/m%C3%BAsica'],
       reportOnly: {
         '/en': { scripts: ['sha256-app'], styles: ['sha256-style'] },
       },
@@ -43,6 +43,7 @@ beforeAll(async () => {
   await put(join(pub, 'en.html'), 'english')
   await put(join(pub, 'en', 'arcade.html'), 'arcade')
   await put(join(pub, 'about.html'), 'about page')
+  await put(join(pub, 'música.html'), 'music')
   await put(join(pub, 'robots.txt'), 'robots')
   await put(join(pub, 'media', 'a.png'), 'png')
   await put(join(pub, 'covers', 'b.png'), 'png')
@@ -379,6 +380,16 @@ describe('built pages', () => {
     expect(index.status).toBe(308)
     expect(index.headers.get('location')).toBe('/')
     expect((await get(server, '/en/arcade.html')).status).toBe(200) // no page of the manifest: a plain file
+    await server.stop()
+  })
+
+  test('a page whose path a URL encodes (/música) redirects from its .html too, to its encoded path', async () => {
+    const server = await listening({ router: router() }, { built: dist })
+
+    const html = await get(server, '/m%C3%BAsica.html')
+    expect(html.status).toBe(308)
+    expect(html.headers.get('location')).toBe('/m%C3%BAsica')
+    expect(await (await get(server, '/m%C3%BAsica')).text()).toBe('music')
     await server.stop()
   })
 

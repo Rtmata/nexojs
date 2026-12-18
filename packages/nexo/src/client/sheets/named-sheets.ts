@@ -13,8 +13,9 @@ import { COMPONENT_STYLE, PAGE_SHEET } from '../../shared/markup/vocabulary'
  * each adopted sheet carries its kind, name and CSS under a registered
  * symbol (`Symbol.for`, the same in every script of the page), and the
  * document's `adoptedStyleSheets` is the one list both read. Its users
- * are counted on it the same way (see `useSheet`): a mount using a
- * `whileUsed` sheet, and bridge for the markup it brought that lists it.
+ * are counted on each sheet the same way (see `useSheet`), a server's
+ * `<style>` too: a mount using a `whileUsed` sheet, and bridge for the
+ * markup it brought that lists it.
  */
 
 /** The marker a named `<style>` carries: a component's CSS, or a page-wide sheet. */
@@ -47,6 +48,9 @@ interface Use {
 }
 
 type Adopted = CSSStyleSheet & { [NAMED]?: NamedSheet; [USE]?: Use }
+
+/** What its users are counted on: the adopted sheet, or the `<style>` the server wrote. */
+type Counted = object & { [USE]?: Use }
 
 /** The CSS of the sheet of this kind and name in the document — a `<style>` the server wrote, or one adopted since — or `null`. */
 export function cssOf(kind: SheetKind, name: string): string | null {
@@ -90,12 +94,14 @@ export function drop(kind: SheetKind, name: string): void {
 }
 
 /**
- * One more user of the adopted sheet of this kind and name, until
- * `signal` aborts: the count omino and bridge share. `whileUsed` (omino's
- * `withRules`) marks a sheet that leaves the document when its last user
- * goes; a sheet nobody marked stays in the document. False when no sheet
- * of that name is adopted: a `<style>` the server wrote isn't counted, it
- * stays.
+ * One more user of the sheet of this kind and name, until `signal`
+ * aborts: the count omino and bridge share. `whileUsed` (omino's
+ * `withRules`) marks an adopted sheet that leaves the document when its
+ * last user goes; a sheet nobody marked stays in the document. A `<style>`
+ * the server wrote is counted too, so a whole page keeps it while it has a
+ * user (see `inUse`), but it never leaves with its last one: markup the
+ * server rendered may use it, uncounted. False when the document has no
+ * sheet of that name.
  *
  *   useSheet(PAGE_SHEET, 'omino-rules-1a2b', { signal, whileUsed: true })
  */
@@ -105,28 +111,33 @@ export function useSheet(
   { signal, whileUsed = false }: { signal: AbortSignal; whileUsed?: boolean },
 ): boolean {
   const adopted = adoptedOf(kind, name)
-  if (!adopted) return false
+  const counted: Counted | null = adopted ?? styleOf(kind, name)
+  if (!counted) return false
   if (signal.aborted) return true // a life already over uses nothing
-  const use = (adopted[USE] ??= { users: 0, whileUsed: false })
+  const use = (counted[USE] ??= { users: 0, whileUsed: false })
   use.users++
-  use.whileUsed ||= whileUsed
-  signal.addEventListener('abort', () => release(adopted), { once: true })
+  use.whileUsed ||= whileUsed && adopted !== undefined
+  signal.addEventListener('abort', () => release(counted), { once: true })
   return true
 }
 
 /** One user fewer; the last one takes a `whileUsed` sheet out — this very sheet: one of the same name with other CSS may have taken its place. */
-function release(adopted: Adopted): void {
-  const use = adopted[USE]!
+function release(counted: Counted): void {
+  const use = counted[USE]!
   use.users--
   if (use.users > 0 || !use.whileUsed) return
   document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
-    (sheet) => sheet !== adopted,
+    (sheet) => sheet !== counted,
   )
 }
 
-/** Whether the adopted sheet of this kind and name has a living user. */
+/** Whether the sheet of this kind and name, adopted or the server's `<style>`, has a living user. */
 export function inUse(kind: SheetKind, name: string): boolean {
-  return (adoptedOf(kind, name)?.[USE]?.users ?? 0) > 0
+  const counted: (Counted | null | undefined)[] = [
+    adoptedOf(kind, name),
+    styleOf(kind, name),
+  ]
+  return counted.some((sheet) => (sheet?.[USE]?.users ?? 0) > 0)
 }
 
 /** The named sheets adopted into the document, in their order (the server's `<style>` aren't among them: `namedStylesIn(document.head)`). */

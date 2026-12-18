@@ -271,6 +271,41 @@ for (const [i, [name]] of engines.entries()) {
       ])
     })
 
+    test('predictFlashes: two animations of one element count its surface once', async () => {
+      const { page } = await clockedPage(browser, '<div id="b"></div>')
+      const fails = await page.evaluate((blink) => {
+        const b = document.getElementById('b')!
+        b.style.cssText = 'width: 150px; height: 100px' // under the safe area alone
+        b.animate(blink.frames, blink.timing)
+        b.animate(blink.frames, blink.timing)
+        return (window as any).theater
+          .predictFlashes()
+          .map((f: { fails: boolean }) => f.fails)
+      }, BLINK(100))
+      expect(fails).toEqual([false, false])
+    })
+
+    test('predictFlashes watches a very long finite animation only until its flashes repeat', async () => {
+      const page = await securePage(browser, '<div id="b"></div>') // real time, to measure it
+      const [perSecond, ms] = await page.evaluate(() => {
+        const b = document.getElementById('b')!
+        b.style.cssText = 'width: 900px; height: 600px'
+        b.animate(
+          [
+            { backgroundColor: '#000', easing: 'steps(1)' },
+            { backgroundColor: '#fff', offset: 0.5, easing: 'steps(1)' },
+            { backgroundColor: '#fff' },
+          ],
+          { duration: 200, iterations: 99_999 }, // over 5 hours
+        )
+        const started = performance.now()
+        const [found] = (window as any).theater.predictFlashes()
+        return [found.perSecond, performance.now() - started]
+      })
+      expect(perSecond).toBe(5)
+      expect(ms).toBeLessThan(250)
+    })
+
     test('predictFlashes: an element mostly off screen counts only what shows', async () => {
       const { page } = await clockedPage(browser, '<div id="b"></div>')
       const found = await page.evaluate((blink) => {
@@ -411,6 +446,27 @@ for (const [i, [name]] of engines.entries()) {
       ])
     })
 
+    test('drag: a mouse that presses on text and drags selects none of it, during or after', async () => {
+      const page = await securePage(
+        browser,
+        '<p id="shelf" style="font: 20px monospace; margin: 0; width: 400px">abcdefghijklmnop</p>',
+      )
+      await page.evaluate(() =>
+        (window as any).theater.drag(document.getElementById('shelf'), {
+          signal: new AbortController().signal,
+          axis: 'x',
+        }),
+      )
+      const selected = () => page.evaluate(() => String(getSelection()))
+      await page.mouse.move(9, 15) // at the start of the a
+      await page.mouse.down()
+      await page.mouse.move(16, 15, { steps: 7 }) // past the a's middle, within the slop
+      await page.mouse.move(75, 15, { steps: 6 })
+      const during = await selected()
+      await page.mouse.up()
+      expect([during, await selected()]).toEqual(['', ''])
+    })
+
     test("drag and pinch give back the element's touch-action when their signal aborts; an aborted one never takes it", async () => {
       const { page } = await clockedPage(
         browser,
@@ -438,6 +494,23 @@ for (const [i, [name]] of engines.entries()) {
         ['none', 'none'],
         ['pan-y pinch-zoom', '', ''],
       ])
+    })
+
+    test('drag and pinch on one element with one signal give back its own touch-action, whichever listener runs first', async () => {
+      const { page } = await clockedPage(
+        browser,
+        '<div id="a" style="touch-action: pan-y pinch-zoom"></div>',
+      )
+      const after = await page.evaluate(() => {
+        const { drag, pinch } = (window as any).theater
+        const a = document.getElementById('a')!
+        const stop = new AbortController()
+        drag(a, { signal: stop.signal })
+        pinch(a, { signal: stop.signal, pan: true })
+        stop.abort()
+        return a.style.touchAction
+      })
+      expect(after).toBe('pan-y pinch-zoom')
     })
 
     test("drag.set and pinch.set stop when the caller's own signal aborts", async () => {
@@ -530,6 +603,41 @@ for (const [i, [name]] of engines.entries()) {
         return getComputedStyle(shelf).translate
       })
       expect(translate).toBe('0px')
+    })
+
+    test('drag: a press that stops a moving shelf with snap points still lands it on one', async () => {
+      const page = await securePage(
+        browser,
+        '<div id="shelf" style="width: 300px; height: 100px"></div>',
+      )
+      const x = await page.evaluate(async () => {
+        const shelf = document.getElementById('shelf')!
+        const shelfDrag = (window as any).theater.drag(shelf, {
+          signal: new AbortController().signal,
+          axis: 'x',
+          release: {
+            inertia: {
+              snap: (x: number) => Math.round(x / 220) * 220,
+              timeConstant: 100, // settles within the wait
+            },
+          },
+        })
+        shelfDrag.set({ x: -1000 }, { duration: 1000, easing: 'linear' })
+        await new Promise((resolve) => setTimeout(resolve, 330))
+        const at = (type: string) =>
+          new PointerEvent(type, {
+            pointerId: 7,
+            clientX: 100,
+            clientY: 50,
+            button: 0,
+            bubbles: true,
+          })
+        shelf.dispatchEvent(at('pointerdown')) // stops it between two snap points
+        document.dispatchEvent(at('pointerup'))
+        await new Promise((resolve) => setTimeout(resolve, 1500))
+        return shelfDrag.x
+      })
+      expect(x % 220).toBeCloseTo(0, 5)
     })
 
     test('flip: an element whose transform-origin is its corner starts where it was', async () => {
@@ -640,6 +748,70 @@ for (const [i, [name]] of engines.entries()) {
       expect(seen[2]).toBeCloseTo(2 * Math.exp(0.1), 5)
     })
 
+    test('pinch with pan starts from a translate in %, of its own box: a centred image does not jump', async () => {
+      const { page } = await clockedPage(
+        browser,
+        '<div id="z" style="width: 200px; height: 100px; translate: -50% -50%"></div>',
+      )
+      const translate = await page.evaluate(() => {
+        const z = document.getElementById('z')!
+        ;(window as any).theater.pinch(z, {
+          signal: new AbortController().signal,
+          pan: true,
+        })
+        z.dispatchEvent(
+          new WheelEvent('wheel', {
+            deltaY: -10,
+            ctrlKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        )
+        return getComputedStyle(z).translate
+      })
+      expect(translate).toBe('-100px -50px')
+    })
+
+    test("pinch: a release spring whose stiffness is left undefined is a perceptual one, with pinch's bounce", async () => {
+      const { page, clock } = await clockedPage(
+        browser,
+        '<div id="z" style="width: 200px; height: 200px"></div>',
+      )
+      await page.evaluate(() => {
+        const w = window as any
+        const z = document.getElementById('z')!
+        w.zoom = w.theater.pinch(z, {
+          signal: new AbortController().signal,
+          scale: { max: 2 },
+          release: { spring: { duration: 300, stiffness: undefined } },
+        })
+        const touch = (type: string, id: number, x: number) =>
+          (type === 'pointerdown' ? z : document).dispatchEvent(
+            new PointerEvent(type, {
+              pointerId: id,
+              clientX: x,
+              clientY: 100,
+              pointerType: 'touch',
+              bubbles: true,
+            }),
+          )
+        touch('pointerdown', 1, 100)
+        touch('pointerdown', 2, 150)
+        touch('pointermove', 2, 300) // past the max: it stretches
+        touch('pointerup', 2, 300)
+        touch('pointerup', 1, 100)
+      })
+      let lowest = Infinity
+      for (let t = 0; t < 800; t += 16) {
+        await clock.advance(16)
+        lowest = Math.min(
+          lowest,
+          await page.evaluate(() => (window as any).zoom.scale),
+        )
+      }
+      expect(lowest).toBeLessThan(1.99) // the bounce goes past the max on its way back
+    })
+
     test('pinch: two fingers down on one point leave the zoom a number; set takes only a finite scale', async () => {
       const { page } = await clockedPage(
         browser,
@@ -738,6 +910,65 @@ for (const [i, [name]] of engines.entries()) {
       expect(top).toBeCloseTo(64, 0)
     })
 
+    test('scrollTo with a spring that bounces past the end finishes there: the browser holding it at the end is not the visitor', async () => {
+      const { page, clock } = await clockedPage(browser, TALL)
+      await page.evaluate(() => {
+        const w = window as any
+        w.ended = 'running'
+        w.theater
+          .scrollTo(5000, { spring: { duration: 300, bounce: 0.4 } })
+          .finished.then(
+            () => (w.ended = 'finished'),
+            (error: Error) => (w.ended = error.name),
+          )
+      })
+      await clock.advance(0)
+      for (let t = 0; t < 1000; t += 16) await clock.advance(16)
+      const seen = await page.evaluate(() => [
+        (window as any).ended,
+        scrollY === document.documentElement.scrollHeight - innerHeight,
+      ])
+      expect(seen).toEqual(['finished', true])
+    })
+
+    test('scrollTo in a right-to-left scroller reaches its left end, where scrollLeft is negative', async () => {
+      const { page, clock } = await clockedPage(
+        browser,
+        '<div id="row" dir="rtl" style="width: 300px; overflow-x: auto; white-space: nowrap"><span style="display: inline-block; width: 1050px">wide</span></div>',
+      )
+      await page.evaluate(() =>
+        (window as any).theater.scrollTo(-750, {
+          container: document.getElementById('row'),
+          axis: 'x',
+          duration: 100,
+        }),
+      )
+      await clock.advance(0)
+      await clock.advance(200)
+      expect(
+        await page.evaluate(() => document.getElementById('row')!.scrollLeft),
+      ).toBeCloseTo(-750, 0)
+    })
+
+    test('scrollTo reads a scroll-padding in % as a share of the scroller, as anchors do', async () => {
+      const { page, clock } = await clockedPage(
+        browser,
+        `<style>html { scroll-padding-top: 10% }</style>${TALL}`,
+      )
+      await page.evaluate(() =>
+        (window as any).theater.scrollTo(document.getElementById('far'), {
+          duration: 100,
+        }),
+      )
+      await clock.advance(0)
+      await clock.advance(200)
+      const [top, kept] = await page.evaluate(() => [
+        document.getElementById('far')!.getBoundingClientRect().top,
+        document.documentElement.clientHeight * 0.1,
+      ])
+      expect(top).toBeCloseTo(kept!, 0)
+    })
+
     test('scrollTo lets go when the visitor scrolls during it', async () => {
       const { page, clock } = await clockedPage(browser, TALL)
       await page.evaluate(() =>
@@ -753,6 +984,29 @@ for (const [i, [name]] of engines.entries()) {
       )
       await clock.advance(200)
       expect(await page.evaluate(() => scrollY)).toBe(100)
+    })
+
+    test('scroll: a value follows a subject inside a positioned body from where it really is', async () => {
+      const page = await securePage(
+        browser,
+        '<style>body { position: relative; margin: 100px 0 0 } #s { height: 200px } #rest { height: 3000px }</style><div id="s"></div><div id="rest"></div>',
+      )
+      const [value, expected] = await page.evaluate(async () => {
+        const w = window as any
+        const { animate, scroll } = w.theater
+        const s = document.getElementById('s')!
+        scroll(
+          animate([0, 1], (v: number) => (w.value = v), { easing: 'linear' }),
+          { subject: s, signal: new AbortController().signal },
+        )
+        window.scrollTo(0, 200)
+        for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
+        // cover: from the subject's top at the viewport's bottom to its bottom at the viewport's top
+        const top = s.getBoundingClientRect().top + scrollY
+        const start = top - innerHeight
+        return [w.value, (scrollY - start) / (top + 200 - start)]
+      })
+      expect(value).toBeCloseTo(expected!, 2)
     })
 
     test("scroll: a subject with a source is refused (a view follows the subject's own scroller)", async () => {

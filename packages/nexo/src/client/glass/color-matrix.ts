@@ -69,7 +69,7 @@ function multiplied(a: readonly number[], b: readonly number[]): number[] {
 }
 
 /**
- * What every helper takes: `multiply` combines the new matrix with the
+ * What the helpers that combine take (most do): `multiply` combines the new matrix with the
  * one already there instead of replacing it; false by default.
  *
  *   sepia(film, { multiply: true })

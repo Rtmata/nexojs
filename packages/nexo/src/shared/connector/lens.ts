@@ -127,6 +127,7 @@ const CLONED = [
   SyntaxError,
   TypeError,
   URIError,
+  ...(typeof DOMException !== 'undefined' ? [DOMException] : []),
 ]
 
 /**

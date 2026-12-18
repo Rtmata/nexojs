@@ -81,7 +81,7 @@ export class HistoryKeeper implements PageKeeper {
     signal: AbortSignal,
   ) {
     history.scrollRestoration = 'manual'
-    this.current = this.shown = this.entryFromReload() ?? this.firstEntry()
+    this.current = this.shown = this.entryLeftBehind() ?? this.firstEntry()
     this.write('replaceState', this.current)
     const travel = (event: PopStateEvent) =>
       this.travel(entryOf(event.state?.bridge))
@@ -127,8 +127,8 @@ export class HistoryKeeper implements PageKeeper {
     this.settle()
   }
 
-  /** A reload, or a return by a full navigation, finds the entry bridge wrote when leaving: its scroll goes back. */
-  private entryFromReload(): Entry | null {
+  /** The entry bridge wrote when the page was left, found by a reload or by a return from another site: its scroll goes back. */
+  private entryLeftBehind(): Entry | null {
     const written = entryOf(history.state?.bridge)
     if (!written) return null
     scrollTo({ top: written.scrollY, behavior: 'instant' })
@@ -185,17 +185,18 @@ export class HistoryKeeper implements PageKeeper {
     const direction = arriving.index < this.current.index ? 'back' : 'forward'
     this.current = arriving
     let targets = changedBetween(this.shown, arriving)
-    let outcome: Outcome = 'swapped'
+    let allWentIn = true // nothing to bring: the page already shows the entry
     const kept = targets.includes(TOP) ? this.take(arriving) : undefined
     if (kept) {
-      outcome = await this.restore(url, [TOP], direction, kept.left)
+      allWentIn =
+        (await this.restore(url, [TOP], direction, kept.left)) === 'swapped'
       if (this.trip !== trip) return
-      if (outcome === 'swapped') this.shown = kept.entry
+      if (allWentIn) this.shown = kept.entry
       targets = changedBetween(kept.entry, arriving)
     }
-    if (outcome === 'swapped' && targets.length)
-      outcome = await this.restore(url, targets, direction)
-    if (this.trip === trip) this.arrived(arriving, outcome === 'swapped')
+    if (allWentIn && targets.length)
+      allWentIn = (await this.restore(url, targets, direction)) === 'swapped'
+    if (this.trip === trip) this.arrived(arriving, allWentIn)
   }
 
   /** The kept page `arriving` is reached from without a whole page (its own entry, or another state of the same page), taken out of the kept ones: it goes back in. None from before a change. */
@@ -209,9 +210,9 @@ export class HistoryKeeper implements PageKeeper {
   }
 
   /** The travel is over and still the latest: when what it brought went in, the page shows the entry's content and its scroll goes back. */
-  private arrived(arriving: Entry, swapped: boolean): void {
+  private arrived(arriving: Entry, allWentIn: boolean): void {
     this.trip = null
-    if (!swapped) return
+    if (!allWentIn) return
     this.shown = arriving
     scrollTo({ top: arriving.scrollY, behavior: 'instant' }) // at once, as the browser's own return, whatever the page's scroll-behavior
   }
@@ -260,7 +261,10 @@ function entryOf(state: unknown): Entry | null {
     unknown
   >
   if (typeof url !== 'string' || typeof content !== 'string') return null
-  if (!Array.isArray(targets) || !targets.every((t) => typeof t === 'string'))
+  if (
+    !Array.isArray(targets) ||
+    !targets.every((t): t is string => typeof t === 'string')
+  )
     return null
   return {
     url,

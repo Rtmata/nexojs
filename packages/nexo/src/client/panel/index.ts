@@ -3,9 +3,10 @@
  * server, and a panel only gives it behavior. A panel is a plain function of
  * `(el, { signal })`, like omino's `ref`; `attach` connects the ones markup
  * names with `data-panel`. The core imports nothing outside panel/ (core.test.ts
- * checks it); the built-in panels also use the client's shared motion/ and
- * settle/ (reduced motion, page speed, pointer tracking, waiting for
- * animations), so they come along in a bundle that uses those panels.
+ * checks it); the built-in panels also use the client's shared motion/,
+ * settle/ and focus/ (reduced motion, page speed, pointer tracking, waiting
+ * for animations, what is interactive and rendered), so they come along in
+ * a bundle that uses those panels.
  */
 export * from './pieces/core'
 /** The built-in panels, one piece each. Register them like your own: `registry({ tabs, gallery })`. */

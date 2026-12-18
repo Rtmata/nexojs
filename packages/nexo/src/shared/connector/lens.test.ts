@@ -197,6 +197,15 @@ describe('lens and classes it would lose (review)', () => {
     expect(() => lens(s, 'title').set('b')).toThrow('when is a SignalDate')
   })
 
+  test('a DOMException in the value is kept: structuredClone copies it as one', () => {
+    const s = signal({
+      error: new DOMException('x', 'AbortError'),
+      status: 'a',
+    })
+    lens(s, 'status').set('b')
+    expect(s.get().error).toBeInstanceOf(DOMException)
+  })
+
   test('a class instance as a Map key throws too', () => {
     class Key {}
     const s = signal({ m: new Map([[new Key(), 1]]), title: 'a' })

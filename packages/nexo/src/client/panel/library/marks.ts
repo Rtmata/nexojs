@@ -56,24 +56,35 @@ export class Marks {
    * touched inside it.
    */
   restore(within?: Element): void {
-    for (const [el, names] of this.touched) {
-      if (within && !within.contains(el)) continue
-      for (const name of names) if (name !== 'style') this.release(el, name)
-      if (names.has('style')) this.release(el, 'style')
-      this.touched.delete(el)
-    }
+    for (const el of this.touched.keys())
+      if (!within || within.contains(el)) this.restoreOne(el)
   }
 
   /**
    * What a MutationObserver saw taken out of `root`, and not put back
    * inside it: as the server sent it, and forgotten, so content replaced
    * all session long (suggestions as the visitor types) isn't kept. A node
-   * that comes back is prepared again from clean.
+   * that comes back is prepared again from clean. One pass over what was
+   * touched, each looking up its ancestors: a pass per removed node would
+   * grow with the square of a replaced list.
    */
   restoreRemoved(records: MutationRecord[], root: Element): void {
-    for (const record of records)
-      for (const node of record.removedNodes)
-        if (node instanceof Element && !root.contains(node)) this.restore(node)
+    const gone = new Set<Node>(
+      records
+        .flatMap((record) => [...record.removedNodes])
+        .filter((node) => node instanceof Element && !root.contains(node)),
+    )
+    if (gone.size === 0) return
+    for (const el of this.touched.keys())
+      if (isInsideAny(el, gone)) this.restoreOne(el)
+  }
+
+  /** Every attribute this panel touched on `el`, `style` last; then it forgets `el`. */
+  private restoreOne(el: Element): void {
+    const names = this.touched.get(el)!
+    for (const name of names) if (name !== 'style') this.release(el, name)
+    if (names.has('style')) this.release(el, 'style')
+    this.touched.delete(el)
   }
 
   private release(el: Element, name: string): void {
@@ -84,6 +95,13 @@ export class Marks {
     originals.get(el)!.delete(name)
     put(el, name, original.value)
   }
+}
+
+/** Whether `el` is one of `nodes` or inside one. */
+function isInsideAny(el: Element, nodes: Set<Node>): boolean {
+  for (let at: Node | null = el; at; at = at.parentNode)
+    if (nodes.has(at)) return true
+  return false
 }
 
 /** What the server sent for one attribute of one element, and the panels writing over it now. */

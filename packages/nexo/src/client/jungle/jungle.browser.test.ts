@@ -264,13 +264,24 @@ for (const [name, launch] of engines) {
 
       test('voices limits what sounds at once: the oldest fades out', async () => {
         const { sounding, at500, at1ms } = await run(page, 'voiceLimit')
-        expect(sounding).toBe(2)
+        expect(sounding).toBe(3) // the oldest too, until its fade ends
         expect(at500).toBe(2)
         expect(at1ms).toBeGreaterThan(2) // the oldest still fading
       })
 
       test('a take placed ahead makes room when it starts: the one before sounds until then', async () => {
-        expect(await run(page, 'voiceLimitAhead')).toEqual([0, 1, 1])
+        expect(await run(page, 'voiceLimitAhead')).toEqual([0, 1, 1, 1])
+      })
+
+      test('a take already stopped stays silent when a take placed ahead makes room', async () => {
+        expect(await run(page, 'voiceLimitStoppedAhead')).toEqual([0, 1])
+      })
+
+      test('a take making room for one placed ahead stays in sounding, so stopping every take there stops it', async () => {
+        expect(await run(page, 'voiceLimitStopAll')).toEqual({
+          sounding: 2,
+          at50ms: 0,
+        })
       })
     })
 

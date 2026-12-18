@@ -318,6 +318,19 @@ for (const [name, engine] of engines) {
       expect(ids[0]).toBe('tab')
       expect(ids[1]).toMatch(/^tab-\d+$/)
     })
+
+    test('a link that writes the id percent-encoded finds its section, as the browser does', async () => {
+      await call(
+        'setup',
+        `<div data-panel="tabs"><ul><li><a href="#juegos">Juegos</a></li><li><a href="#a%C3%B1o">Año</a></li></ul>
+        <section id="juegos">j</section><section id="año">a</section></div>`,
+      )
+      expect(
+        await page.evaluate(() =>
+          [...document.querySelectorAll('[role=tabpanel]')].map((p) => p.id),
+        ),
+      ).toEqual(['juegos', 'año'])
+    })
   })
 }
 
@@ -626,6 +639,20 @@ for (const [name, engine] of engines) {
       await page.clock.runFor(400)
       await call('syntheticClick', '#del')
       expect(await armed()).toEqual({ 'data-armed': '' })
+    })
+
+    test('confirm-on-hold: a key makes no click, so a click right after a keyboard confirmation is not swallowed', async () => {
+      await call(
+        'setup',
+        '<button id="del" data-panel="confirm-on-hold">delete</button>',
+      )
+      await page.focus('#del')
+      await page.keyboard.press(' ')
+      await page.keyboard.press(' ')
+      await call('syntheticClick', '#del')
+      expect(await call('attributes', '#del', ['data-armed'])).toEqual({
+        'data-armed': '',
+      })
     })
   })
 }
@@ -1879,6 +1906,21 @@ for (const [name, engine] of engines) {
       })
     })
 
+    test('a toggletip opened with no interest (a tap, where there is no hover) closes on a click outside, hint or not', async () => {
+      await page.mouse.move(700, 100)
+      await call(
+        'setup',
+        tip('Free shipping over $50').replace(
+          'interestfor="tip"',
+          'interestfor="tip" popovertarget="tip" popovertargetaction="show"',
+        ),
+      )
+      await page.evaluate(() => document.getElementById('info')!.click()) // activation alone: no pointer, no focus
+      expect(await open()).toBe(true)
+      await page.mouse.click(700, 100)
+      expect(await open()).toBe(false)
+    })
+
     test('a tooltip without the popover attribute is an error', async () => {
       expect(
         await call(
@@ -2047,6 +2089,28 @@ for (const [name, engine] of engines) {
       })
     })
 
+    test('with ariaNotify, a message with controls is announced by its text and the actions param, not by their names', async () => {
+      const native = await page.evaluate(() => {
+        const w = window as any
+        w.notified = []
+        const proto = Element.prototype as any
+        if (!('ariaNotify' in proto)) return false
+        w.ownAriaNotify = proto.ariaNotify
+        proto.ariaNotify = (text: string) => w.notified.push(text)
+        return true
+      })
+      await call('setup', region('data-toast-actions="Hay acciones"'))
+      await call('say', 'Borrado <button>Deshacer</button>')
+      await later(10)
+      const notified = await page.evaluate(() => {
+        const w = window as any
+        if (w.ownAriaNotify)
+          (Element.prototype as any).ariaNotify = w.ownAriaNotify
+        return w.notified
+      })
+      expect(notified).toEqual(native ? ['Borrado Hay acciones'] : [])
+    })
+
     test('ending with focus on a close button after F8: focus stays in the region', async () => {
       await call('setup', region('', '<p>Uno</p>'))
       await page.focus('#away')
@@ -2081,6 +2145,32 @@ for (const [name, engine] of engines) {
       await page.keyboard.press('Enter')
       await later(50)
       expect(await page.evaluate(() => document.activeElement?.id)).toBe('away')
+    })
+
+    test('a message moved inside the region is the same message: its countdown and close button stay', async () => {
+      await page.mouse.move(10, 300)
+      await call('setup', region('data-toast-duration="200"'))
+      await call('say', 'Copiado')
+      await page.evaluate(() => {
+        const region = document.getElementById('page')!
+        region.replaceChildren(...region.children)
+      })
+      await later(10)
+      expect(await call('messages')).toEqual(['Copiado [Cerrar]'])
+      await later(400)
+      expect(await call('messages')).toEqual([])
+    })
+
+    test('after F8, focus that left the region forgets where the key found it', async () => {
+      await call('setup', region('', '<p>Uno</p>'))
+      await page.focus('#away')
+      await page.keyboard.press('F8')
+      await page.keyboard.press('Tab')
+      await page.focus('#away') // the visit the key opened ends
+      await page.focus('[data-toast-dismiss]')
+      await page.keyboard.press('Enter')
+      await later(50)
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe('page')
     })
 
     test('ended: the region as the server sent it', async () => {
@@ -2465,6 +2555,22 @@ for (const [name, engine] of engines) {
         ),
       ).toContain('aria-level="two"')
     })
+
+    test('treegrid: a bad aria-level found after rows were prepared leaves the table as it was', async () => {
+      await call(
+        'setupError',
+        `<table data-panel="grid"><tbody>
+          <tr id="p" aria-level="1"><td>Ys</td></tr>
+          <tr id="c" aria-level="2"><td>Ys II</td></tr>
+          <tr id="q" aria-level="1"><td>Xanadu</td></tr>
+          <tr id="bad" aria-level="x"><td>?</td></tr>
+        </tbody></table>`,
+      )
+      expect(await call('attributes', '#p', ['aria-expanded'])).toEqual({
+        'aria-expanded': null,
+      })
+      expect(await call('visibleRows')).toEqual(['p', 'c', 'q', 'bad'])
+    })
   })
 }
 
@@ -2788,6 +2894,42 @@ for (const [name, engine] of engines) {
       })
     })
 
+    test('carousel: a mouse click on next while hovered leaves the rotation going once the pointer leaves', async () => {
+      await page.mouse.move(700, 500)
+      await stopClock(page)
+      await call('setup', screens('data-carousel-interval="150"'))
+      await page.click('#next') // the pointer stays over the carousel: rotation holds
+      await page.mouse.move(700, 500)
+      await page.clock.runFor(220)
+      await page.waitForFunction(
+        () => (window as any).library.carouselState().current === 2,
+      )
+      expect(await call('carouselState')).toMatchObject({
+        toggle: 'Stop slide rotation',
+      })
+    })
+
+    test("carousel: the position is the page's own words; a slide named by aria-labelledby is announced by that name", async () => {
+      await call(
+        'setup',
+        screens('data-carousel-position="{n} de {total}"').replace(
+          '<li aria-label="Title screen">B</li>',
+          '<li aria-labelledby="b-name"><h3 id="b-name">Pantalla de título</h3></li>',
+        ),
+      )
+      expect(await call('carouselState')).toMatchObject({
+        labels: ['1 de 3', null, '3 de 3'],
+      })
+      await page.click('#next')
+      await call('settled')
+      expect(await call('carouselState')).toMatchObject({
+        status: 'Pantalla de título',
+      })
+      await page.click('#next')
+      await call('settled')
+      expect(await call('carouselState')).toMatchObject({ status: '3 de 3' })
+    })
+
     test('carousel: quick clicks build on the slide being scrolled to; the change is told once it settles', async () => {
       await page.emulateMedia({ reducedMotion: 'no-preference' })
       await call('record')
@@ -2963,6 +3105,25 @@ for (const [name, engine] of engines) {
       await page.mouse.move(296, 100, { steps: 4 })
       await page.mouse.up()
       expect(await call('splitterState')).toMatchObject({ width: 304 })
+    })
+
+    test('splitter: connected while hidden, the pane after the separator still moves the right way once shown', async () => {
+      await call(
+        'setup',
+        `<div id="wrap" hidden>
+          <div id="shell" style="display:flex;width:600px;height:200px">
+            <main style="flex:1">main</main>
+            <div id="sep" data-panel="splitter" aria-controls="insp" aria-label="Inspector width" style="width:8px;flex:none;background:#999"></div>
+            <aside id="insp" style="inline-size:var(--splitter-size, 200px);flex:none">inspector</aside>
+          </div>
+        </div>`,
+      )
+      await page.evaluate(() =>
+        document.getElementById('wrap')!.removeAttribute('hidden'),
+      )
+      await page.focus('#sep')
+      await page.keyboard.press('ArrowRight')
+      expect(await call('splitterState')).toMatchObject({ width: 190 })
     })
   })
 }
@@ -3561,6 +3722,24 @@ for (const [name, engine] of engines) {
         }
         expect(result.after).toBe(result.before)
       }
+    })
+
+    test('focusgroup and indicator together, connected and left running, settle instead of waking each other forever', async () => {
+      for (const html of [
+        '<div data-panel="focusgroup indicator" focusgroup="toolbar"><button aria-selected="true">a</button><button>b</button></div>',
+        '<div data-panel="tabs"><ul data-panel="indicator"><li><a href="#t1" aria-selected="true">1</a></li><li><a href="#t2">2</a></li></ul><section id="t1">1</section><section id="t2">2</section></div>',
+      ]) {
+        await call('setup', html)
+        expect(
+          await page.evaluate(
+            () =>
+              new Promise<string>((resolve) =>
+                setTimeout(() => resolve('idle')),
+              ),
+          ),
+        ).toBe('idle')
+      }
+      await call('setup', '')
     })
 
     test('attach with a signal already aborted connects nothing', async () => {

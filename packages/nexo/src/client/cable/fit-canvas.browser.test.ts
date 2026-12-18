@@ -108,6 +108,41 @@ for (const [name, engine] of engines) {
         await context.close()
       })
 
+    test('a zoom changes the density and the CSS size in one step: the buffer is the new box times the new density at once, and onResize is told no other size', async () => {
+      const context = await browser.newContext({ deviceScaleFactor: 2 })
+      const page = await context.newPage()
+      await page.setContent(
+        '<!doctype html><title>fit</title><body style="margin:0">',
+      )
+      await page.addScriptTag({ content: code })
+      await page.evaluate(() => (window as any).fitTest.start())
+      await sizeOf(page)
+      expect(
+        await page.evaluate(() => (window as any).fitTest.zoom(3, '80px')),
+      ).toEqual([240, 150])
+      expect(await sizeOf(page)).toEqual([240, 150])
+      expect(
+        await page.evaluate(() => (window as any).fitTest.resized()),
+      ).toEqual([
+        { width: 200, height: 100, resolution: 2 },
+        { width: 240, height: 150, resolution: 3 },
+      ])
+      await context.close()
+    })
+
+    test('a canvas sized in % inside a box not shown is sized from nothing, not from its percentages read as pixels', async () => {
+      const context = await browser.newContext({ deviceScaleFactor: 2 })
+      const page = await context.newPage()
+      await page.setContent(
+        '<!doctype html><title>fit</title><body style="margin:0">',
+      )
+      await page.addScriptTag({ content: code })
+      expect(
+        await page.evaluate(() => (window as any).fitTest.startedHidden()),
+      ).toEqual([1, 1])
+      await context.close()
+    })
+
     test('onResize is called with the size and density on the first sizing and after each change of either, and only then', async () => {
       const context = await browser.newContext({ deviceScaleFactor: 2 })
       const page = await context.newPage()

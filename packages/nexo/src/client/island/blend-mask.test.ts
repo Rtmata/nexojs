@@ -122,3 +122,44 @@ test('a draw that throws inside a mask leaves none open: the next draw draws wit
     draw(view, sprite(box, { mask: { node: sprite(box) } })) // after an inverse mask too: no mask is inside one
   }
 })
+
+test('a draw that throws inside a mask lowers the level again: its shape takes back from the stencil what it wrote', () => {
+  const { view, flushes } = recording()
+  const broken = {
+    ...filter({ fragment: 'void main() {}' }),
+    make: () => {
+      throw new Error('broken')
+    },
+  }
+  const masked = group({ mask: { node: sprite(box) } })
+  add(masked, sprite(box, { filters: [broken] }), life)
+  expect(() => draw(view, masked)).toThrow('broken')
+  expect(steps(flushes)).toEqual([
+    { mode: 'increment', level: 0 },
+    { mode: 'decrement', level: 1 },
+  ])
+})
+
+test('a draw whose last batch throws as it draws still starts the next where it goes: no run is left open', () => {
+  let failing = true
+  const targets: unknown[] = []
+  const backend: QuadBackend<null, { draw: Flush }> = {
+    batch: () => ({ draw: {} }),
+    addQuad: () => {},
+    addTriangles: () => {},
+    flush: (batch) => {
+      if (failing) throw new Error('lost')
+      targets.push(batch.draw.target)
+    },
+    texture: () => ({ width: 1, height: 1 }),
+    upload: () => {},
+    SDF_FRAGMENT: '',
+    ...WITHOUT_GPU_FILTERS,
+  }
+  const view = renderer(null, { ...life, backend })
+  const elsewhere = { texture: { width: 10, height: 10 } }
+  expect(() => draw(view, sprite(box), { target: elsewhere })).toThrow('lost')
+  failing = false
+  draw(view, sprite(box))
+  expect(targets).toEqual([undefined]) // the surface, not the target before
+})

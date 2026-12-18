@@ -17,7 +17,7 @@ function recording(resolution = 1) {
   const placed: Record<string, unknown>[] = []
   const backend: QuadBackend<null> = {
     ...WITHOUT_GPU_FILTERS,
-    batch: () => ({}),
+    batch: () => ({ draw: {} }),
     addQuad: (_b, _t, quad) => void quads.push(quad),
     addTriangles: () => {},
     flush: () => {},
@@ -389,7 +389,7 @@ test("a node's picture is antialiased as Pixi decides: unless a filter says fals
     const antialiased: (boolean | undefined)[] = []
     const backend: QuadBackend<null> = {
       ...WITHOUT_GPU_FILTERS,
-      batch: () => ({}),
+      batch: () => ({ draw: {} }),
       addQuad: () => {},
       addTriangles: () => {},
       flush: () => {},

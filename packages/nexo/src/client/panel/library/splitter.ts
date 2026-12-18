@@ -59,8 +59,6 @@ class Splitter {
   private readonly marks = new Marks()
   private readonly primary: HTMLElement
   private readonly container: HTMLElement
-  /** The primary pane comes after the separator (on its right, or below): moving the separator right shrinks it. */
-  private readonly primaryAfter: boolean
   private before?: number
   private pointer?: number
 
@@ -71,11 +69,6 @@ class Splitter {
   ) {
     this.primary = primaryOf(el)
     this.container = el.parentElement!
-    const pane = this.primary.getBoundingClientRect()
-    const separator = el.getBoundingClientRect()
-    this.primaryAfter = this.inline
-      ? pane.left > separator.left
-      : pane.top > separator.top
     this.prepare()
     this.listen(signal)
     this.announce()
@@ -85,6 +78,18 @@ class Splitter {
   /** Side by side (`vertical` separator) resizes the inline size; stacked, the block size. */
   private get inline(): boolean {
     return this.params.orientation === 'vertical'
+  }
+
+  /**
+   * The primary pane comes after the separator (on its right, or below):
+   * moving the separator right shrinks it. Measured when used: hidden at
+   * connect (a closed dialog, a hidden tab), both boxes are empty, and a
+   * layout may move it to the other side later.
+   */
+  private primaryAfter(): boolean {
+    const pane = this.primary.getBoundingClientRect()
+    const separator = this.el.getBoundingClientRect()
+    return this.inline ? pane.left > separator.left : pane.top > separator.top
   }
 
   private prepare(): void {
@@ -149,7 +154,7 @@ class Splitter {
    */
   private stepFor(event: KeyboardEvent): number | undefined {
     const step = this.params.step * (event.shiftKey ? 10 : 1)
-    const toward = this.primaryAfter ? -step : step
+    const toward = this.primaryAfter() ? -step : step
     const [less, more] = this.inline
       ? ['ArrowLeft', 'ArrowRight']
       : ['ArrowUp', 'ArrowDown']
@@ -178,7 +183,7 @@ class Splitter {
     const [start, end] = this.inline
       ? [box.left, box.right]
       : [box.top, box.bottom]
-    this.resize(this.primaryAfter ? end - at : at - start)
+    this.resize(this.primaryAfter() ? end - at : at - start)
   }
 
   /** Enter: to nothing (below `min` too), remembering the size; again, back to it. */

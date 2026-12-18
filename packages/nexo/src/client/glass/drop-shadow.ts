@@ -87,7 +87,8 @@ function make(shadow: DropShadowFilter): FilterPlan {
     ...kawasePasses(kernels, pixelSize, clamp),
     ...(shadow.shadowOnly ? [] : [{ fragment: OVER }]),
   ]
-  const blurReach = (blur * 2 + passCount * 4) * Math.max(...pixelSize)
+  const blurReach =
+    (blur * 2 + passCount * 4) * Math.max(...pixelSize.map(Math.abs)) // below 0 reads as far
   const padding = Math.max(Math.abs(x), Math.abs(y)) + blurReach
   return { passes, padding }
 }

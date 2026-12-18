@@ -138,12 +138,20 @@ export class FocusGroup {
     return items.find((i) => i.hasAttribute('focusgroupstart')) ?? items[0]
   }
 
-  /** The one tab stop: `tabindex=0` on it, `-1` on the rest (roving tabindex). */
+  /**
+   * The one tab stop: `tabindex=0` on it, `-1` on the rest (roving
+   * tabindex). Written only where it changes: each write is a mutation, and
+   * a panel that observes this subtree (indicator) and writes the group's
+   * style, which this one observes, would wake the other forever.
+   */
   settle(current: HTMLElement | undefined): void {
     const items = this.items()
     this.current = current && items.includes(current) ? current : items[0]
-    for (const item of items)
-      this.marks.set(item, 'tabindex', item === this.current ? '0' : '-1')
+    for (const item of items) {
+      const tabindex = item === this.current ? '0' : '-1'
+      if (item.getAttribute('tabindex') !== tabindex)
+        this.marks.set(item, 'tabindex', tabindex)
+    }
   }
 
   private focused(event: FocusEvent): void {

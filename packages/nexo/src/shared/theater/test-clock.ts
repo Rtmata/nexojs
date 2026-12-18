@@ -9,8 +9,9 @@ export interface ClockPage {
     runFor(ms: number): Promise<void>
   }
   addInitScript(script: { content: string }): Promise<unknown>
-  /** A function and its argument, or an expression: Playwright's own `evaluate`, which runs outside the page's CSP. */
-  evaluate<R, A>(fn: string | ((arg: A) => R), arg?: A): Promise<R>
+  /** An expression, or a function and its argument: Playwright's own `evaluate`, which runs outside the page's CSP. */
+  evaluate<R>(expression: string): Promise<R>
+  evaluate<R, A>(fn: (arg: A) => R, arg: A): Promise<R>
 }
 
 /** One 60 Hz frame: how finely `advance` steps. */
@@ -37,7 +38,7 @@ class PageClock {
   private readonly intents = new WeakMap<Animation, 'paused' | 'playing'>()
   private readonly times = new WeakMap<Animation, number>()
   /** When the page made an animation (the page's `performance.now()`), until its first step. */
-  private readonly made = new WeakMap<Animation, number>()
+  private readonly madeAtMs = new WeakMap<Animation, number>()
   private readonly pause = Animation.prototype.pause
   private readonly play = Animation.prototype.play
   private readonly finish = Animation.prototype.finish
@@ -74,7 +75,7 @@ class PageClock {
     ) {
       const animation = animate.apply(this, args)
       clock.hold(animation)
-      clock.made.set(animation, performance.now())
+      clock.madeAtMs.set(animation, performance.now())
       return animation
     }
   }
@@ -190,9 +191,12 @@ class PageClock {
     const now = performance.now()
     for (const animation of document.getAnimations()) {
       if (!this.isOnClock(animation)) continue
-      const made = this.made.get(animation)
-      this.made.delete(animation)
-      this.step(animation, made === undefined ? ms : Math.min(ms, now - made))
+      const madeAtMs = this.madeAtMs.get(animation)
+      this.madeAtMs.delete(animation)
+      this.step(
+        animation,
+        madeAtMs === undefined ? ms : Math.min(ms, now - madeAtMs),
+      )
     }
   }
 

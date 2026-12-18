@@ -10,6 +10,7 @@ export async function mapAtMost<T, R>(
   limit: number,
   work: (item: T) => Promise<R>,
 ): Promise<R[]> {
+  // NaN fails too: `limit < 1` would let it through
   if (!(limit >= 1))
     throw new RangeError(
       `windmill: mapAtMost: the limit is ${limit}; give at least 1`,

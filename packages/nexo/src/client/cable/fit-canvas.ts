@@ -99,12 +99,12 @@ export function fitCanvas(
     fitted = { width, height, resolution }
     if (!same) onResize?.(fitted)
   }
-  // the content box, in CSS pixels before any transform, as the observer measures it: what every fit is from
-  let css: { width: number; height: number }
-  {
-    // measured now: the observer first answers a frame later, and until then the canvas would be 300 × 150
+  /** The content box, in CSS pixels before any transform, as the observer measures it, measured now (forcing the layout). */
+  const contentBox = () => {
     const style = getComputedStyle(canvas)
-    const px = (value: string) => parseFloat(value) || 0 // a canvas not shown is 'auto' wide: 0, as the observer says
+    // a canvas not shown gives what was written: 'auto', or a percentage
+    // of nothing; only pixels are a size, anything else is 0, as the observer says
+    const px = (value: string) => (value.endsWith('px') ? parseFloat(value) : 0)
     const borderBox = style.boxSizing === 'border-box' // its width and height count the padding and borders: taken off
     const across =
       px(style.paddingLeft) +
@@ -116,11 +116,13 @@ export function fitCanvas(
       px(style.paddingBottom) +
       px(style.borderTopWidth) +
       px(style.borderBottomWidth)
-    css = {
+    return {
       width: px(style.width) - (borderBox ? across : 0),
       height: px(style.height) - (borderBox ? down : 0),
     }
   }
+  // what every fit is from: measured now, as the observer first answers a frame later and until then the canvas would be 300 × 150
+  let css = contentBox()
   fit(css.width, css.height)
   const observer = new ResizeObserver(([entry]) => {
     const box = entry!.contentBoxSize[0]!
@@ -128,7 +130,12 @@ export function fitCanvas(
     fit(css.width, css.height)
   })
   observer.observe(canvas)
-  onDensityChange(() => fit(css.width, css.height), signal) // a density change alone doesn't resize the CSS box: the last one measured
+  onDensityChange(() => {
+    // measured again: a zoom changes the CSS box with the density, and its
+    // change comes before the observer's in the frame
+    css = contentBox()
+    fit(css.width, css.height)
+  }, signal)
   signal.addEventListener('abort', () => observer.disconnect(), {
     once: true,
   })

@@ -135,38 +135,61 @@ export function styleText(tag: string, style: Record<string, unknown>): string {
  * Shared with the client: a value is one declaration's. A `;`, `{` or `}`
  * outside quotes and parentheses would end it and start another (from a
  * visitor's data, any style at all); inside them it is text, as the `;` of
- * a `url(data:image/png;base64,…)`.
+ * a `url(data:image/png;base64,…)`. Read as CSS reads it: a comment (CSS
+ * drops it, and a quote inside it is no quote) and a line break (it ends a
+ * quoted text) are refused anywhere; a quote opens a text only outside
+ * parentheses or right after `(`, as in an unquoted `url(a"b)` it opens
+ * none.
  */
 export function ensureCssValue(
   tag: string,
   property: string,
   value: string,
 ): void {
+  const refused = (what: string) =>
+    new Error(`omino: <${tag} style={{ ${property} }}> holds ${what}`)
+  if (value.includes('/*'))
+    throw refused(
+      "a comment ('/*'): CSS drops it, so what it hides can end the declaration. Take it out",
+    )
+  if (/[\n\r\f]/.test(value))
+    throw refused(
+      'a line break: it ends a quoted text in CSS, so what follows can end the declaration. Take it out, or write it escaped (\\a)',
+    )
   let depth = 0
   let quote = ''
   for (let at = 0; at < value.length; at++) {
     const char = value[at]!
+    const opensText = depth === 0 || value[at - 1] === '('
     if (char === '\\')
       at++ // an escaped character is just that character
     else if (quote) quote = char === quote ? '' : quote
-    else if (char === '"' || char === "'") quote = char
+    else if ((char === '"' || char === "'") && opensText) quote = char
     else if (char === '(') depth++
     else if (char === ')') depth = Math.max(0, depth - 1)
     else if (depth === 0 && (char === ';' || char === '{' || char === '}'))
-      throw new Error(
-        `omino: <${tag} style={{ ${property} }}> holds a ';', '{' or '}' that would end the declaration and start another. Give each property its own key; inside quotes or url(…) they are fine`,
+      throw refused(
+        "a ';', '{' or '}' that would end the declaration and start another. Give each property its own key; inside quotes or url(…) they are fine",
       )
   }
 }
 
-/** Shared with the client: `fontSize` would be ignored without a word. */
+/** Shared with the client: `fontSize` would be ignored without a word, and a key that is no property's name (from data) could write declarations of its own. */
 export function ensureCssName(tag: string, name: string): void {
-  if (name.startsWith('--') || !/[A-Z]/.test(name)) return
-  const kebab = name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
-  throw new Error(
-    `omino: <${tag} style={{ ${name} }}> uses CSS's own names: write '${kebab}'`,
-  )
+  if (!name.startsWith('--') && /[A-Z]/.test(name)) {
+    const kebab = name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
+    throw new Error(
+      `omino: <${tag} style={{ ${name} }}> uses CSS's own names: write '${kebab}'`,
+    )
+  }
+  if (!CSS_PROPERTY_NAME.test(name))
+    throw new Error(
+      `omino: <${tag} style={{ '${name}' }}> is not a CSS property name: letters, digits, '-' and '_' (a custom property starts with --)`,
+    )
 }
+
+/** A property's name (`font-size`, `-webkit-line-clamp`) or a custom property's (`--brand`, `--Fondo-ñ`). */
+const CSS_PROPERTY_NAME = /^(?:-?[a-z][a-z0-9-]*|--[\p{L}\p{N}_-]+)$/u
 
 /**
  * `bind:` on the server: the signal's value now, as the attribute that

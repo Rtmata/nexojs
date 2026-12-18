@@ -1012,6 +1012,18 @@ describe('the server side of client features', () => {
     )
   })
 
+  test('bind:value on a <select> marks an option without a value by its text, as the browser reads it', async () => {
+    const size = { get: () => 'M', set() {} }
+    expect(
+      await renderedHtml(
+        <select bind:value={size}>
+          <option>S</option>
+          <option> M </option>
+        </select>,
+      ),
+    ).toBe('<select><option>S</option><option selected> M </option></select>')
+  })
+
   test("a style value that would end its declaration (a ';', '{' or '}' outside quotes and parentheses) is refused; a data: URL's ';' is fine", async () => {
     await expect(
       renderedHtml(<p style={{ color: 'red; background: url(x)' }} />),
@@ -1023,6 +1035,22 @@ describe('the server side of client features', () => {
         <p style={{ 'background-image': 'url(data:image/png;base64,AA)' }} />,
       ),
     ).toBe('<p style="background-image: url(data:image/png;base64,AA)"></p>')
+  })
+
+  test("a style value that would end its declaration where it seems not to (a comment, a line break in quotes, a quote in an unquoted url()) is refused, and so is a key that isn't a property's name", async () => {
+    for (const value of [
+      '/*"*/;position:fixed',
+      '"x\n;position:fixed',
+      'url(a"b);position:fixed',
+    ])
+      await expect(
+        renderedHtml(<p style={{ 'font-family': value }} />),
+      ).rejects.toThrow('omino: <p style={{ font-family }}> holds')
+    await expect(
+      renderedHtml(<p style={{ 'x:1;position:fixed;--a': 'red' }} />),
+    ).rejects.toThrow(
+      "omino: <p style={{ 'x:1;position:fixed;--a' }}> is not a CSS property name",
+    )
   })
 })
 

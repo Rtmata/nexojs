@@ -1,6 +1,7 @@
 import { panel } from '../panel'
 import { number } from '../params'
 import { Marks } from './marks'
+import { collapsed } from './options'
 
 /**
  * Tooltip (WAI-ARIA APG Tooltip) as the platform writes it: an interest
@@ -10,7 +11,7 @@ import { Marks } from './marks'
  *   <div id="tip" popover="hint" data-panel="tooltip">Released in 1987</div>
  *
  * GAP BRIDGE `interestfor` (Chrome 142+ only) and `popover="hint"`
- * (Chrome 151, Firefox 153, no Safari; 2026-11): where
+ * (Chrome 151, Firefox 153, Safari 27.3; 2026-12): where
  * `interestForElement` exists the panel does nothing. Elsewhere it does
  * what the explainer says the platform does: interest after `start` ms
  * (500: `interest-delay: normal` measured in Chromium 156; the explainer's
@@ -73,6 +74,17 @@ export const tooltip = panel({
     if (expanding.length > 0)
       tip.addEventListener('toggle', toggled, { signal })
 
+    // Where hint is unknown it is manual: opened by a click or a tap, with no interest to lose, nothing would close it. A toggletip opens as auto (light dismiss), switched before it opens: switched while open, it closes.
+    const toggletip = invokers.some((invoker) => opensOnActivation(invoker, el))
+    if (toggletip && !hasHint())
+      tip.addEventListener(
+        'beforetoggle',
+        (event) => {
+          if (event.newState === 'open') marks.set(tip, 'popover', 'auto')
+        },
+        { signal },
+      )
+
     if (hasInterest()) return
     new Interest(tip, delays, signal)
   },
@@ -80,6 +92,13 @@ export const tooltip = panel({
 
 export function hasInterest(): boolean {
   return 'interestForElement' in HTMLButtonElement.prototype
+}
+
+/** `popover` reports the state the browser uses: `manual` where it doesn't know `hint`. */
+function hasHint(): boolean {
+  const probe = document.createElement('div')
+  probe.popover = 'hint'
+  return probe.popover === 'hint'
 }
 
 /** What makes a hint rich (the explainer): anything beyond text and images. */
@@ -104,10 +123,6 @@ function opensOnActivation(invoker: Element, tip: Element): boolean {
 function repeatsName(tip: Element, invoker: Element): boolean {
   const name = invoker.getAttribute('aria-label') ?? invoker.textContent
   return collapsed(tip.textContent) === collapsed(name)
-}
-
-function collapsed(text: string | null): string {
-  return (text ?? '').replace(/\s+/g, ' ').trim()
 }
 
 /** The interest timing where the platform has no interest invokers. */

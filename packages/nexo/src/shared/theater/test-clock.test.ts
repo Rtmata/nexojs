@@ -18,3 +18,11 @@ test('advance(Infinity) throws instead of stepping forever', async () => {
     'theater: advance needs a finite number of ms, 0 or more, got Infinity',
   )
 })
+
+test("a page function needs its argument in the clock's page too", () => {
+  const typed = () => {
+    // @ts-expect-error the function's argument is left out
+    void idle.evaluate((ms: number) => ms)
+  }
+  void typed
+})

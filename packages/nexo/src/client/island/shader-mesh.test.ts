@@ -22,7 +22,7 @@ function logging() {
   const triangles: (readonly number[])[] = []
   const backend: QuadBackend<null> = {
     ...WITHOUT_GPU_FILTERS,
-    batch: () => ({}),
+    batch: () => ({ draw: {} }),
     addQuad: () => void log.push('quad'),
     addTriangles: (_b, _t, t) => void triangles.push(t.positions),
     flush: () => void log.push('flush'),

@@ -273,21 +273,21 @@ export function addSmooth(
   for (const shape of shapes) {
     checked(shape)
     if (shape.dash && !dashed) throw undashed()
-    const count = shape.vertices.length / SHAPE_FLOATS
+    const shapeVertexCount = shape.vertices.length / SHAPE_FLOATS
+    const shapeIndexCount = shape.indices.length
     {
       // a batch holds at most its capacity: more doesn't fit even after it draws what it has
       const vertexRoom = target.capacity * VERTICES_PER_QUAD
       const indexRoom = target.capacity * INDICES_PER_QUAD
-      const indexCount = shape.indices.length
       if (
         target.recorded === null &&
-        (count > vertexRoom || indexCount > indexRoom)
+        (shapeVertexCount > vertexRoom || shapeIndexCount > indexRoom)
       )
         throw new Error(
-          `cable: addSmooth: a shape of ${count} vertices and ${indexCount} indices is larger than this batch (${vertexRoom} vertices, ${indexRoom} indices); record it with recordSmooth instead`,
+          `cable: addSmooth: a shape of ${shapeVertexCount} vertices and ${shapeIndexCount} indices is larger than this batch (${vertexRoom} vertices, ${indexRoom} indices); record it with recordSmooth instead`,
         )
     }
-    roomFor(target, count, shape.indices.length)
+    roomFor(target, shapeVertexCount, shapeIndexCount)
     const unit = unitOf(
       target,
       shape.texture ?? target.white,
@@ -302,7 +302,8 @@ export function addSmooth(
     const alpha = shape.tint[3] * tint[3]
     const miterLimit = shape.miterLimit
     const [ua, ub, uc, ud, utx, uty] = shape.uv
-    // which dashes, scaled to target pixels once the GPU's matrix has scaled them (a batch's has none: scaled here): a stroke's own, or the ones given over every stroke's; a pixel line's own are in target pixels already, and the ones given in CSS pixels, `resolution` target pixels each
+    // the dashes: the ones given (dash) override each stroke's own; fills keep theirs (none)
+    // in target pixels, scaled here (a batch has no matrix on the GPU); a pixel line's own are target pixels already, the given ones CSS pixels, resolution each
     const along = shape.travel
     const usesOverride = dashOverride !== null && shape.width > 0
     const ownScale = shape.pixelLine ? 1 : widthScale
@@ -322,7 +323,7 @@ export function addSmooth(
     const vT = ub * itx + ud * ity + uty
     const shapeVertices = shape.vertices
     const out = target.vertexData
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < shapeVertexCount; i++) {
       const readAt = i * SHAPE_FLOATS
       const writeAt = (base + i) * floats
       const joint = shapeVertices[readAt + JOINT_AT]!
@@ -373,10 +374,10 @@ export function addSmooth(
     }
     const at = target.indexCount
     const indices = shape.indices
-    for (let i = 0; i < indices.length; i++)
+    for (let i = 0; i < shapeIndexCount; i++)
       target.indexData[at + i] = base + indices[i]!
-    target.vertexCount += count
-    target.indexCount += indices.length
+    target.vertexCount += shapeVertexCount
+    target.indexCount += shapeIndexCount
   }
 }
 

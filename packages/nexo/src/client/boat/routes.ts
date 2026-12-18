@@ -47,12 +47,13 @@ export interface ClientMatch {
  * Client routes: the same patterns as the server's — `:id`, `*`,
  * decoding, the most specific wins, two paths for the same URLs an error —
  * registered one call at a time, as on the server, so each page's data is
- * typed from its own `load`. `match` is the plain function the client
- * router takes.
+ * typed from its own `load`. The client router takes the whole object
+ * (`boat({ routes })`).
  *
- *   const { match } = routes()
+ *   const appRoutes = routes()
  *     .get('/', { page: () => <Shelf /> })
  *     .get('/book/:id', { load: ({ params }) => getBook(params.id), page: (book) => <Book book={book} /> })
+ *   boat({ routes: appRoutes, source: navigationUrl(), reactivity: connector, signal })
  */
 export class ClientRoutes {
   private readonly compiled: { pattern: Pattern; route: ClientRoute }[] = []
@@ -81,7 +82,7 @@ export class ClientRoutes {
     return this
   }
 
-  /** The route and params for a URL, or `null`: what `boat({ match })` takes. */
+  /** The route and params for a URL, or `null`: what the client router calls on each URL. */
   readonly match = (url: URL): ClientMatch | null => best(this.compiled, url)
 }
 

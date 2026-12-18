@@ -1,6 +1,6 @@
 import type { Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
-import { pointOf } from './point'
+import { pointOf, shown } from './point'
 
 /** What fills where a slice moved away from: nothing, the node as it was, the other side, the edge, or a mirror. */
 export type GlitchFillMode =
@@ -174,6 +174,10 @@ function make(broken: GlitchFilter): FilterPlan {
   if (broken.sizes.length !== slices || broken.offsets.length !== slices)
     throw new Error(
       `glass: glitch has ${slices} slices but ${broken.sizes.length} sizes and ${broken.offsets.length} offsets; call refreshGlitch(filter) after changing slices`,
+    )
+  if (!Object.hasOwn(FILL_MODE_INDEX, broken.fillMode))
+    throw new Error(
+      `glass: glitch's fillMode is ${shown(broken.fillMode)}; write 'transparent', 'original', 'loop', 'clamp' or 'mirror'`,
     )
   const room = 2 ** Math.ceil(Math.log2(slices))
   const zeros = Array<number>(room - slices).fill(0)

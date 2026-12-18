@@ -42,3 +42,12 @@ test('a kernel past the 2048 reads the shader makes is sent as 2048, so a flat c
   const spin = radialBlur({ angle: 1, kernelSize: 4096 })
   expect(spin.make(spin).passes[0]!.uniforms!.uKernelSize).toBe(2048)
 })
+
+test('a kernel below 1 or not a number throws while it turns, naming the filter: the shader would read 2048 samples and divide by it', () => {
+  for (const kernelSize of [-3, 0, NaN]) {
+    const spin = radialBlur({ angle: 1, kernelSize })
+    expect(() => spin.make(spin)).toThrow(
+      `glass: radialBlur's kernelSize is ${kernelSize}; write a number of samples, 1 or more`,
+    )
+  }
+})

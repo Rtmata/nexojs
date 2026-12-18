@@ -8,7 +8,7 @@ type ParamsInit = ConstructorParameters<typeof URLSearchParams>[0]
  * How a `SignalURL` and its params keep each other in step, keyed by symbols
  * this file keeps: called from outside, they would put the two out of step.
  */
-const LINK = Symbol('link')
+const PARAMS_WRITTEN = Symbol('paramsWritten')
 const REPLACE = Symbol('replace')
 const PART_WRITTEN = Symbol('partWritten')
 
@@ -22,7 +22,7 @@ const PART_WRITTEN = Symbol('partWritten')
  */
 export class SignalURLSearchParams extends URLSearchParams {
   /** For `SignalURL`: told when these params change. */
-  [LINK]: (search: string) => void = () => {}
+  [PARAMS_WRITTEN]: (search: string) => void = () => {}
   private readonly text: Signal<string>
 
   constructor(init?: ParamsInit) {
@@ -116,7 +116,7 @@ export class SignalURLSearchParams extends URLSearchParams {
     const text = super.toString()
     batch(() => {
       this.text.set(text)
-      this[LINK](text)
+      this[PARAMS_WRITTEN](text)
     })
   }
 }
@@ -152,7 +152,7 @@ export class SignalURL extends URL {
     super(url, base)
     this.hrefState = signal(nativeGet(this, 'href'))
     this.params = new SignalURLSearchParams(nativeGet(this, 'search'))
-    this.params[LINK] = (search) => this.searchWritten(search)
+    this.params[PARAMS_WRITTEN] = (search) => this.searchWritten(search)
   }
 
   override get searchParams(): SignalURLSearchParams {

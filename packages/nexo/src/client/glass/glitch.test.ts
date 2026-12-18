@@ -102,3 +102,11 @@ test('shuffleGlitch reorders the sizes, keeping them', () => {
   shuffleGlitch(broken)
   expect([...broken.sizes].sort()).toEqual(before)
 })
+
+test("a fillMode it doesn't know throws on the next make, naming the filter and the modes", () => {
+  const broken = glitch()
+  broken.fillMode = 'wrap' as never
+  expect(() => broken.make(broken)).toThrow(
+    "glass: glitch's fillMode is 'wrap'; write 'transparent', 'original', 'loop', 'clamp' or 'mirror'",
+  )
+})

@@ -8,8 +8,11 @@ const built = await Bun.build({ entrypoints: [entry], format: 'iife' })
 if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
 const code = await built.outputs[0]!.text()
 
-const play = (page: Page, name: string) =>
-  page.evaluate((name) => (window as any).resourcesTest[name](), name)
+const play = (page: Page, name: string, argument?: unknown) =>
+  page.evaluate(
+    ([name, argument]) => (window as any).resourcesTest[name](argument),
+    [name, argument] as const,
+  )
 
 const none = {
   textures: 0,
@@ -82,6 +85,18 @@ for (const [name, launch, skip] of glEngines) {
 
     test('a gradient whose colours change every frame keeps 256 strips at most: the least recently used are freed', async () => {
       expect(await play(page, 'animatedColours')).toBe(256)
+    })
+
+    test('a graphics kept on the GPU whose gradient changes every frame keeps 256 strips at most too: each recording again lets go of the strips it read', async () => {
+      expect(await play(page, 'animatedColours', 'no-batch')).toBe(256)
+    })
+
+    test('more gradients than the renderer keeps, all read in one draw, stay painted for the next: none is painted again', async () => {
+      expect(await play(page, 'manyGradientsDrawnAgain')).toBe(0)
+    })
+
+    test('one batched smooth node with more gradients than the renderer keeps draws: none is freed before its batch draws it', async () => {
+      expect(await play(page, 'manyGradientsInOneSmoothNode')).toBeNull()
     })
 
     test('what reads a gradient without asking for it again (a render group, a kept graphics, a batched smooth node) still draws it after more gradients than the renderer keeps', async () => {

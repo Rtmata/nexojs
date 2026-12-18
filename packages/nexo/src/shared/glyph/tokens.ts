@@ -150,12 +150,13 @@ function checkedSet(
   const paths = table.flatMap((group) =>
     group.tokenNames().map((token) => `${group.name}.${token}`),
   )
+  // Contrast is measured last, once references and pairs are sound. A theme checks its pairs before cycles: it finds cycles in the merged tokens, which need its pairs sound.
   const cycles = referenceCycles(set, paths).map((error) => error.message)
+  if (cycles.length > 0) throw new Error(`glyph: ${cycles.join('; ')}`)
   const named = checkProblems(set, contrastChecks)
-  const problems =
-    [cycles, named].find((lines) => lines.length > 0) ??
-    contrastShortfalls(set).map(lineOf)
-  if (problems.length > 0) throw new Error(`glyph: ${problems.join('; ')}`)
+  if (named.length > 0) throw new Error(`glyph: ${named.join('; ')}`)
+  const shortfalls = contrastShortfalls(set).map(lineOf)
+  if (shortfalls.length > 0) throw new Error(`glyph: ${shortfalls.join('; ')}`)
   return set
 }
 

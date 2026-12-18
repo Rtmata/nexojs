@@ -43,16 +43,13 @@ export function matrixOf(
   length: number,
   where: string,
 ): number[] {
-  if (
-    Array.isArray(value) &&
-    value.length === length &&
-    value.every((n) => Number.isFinite(n))
-  )
-    return [...value]
+  const numbers = Array.isArray(value) ? [...value] : null // dense: a hole is undefined, which `every` would skip
+  if (numbers?.length === length && numbers.every((n) => Number.isFinite(n)))
+    return numbers
   const given =
-    Array.isArray(value) && value.length !== length
-      ? `has ${value.length} numbers`
-      : `is ${shown(value)}`
+    numbers && numbers.length !== length
+      ? `has ${numbers.length} numbers`
+      : `is ${shown(numbers ?? value)}`
   throw new Error(`glass: ${where} ${given}; write ${length} finite numbers`)
 }
 

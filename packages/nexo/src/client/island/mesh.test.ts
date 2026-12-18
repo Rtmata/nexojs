@@ -100,7 +100,19 @@ test('a mesh cut short after it was made, an index past its points, throws when 
   cell.uvs.length = 4
   expect(() => flat(cell)).toThrow(
     new RangeError(
-      "island: a mesh's index 2 points past its 2 points; its positions and uvs were cut after it was made",
+      "island: a mesh's index 2 isn't one of its 2 points; its indices, positions or uvs were changed after it was made",
     ),
   )
+})
+
+test('a mesh whose index was changed after it was made to one below 0 or not whole throws when drawn instead of drawing NaN', () => {
+  for (const index of [-1, 1.5]) {
+    const cell = bendable(image, { width: 10, height: 10, columns: 1, rows: 1 })
+    cell.indices![0] = index
+    expect(() => flat(cell)).toThrow(
+      new RangeError(
+        `island: a mesh's index ${index} isn't one of its 4 points; its indices, positions or uvs were changed after it was made`,
+      ),
+    )
+  }
 })

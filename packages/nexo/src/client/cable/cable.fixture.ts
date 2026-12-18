@@ -759,6 +759,20 @@ const scenarios = {
       box: sized(() => texture(gpu, box.getBoundingClientRect())),
     }
   },
+  /** A red canvas made in another document (an iframe's), drawn over the surface as a texture: the pixel it leaves. */
+  fromAnotherDocument() {
+    const gpu = start()
+    const frame = document.createElement('iframe')
+    document.body.append(frame)
+    const red = frame.contentDocument!.createElement('canvas')
+    Object.assign(red, { width: 1, height: 1 })
+    const context = red.getContext('2d')!
+    context.fillStyle = 'red'
+    context.fillRect(0, 0, 1, 1)
+    fill(gpu, SAMPLED, { samplers: { u_image: texture(gpu, red) } })
+    frame.remove()
+    return pixel(gpu.gl, 2, 2)
+  },
   /**
    * Two draws that throw after they started setting the GPU up: one with
    * an attribute read per instance and a uniform's name mistyped, one

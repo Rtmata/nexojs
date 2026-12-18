@@ -21,6 +21,7 @@ import {
   type Graphics,
   type SmoothGraphics,
 } from './index'
+import { smoothPartsOf } from './vector/smooth'
 
 const life = { signal: new AbortController().signal }
 
@@ -168,6 +169,56 @@ function square(make: () => Graphics | SmoothGraphics) {
       ...compare(pictures[0]!, pictures[1]!),
       lit: coverage(pictures[0]!).sum,
     }
+  },
+
+  /**
+   * A dashed recording of a red line reading a freed texture, replayed
+   * with dashes: it throws. Then the same line solid, from a smooth
+   * batch with dashes (the same program): how many of its pixels along
+   * y = 20 aren't full red.
+   */
+  solidAfterReplayThrew() {
+    const { gpu } = start(128)
+    const g = smoothGraphics()
+    moveTo(g, 10, 20)
+    lineTo(g, 110, 20)
+    stroke(g, { width: 4, fill: 0xff0000 })
+    const part = smoothPartsOf(g, 1, 0.5)[0]!
+    const line: cable.SmoothShape = {
+      ...part,
+      tint: [1, 0, 0, 1],
+      texture: null,
+    }
+    const own = new AbortController()
+    const white = new ImageData(
+      new Uint8ClampedArray([255, 255, 255, 255]),
+      1,
+      1,
+    )
+    const freed = cable.texture(gpu, white, { signal: own.signal })
+    const recorded = cable.recordSmooth(gpu, [{ ...line, texture: freed }], {
+      ...life,
+      dashes: true,
+    })
+    own.abort()
+    let threw = false
+    try {
+      cable.replay(gpu, recorded, { dash: { dash: 4, gap: 4, resolution: 1 } })
+    } catch {
+      threw = true
+    }
+    const smooth = cable.smoothBatch(gpu, {
+      ...life,
+      capacity: 64,
+      dashes: true,
+    })
+    cable.addSmooth(smooth, [line])
+    cable.flush(smooth)
+    const pixels = readPixels(gpu)
+    let notRed = 0
+    for (let x = 20; x < 100; x++)
+      if (pixels[(20 * 128 + x) * 4]! < 250) notRed++
+    return { threw, notRed }
   },
 
   /** What cable says when dashes reach a smooth batch or recording made without them. */

@@ -279,9 +279,10 @@ describe('replies that are not the contract (review)', () => {
     ])
   })
 
-  test('no reply at all (offline) is a CommandError too', async () => {
+  test('no reply at all (offline) is a CommandError too, the error underneath its cause', async () => {
+    const failed = new TypeError('Failed to fetch')
     const offline = async () => {
-      throw new TypeError('Failed to fetch')
+      throw failed
     }
     const error = await api
       .client(http({ fetch: offline }))
@@ -292,6 +293,18 @@ describe('replies that are not the contract (review)', () => {
       'unreachable',
       'no reply: Failed to fetch',
     ])
+    expect(error.cause).toBe(failed)
+  })
+
+  test("args JSON can't write fail as they are, before anything is sent: no unreachable", async () => {
+    const notes = terminal({ note: { args: v.custom<{ n: bigint }>() } })
+    let sent = 0
+    const error = await notes
+      .client(http({ fetch: async () => (sent++, Response.json(null)) }))
+      .exec('note', { n: 1n })
+      .catch((e) => e)
+    expect(error).toBeInstanceOf(TypeError)
+    expect(sent).toBe(0)
   })
 
   test('a reply cut while its body is read, or a fetch that throws at once, is unreachable too', async () => {

@@ -1,7 +1,7 @@
 import type { PixelGrid } from './batch'
 import { current, keep, type Cable } from './cable'
 import type { Color } from './clear'
-import { aim, type Framebuffer } from './framebuffer'
+import { aim, rowsBottomUpOf, type Framebuffer } from './framebuffer'
 import { program, type Program } from './program'
 import { setUniformValues } from './render'
 import { SHARP_UV } from './sharp'
@@ -76,7 +76,7 @@ export function particleBuffers(
   const parts = () => {
     current(gpu, shaderProgram) // its attributes' places are read below
     const vertexArray = gl.createVertexArray()!
-    const columns = {} as Record<ParticleColumn, WebGLBuffer> // filled below, one for each of COLUMN_NAMES: every column
+    const columns = {} as Record<ParticleColumn, WebGLBuffer> // one buffer per column, set in the loop below: every one of COLUMN_NAMES
     {
       // a buffer per column, read once per particle: whole numbers as whole numbers
       gl.bindVertexArray(vertexArray)
@@ -189,12 +189,12 @@ export function drawParticles(
   }
   if (upload.includes('frame')) {
     // the frames, a texel each; not premultiplied: these are numbers, not colours
-    const most = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number
-    if (options.frames.length > most)
-      throw new RangeError(
-        `cable: drawParticles got ${options.frames.length} frames; this GPU holds ${most} at most`,
-      )
     const frameCount = options.frames.length
+    const most = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number
+    if (frameCount > most)
+      throw new RangeError(
+        `cable: drawParticles got ${frameCount} frames; this GPU holds ${most} at most`,
+      )
     const frameTexels = new Float32Array(frameCount * 4)
     options.frames.forEach((frame, i) => frameTexels.set(frame, i * 4))
     gl.bindTexture(gl.TEXTURE_2D, particles.frames)
@@ -223,7 +223,7 @@ export function drawParticles(
     const grid = options.pixelGrid
     setUniformValues(gl, program, {
       u_resolution: [width, height],
-      u_ySign: (options.target?.texture.rowsBottomUp ?? true) ? -1 : 1, // y down onto rows bottom up (the surface's), or top down
+      u_ySign: rowsBottomUpOf(options.target) ? -1 : 1, // y down onto rows bottom up, or top down
       u_matrix: [a, b, 0, c, d, 0, tx, ty, 1],
       u_grid: [...(grid?.origin ?? [0, 0]), grid?.size ?? 0], // a side of 0: no snapping
       u_tint: options.tint ?? [1, 1, 1, 1],

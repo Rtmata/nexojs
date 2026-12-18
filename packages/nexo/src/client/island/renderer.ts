@@ -72,10 +72,12 @@ export interface Drawing {
    * Gradients' painted strips, by their stops (as JSON): gradients with
    * the same stops share one, linear or radial, wherever each is placed.
    * In the order they were last used, the least recent first: past
-   * `GRADIENT_STRIPS_KEPT`, the least recent that no recording reads is
-   * freed.
+   * `GRADIENT_STRIPS_KEPT`, the least recent that no recording reads and
+   * the draw under way didn't use is freed.
    */
-  readonly gradients: Map<string, Strip>
+  readonly gradients: Map<string, GradientStrip>
+  /** How many draws (`drawFramed`: a `draw`, a `generateTexture`) have started, this one included: which draw a gradient strip was last used in. */
+  draws: number
   /**
    * The textures of nodes with `cacheAsTexture`, by node: a map, not
    * weak, so each draw can free those whose node turned theirs off.
@@ -138,11 +140,12 @@ export interface Drawing {
   readonly counts: Resources
 }
 
-/** A gradient's painted strip: its texture, freed by `life`, and how many recordings read it now (one they read is kept: they draw it without asking for it again). */
-export interface Strip {
+/** A gradient's painted strip: its texture, freed by `life`, how many recordings read it now (one they read is kept: they draw it without asking for it again), and the draw that last used it (kept through that draw: its batch may not have drawn it yet). */
+export interface GradientStrip {
   readonly texture: unknown
   readonly life: AbortController
   pins: number
+  usedInDraw: number
 }
 
 /** A render group's recording under way (see `Drawing.recording`). */
@@ -254,7 +257,8 @@ function nothingYet() {
     batches: new Map(),
     made: new WeakMap<object, unknown>(),
     caches: new Map<Node, Cached>(),
-    gradients: new Map<string, Strip>(),
+    gradients: new Map<string, GradientStrip>(),
+    draws: 0,
     ...{ active, target: undefined as Target | undefined },
     ...{ wanted: plain(), held: plain() },
     viewport: [0, 0, 0, 0] as Box, // each draw sets it
@@ -349,6 +353,8 @@ export function batchFor(
     return now.current
   }
   const { held, wanted } = view
+  // target and grid aren't compared: whoever changes them flushes and sets
+  // active = null (drawnInto, draw's finally), so the next leaf starts a run here
   if (view.active !== kind || !same(held, wanted)) {
     drawActive(view)
     held.blend = wanted.blend

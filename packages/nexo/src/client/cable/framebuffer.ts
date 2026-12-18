@@ -161,6 +161,11 @@ export function aim(gpu: Cable, target: Framebuffer | undefined): void {
   gl.viewport(0, 0, width, height)
 }
 
+/** Whether a target's rows run bottom up: the surface's (no target) do. */
+export function rowsBottomUpOf(target?: Framebuffer): boolean {
+  return target?.texture.rowsBottomUp ?? true
+}
+
 /**
  * The size of what draws go into: `target`, or the surface. In real
  * pixels.
@@ -221,7 +226,7 @@ export function copyToTexture(gpu: Cable, options: CopyOptions): void {
   gl.bindFramebuffer(gl.FRAMEBUFFER, source?.handle ?? null)
   gl.bindTexture(gl.TEXTURE_2D, destination.handle)
   const fromBottom = targetSize(gpu, source).height - y - height // where `rect` starts among rows that run bottom up
-  const sourceBottomUp = source?.texture.rowsBottomUp ?? true // the surface's do
+  const sourceBottomUp = rowsBottomUpOf(source)
   if (sourceBottomUp === destination.rowsBottomUp) {
     // the same order: one copy
     const from = sourceBottomUp ? fromBottom : y
@@ -262,7 +267,7 @@ export function readPixels(
   if (gl.isContextLost()) return out
   if (target) current(gpu, target)
   if (target?.multisampled) resolveSamples(gpu, target)
-  const rowsBottomUp = target?.texture.rowsBottomUp ?? true // the surface's do
+  const rowsBottomUp = rowsBottomUpOf(target)
   gl.bindFramebuffer(gl.FRAMEBUFFER, target?.handle ?? null)
   const row = rowsBottomUp ? size.height - y - height : y
   gl.readPixels(x, row, width, height, gl.RGBA, gl.UNSIGNED_BYTE, out)

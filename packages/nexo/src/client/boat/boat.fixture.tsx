@@ -609,3 +609,155 @@ export async function baseTarget() {
   history.replaceState(null, '', '/')
   return bubble.seen
 }
+
+/** A link clicked in a view whose URL lives in memory (an embedded view): the router takes it, the page stays. */
+export async function memoryClick() {
+  const { heading, host, controller } = start(memoryUrl('/links'), [], false)
+  await settle()
+  const bubble = bubbleLog()
+  ;(host.querySelector('#to-book') as HTMLElement).click()
+  await wait(60)
+  await settle()
+  bubble.stop()
+  const shown = heading()
+  controller.abort()
+  return { seen: bubble.seen, heading: shown }
+}
+
+/** A tall router on /a, /b and /c over a source; /a has a `#reviews` far down. */
+function tallRouter(source: UrlSource) {
+  const controller = new AbortController()
+  const router = boat({
+    routes: routes()
+      .get('/a', {
+        page: () => (
+          <section style="height: 5000px">
+            <h1>a</h1>
+            <p id="reviews" style="margin-top: 1200px">
+              reviews
+            </p>
+          </section>
+        ),
+      })
+      .get('/b', { page: tall('b') })
+      .get('/c', { page: tall('c') }),
+    source,
+    reactivity: connector,
+    signal: controller.signal,
+  })
+  const host = document.createElement('div')
+  document.body.replaceChildren(host)
+  mount(<main>{router.page}</main>, host, {
+    signal: controller.signal,
+    reactivity: connector,
+  })
+  const heading = () => host.querySelector('h1')?.textContent ?? null
+  return { router, heading, controller }
+}
+
+/** /a, a jump to its `#reviews` (an entry of the browser's), down to 1500, a link to /b, then back: 1500, the jump's own entry's place. */
+export async function scrollAfterHashJump(
+  kind: 'navigation' | 'history' | 'hash',
+) {
+  history.replaceState(null, '', kind === 'hash' ? '/#/a' : '/a')
+  const { router, heading, controller } = tallRouter(sourceFor(kind))
+  await settle()
+  location.hash = kind === 'hash' ? '#/a#reviews' : '#reviews'
+  await wait(50)
+  scrollTo({ top: 1500, behavior: 'instant' })
+  await wait(50)
+  await traversed(() => router.visit('/b'))
+  await traversed(() => history.back())
+  const at = { heading: heading(), scrollY }
+  controller.abort()
+  history.replaceState(null, '', '/')
+  scrollTo(0, 0)
+  return at
+}
+
+/** /a at 100, /a again (a second entry of one URL) at 700, then back: 100, the first entry's place. */
+export async function scrollSameUrlBack(
+  kind: 'navigation' | 'history' | 'hash',
+) {
+  history.replaceState(null, '', kind === 'hash' ? '/#/a' : '/a')
+  const { router, heading, controller } = tallRouter(sourceFor(kind))
+  await settle()
+  scrollTo({ top: 100, behavior: 'instant' })
+  await wait(50)
+  await traversed(() => router.visit('/a'))
+  scrollTo({ top: 700, behavior: 'instant' })
+  await wait(50)
+  await traversed(() => history.back())
+  const at = { heading: heading(), scrollY }
+  controller.abort()
+  history.replaceState(null, '', '/')
+  scrollTo(0, 0)
+  return at
+}
+
+/** With `scroll-behavior: smooth` on the page, a new page is at the top and back is at its place on the frame after they land, as a native navigation. */
+export async function scrollAtOnce() {
+  history.replaceState(null, '', '/a')
+  const smooth = document.createElement('style')
+  smooth.textContent = 'html { scroll-behavior: smooth }'
+  document.head.append(smooth)
+  const { router, controller } = tallRouter(historyUrl())
+  await settle()
+  scrollTo({ top: 2000, behavior: 'instant' })
+  await wait(50)
+  const landed = async (move: () => void) => {
+    move()
+    await wait(60)
+    await settle()
+    await new Promise((done) =>
+      requestAnimationFrame(() => requestAnimationFrame(done)),
+    )
+    return scrollY
+  }
+  const pushed = await landed(() => router.visit('/b'))
+  const back = await landed(() => history.back())
+  controller.abort()
+  smooth.remove()
+  history.replaceState(null, '', '/')
+  scrollTo({ top: 0, behavior: 'instant' })
+  return { pushed, back }
+}
+
+/** A source whose leave stays (a hash app behind `tauri:` or `file:`, no server): /, a load saying notFound() (the leave stays), down to 800, /b, then back twice to /: its own place (0), the 800 kept under the entry the visitor scrolled in. */
+export async function scrollAfterLeaveStayed() {
+  const memory = memoryUrl('/')
+  const source: UrlSource = {
+    current: () => memory.current(),
+    entry: () => memory.entry(),
+    go: (url, options) => memory.go(url, options),
+    leave: () => {}, // nothing answers: the page stays
+    listen: (listener, options) => memory.listen(listener, options),
+  }
+  const controller = new AbortController()
+  const router = boat({
+    routes: routes()
+      .get('/', { page: tall('home') })
+      .get('/b', { page: tall('b') })
+      .get('/book/:id', { load: () => notFound(), page: tall('book') }),
+    source,
+    reactivity: connector,
+    signal: controller.signal,
+  })
+  const host = document.createElement('div')
+  document.body.replaceChildren(host)
+  mount(<main>{router.page}</main>, host, {
+    signal: controller.signal,
+    reactivity: connector,
+  })
+  await settle()
+  await traversed(() => router.visit('/book/404'))
+  scrollTo({ top: 800, behavior: 'instant' })
+  await wait(50)
+  await traversed(() => router.visit('/b'))
+  await traversed(() => memory.back())
+  await traversed(() => memory.back())
+  const at = { heading: host.querySelector('h1')?.textContent, scrollY }
+  controller.abort()
+  scrollTo(0, 0)
+  return at
+}

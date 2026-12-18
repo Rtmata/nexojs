@@ -66,9 +66,9 @@ function make(soft: BlurFilter): FilterPlan {
 /**
  * The blur's passes, across then down, for `[x, y]` strengths: `bloom`
  * and `backdropBlur` blur with them too, and `owner` names the filter
- * in what throws. A `quality` that isn't a finite number would make no
- * passes, and no blur, and a strength that isn't one a NaN padding, and
- * no node: they throw.
+ * in what throws. A `quality` that isn't finite would make no passes,
+ * and no blur. A strength that isn't finite would make the padding NaN,
+ * and the node wouldn't draw. Both throw.
  *
  *   blurPasses([8, 8], 4, 5, 'blur') // 8 passes, 4 each way
  */

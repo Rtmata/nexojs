@@ -10,7 +10,7 @@ import {
   type Drawing,
   type RecordingNow,
   type Renderer,
-  type Strip,
+  type GradientStrip,
 } from './renderer'
 import {
   blendDrawnStraight,
@@ -160,6 +160,7 @@ export function drawFramed(
   },
 ): void {
   const { target, parent = root, layer } = options
+  view.draws++
   for (const [cachedNode, cached] of view.caches)
     if (!cachedNode.cacheAsTexture) {
       // a node that turned its cache off: its texture is freed now
@@ -184,11 +185,14 @@ export function drawFramed(
     if (layer === undefined) visit(view, node, parent, WHITE, 'normal')
     else drawLayer(view, node, parent, layer)
   } finally {
-    // a draw that threw too: what was batched goes where its run said (left in the batch, the next draw would draw it with its own state), and no mask is left open
-    drawActive(view)
-    Object.assign(view, { active: null, level: 0, openInverseMasks: 0 })
-    Object.assign(view, { uncullableGroupsAround: 0, masking: undefined })
-    view.grid = undefined
+    // a draw that threw too: what was batched goes where its run said (left in the batch, the next draw would draw it with its own state), and no mask is left open, even if drawing that batch throws
+    try {
+      drawActive(view)
+    } finally {
+      Object.assign(view, { active: null, level: 0, openInverseMasks: 0 })
+      Object.assign(view, { uncullableGroupsAround: 0, masking: undefined })
+      view.grid = undefined
+    }
   }
 }
 
@@ -507,9 +511,13 @@ function masked(
   const shown = view.level
   writeMask(view, mask.node, world, { mode: 'increment', level: shown })
   mask.inverse ? view.openInverseMasks++ : view.level++
-  inside()
-  mask.inverse ? view.openInverseMasks-- : view.level--
-  writeMask(view, mask.node, world, { mode: 'decrement', level: shown + 1 })
+  try {
+    inside()
+  } finally {
+    // after an inside that threw too: the stencil isn't cleared between draws, so what the shape wrote is taken back
+    mask.inverse ? view.openInverseMasks-- : view.level--
+    writeMask(view, mask.node, world, { mode: 'decrement', level: shown + 1 })
+  }
 }
 
 const INSIDE_INVERSE =
@@ -717,8 +725,10 @@ interface Kept {
 interface KeptRecording {
   readonly recording: Handle<'recording'>
   readonly life: AbortController
-  /** When it ends: what frees it, and the strips it reads. */
+  /** When it ends: what frees it. */
   readonly signal: AbortSignal
+  /** Aborted when it is recorded again: the strips it read before are let go (`signal` lets go of the rest when it ends). */
+  reads: AbortController
 }
 
 /**
@@ -757,19 +767,24 @@ function recordingOf(
   if (recorded === undefined) {
     // one the version before had, emptied, or a new one; each mesh in its own colour, and the node's tint and place given at each replay
     recorded = kept.spare.pop()
-    if (recorded) backend.rerecord(recorded.recording)
-    else {
+    if (recorded) {
+      backend.rerecord(recorded.recording)
+      recorded.reads.abort() // what it held before is gone: its strips aren't read anymore
+      recorded.reads = new AbortController()
+    } else {
       const life = new AbortController()
       const signal = AbortSignal.any([
         view.signal,
         kept.life.signal,
         life.signal,
       ])
-      recorded = { recording: backend.recording(gpu, { signal }), life, signal }
+      const recording = backend.recording(gpu, { signal })
+      recorded = { recording, life, signal, reads: new AbortController() }
       counted(view, 'recordings', signal)
     }
+    const readUntil = AbortSignal.any([recorded.signal, recorded.reads.signal])
     for (const { positions, color, paint, uvs } of meshes) {
-      const { texture, gradient } = paintOf(view, paint, recorded.signal) // replayed without asking for its strips again: they stay until it ends
+      const { texture, gradient } = paintOf(view, paint, readUntil) // replayed without asking for its strips again: they stay until it is recorded again or ends
       backend.addTriangles(recorded.recording, texture, {
         positions,
         ...(uvs && { uvs }),
@@ -1001,13 +1016,14 @@ function smoothShapesOf(
   const at = pixelLineAt(parts, resolution)
   const kept = byResolution.get(at)
   if (kept) {
-    let strips = true // whether every strip they read is still the one they were made with
-    for (let i = 0; i < parts.length; i++)
-      if (kept[i]!.gradient) {
-        const now = paintOf(view, parts[i]!.paint, readUntil)
-        if (now.texture !== kept[i]!.texture) strips = false
-      }
-    if (strips) return kept
+    let stripsUnchanged = true
+    for (const [i, part] of parts.entries()) {
+      const shape = kept[i]!
+      if (!shape.gradient) continue
+      const now = paintOf(view, part.paint, readUntil)
+      if (now.texture !== shape.texture) stripsUnchanged = false
+    }
+    if (stripsUnchanged) return kept
   }
   const shapes = parts.map((part) => {
     const { texture, gradient } = paintOf(view, part.paint, readUntil)
@@ -1058,7 +1074,7 @@ const GRADIENT_STRIPS_KEPT = 256
  * texture, worked out once per paint (frozen, a paint can't go stale),
  * or a gradient's strip and how the GPU reads it. The strip is painted
  * once per renderer for each set of stops and kept while it is among
- * the most recently used (`stripOf`), or while a recording that reads it
+ * the most recently used (`gradientStripOf`), or while a recording that reads it
  * lives (`readUntil`, its signal): gradients with equal stops share it,
  * linear or radial, wherever each is placed, so a gradient made anew
  * each frame to move, turn or grow keeps one strip.
@@ -1066,7 +1082,7 @@ const GRADIENT_STRIPS_KEPT = 256
 function paintOf(
   view: Drawing,
   paint: Paint | null,
-  readUntil: AbortSignal | null = null,
+  readUntil: AbortSignal | null,
 ): Painted {
   if (!paint) return NO_PAINT
   if (paint.kind !== 'linearGradient' && paint.kind !== 'radialGradient') {
@@ -1094,7 +1110,7 @@ function paintOf(
     }
     view.made.set(paint, read)
   }
-  const strip = stripOf(view, read.key, paint.colorStops)
+  const strip = gradientStripOf(view, read.key, paint.colorStops)
   if (readUntil && !readUntil.aborted) {
     // read by a recording, which draws it without asking for it again: kept until the recording ends
     strip.pins++
@@ -1108,18 +1124,21 @@ function paintOf(
  * The strip of the stops `key` names, now the most recently used:
  * painted when it isn't kept (never painted, or freed since). Past
  * `GRADIENT_STRIPS_KEPT`, the least recently used that no recording
- * reads is freed.
+ * reads is freed, but none the draw under way used: its batch may not
+ * have drawn it yet, and more gradients in one draw than the strips
+ * kept would paint them all again in the next.
  */
-function stripOf(
+function gradientStripOf(
   view: Drawing,
   key: string,
   colorStops: readonly ColorStop[],
-): Strip {
+): GradientStrip {
   const { gradients } = view
   let strip = gradients.get(key)
   if (strip) {
     gradients.delete(key) // back in at the end: the most recently used
     gradients.set(key, strip)
+    strip.usedInDraw = view.draws
     return strip
   }
   const life = new AbortController()
@@ -1131,11 +1150,11 @@ function stripOf(
     { scaleMode: 'linear', signal },
   )
   counted(view, 'gradients', signal)
-  strip = { texture, life, pins: 0 }
+  strip = { texture, life, pins: 0, usedInDraw: view.draws }
   gradients.set(key, strip)
   for (const [oldKey, old] of gradients) {
     if (gradients.size <= GRADIENT_STRIPS_KEPT || old === strip) break
-    if (old.pins > 0) continue
+    if (old.pins > 0 || old.usedInDraw === view.draws) continue
     old.life.abort()
     gradients.delete(oldKey)
   }

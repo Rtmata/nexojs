@@ -209,6 +209,36 @@ describe('resource ends and errors (review)', () => {
     expect(bySignal.status.get()).toBe('idle')
   })
 
+  test('a scheduler that throws before the first load leaves it in error, not loading forever', () => {
+    const errors: unknown[] = []
+    const load = mock(async () => 'x')
+    const broken: connector.Scheduler = {
+      schedule: () => {
+        throw new Error('no frames here')
+      },
+    }
+    const book = resource(signal(1), load, {
+      scheduler: broken,
+      onError: (e) => errors.push(e),
+    })
+    expect(errors).toHaveLength(1)
+    expect(book.status.get()).toBe('error')
+    expect(book.error.get()).toBe(errors[0])
+    expect(load).not.toHaveBeenCalled()
+    book.dispose()
+  })
+
+  test('ended by hand, it stops listening to its signal', () => {
+    const page = new AbortController()
+    const add = spyOn(page.signal, 'addEventListener')
+    const book = resource(signal(1), async () => 'x', { signal: page.signal })
+    book.dispose()
+    const ownListener = add.mock.calls.find(([, fn]) => fn === book.dispose)
+    expect((ownListener?.[2] as AddEventListenerOptions).signal?.aborted).toBe(
+      true,
+    )
+  })
+
   test('an onError that throws is reported, not left as an unhandled rejection', async () => {
     const reported = spyOn(console, 'error').mockImplementation(() => {})
     const book = resource(

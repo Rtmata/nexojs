@@ -76,12 +76,12 @@ export function flat(node: Triangles | PathStrip): FlatTriangles {
   if (node.kind === 'pathStrip') return stripOf(node)
   if (!node.indices) return { positions: node.positions, uvs: node.uvs }
   const [positions, uvs] = [[] as number[], [] as number[]]
-  // its fields are yours to change: an index checked when it was made may point past points cut since
+  // its fields are yours to change: an index checked when it was made may have changed, or point past points cut since
   const points = Math.min(node.positions.length, node.uvs.length) / 2
   for (const i of node.indices) {
-    if (!(i < points))
+    if (!Number.isInteger(i) || i < 0 || i >= points)
       throw new RangeError(
-        `island: a mesh's index ${i} points past its ${points} points; its positions and uvs were cut after it was made`,
+        `island: a mesh's index ${i} isn't one of its ${points} points; its indices, positions or uvs were changed after it was made`,
       )
     positions.push(node.positions[i * 2]!, node.positions[i * 2 + 1]!)
     uvs.push(node.uvs[i * 2]!, node.uvs[i * 2 + 1]!)

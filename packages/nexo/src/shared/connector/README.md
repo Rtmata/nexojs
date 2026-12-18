@@ -119,7 +119,7 @@ book.value.get() // undefined while loading
 book.status.get() // 'loading' → 'ready'
 ```
 
-A `watch` that loads: when its sources change it calls the loader with the run's `signal`, so the latest load wins and a stale answer is dropped. Made with every source defined, it is `loading` from the start, though the load itself goes through its scheduler like any effect's first run: a render right after sees "loading", not "nothing to load". `resource()` is the one way to make one; `Resource` is its type.
+A `watch` that loads: when its sources change it calls the loader with the run's `signal`, so the latest load wins and a stale answer is dropped. Made with every source defined, it is `loading` from the start, though the load itself goes through its scheduler like any effect's first run: a render right after sees "loading", not "nothing to load". A scheduler that throws before that first load leaves it `error`, with the scheduler's error. `resource()` is the one way to make one; `Resource` is its type.
 
 | Member                  | What it is                                                                                                                 |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------- |

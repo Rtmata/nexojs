@@ -1,6 +1,6 @@
 import { buffer, type Buffer } from './buffer'
 import { current, type Cable } from './cable'
-import { targetSize, type Framebuffer } from './framebuffer'
+import { rowsBottomUpOf, targetSize, type Framebuffer } from './framebuffer'
 import { program, type Program } from './program'
 import { render, type UniformValue } from './render'
 import type { BlendMode, Stencil } from './state'
@@ -134,8 +134,7 @@ function standard(
   shaderProgram: Program,
   options: PassOptions,
 ): Record<string, UniformValue> {
-  const rowsBottomUp = options.target?.texture.rowsBottomUp ?? true // the surface's do
-  const rowsSign = rowsBottomUp ? -1 : 1
+  const rowsSign = rowsBottomUpOf(options.target) ? -1 : 1
   const all = pixiUniforms(options, targetSize(gpu, options.target), rowsSign)
   const had = Object.entries(all).filter(([name]) =>
     shaderProgram.uniforms.has(name),

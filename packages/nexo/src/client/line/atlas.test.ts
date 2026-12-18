@@ -177,7 +177,50 @@ test('a frame list without names, a name twice or a frame without its rectangle 
     `line: ${url} names the frame "a" twice`,
   )
   expect(() => readAtlas({ frames: { a: {} }, meta }, url)).toThrow(
-    `line: ${url}'s frame "a" has no frame`,
+    `line: ${url}'s frame "a" has no "frame" rectangle ({ x, y, w, h })`,
+  )
+})
+
+test("a frame's rectangle, or a trimmed one's place and size, that isn't numbers is refused, naming the file, the frame and the field", () => {
+  const meta = { image: 'a.png' }
+  const text = { a: { frame: { x: '0', y: 0, w: 4, h: 4 } } }
+  expect(() => readAtlas({ frames: text, meta }, url)).toThrow(
+    `line: ${url}'s frame "a" has frame.x "0"; it's a number of pixels`,
+  )
+  const trimmed = {
+    a: {
+      frame: { x: 0, y: 0, w: 4, h: 4 },
+      trimmed: true,
+      spriteSourceSize: { x: 1, y: 1 },
+      sourceSize: { w: 8 },
+    },
+  }
+  expect(() => readAtlas({ frames: trimmed, meta }, url)).toThrow(
+    `line: ${url}'s frame "a" has sourceSize.h undefined; it's a number of pixels`,
+  )
+})
+
+test('an animation named __proto__ is kept as any other, from the JSON as it is parsed', () => {
+  const sheet = readAtlas(
+    JSON.parse(
+      '{"frames":{"a":{"frame":{"x":0,"y":0,"w":4,"h":4}}},"animations":{"__proto__":["a"],"walk":["a"]},"meta":{"image":"a.png"}}',
+    ),
+    url,
+  )
+  expect(Object.getPrototypeOf(sheet.animations)).toBe(Object.prototype)
+  expect(Object.entries(sheet.animations)).toStrictEqual([
+    ['__proto__', [[0, 0, 4, 4]]],
+    ['walk', [[0, 0, 4, 4]]],
+  ])
+})
+
+test('a frame name that every object answers to (constructor) is no frame', () => {
+  const frames = { a: { frame: { x: 0, y: 0, w: 4, h: 4 } } }
+  const animations = { walk: ['constructor'] }
+  expect(() =>
+    readAtlas({ frames, animations, meta: { image: 'a.png' } }, url),
+  ).toThrow(
+    `line: ${url}'s animation "walk" names the frame "constructor", which it doesn't have`,
   )
 })
 

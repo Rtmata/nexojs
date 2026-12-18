@@ -156,7 +156,7 @@ export function graphics(
   }
 }
 
-/** Adds commands to the path being written: what every path function does (and `svgPath`). A list, not spread: a path of a million points is one too. */
+/** Adds commands to the path being written: what every path function does (and `svgPath`). A list, not rest arguments, and pushed one by one: a million commands spread into a call are too many arguments for it. */
 export function write(
   g: Graphics | SmoothGraphics,
   commands: readonly Command[],
@@ -568,10 +568,10 @@ function penOf(g: Graphics | SmoothGraphics): readonly [number, number] | null {
   const last = g.path.at(-1)
   if (!last) return null
   if (last.op === 'close') {
-    // back at its run's start: the last move, or the first point after the last close
+    // back at its run's start: where the last move or ellipse left the pen (a close starts the next run where its own started, as flatten does)
     for (let i = g.path.length - 2; i >= 0; i--) {
       const c = g.path[i]!
-      if (c.op === 'move') return [c.x, c.y]
+      if (c.op === 'move' || c.op === 'ellipse') return penAfter(c)
     }
     return null
   }

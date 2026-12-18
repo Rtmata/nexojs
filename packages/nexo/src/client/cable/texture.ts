@@ -175,26 +175,25 @@ const MIPMAPPED = {
 /**
  * One of the platform's sources of pixels, not a size alone: anything
  * else with a width and a height (a literal, a measured `DOMRect`)
- * makes an empty texture. A worker has no DOM elements: those it lacks
- * are skipped.
+ * makes an empty texture. Known by its type's tag, not `instanceof`:
+ * an image or a canvas of another document (an iframe's, a popup's)
+ * has its own window's constructors, and the same tag.
  */
 function isSource(
   source: Parameters<typeof texture>[1],
 ): source is TextureSource {
-  return SOURCE_TYPES.some(
-    (type) => type !== undefined && source instanceof type,
-  )
+  return SOURCE_TAGS.includes(Object.prototype.toString.call(source))
 }
 
-/** Every kind of `TextureSource`; read from `globalThis`, as a worker has none of the DOM's (they are undefined there). */
-const SOURCE_TYPES = [
-  globalThis.ImageBitmap,
-  globalThis.ImageData,
-  globalThis.HTMLImageElement,
-  globalThis.HTMLCanvasElement,
-  globalThis.HTMLVideoElement,
-  globalThis.OffscreenCanvas,
-  globalThis.VideoFrame,
+/** The tag of every kind of `TextureSource`, as `Object.prototype.toString` gives it. */
+const SOURCE_TAGS = [
+  '[object ImageBitmap]',
+  '[object ImageData]',
+  '[object HTMLImageElement]',
+  '[object HTMLCanvasElement]',
+  '[object HTMLVideoElement]',
+  '[object OffscreenCanvas]',
+  '[object VideoFrame]',
 ]
 
 /**

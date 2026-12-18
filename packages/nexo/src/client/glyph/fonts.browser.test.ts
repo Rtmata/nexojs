@@ -62,17 +62,23 @@ for (const [name, engine] of engines) {
     beforeAll(async () => {
       page = await browser.newPage()
       await page.route('http://glyph.test/**', (route) =>
-        route.request().url().endsWith('/fonts/test.ttf')
-          ? route.fulfill({ body: Buffer.from(font), contentType: 'font/ttf' })
-          : route.request().url().endsWith('/worker.js')
+        // A file whose answer never comes: the route is left pending.
+        route.request().url().endsWith('/fonts/never.ttf')
+          ? undefined
+          : route.request().url().endsWith('/fonts/test.ttf')
             ? route.fulfill({
-                body: workerCode,
-                contentType: 'text/javascript',
+                body: Buffer.from(font),
+                contentType: 'font/ttf',
               })
-            : route.fulfill({
-                contentType: 'text/html',
-                body: `<!doctype html><style>${fonts.css}</style><p id="p" style='font-family: ${fonts.mono.stack}'>iiii</p>`,
-              }),
+            : route.request().url().endsWith('/worker.js')
+              ? route.fulfill({
+                  body: workerCode,
+                  contentType: 'text/javascript',
+                })
+              : route.fulfill({
+                  contentType: 'text/html',
+                  body: `<!doctype html><style>${fonts.css}</style><p id="p" style='font-family: ${fonts.mono.stack}'>iiii</p>`,
+                }),
       )
       await page.goto('http://glyph.test/')
       await page.addScriptTag({ content: code })
@@ -190,6 +196,30 @@ for (const [name, engine] of engines) {
       )
       expect(message).toEndWith(
         '); check that the URL answers with the file (no 404, CORS and a CSP font-src allow it) and that it is WOFF2, WOFF, TTF or OTF',
+      )
+    })
+
+    test('loadFont: a file that fails rejects at once, while another still loads', async () => {
+      const message = await page.evaluate(async () => {
+        const g = (window as any).glyph
+        const loading = g.loadFont(
+          {
+            family: 'Half',
+            files: [{ src: '/fonts/never.ttf' }, { src: '/fonts/nowhere.ttf' }],
+          },
+          { signal: new AbortController().signal },
+        )
+        const waited = new Promise((resolve) =>
+          setTimeout(() => resolve('still waiting'), 2000),
+        )
+        try {
+          return await Promise.race([loading, waited])
+        } catch (error) {
+          return (error as Error).message
+        }
+      })
+      expect(message).toStartWith(
+        'glyph: loadFont "Half": the browser could not load "/fonts/nowhere.ttf" (it said ',
       )
     })
 

@@ -456,10 +456,10 @@ function valueOf(element: Element, name: string): string | null {
  * one used; an opacity may be a percentage, as CSS reads it.
  */
 function lookOf(element: Element, outer: Look): Look {
-  const number = (name: string, inherited: number, written: RegExp) => {
+  const number = (name: string, inherited: number, accepted: RegExp) => {
     const value = valueOf(element, name)
     if (value === null) return inherited
-    if (written.test(value.trim())) return amount(value, inherited)
+    if (accepted.test(value.trim())) return amount(value, inherited)
     report(
       `<${element.localName} ${name}="${value}"> isn't read; it is drawn with ${inherited}`,
     )

@@ -117,10 +117,10 @@ export class InertiaPath {
       restDelta: options.restDelta ?? DEFAULTS.restDelta,
       restSpeed: options.restSpeed ?? DEFAULTS.restSpeed,
     }
-    const velocity = finite('velocity', options.velocity ?? 0)
-    const power = finite('power', this.options.power)
-    const delta = positive('restDelta', this.options.restDelta)
-    const speed = positive('restSpeed', this.options.restSpeed)
+    const velocity = checkedFinite('velocity', options.velocity ?? 0)
+    const power = checkedFinite('power', this.options.power)
+    const delta = checkedPositive('restDelta', this.options.restDelta)
+    const speed = checkedPositive('restSpeed', this.options.restSpeed)
 
     // the decay: from the release speed toward a target, which snap may move
     {
@@ -130,15 +130,15 @@ export class InertiaPath {
     }
 
     // the edge spring, if any: at once when released outside the bounds, else where the decay crosses an edge
-    const releasedPast = this.outside(from)
-    const crossed = this.outside(this.decay.target)
-    if (releasedPast !== null) {
-      const release = { offset: from - releasedPast, velocity }
-      this.bounce = this.springFrom(0, releasedPast, release)
-    } else if (crossed !== null) {
-      const start = this.decay.crossing(crossed)
+    const edgeReleasedPast = this.outside(from)
+    const edgeCrossed = this.outside(this.decay.target)
+    if (edgeReleasedPast !== null) {
+      const release = { offset: from - edgeReleasedPast, velocity }
+      this.bounce = this.springFrom(0, edgeReleasedPast, release)
+    } else if (edgeCrossed !== null) {
+      const start = this.decay.crossing(edgeCrossed)
       const release = { offset: 0, velocity: this.decay.velocityAt(start) }
-      this.bounce = this.springFrom(start, crossed, release)
+      this.bounce = this.springFrom(start, edgeCrossed, release)
     } else this.bounce = null
     this.to = this.bounce?.edge ?? this.decay.target
 
@@ -187,7 +187,7 @@ export class InertiaPath {
 }
 
 /** NaN or Infinity would make a path that never ends, silently. */
-function finite(name: string, value: number): number {
+function checkedFinite(name: string, value: number): number {
   if (Number.isFinite(value)) return value
   throw new RangeError(
     `theater: inertia's ${name} must be a finite number, got ${value}`,
@@ -195,7 +195,7 @@ function finite(name: string, value: number): number {
 }
 
 /** 0 would never be reached (the gap and speed only shrink toward it). */
-function positive(name: string, value: number): number {
+function checkedPositive(name: string, value: number): number {
   if (value > 0 && Number.isFinite(value)) return value
   throw new RangeError(
     `theater: inertia's ${name} must be a finite number above 0, got ${value}`,

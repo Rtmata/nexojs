@@ -224,11 +224,11 @@ export function removeParticle(container: Particles, index: number): void {
  * their order, so what is on top stays on top. Each kept particle moves
  * once, however many die.
  *
- *   removeParticles(sparks, (particle) => sparks.columns.alpha[particle]! <= 0)
+ *   removeParticles(sparks, (index) => sparks.columns.alpha[index]! <= 0)
  */
 export function removeParticles(
   container: Particles,
-  isDead: (particle: number) => boolean,
+  isDead: (index: number) => boolean,
 ): void {
   const { columns, count } = container
   // each asked first, where it is now, before anything moves

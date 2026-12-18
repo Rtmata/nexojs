@@ -100,7 +100,7 @@ class Judge {
  * hands out, only if the handler read it (as Django's `get_token`).
  */
 class RequestToken {
-  private read = false
+  private wasRead = false
 
   private constructor(
     readonly value: string,
@@ -116,11 +116,11 @@ class RequestToken {
 
   /** `ctx.csrf`: reading its `token` is what asks for the cookie. */
   forHandler(): { readonly token: string } {
-    const token = this
+    const requestToken = this
     return {
       get token() {
-        token.read = true
-        return token.value
+        requestToken.wasRead = true
+        return requestToken.value
       },
     }
   }
@@ -131,7 +131,7 @@ class RequestToken {
    * since some responses, a redirect, come with their headers sealed).
    */
   withCookie(response: Response): Response {
-    if (!this.fresh || !this.read) return response
+    if (!this.fresh || !this.wasRead) return response
     const copy = new Response(response.body, response)
     copy.headers.append('set-cookie', this.cookie.write(this.value))
     return copy

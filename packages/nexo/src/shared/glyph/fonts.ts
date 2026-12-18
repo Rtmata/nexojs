@@ -1,6 +1,6 @@
 import { cssString } from './css-string'
 import type { Sheet } from './sheet'
-import { ENDS_DECLARATION } from './style-block'
+import { BREAKS_OUT_OF_CSS } from './style-block'
 
 /** One file of a font: a weight (a range for a variable font) and a style. */
 export interface FontFile {
@@ -8,7 +8,7 @@ export interface FontFile {
   readonly src: string
   /** `400`, or `'100 900'` for a variable font. */
   readonly weight?: number | string
-  readonly style?: 'normal' | 'italic' | 'oblique'
+  readonly style?: FontStyleWord
 }
 
 /**
@@ -59,7 +59,7 @@ export interface PreloadFace {
   /** `400` when left out: the weight body text shows. */
   readonly weight?: number
   /** `normal` when left out. */
-  readonly style?: 'normal' | 'italic' | 'oblique'
+  readonly style?: FontStyleWord
 }
 
 /**
@@ -239,7 +239,7 @@ function checkDefinition(key: string, definition: FontDefinition): void {
     fail('files lists at least one file: [{ src: "/fonts/inter.woff2" }]')
   const badFile = files.map(fileProblem).find(Boolean)
   if (badFile) fail(badFile)
-  if (!isText(fallback) || ENDS_DECLARATION.test(fallback))
+  if (!isText(fallback) || BREAKS_OUT_OF_CSS.test(fallback))
     fail('fallback is what shows without the font, such as "sans-serif"')
   const badDisplay = displayProblem(display)
   if (badDisplay) fail(badDisplay)
@@ -272,17 +272,23 @@ export function faceProblem({
 
 /** What is wrong with a `display`, if anything: it goes into the `@font-face` as it is. */
 export function displayProblem(display: unknown): string | undefined {
-  if (display === undefined || DISPLAYS.includes(display as never))
-    return undefined
+  if (display === undefined || isDisplayWord(display)) return undefined
   return `display ${JSON.stringify(display)} is auto, block, swap, fallback or optional`
 }
 
-const STYLES: readonly unknown[] = ['normal', 'italic', 'oblique']
+const STYLES = ['normal', 'italic', 'oblique'] as const
+
+/** `font-style`'s words a face takes. */
+type FontStyleWord = (typeof STYLES)[number]
 
 const DISPLAYS = ['auto', 'block', 'swap', 'fallback', 'optional'] as const
 
 /** `font-display`'s words. */
 export type FontDisplayWord = (typeof DISPLAYS)[number]
+
+function isDisplayWord(value: unknown): value is FontDisplayWord {
+  return (DISPLAYS as readonly unknown[]).includes(value)
+}
 
 function isWeight(text: string): boolean {
   if (!WEIGHT.test(text)) return false

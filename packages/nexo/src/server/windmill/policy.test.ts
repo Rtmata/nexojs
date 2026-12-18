@@ -30,8 +30,9 @@ describe('policyInPage', () => {
       built,
     )
 
-    expect(page.hashes.scripts).toEqual([hashOf('ours()')])
-    expect(page.hashes.styles).toEqual([hashOf('p{}')])
+    expect(page.html).toContain(
+      `content="script-src '${hashOf('ours()')}' 'strict-dynamic'; style-src '${hashOf('p{}')}'"`,
+    )
   })
 
   test('a built script that already has an integrity is still named by it', () => {
@@ -41,7 +42,7 @@ describe('policyInPage', () => {
       built,
     )
 
-    expect(page.hashes.scripts).toContain('sha384-written')
+    expect(page.html).toContain(`content="script-src 'sha384-written' `)
     expect(page.html).toContain('integrity="sha384-written"')
   })
 
@@ -55,7 +56,7 @@ describe('policyInPage', () => {
     const map = /<script type="importmap">([\s\S]*?)<\/script>/.exec(page.html)!
 
     expect(JSON.parse(map[1]!).imports).toEqual(own.imports)
-    expect(page.hashes.scripts).toContain(hashOf(map[1]!))
+    expect(page.html).toContain(`'${hashOf(map[1]!)}'`)
   })
 
   test("an import map whose integrity holds something other than text fails, as one that isn't JSON", () => {
@@ -66,5 +67,20 @@ describe('policyInPage', () => {
         built,
       ),
     ).toThrow("has an import map that isn't a JSON object")
+  })
+  test('each policy names by hash only the inline scripts that carry its own nonce', () => {
+    const page = policyInPage(
+      `<script nonce="n1">enforced()</script><script nonce="n2">reported()</script>`,
+      {
+        enforced: "script-src 'nonce-n1'",
+        reportOnly: "script-src 'nonce-n2'",
+      },
+      built,
+    )
+
+    expect(page.html).toContain(
+      `content="script-src '${hashOf('enforced()')}'"`,
+    )
+    expect(page.reportOnlyHashes.scripts).toEqual([hashOf('reported()')])
   })
 })

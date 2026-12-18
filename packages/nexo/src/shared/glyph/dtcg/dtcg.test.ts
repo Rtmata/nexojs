@@ -382,6 +382,18 @@ describe('readDtcg follows the resolver: later items override earlier ones, in e
     )
   })
 
+  test('a set two other sets both read is no cycle', () => {
+    const read = readDtcg({
+      sets: {
+        base: { sources: [{ color: { a: hex('#123456') } }] },
+        brand: { sources: [{ $ref: '#/sets/base' }] },
+        all: { sources: [{ $ref: '#/sets/base' }, { $ref: '#/sets/brand' }] },
+      },
+      resolutionOrder: [{ $ref: '#/sets/all' }],
+    })
+    expect(read.css).toContain('--color-a: #123456;')
+  })
+
   test('a modifier glyph cannot hold: other contexts, or a second one, is a mistake', () => {
     const scheme = (contexts: object) => ({
       type: 'modifier',
@@ -454,6 +466,14 @@ describe('readDtcg says what it drops', () => {
       readDtcg({ color: { $type: 'color', a: color('0.5'), b: color(2) } }),
     ).toThrow(
       "glyph: readDtcg: color.a: a colour's alpha is a number from 0 to 1; color.b: a colour's alpha is a number from 0 to 1",
+    )
+  })
+
+  test('a colour whose $value is null is a mistake, not a crash', () => {
+    expect(() =>
+      readDtcg({ color: { $type: 'color', a: { $value: null } } }),
+    ).toThrow(
+      'glyph: readDtcg: color.a: a colour is { colorSpace, components }',
     )
   })
 

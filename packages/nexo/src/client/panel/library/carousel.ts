@@ -2,6 +2,7 @@ import { reducedMotion } from '../../motion/reduce'
 import { emit, panel } from '../panel'
 import { number, string } from '../params'
 import { Marks } from './marks'
+import { collapsed } from './options'
 import { hideVisually } from './visually-hidden'
 
 declare global {
@@ -15,7 +16,8 @@ declare global {
  * Carousel (WAI-ARIA APG Carousel) on a scroll-snap scroller: layer 0 is
  * native scrolling (touch, wheel, scrollbar; CSS `scroll-snap-type`), the
  * slides its children. The panel names the parts as APG asks
- * (`aria-roledescription` carousel / slide, "N of M" only for slides
+ * (`aria-roledescription` carousel / slide, the position — `position`,
+ * "{n} of {total}" by default, in the page's own words — only for slides
  * without a name of their own), wires the buttons you wrote, keeps
  * `data-current` on the visible slide, and rotates when asked.
  *
@@ -32,7 +34,8 @@ declare global {
  * toggle's label says what it will do (`play` / `pause` params). Quick
  * clicks on next / previous build on the slide already being scrolled to.
  * Once scrolling settles (`scrollend`), the slide is announced in a
- * visually hidden status region (its own name, else "N of M"), quiet
+ * visually hidden status region (its own name, from `aria-labelledby` or
+ * `aria-label`, else its position), quiet
  * while rotating, and `carousel:change` carries `{ index }`. Scrolling is
  * instant under `prefers-reduced-motion`.
  */
@@ -41,6 +44,7 @@ export const carousel = panel({
     interval: number(0),
     play: string('Start slide rotation'),
     pause: string('Stop slide rotation'),
+    position: string('{n} of {total}'),
   },
   connect: (el, params, { signal }) =>
     new Carousel(el as HTMLElement, params, signal),
@@ -50,6 +54,7 @@ interface Params {
   interval: number
   play: string
   pause: string
+  position: string
 }
 
 /** Where `scrollend` is missing, scrolling has settled once it stops this long. */
@@ -79,7 +84,7 @@ class Carousel {
         'panel: carousel: a rotating carousel needs a <button data-carousel-toggle> to stop it (WCAG 2.2.2)',
       )
 
-    // APG's names: the carousel, each slide, "N of M" where a slide has none
+    // APG's names: the carousel, each slide, its position where a slide has none
     const { marks, scroller } = this
     marks.default(el, 'role', 'region')
     marks.set(el, 'aria-roledescription', 'carousel')
@@ -93,7 +98,13 @@ class Carousel {
         !slide.hasAttribute('aria-label') &&
         !slide.hasAttribute('aria-labelledby')
       )
-        marks.set(slide, 'aria-label', `${i + 1} of ${slides.length}`)
+        marks.set(
+          slide,
+          'aria-label',
+          params.position
+            .replace('{n}', String(i + 1))
+            .replace('{total}', String(slides.length)),
+        )
     })
     if (toggle && params.interval <= 0) marks.toggle(toggle, 'hidden', true)
 
@@ -122,7 +133,7 @@ class Carousel {
     }
 
     // APG: rotation pauses under the pointer, and stops for good when focus comes in
-    el.addEventListener('pointerenter', () => this.pause(), on)
+    el.addEventListener('pointerenter', () => this.holdWhileHovered(), on)
     el.addEventListener('pointerleave', () => this.resume(), on)
     // Keyboard focus, as APG says: a click on the toggle focuses it too, and its click decides
     const stop = (event: FocusEvent) => {
@@ -161,9 +172,11 @@ class Carousel {
     const before = this.current
     this.arrived()
     if (this.current === before) return
-    const slides = this.slides()
-    const name = slides[this.current]?.getAttribute('aria-label')
-    this.status.textContent = name ?? `${this.current + 1} of ${slides.length}`
+    const slide = this.slides()[this.current]
+    // Every slide has a name: its own (aria-labelledby wins, as in the accessible name), or the position the panel gave it
+    if (slide)
+      this.status.textContent =
+        labelledText(slide) ?? slide.getAttribute('aria-label') ?? ''
   }
 
   /** The slide whose start is nearest the scroller's is the current one (any direction). */
@@ -223,15 +236,19 @@ class Carousel {
     )
   }
 
-  private pause(): void {
+  private holdWhileHovered(): void {
     clearInterval(this.timer)
     this.timer = undefined
   }
 
-  /** The pointer left: rotation goes on only if it was never stopped, and nothing else holds it. */
+  /**
+   * The pointer left: rotation goes on if it was never stopped. Focus
+   * doesn't hold it here: keyboard focus already stopped it for good, and
+   * a mouse click leaves focus on a button without stopping it.
+   */
   private resume(): void {
     if (!this.rotating || this.timer !== undefined) return
-    if (this.el.matches(':hover, :focus-within')) return
+    if (this.el.matches(':hover')) return
     this.timer = this.ticking()
   }
 
@@ -240,6 +257,17 @@ class Carousel {
     this.status.remove()
     this.marks.restore()
   }
+}
+
+/** The text of the elements `aria-labelledby` names, in its order; null without one. */
+function labelledText(slide: HTMLElement): string | null {
+  const ids = slide.getAttribute('aria-labelledby')
+  if (ids === null) return null
+  const root = slide.getRootNode() as Document | ShadowRoot
+  const texts = ids
+    .split(/\s+/)
+    .map((id) => collapsed(root.getElementById(id)?.textContent ?? ''))
+  return texts.filter(Boolean).join(' ')
 }
 
 /** Without `data-carousel-slides`: the first list, else an error that says to mark them. */

@@ -51,7 +51,7 @@ function make(soft: KawaseBlurFilter): FilterPlan {
   const kernels = kernelsFor(soft, soft.strength, 'kawaseBlur')
   const pixelSize = pairOf(soft.pixelSize, "kawaseBlur's pixelSize")
   const reach = kernels.reduce((sum, k) => sum + k + 0.5, 0)
-  const padding = Math.ceil(reach * Math.max(...pixelSize))
+  const padding = Math.ceil(reach * Math.max(...pixelSize.map(Math.abs))) // below 0 reads as far: the shader reads both diagonals
   return { passes: kawasePasses(kernels, pixelSize, soft.clamp), padding }
 }
 
@@ -81,8 +81,9 @@ export function kernelsFor(
 /**
  * pixi-filters' kernels: `strength` first, each next one `strength /
  * quality` nearer; one kernel of 0 when the strength is 0. `owner` names
- * the filter in what throws: a `quality` that isn't a finite number
- * would make no kernels, and no blur.
+ * the filter in what throws: a `quality` that isn't finite would make no
+ * kernels, and no blur; a strength that isn't finite, a NaN padding, and
+ * the node wouldn't draw.
  *
  *   kernelsOf(4, 3, 'kawaseBlur') // [4, 2.666…, 1.333…]
  */
@@ -94,6 +95,10 @@ export function kernelsOf(
   if (!Number.isFinite(quality))
     throw new Error(
       `glass: ${owner}'s quality is ${shown(quality)}; write a number of passes, 1 or more`,
+    )
+  if (!Number.isFinite(strength))
+    throw new Error(
+      `glass: ${owner}'s blur strength is ${shown(strength)}; write a number of scene pixels`,
     )
   const count = Math.max(1, Math.round(quality))
   if (strength <= 0) return [strength]

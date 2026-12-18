@@ -30,7 +30,7 @@ const WHEN_ACTIVE_CHANGES: MutationObserverInit = {
   attributes: true,
 }
 
-const SIDES = ['x', 'y', 'width', 'height'] as const
+const MEASURES = ['x', 'y', 'width', 'height'] as const
 
 class Indicator {
   private readonly marks = new Marks()
@@ -82,8 +82,8 @@ class Indicator {
 
   /** No active item: nothing to point at, and no item's size to follow. */
   private forget(): void {
-    for (const side of SIDES)
-      this.marks.style(this.el, `--indicator-${side}`, '')
+    for (const measure of MEASURES)
+      this.marks.style(this.el, `--indicator-${measure}`, '')
     if (this.watched) this.resized.unobserve(this.watched)
     this.watched = undefined
   }
@@ -96,7 +96,7 @@ class Indicator {
     this.watched = item
   }
 
-  private set(name: (typeof SIDES)[number], px: number): void {
+  private set(name: (typeof MEASURES)[number], px: number): void {
     this.marks.style(this.el, `--indicator-${name}`, `${px}px`)
   }
 

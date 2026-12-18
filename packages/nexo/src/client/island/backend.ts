@@ -27,8 +27,8 @@ export type AnyBackend<Gpu = any> = QuadBackend<
 
 /**
  * A batch as island holds it: a handle, and how its flushes draw
- * (`draw`), which island sets as a run of leaves under one target,
- * blend, mask and grid starts.
+ * (`draw`). island sets `draw` each time a run of leaves under one
+ * target, blend, mask and grid starts (`batchFor`).
  */
 export type HeldBatch = Handle<'batch'> & { draw: Flush }
 
@@ -52,7 +52,8 @@ export type HeldBackend = QuadBackend<
  */
 export interface QuadBackend<
   Gpu = never,
-  Batch = unknown,
+  /** island sets its `draw` when a run starts, and `flush` reads it. */
+  Batch extends { draw: Flush } = { draw: Flush },
   Picture extends TextureLike = TextureLike,
   Target extends { readonly texture: Picture } = { readonly texture: Picture },
   /** What `recording`, `recordSmooth` and `smoothRecording` give, and `seal`, `rerecord` and `replay` take. */
@@ -405,7 +406,7 @@ export interface StencilStep {
 }
 
 /** Four points, `[x0, y0, … x3, y3]`. */
-type FourPoints = readonly [
+export type FourPoints = readonly [
   number,
   number,
   number,

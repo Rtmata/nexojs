@@ -570,6 +570,14 @@ for (const [name, engine] of engines) {
       })
     })
 
+    test('a new row whose template throws ends what that row began', async () => {
+      expect(await play('forRowThrowsEndsItsLife')).toEqual({
+        reported: ['row c'],
+        built: 2,
+        ended: true,
+      })
+    })
+
     test('an out-in region whose owner ended while the old content left builds nothing new', async () => {
       expect(await play('outInAfterOwnerEnds')).toEqual(['a'])
     })

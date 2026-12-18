@@ -230,6 +230,17 @@ describe('cycles and writes', () => {
     expect(() => a.get()).toThrow('"a" reads itself')
   })
 
+  test('a cycle still throws with its name after an unrelated write, and in an effect', () => {
+    const a = computed((): number => b.get(), { name: 'a' })
+    const b = computed((): number => a.get() + 1)
+    expect(() => a.get()).toThrow('"a" reads itself')
+    signal(0).set(1)
+    expect(() => a.get()).toThrow('reads itself')
+    const errors: unknown[] = []
+    effect(() => a.get(), { scheduler: sync, onError: (e) => errors.push(e) })
+    expect(String(errors[0])).toContain('reads itself')
+  })
+
   test('a cycle that only exists on one branch is not a cycle', () => {
     const flag = signal(false)
     const a = computed((): number => (flag.get() ? b.get() : 1))
@@ -873,6 +884,19 @@ describe('errors and ends that left nodes stuck (review)', () => {
     other.set(2)
     expect(onError).toHaveBeenCalledTimes(1)
     expect(otherRuns).toBe(3)
+  })
+
+  test("an equals that throws is the computed's error, and the effect reading it runs again on the next change", () => {
+    const onError = mock(() => {})
+    const s = signal<{ id: number } | null>({ id: 1 })
+    const c = computed(() => s.get(), { equals: (a, b) => a!.id === b!.id })
+    let runs = 0
+    effect(() => (runs++, c.get()), { scheduler: sync, onError })
+    s.set(null)
+    s.set({ id: 2 })
+    s.set({ id: 3 })
+    expect(runs).toBe(4)
+    expect(onError).toHaveBeenCalledTimes(1)
   })
 
   test('a cycle that a change removes lets every computed in it recover', () => {

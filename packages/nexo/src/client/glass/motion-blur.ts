@@ -1,6 +1,6 @@
 import type { Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
-import { pointOf } from './point'
+import { pointOf, shown } from './point'
 
 /** A blur along a direction, as pixi-filters' `MotionBlurFilter`: change any field whenever you like. */
 export interface MotionBlurFilter extends Filter {
@@ -42,6 +42,10 @@ export function motionBlur(options: MotionBlurOptions = {}): MotionBlurFilter {
 function make(speed: MotionBlurFilter): FilterPlan {
   const [x, y] = pointOf(speed.velocity, "motionBlur's velocity")
   const moving = x !== 0 || y !== 0
+  if (moving && !(Number.isFinite(speed.kernelSize) && speed.kernelSize >= 1))
+    throw new Error(
+      `glass: motionBlur's kernelSize is ${shown(speed.kernelSize)}; write a number of samples, 1 or more`,
+    )
   const kernelSize = Math.min(Math.trunc(speed.kernelSize), MAX_KERNEL_SIZE)
   const uniforms = {
     uVelocity: [x, y],

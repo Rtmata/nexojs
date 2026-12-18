@@ -490,8 +490,40 @@ function constantThrough(context: BaseAudioContext, start: number) {
     })
     trigger(hat, { when: 0.04 })
     trigger(hat, { when: 0.08 })
+    trigger(hat, { when: 0.12 })
     const data = (await context.startRendering()).getChannelData(0)
-    return [0.03, 0.06, 0.1].map((s) => at(data, s))
+    return [0.03, 0.06, 0.1, 0.14].map((s) => at(data, s))
+  },
+
+  /** One voice: a take stopped, then another placed ahead at 80 ms: the stopped one stays silent. */
+  async voiceLimitStoppedAhead() {
+    const context = offline()
+    const hat = cue({
+      sounds: [steady(1)],
+      destination: context.destination,
+      voices: 1,
+    })
+    trigger(hat)
+    for (const take of hat.sounding) take.stop.abort()
+    trigger(hat, { when: 0.08 })
+    const data = (await context.startRendering()).getChannelData(0)
+    return [0.04, 0.0805].map((s) => at(data, s))
+  },
+
+  /** One voice: a take sounding, another placed ahead at 100 ms, then every take in `sounding` stopped. */
+  async voiceLimitStopAll() {
+    const context = offline()
+    const ambience = cue({
+      sounds: [steady(1)],
+      destination: context.destination,
+      voices: 1,
+    })
+    trigger(ambience)
+    trigger(ambience, { when: 0.1 })
+    const sounding = ambience.sounding.length
+    for (const take of ambience.sounding) take.stop.abort()
+    const data = (await context.startRendering()).getChannelData(0)
+    return { sounding, at50ms: at(data, 0.05) }
   },
 
   async timeMatch(skipNow: boolean) {

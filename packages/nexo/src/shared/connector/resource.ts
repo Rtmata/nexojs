@@ -16,7 +16,8 @@ import { isList, watch, type Values, type WatchSource } from './watch'
  * Where a resource stands. `idle`: a source is `undefined`, nothing loads, or
  * it ended. `loading`: its sources changed (or it was just made with them all
  * defined), there's no value yet. `reloading`: `reload()`
- * ran, the last value stays. `ready` / `error`: the load settled. `local`: the
+ * ran, the last value stays. `ready` / `error`: the load settled (`error` too
+ * when no load could start: its scheduler threw). `local`: the
  * value was written by hand, with `set` or `update`.
  */
 export type ResourceStatus =
@@ -61,9 +62,9 @@ export class Resource<T> {
     options: ResourceOptions = {},
   ) {
     // A function source becomes a computed here, so reading it now for the first status is the same read the watch makes.
-    const list = (isList(sources) ? sources : [sources]).map(readableOf)
+    const readables = (isList(sources) ? sources : [sources]).map(readableOf)
     this.statusState = signal<ResourceStatus>(
-      allDefined(list) ? 'loading' : 'idle',
+      allDefined(readables) ? 'loading' : 'idle',
     )
     this.value = this.valueState.asReadonly()
     this.error = this.errorState.asReadonly()
@@ -71,13 +72,18 @@ export class Resource<T> {
     this.isLoading = computed(() => isBusy(this.statusState.get()))
     this.hasValue = computed(() => this.valueState.get() !== undefined)
     this.onError = options.onError ?? report
-    const stopWatching = this.watchSources(list, isList(sources), options)
+    const stopWatching = this.watchSources(readables, isList(sources), options)
+    const ended = new AbortController()
     this.dispose = () => {
+      ended.abort()
       stopWatching()
       if (isBusy(this.statusState.peek()))
         this.write(this.valueState.peek(), undefined, 'idle')
     }
-    options.signal?.addEventListener('abort', this.dispose, { once: true })
+    options.signal?.addEventListener('abort', this.dispose, {
+      once: true,
+      signal: ended.signal,
+    })
     if (options.signal?.aborted) this.dispose()
   }
 
@@ -102,17 +108,24 @@ export class Resource<T> {
 
   /** Its sources plus `attempt`: a reload is one more source changing. */
   private watchSources(
-    list: Readable<unknown>[],
-    asList: boolean,
+    readables: Readable<unknown>[],
+    givenAsList: boolean,
     options: ResourceOptions,
   ): Dispose {
-    const unwrap = asList ? (v: unknown[]) => v : (v: unknown[]) => v[0]
+    const unwrap = givenAsList ? (v: unknown[]) => v : (v: unknown[]) => v[0]
     return watch(
-      [this.attempt, ...list],
+      [this.attempt, ...readables],
       ([, ...now], before, run) =>
         this.start(now, before?.slice(1), unwrap, run),
-      { ...options, immediate: true },
+      { ...options, immediate: true, onError: (e) => this.runFailed(e) },
     )
+  }
+
+  /** A run that fails before any load (its scheduler throws) would leave the first `loading` true forever. */
+  private runFailed(error: unknown): void {
+    if (this.statusState.peek() === 'loading' && !this.load)
+      this.write(undefined, error, 'error')
+    callOnError(this.onError, error)
   }
 
   private start(
@@ -216,9 +229,11 @@ export function resource<T>(
 }
 
 /** A read that throws counts as not defined: the watch's first run reads it again and sends the error to `onError`. */
-function allDefined(list: Readable<unknown>[]): boolean {
+function allDefined(readables: Readable<unknown>[]): boolean {
   try {
-    return untrack(() => list.every((source) => source.get() !== undefined))
+    return untrack(() =>
+      readables.every((source) => source.get() !== undefined),
+    )
   } catch {
     return false
   }

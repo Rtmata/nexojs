@@ -584,6 +584,29 @@ describe('starting, stopping and options', () => {
     expect((await get(server, '/health')).status).toBe(404)
   })
 
+  test('a listen() while an earlier stop() still waits on its grace keeps its own setup once that stop ends', async () => {
+    const hello = new TextEncoder().encode('hello')
+    const endless = () =>
+      new Response(
+        new ReadableStream({
+          start: (controller) => controller.enqueue(hello),
+          pull: () => new Promise(() => {}), // never more data
+        }),
+      )
+    const server = keep({ router: boat().get('/sse', endless) })
+    const log = spyOn(console, 'log').mockImplementation(() => {})
+    await server.listen(0)
+    const open = await fetch(new URL('/sse', server.url!))
+    const stopping = server.stop({ grace: 100 })
+    await new Promise((done) => setTimeout(done, 10)) // the stop is waiting on the open stream
+    await server.listen(0, { health: '/health' })
+    await stopping
+    log.mockRestore()
+    expect(open.status).toBe(200)
+    expect((await get(server, '/health')).status).toBe(200)
+    await server.stop()
+  })
+
   test('a static option without at, or with a wrong dir, says what it takes', () => {
     expect(() =>
       keep({ router: boat(), static: { dir: './x' } as any }),

@@ -43,3 +43,9 @@ test('a matrix of other than 9 finite numbers throws, when made and on the next 
     "glass: convolution's matrix is [0, 0, 0, 0, NaN, 0, 0, 0, 0]; write 9 finite numbers",
   )
 })
+
+test('a matrix with holes (new Array(9)) throws: a hole is no number', () => {
+  expect(() => convolution({ matrix: new Array(9) })).toThrow(
+    `glass: convolution's matrix is [${Array(9).fill('undefined').join(', ')}]; write 9 finite numbers`,
+  )
+})

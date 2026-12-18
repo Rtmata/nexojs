@@ -481,7 +481,7 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
     // a report-only policy can't go in a <meta>: keep sends it as a header with the page's hashes, kept in the manifest
     if (headers.has('content-security-policy-report-only')) {
       headers.delete('content-security-policy-report-only')
-      if (expected === 200) reportOnly.set(url, page.hashes)
+      if (expected === 200) reportOnly.set(url, page.reportOnlyHashes)
     }
     rendered.push({
       url: new URL(url),
@@ -504,7 +504,7 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
       : null
   /** Where each page goes in `public/`: `<path>.html`, `/` as index.html; not HTML, at its path. */
   const pageFiles = new Map<(typeof rendered)[number], string>()
-  const writtenAs = new Map<string, URL>() // a file, by the page written as it
+  const pageWrittenTo = new Map<string, URL>() // file in public/ → the page already written there
   for (const page of rendered) {
     const segments = decodedSegments(page.url.pathname) ?? []
     const path = segments.join('/')
@@ -515,14 +515,14 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
       continue
     }
     const file = hostFolders ? `${page.url.hostname}/${name}` : name
-    const before = writtenAs.get(file)
-    if (before) {
+    const otherPage = pageWrittenTo.get(file)
+    if (otherPage) {
       problems.add(
-        `page ${page.url} would be written as ${file}, as page ${before} is; change one of their paths`,
+        `page ${page.url} would be written as ${file}, as page ${otherPage} is; change one of their paths`,
       )
       continue
     }
-    writtenAs.set(file, page.url)
+    pageWrittenTo.set(file, page.url)
     pageFiles.set(page, file)
   }
 
@@ -707,7 +707,7 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
     }
   }
   const version = versionHash.digest('hex').slice(0, 16)
-  /** A page as keep finds it: its path, or with hosts its whole URL. */
+  /** A page as the manifest names it: its path, or with hosts its whole URL (keep reads it by host and path). */
   const pageKey = (url: string) => {
     const parsed = new URL(url)
     return hostFolders ? parsed.href : parsed.pathname

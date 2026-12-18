@@ -19,21 +19,37 @@ export type ScrollAxis = 'block' | 'inline' | 'x' | 'y'
 /**
  * What drives the animation, in the platform's own words: a
  * `ScrollTimeline` of `source`, or — with `subject` — a `ViewTimeline` of
- * that element crossing its scroller.
+ * that element crossing its scroller. A view follows its subject's nearest
+ * scroller, so it takes no `source`; a range is a view's, so only it takes
+ * `rangeStart` / `rangeEnd`.
  */
-export interface ScrollOptions {
-  /** The scroller of a scroll timeline: the page's by default. A view (`subject`) always follows its subject's nearest, so it takes none. */
-  source?: Element
-  /** An element whose crossing of the scroller is the timeline. */
-  subject?: Element
+export type ScrollOptions = ScrollCommon & (ViewOf | ScrollOf)
+
+interface ScrollCommon {
   /** `block` by default. */
   axis?: ScrollAxis
+  /** Required: aborting unlinks it; elements stay as they are. */
+  signal: AbortSignal
+}
+
+/** A view: `subject` crossing its nearest scroller. */
+interface ViewOf {
+  /** An element whose crossing of the scroller is the timeline. */
+  subject: Element
+  source?: never
   /** A view's range: `'entry 0%'`, `'cover 50%'`… `cover 0%` by default. */
   rangeStart?: string
   /** `cover 100%` by default. */
   rangeEnd?: string
-  /** Required: aborting unlinks it; elements stay as they are. */
-  signal: AbortSignal
+}
+
+/** A scroll timeline of `source`. */
+interface ScrollOf {
+  /** The scroller: the page's by default. */
+  source?: Element
+  subject?: never
+  rangeStart?: never
+  rangeEnd?: never
 }
 
 /** `block` and `y` scroll vertically here; writing modes are not read. */
@@ -126,11 +142,24 @@ export class Direction {
     for (let at: HTMLElement | null = el; at;) {
       start += this.vertical ? at.offsetTop : at.offsetLeft
       const parent = at.offsetParent as HTMLElement | null
-      if (!parent || parent === document.body) break // the body's children count from the page itself
+      if (parent === document.body) return start + this.bodyStart(parent)
+      if (!parent) break
       start += this.vertical ? parent.clientTop : parent.clientLeft
       at = parent
     }
     return start
+  }
+
+  /**
+   * Where the body's children count from: the page itself, unless the body
+   * is positioned, then its padding box. Its own offsets are always 0, so
+   * where it is comes from its box.
+   */
+  private bodyStart(body: HTMLElement): number {
+    if (getComputedStyle(body).position === 'static') return 0
+    const [start] = this.span(body.getBoundingClientRect())
+    const border = this.vertical ? body.clientTop : body.clientLeft
+    return start + this.scrolled(pageScroller()) + border
   }
 }
 
@@ -216,9 +245,16 @@ function membersOf(target: Playback): readonly Playback[] {
 
 /** Where a member ends: an element's animation, or a value's. Anything else runs on time, not on a position. */
 function endOf(member: Playback): number {
+  checkScrollable(member)
   if (member instanceof ValueAnimation) return member.end
-  if (member instanceof Animation)
-    return Number(member.effect?.getComputedTiming().endTime ?? 0)
+  return Number(member.effect?.getComputedTiming().endTime ?? 0)
+}
+
+/** Throws unless `member` is a value or an element animation: what a scroll can drive. */
+function checkScrollable(
+  member: Playback,
+): asserts member is ValueAnimation | Animation {
+  if (member instanceof ValueAnimation || member instanceof Animation) return
   throw new TypeError(
     "theater: scroll: a sequence's functions (and animateElements' calls) run on time, not on a scroll position; link the parts without them, and run a function from scroll((p) => …)",
   )
@@ -239,7 +275,7 @@ function seekersOf(
   options: ScrollOptions,
 ): ((p: number) => void)[] {
   const members = membersOf(target)
-  for (const member of members) endOf(member) // each is one scroll can drive: said before any is linked
+  members.forEach(checkScrollable) // all checked before any is linked
   for (const member of members)
     if (member instanceof Animation) linkToScroll(member)
   const left = members.filter(
@@ -315,7 +351,8 @@ export function scroll(
  * A view's scroller is its subject's nearest (the browser's `ViewTimeline`
  * takes no other), so a `source` beside a `subject` would be followed only
  * where there are no timelines: the same code moving differently by
- * browser. Refused instead.
+ * browser. Refused instead: the type refuses it in TypeScript, this for a
+ * call from JavaScript.
  */
 function checkTimeline(options: ScrollOptions): void {
   if (!options.subject || !options.source) return

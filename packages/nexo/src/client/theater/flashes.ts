@@ -33,6 +33,8 @@ type RGB = Omit<ColorSample, 't'>
 const SAMPLES_PER_SECOND = 60
 /** How long an endless animation is watched: its flashes repeat. */
 const ENDLESS_MS = 2000
+/** The least an animation is watched, however soon it ends: the counter judges whole seconds. */
+const MIN_WATCH_MS = 1000
 
 const WHITE: RGB = { r: 255, g: 255, b: 255 }
 
@@ -127,8 +129,11 @@ function colorAt(
 
 /**
  * The animation from now on, as the counter takes it: its colour 60 times
- * a second of the page's time, at the rate it plays, until it ends (an
- * endless one for two seconds). Where it is at each moment is WAAPI's own
+ * a second of the page's time, at the rate it plays, until it ends, for
+ * at least one second. An endless one is watched for two seconds; a long
+ * finite one until its delay and two iterations (an alternating one
+ * repeats every two) are past, plus a second, since its flashes repeat
+ * from there. Where it is at each moment is WAAPI's own
  * answer, read from a copy of its timing on a clock of its own (delay,
  * iterations, direction and easing included); outside its run, where
  * WAAPI shows nothing of it, the element's own background.
@@ -142,9 +147,16 @@ function samplesOf(
   const frames = effect.getKeyframes()
   const rate = animation.playbackRate
   const now = Number(animation.currentTime ?? 0)
-  const end = Number(effect.getComputedTiming().endTime)
-  const left = rate > 0 ? (end - now) / rate : rate < 0 ? now / -rate : NaN
-  const span = Number.isFinite(left) ? Math.max(left, 1000) : ENDLESS_MS
+  const timing = effect.getComputedTiming()
+  // In page ms: forward to its end, backward to its start; standing still (rate 0) it never ends
+  const toGo = rate > 0 ? Number(timing.endTime) - now : now
+  const timeLeftMs = rate === 0 ? Infinity : toGo / Math.abs(rate)
+  const delayLeft = Math.max(Number(timing.delay) - now, 0)
+  const repeatsAfterMs =
+    (delayLeft + 2 * Number(timing.duration)) / Math.abs(rate) + MIN_WATCH_MS
+  const span = Number.isFinite(timeLeftMs)
+    ? Math.min(Math.max(timeLeftMs, MIN_WATCH_MS), repeatsAfterMs)
+    : ENDLESS_MS
   const copy = new KeyframeEffect(null, null, effect.getTiming())
   const clock = new Animation(copy, null)
   const count = Math.ceil((span * SAMPLES_PER_SECOND) / 1000)
@@ -211,6 +223,43 @@ function overlap(box: Box, field: Box): number {
   return width > 0 && height > 0 ? width * height : 0
 }
 
+/** A box's area in px²; one wholly off screen, whose shown box is inside out, is 0. */
+function areaOf(box: Box): number {
+  return Math.max(box.right - box.left, 0) * Math.max(box.bottom - box.top, 0)
+}
+
+/**
+ * How much of `field` the boxes cover together, in px²: where they overlap
+ * (two animations of one element, a child inside its parent) counts once.
+ * Column by column between the boxes' edges, adding the spans they cover.
+ */
+function coveredArea(boxes: Box[], field: Box): number {
+  const inside = boxes
+    .filter((box) => overlap(box, field) > 0)
+    .map((box) => ({
+      left: Math.max(box.left, field.left),
+      top: Math.max(box.top, field.top),
+      right: Math.min(box.right, field.right),
+      bottom: Math.min(box.bottom, field.bottom),
+    }))
+  const xs = [...new Set(inside.flatMap((b) => [b.left, b.right]))].sort(
+    (a, b) => a - b,
+  )
+  let area = 0
+  for (const [i, left] of xs.slice(0, -1).entries()) {
+    const right = xs[i + 1]!
+    const spans = inside
+      .filter((b) => b.left <= left && b.right >= right)
+      .sort((a, b) => a.top - b.top)
+    let reach = -Infinity
+    for (const { top, bottom } of spans) {
+      area += Math.max(bottom - Math.max(top, reach), 0) * (right - left)
+      reach = Math.max(reach, bottom)
+    }
+  }
+  return area
+}
+
 /**
  * The elements that flash too often together over more than the safe
  * area of one 10 degree field. The most a field holds is found where its
@@ -238,7 +287,10 @@ function overSafeArea(often: Seen[]): Seen[] {
     for (const top of tops) {
       const field = { left, top, right: left + width, bottom: top + height }
       const inside = often.filter((s) => overlap(s.box, field) > 0)
-      const area = inside.reduce((sum, s) => sum + overlap(s.box, field), 0)
+      const area = coveredArea(
+        inside.map((s) => s.box),
+        field,
+      )
       if (area > safe) for (const s of inside) failing.add(s)
     }
   }
@@ -293,7 +345,7 @@ export function predictFlashes(root: ParentNode = document): PredictedFlash[] {
     element: s.element,
     perSecond: s.perSecond,
     redPerSecond: s.redPerSecond,
-    area: overlap(s.box, s.box) / viewport, // its own box: what shows of it
+    area: areaOf(s.box) / viewport,
     fails: failed.has(s),
   }))
 }

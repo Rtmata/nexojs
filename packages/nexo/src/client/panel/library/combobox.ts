@@ -11,6 +11,10 @@ declare global {
   }
 }
 
+const FILTERS = ['contains', 'starts', 'none'] as const
+
+type Filter = (typeof FILTERS)[number]
+
 /**
  * Combobox (WAI-ARIA APG Combobox). The element decides:
  * - `<input type="text">`: free text with suggestions in the list its
@@ -31,10 +35,6 @@ declare global {
  *   <input name="q" data-panel="combobox" aria-controls="titles" aria-label="Search">
  *   <ul id="titles" hidden></ul>
  */
-const FILTERS = ['contains', 'starts', 'none'] as const
-
-type Filter = (typeof FILTERS)[number]
-
 export const combobox = panel({
   params: { filter: oneOf(FILTERS, 'contains') },
   connect: (el, { filter }, { signal }) => start(el, filter, signal),

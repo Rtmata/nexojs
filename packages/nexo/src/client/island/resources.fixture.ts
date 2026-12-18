@@ -75,7 +75,7 @@ function start() {
             : gl.isVertexArray(o as WebGLVertexArrayObject)
     return made.filter(exists).length
   }
-  return { gpu, view, end, alive }
+  return { gpu, view, end, alive, made }
 }
 
 /** One of each thing a renderer makes for a node: a text, a gradient, a graphics kept on the GPU, particles and a cached group. */
@@ -270,10 +270,10 @@ function scene(gpu: cable.Cable) {
     end.abort()
     return counts
   },
-  /** A gradient whose colours change every frame, for 1000 frames: the strips the renderer holds after. */
-  animatedColours() {
+  /** A gradient whose colours change every frame, for 1000 frames, batched or kept on the GPU (recorded again each frame): the strips the renderer holds after. */
+  animatedColours(batchMode: 'auto' | 'no-batch' = 'auto') {
     const { gpu, view, end } = start()
-    const shape = graphics()
+    const shape = graphics({ batchMode })
     for (let frame = 0; frame < 1000; frame++) {
       erase(shape)
       rect(shape, 0, 0, 64, 64)
@@ -295,6 +295,61 @@ function scene(gpu: cable.Cable) {
     const held = resourcesOf(view).gradients
     end.abort()
     return held
+  },
+  /** 300 small graphics, each with a gradient of its own, drawn twice: the strips painted in the second draw. */
+  manyGradientsDrawnAgain() {
+    const { gpu, view, end, made } = start()
+    const stage = group()
+    for (let i = 0; i < 300; i++) {
+      const bar = graphics({ x: i % 64, y: Math.floor(i / 64) })
+      rect(bar, 0, 0, 1, 1)
+      fill(
+        bar,
+        linearGradient({
+          start: [0, 0],
+          end: [1, 0],
+          colorStops: [
+            { offset: 0, color: `rgb(${i % 256} 0 ${i >> 8})` },
+            { offset: 1, color: 'white' },
+          ],
+        }),
+      )
+      add(stage, bar, life)
+    }
+    cable.clear(gpu, [0, 0, 0, 1])
+    draw(view, stage)
+    const before = made.length
+    draw(view, stage)
+    end.abort()
+    return made.length - before
+  },
+  /** One batched smooth node with 257 fills, each a gradient of its own: what drawing it throws, or null. */
+  manyGradientsInOneSmoothNode() {
+    const { gpu, view, end } = start()
+    const shapes = smoothGraphics({ batchMode: 'batch' })
+    for (let i = 0; i < 257; i++) {
+      rect(shapes, i % 64, Math.floor(i / 64), 1, 1)
+      fill(
+        shapes,
+        linearGradient({
+          start: [0, 0],
+          end: [1, 0],
+          colorStops: [
+            { offset: 0, color: `rgb(${i % 256} 0 ${i >> 8})` },
+            { offset: 1, color: 'white' },
+          ],
+        }),
+      )
+    }
+    cable.clear(gpu, [0, 0, 0, 1])
+    try {
+      draw(view, shapes)
+      return null
+    } catch (error) {
+      return (error as Error).message
+    } finally {
+      end.abort()
+    }
   },
   /**
    * Gradients read by what is drawn without asking for them again: a

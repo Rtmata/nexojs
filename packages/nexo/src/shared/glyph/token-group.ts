@@ -1,5 +1,5 @@
 import { NAME } from './reference'
-import { ENDS_DECLARATION } from './style-block'
+import { BREAKS_OUT_OF_CSS } from './style-block'
 import {
   GROUP_TYPES,
   TypedGroup,
@@ -30,11 +30,11 @@ const WRITERS: Record<TokenType, (value: unknown) => string | undefined> = {
     isLightDark(v) ? `light-dark(${v.light}, ${v.dark})` : text(v),
   dimension: text,
   fontFamily: text,
-  fontWeight: (v) => (isFinite(v) ? String(v) : text(v)),
+  fontWeight: (v) => (isFiniteNumber(v) ? String(v) : text(v)),
   shadow: text,
-  duration: (v) => (isFinite(v) ? `${v}ms` : reference(v)),
+  duration: (v) => (isFiniteNumber(v) ? `${v}ms` : reference(v)),
   easing: text,
-  number: (v) => (isFinite(v) ? String(v) : reference(v)),
+  number: (v) => (isFiniteNumber(v) ? String(v) : reference(v)),
 }
 
 /** What each type expects, for the error that names a wrong value. */
@@ -126,7 +126,7 @@ export class TokenGroup {
       throw new Error(
         `glyph: ${where} is ${shownValue(value)}; a ${this.type} token is ${EXPECTED[this.type]}`,
       )
-    if (ENDS_DECLARATION.test(css))
+    if (BREAKS_OUT_OF_CSS.test(css))
       throw new Error(
         `glyph: ${where} is ${JSON.stringify(css)}; a token's value can't hold ; { } or line breaks, which would end its declaration`,
       )
@@ -195,7 +195,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** A number CSS can write: `Infinity` and `NaN` aren't. */
-function isFinite(value: unknown): value is number {
+function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
 

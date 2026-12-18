@@ -1169,6 +1169,30 @@ describe.if(chrome)('history and scroll', () => {
     expect(busy).toBeNull()
   })
 
+  test('a step after the swap that throws (pushState over its limit) is reported; the page is not asked for again', async () => {
+    await open('/shelf/1')
+    await page.evaluate(() => {
+      const w = window as any
+      w.reported = []
+      addEventListener('error', (event: ErrorEvent) => {
+        w.reported.push(event.message)
+        event.preventDefault()
+      })
+      history.pushState = () => {
+        throw new Error('too many pushState calls')
+      }
+    })
+    requests.length = 0
+    await page.click('#push')
+    await page.waitForSelector('text=game 2')
+    await page.waitForTimeout(300)
+    expect(requests).toEqual(['/shelf/2?_segment=shelf,counter'])
+    expect(await sameDocument()).toBe(true)
+    expect(
+      await page.evaluate(() => (window as any).reported.join()),
+    ).toContain('too many pushState calls')
+  })
+
   test('push adds an entry; back and forward swap the segment again, from the cache', async () => {
     await open('/shelf/1')
     await page.click('#push')
@@ -1249,6 +1273,29 @@ describe.if(chrome)('history and scroll', () => {
     await page.waitForSelector('text=game 3')
     await page.waitForTimeout(400)
     expect(await text('[data-bridge-segment="shelf"] li')).toBe('game 3')
+  })
+
+  test('a newer page arriving after a click on a segment inside the restored content leaves the click alone', async () => {
+    await open('/shelf/1?nested')
+    version = 1
+    await page.evaluate(() => {
+      const link = document.createElement('a')
+      link.id = 'etag-nested'
+      link.href = '/shelf/2?etag&delay=200&nested'
+      link.dataset.bridgeHistory = 'push'
+      document.querySelector('[data-bridge-segment="shelf"]')!.append(link) // the shelf's, as the page's other etag links
+      link.click()
+    })
+    await page.waitForSelector('text=v1')
+    await page.goBack()
+    await page.waitForSelector('text=game 1')
+    version = 2
+    await page.goForward() // stale v1 at once; the revalidation takes 200 ms
+    await page.waitForSelector('text=v1')
+    await page.click('#inner-link') // the inner segment only, inside the restored shelf
+    await page.waitForSelector('text=inner 7')
+    await page.waitForTimeout(400)
+    expect(await text('[data-bridge-segment="inner"]')).toBe('inner 7')
   })
 
   test('two returns in a row, the first cut short: everything between is still brought', async () => {

@@ -30,7 +30,9 @@ export interface Written {
  * ETag, and browsers and CDNs keep their copies. A file on disk is linked
  * (the same bytes, no copy), or copied with its date where a link can't
  * go (another disk). Every file `files` doesn't name is removed, and the
- * folders left empty. A file is written beside its place, then moved
+ * folders left empty. A file of the last build in the way of a folder (or
+ * a folder in the way of a file) is removed; two of `files` in each
+ * other's way (`feed` and `feed/logo.png`) throw. A file is written beside its place, then moved
  * there: a page being read never shows half written, and a linked file is
  * never written through.
  *
@@ -47,18 +49,21 @@ export async function writeChanged(
     const target = join(dir, path)
     const draft = `${target}.windmill-draft`
 
-    // a file of the last build where a folder now goes, or a folder where a file now goes, leaves first
+    // a file of the last build where a folder now goes, or a folder where a file now goes, leaves first; one of this build is a clash of two paths
     const folders = dirname(path)
       .split(sep)
       .filter((part) => part !== '.')
     for (let depth = 1; depth <= folders.length; depth++) {
-      const folder = join(dir, ...folders.slice(0, depth))
-      if ((await stat(folder).catch(() => null))?.isFile()) {
-        await rm(folder)
-        counts.removed++
-      }
+      const folder = join(...folders.slice(0, depth))
+      const there = await stat(join(dir, folder)).catch(() => null)
+      if (!there?.isFile()) continue
+      if (files.has(folder)) throw clash(folder, path)
+      await rm(join(dir, folder))
+      counts.removed++
     }
     if ((await stat(target).catch(() => null))?.isDirectory()) {
+      const inside = [...files.keys()].find((key) => key.startsWith(path + sep))
+      if (inside) throw clash(path, inside)
       await rm(target, { recursive: true })
       counts.removed++
     }
@@ -112,4 +117,10 @@ export async function writeChanged(
     if ((await readdir(folder)).length === 0) await rmdir(folder)
 
   return counts
+}
+
+function clash(file: string, inFolder: string): Error {
+  return new Error(
+    `windmill: ${file} is a file of this build and the folder of ${inFolder}; change one of their paths`,
+  )
 }

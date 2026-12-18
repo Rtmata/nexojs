@@ -60,3 +60,14 @@ test('an empty kernels list throws: there would be no passes and no blur', () =>
     "glass: kawaseBlur's kernels is []; write one kernel or more, or null",
   )
 })
+
+test('a pixelSize below 0 reads as far as its size above 0 (the shader reads both diagonals): the padding is the same', () => {
+  const back = kawaseBlur({ kernels: [3, 1], pixelSize: [-2, 1] })
+  expect(back.make(back).padding).toBe(10)
+})
+
+test('a blur strength that is not a finite number throws, naming the filter: the padding would be NaN, and the node not drawn', () => {
+  expect(() => kernelsOf(NaN, 3, 'dropShadow')).toThrow(
+    "glass: dropShadow's blur strength is NaN; write a number of scene pixels",
+  )
+})

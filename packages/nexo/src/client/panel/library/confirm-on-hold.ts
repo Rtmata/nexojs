@@ -48,7 +48,7 @@ class ConfirmOnHold {
     private readonly params: { duration: number; prompt: string },
     private readonly signal: AbortSignal,
   ) {
-    // Held to the end: the release still to come makes a click (a pointer's, or Space's keyup)
+    // Held to the end: a pointer's release still to come makes a click (a key makes none: its keydown's default is prevented)
     const held = () => {
       swallowNextClick(el, signal)
       this.confirm()
@@ -102,12 +102,11 @@ class ConfirmOnHold {
     this.press()
   }
 
-  /** Released early by keyboard: the timing-free path, arm then confirm (Space's click follows this keyup). */
+  /** Released early by keyboard: the timing-free path, arm then confirm. No click follows: keyDown prevented it. */
   keyUp(event: KeyboardEvent): void {
     if (!isActivation(event) || !this.hold.holding) return
     this.release()
     if (!this.isArmed) return this.arm()
-    swallowNextClick(this.el, this.signal)
     this.confirm()
   }
 

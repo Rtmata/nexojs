@@ -57,7 +57,7 @@ export class ClientRouter {
     )
     reactivity.effect(() => this.show(), { signal })
     this.listen()
-    this.scroll = new Scroll(source.entry()) // once listening: a source keys its first entry then
+    this.scroll = new Scroll(source, signal) // once listening: a source keys its first entry then
   }
 
   /**
@@ -113,8 +113,14 @@ export class ClientRouter {
 
   /** A clicked link: the router's when it claims the URL. */
   private take(url: URL): boolean {
-    if (!this.claims(url)) return false
-    this.visit(url)
+    // the link is the page's (same origin, isPlain checked): read on the source, whose origin a memory URL doesn't share
+    const { source } = this.options
+    const target = new URL(
+      url.pathname + url.search + url.hash,
+      source.current(),
+    )
+    if (!this.claims(target)) return false
+    this.visit(target)
     return true
   }
 
@@ -140,16 +146,18 @@ export class ClientRouter {
    */
   private async arrive(url: URL, how: Arrival): Promise<void> {
     const { source, reactivity } = this.options
-    const entry = source.entry()
-    this.scroll.leaving(entry)
+    const arriving = source.entry()
+    this.scroll.leaving(arriving)
     const place = this.placeOf(url)
     this.place.set(place)
     await this.settled()
     if (this.place.peek() !== place) return
     const data = reactivity.untrack(() => this.data.value.get())
-    if (isNotFound(data) && !this.notFoundPage && source.leave)
-      return source.leave(url, { replace: true })
-    this.scroll.arrived(url, how, entry)
+    if (isNotFound(data) && !this.notFoundPage && source.leave) {
+      source.leave(url, { replace: true })
+      return this.scroll.stayed() // a source with nothing to leave for keeps the page: the navigation ends there
+    }
+    this.scroll.arrived(url, how, arriving)
   }
 
   private placeOf(url: URL): Place {

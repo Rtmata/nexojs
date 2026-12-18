@@ -33,17 +33,17 @@ export class Api {
   private navigation(
     from: Element,
     wanted: Omit<Wanted, 'segments'>,
-    given: VisitOptions,
+    options: VisitOptions,
   ): Navigation {
-    const options = optionsFrom(given, from)
+    const read = optionsFrom(options, from)
     return new Navigation({
       trigger: from,
       wanted,
-      swapper: this.swapper(options),
-      options,
+      swapper: this.swapper(read),
+      options: read,
       session: this.session,
       fallback: new BrowserFallback(from, wanted),
-      signal: given.signal,
+      signal: options.signal,
     })
   }
 

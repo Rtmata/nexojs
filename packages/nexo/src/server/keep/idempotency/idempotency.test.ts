@@ -42,18 +42,6 @@ const post = (
     }),
   )
 
-/** A memory store that also lists the keys claimed. */
-function claimsSeen() {
-  const store = new MemoryStore()
-  const claimed: string[] = []
-  const claim = store.claim.bind(store)
-  store.claim = (key, recorded, ttl) => (
-    claimed.push(key),
-    claim(key, recorded, ttl)
-  )
-  return { store, claimed }
-}
-
 const recorded = (owner: string, answered: boolean) => ({
   owner,
   fingerprint: 'f',
@@ -228,10 +216,10 @@ describe('idempotency', () => {
     await post(s, '/order', 'k1')
     await post(s, '/order', 'k1')
     expect(seen).toEqual([
-      'claim k1 5000',
-      'set k1 5000',
-      'claim k1 5000',
-      'get k1',
+      'claim anonymous:k1 5000',
+      'set anonymous:k1 5000',
+      'claim anonymous:k1 5000',
+      'get anonymous:k1',
     ])
   })
 
@@ -264,11 +252,64 @@ describe('idempotency', () => {
     for (const a of answers) expect([200, 409]).toContain(a.status)
   })
   test('a path no route answers (404, 405) is not recorded: it has no effect to repeat', async () => {
-    const { store, claimed } = claimsSeen()
-    const { s } = server({ idempotency: { store } })
-    expect((await post(s, '/nowhere', 'k1')).status).toBe(404)
-    expect((await post(s, '/list', 'k2')).status).toBe(405)
-    expect(claimed).toEqual([])
+    const { s } = server()
+    for (const [path, status] of [
+      ['/nowhere', 404],
+      ['/list', 405],
+    ] as const) {
+      expect((await post(s, path, 'k1')).status).toBe(status)
+      const again = await post(s, path, 'k1')
+      expect(again.status).toBe(status)
+      expect(again.headers.get(REPLAYED_HEADER)).toBeNull()
+    }
+  })
+
+  test('a request a hook answers, with no route for it, is answered once', async () => {
+    let payments = 0
+    const s = keep({ router: boat(), csrf: false }).use({
+      onRequest: (ctx) =>
+        ctx.url.pathname === '/api/pay'
+          ? new Response(`paid ${++payments}`)
+          : undefined,
+    })
+    await post(s, '/api/pay', 'k1')
+    const again = await post(s, '/api/pay', 'k1')
+    expect(again.headers.get(REPLAYED_HEADER)).toBe('true')
+    expect(payments).toBe(1)
+  })
+
+  test("a key sent without a client never reaches a client's answer, however it is written", async () => {
+    const { s, orders } = server({
+      idempotency: { scope: (ctx) => ctx.request.headers.get('x-user') },
+    })
+    await post(s, '/order', 'k1', 'n=1', { 'x-user': 'ana' })
+    const ana = new Bun.CryptoHasher('sha256').update('ana').digest('hex')
+    const other = await post(s, '/order', `${ana}:k1`)
+    expect(other.headers.get(REPLAYED_HEADER)).toBeNull()
+    expect(orders()).toBe(2)
+  })
+
+  test('a ttl that is not a number of milliseconds above 0 stops keep()', () => {
+    const router = boat()
+    for (const ttl of [0, -1, Number.NaN, Number.POSITIVE_INFINITY])
+      expect(() => keep({ router, idempotency: { ttl } })).toThrow(
+        `keep: idempotency: ttl takes a number of milliseconds above 0, not ${ttl}`,
+      )
+  })
+
+  test('a ttl past what a timer can wait (90 days) still renews the claim only every so often', async () => {
+    const store = new MemoryStore()
+    let renewals = 0
+    const renew = store.renew.bind(store)
+    store.renew = (key, owner, ttl) => (renewals++, renew(key, owner, ttl))
+    const router = boat().post('/slow', async () => {
+      await sleep(30)
+      return new Response('done')
+    })
+    const ttl = 90 * 24 * 60 * 60 * 1000
+    const s = keep({ router, csrf: false, idempotency: { ttl, store } })
+    await post(s, '/slow', 'k1')
+    expect(renewals).toBe(0)
   })
 
   test('the memory store keeps at most maxEntries: the oldest answered leaves first', () => {

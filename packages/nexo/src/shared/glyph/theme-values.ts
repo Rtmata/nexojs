@@ -22,7 +22,7 @@ export type ValueCheck = (
 
 /**
  * Characters that would end the declaration or the rule, or the `<style>`
- * around it, in a value a person typed: more than `ENDS_DECLARATION` asks
+ * around it, in a value a person typed: more than `BREAKS_OUT_OF_CSS` asks
  * of code (`<`, `>` and `\` too), since no one reads that JSON before the
  * page does. A form feed is a line break to CSS.
  */
@@ -131,8 +131,7 @@ function sideFault(side: unknown, grammar: Grammar): ValueFault | undefined {
     const text = `${JSON.stringify(side)} is not a colour`
     return { code: 'notAColor', data: { value: side }, text }
   }
-  const issue = grammar.issue('color', side)
-  return issue && faultOf(issue, 'color', side)
+  return textFault('color', side, grammar)
 }
 
 function textFault(

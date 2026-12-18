@@ -587,6 +587,25 @@ describe('presses, clicks and taps', () => {
     start(root).send('pointercancel', 5, 5, { button: -1 })
     expect(seen).toEqual([])
   })
+
+  test('a touch cancelled off the canvas (a scroll beside it) is forgotten: nothing stays kept for its id', () => {
+    const { root } = scene()
+    const sets = spyOn(Map.prototype, 'set')
+    start(root).send('pointercancel', 500, 500, {
+      pointerType: 'touch',
+      pointerId: 7,
+      button: -1,
+    })
+    // the maps a pointer's tracking ({ over, pressed }) went into
+    const tracked = sets.mock.calls.flatMap(([, value], i) =>
+      typeof value === 'object' && value !== null && 'pressed' in value
+        ? [sets.mock.contexts[i] as Map<unknown, unknown>]
+        : [],
+    )
+    sets.mockRestore()
+    expect(tracked.length).toBeGreaterThan(0)
+    for (const pointers of tracked) expect(pointers.size).toBe(0)
+  })
 })
 
 describe('contextmenu', () => {
@@ -800,6 +819,19 @@ describe('moves', () => {
     seen.length = 0
     for (let now = 416; now <= 1000; now += 16) clock.at(now)
     expect(seen).toEqual(['pointermove:a', 'pointermove:a'])
+  })
+
+  test('a still pointer that left the canvas gets no more moves, nor an over again', () => {
+    const { root, a } = scene()
+    a.eventMode = 'dynamic'
+    const seen = record([a], ['pointerover', 'pointermove'])
+    const { send, clock } = start(root)
+    send('pointermove', 5, 5, { pointerType: 'pen' })
+    send('pointerleave', 5, 5, { pointerType: 'pen' })
+    seen.length = 0
+    clock.at(0)
+    for (let now = 16; now <= 400; now += 16) clock.at(now)
+    expect(seen).toEqual([])
   })
 
   test('the cursor follows the hovered node’s, the canvas’s own off it', () => {

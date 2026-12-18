@@ -169,7 +169,16 @@ export class Navigation {
     await this.change(loaded, prepared, flight)
   }
 
-  /** The change of view: marked and announced, the leave, then the swap — unless the flight is cancelled meanwhile, and then what left comes back; and what left comes back too when the swap breaks. */
+  /**
+   * The change of view: marked and announced, the leave, then the swap —
+   * unless the flight is cancelled meanwhile, and then what left comes
+   * back; and what left comes back too when the swap breaks. It waits for
+   * the DOM update, not the animation: history, scroll and
+   * `bridge:swapped` follow the swap, not the end of the crossfade. The
+   * flight is over once the content is in, before anyone hears of it: a
+   * listener's own navigation (an eager segment that arrived, a `reload`)
+   * then finds nothing running here to wait on or cancel.
+   */
   private async change(
     loaded: Loaded,
     prepared: Prepared,
@@ -180,33 +189,22 @@ export class Navigation {
     change.begin()
     await prepared.leave(!change.snapshots)
     if (flight.aborted) return stayed(prepared, change)
+    let elements: Element[] | null
     try {
-      await this.present(loaded, change, before, flight, () =>
-        swapUnlessCancelled(prepared, flight),
-      )
+      elements = await change.run(() => swapUnlessCancelled(prepared, flight))
     } catch (error) {
       stayed(prepared, change)
       throw error
     }
-  }
-
-  /**
-   * Waits for the DOM update, not the animation: history, scroll and
-   * `bridge:swapped` follow the swap, not the end of the crossfade. The
-   * flight is over once the content is in, before anyone hears of it: a
-   * listener's own navigation (an eager segment that arrived, a `reload`)
-   * then finds nothing running here to wait on or cancel.
-   */
-  private async present(
-    loaded: Loaded,
-    change: ViewChange,
-    before: { scrollY: number; focused: Element | null },
-    flight: Flight,
-    swap: () => Element[] | null,
-  ): Promise<void> {
-    const elements = await change.run(swap)
     flight.end()
-    if (elements) this.outcome = this.done(loaded, elements, before)
+    if (!elements) return
+    // the content is in: a step after it that throws (a pushState past the browser's limit) is reported, and the page is not asked for again
+    this.outcome = 'swapped'
+    try {
+      this.done(loaded, elements, before)
+    } catch (error) {
+      reportError(error)
+    }
   }
 
   /** The change of view: the trigger's word, else the arriving page's `<html>`. */
@@ -232,7 +230,7 @@ export class Navigation {
     loaded: Loaded,
     elements: Element[],
     before: { scrollY: number; focused: Element | null },
-  ): Outcome {
+  ): void {
     const arrived = this.destination(loaded.url)
     this.scroll(elements, arrived.hash)
     new FocusMove(this.parts.options.focus, arrived.hash).after(
@@ -242,7 +240,6 @@ export class Navigation {
     this.retitle(loaded.page.title)
     this.record(arrived, before.scrollY)
     for (const element of elements) swapped(element, arrived)
-    return 'swapped'
   }
 
   /** A change of page — recorded, or a return to an entry — takes the title the response brought (segments come with their page's `<title>`); none leaves it. */

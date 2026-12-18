@@ -275,7 +275,10 @@ export function keep(options: KeepOptions): Server {
 /**
  * What `listen()`'s options set, made whole at once: development's way
  * until a `listen()` takes its options, and again after `stop()` or a
- * `listen()` that failed, so no request ever meets half of a setup.
+ * `listen()` that failed. It is replaced whole, never changed in part;
+ * a request reads it at several steps, so one that runs across a
+ * replacement (a `listen()` reading the build, a `stop()` past its grace)
+ * may meet both.
  */
 interface ListenSetup {
   readonly build: Build | null
@@ -504,10 +507,12 @@ class KeepServer implements Server {
     this.unwatch?.abort()
     this.folders.stop()
     const running = this.running
+    const stopped = this.listenSetup
     this.running = null
     if (running && !(await settlesWithin(running.stop(false), grace)))
       await running.stop(true)
-    this.listenSetup = this.developmentSetup() // the requests are over: as before listen()
+    // the requests are over: as before listen(), unless a listen() came meanwhile and set its own
+    if (this.listenSetup === stopped) this.listenSetup = this.developmentSetup()
   }
 
   /**

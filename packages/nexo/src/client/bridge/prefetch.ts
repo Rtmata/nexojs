@@ -9,8 +9,9 @@ import { Watch } from './watch'
 /**
  * Pages brought ahead of a click, by `data-bridge-prefetch`: `tap` (on
  * pointer down), `hover` (pointer over or focus), `viewport`, `eager`.
- * bridge links go into the response cache, at low priority but for `tap`,
- * whose click is about to use the page; links left to the browser get
+ * bridge links go into the response cache, at low priority but for `tap`
+ * and `hover`, the visitor pointing at the link, whose click is about to
+ * use the page (and joins that very request); links left to the browser get
  * Speculation Rules with the matching eagerness, where the browser has them.
  * Only a page a click would use is brought: another site, a download or
  * a link that opens elsewhere are the browser's, prefetched or not.
@@ -25,7 +26,7 @@ import { Watch } from './watch'
 export class Prefetch {
   private readonly watch: Watch
   private readonly rules = new SpeculationRules()
-  private readonly hovers = new Hovers((link) => this.bring(link, 'low'))
+  private readonly hovers = new Hovers((link) => this.bring(link, 'auto'))
 
   constructor(
     private readonly loader: Loader,

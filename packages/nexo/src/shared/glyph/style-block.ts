@@ -23,7 +23,7 @@ const PROPERTY = /^-{0,2}[a-z][a-z0-9-]*$/
  * a value written in code; a form feed is a line break to CSS. Values a
  * person typed are held to more: `UNSAFE_IN_PERSON_VALUE` in theme-values.
  */
-export const ENDS_DECLARATION = /[;{}\n\r\f]|<\/style/i
+export const BREAKS_OUT_OF_CSS = /[;{}\n\r\f]|<\/style/i
 
 /**
  * A block as lines, nested rules indented inside their own braces. `propertyOf`
@@ -52,7 +52,7 @@ function nestedLines(
   where: string,
   selectorOf: (key: string) => string,
 ): string[] {
-  if (ENDS_DECLARATION.test(key))
+  if (BREAKS_OUT_OF_CSS.test(key))
     throw new Error(`glyph: ${where}: "${key}" can't be a selector here`)
   if (typeof value !== 'object')
     throw new Error(
@@ -83,7 +83,7 @@ export function propertyName(where: string): (key: string) => string {
 /** A value, once it stays inside its declaration. */
 export function valueText(value: unknown, where: string): string {
   if (typeof value === 'number' && Number.isFinite(value)) return String(value)
-  if (typeof value === 'string' && !ENDS_DECLARATION.test(value)) return value
+  if (typeof value === 'string' && !BREAKS_OUT_OF_CSS.test(value)) return value
   throw new Error(
     `glyph: ${where}: ${JSON.stringify(value)} can't be a CSS value here; write text without ; { } or line breaks, or a number`,
   )

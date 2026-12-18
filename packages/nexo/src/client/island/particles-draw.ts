@@ -1,4 +1,4 @@
-import type { Handle, Quad } from './backend'
+import type { FourPoints, Handle, Quad } from './backend'
 import type { Frame } from '../line/nodes'
 import type { Matrix } from './matrix'
 import {
@@ -114,16 +114,7 @@ export function particleCorners(
   const [w, h] = [(cut[2] / r) * scaleX[i]!, (cut[3] / r) * scaleY[i]!]
   const [left, top] = [-anchorX[i]! * w, -anchorY[i]! * h]
   const [cos, sin] = [Math.cos(rotation[i]!), Math.sin(rotation[i]!)]
-  const corners: [
-    number,
-    number,
-    number,
-    number,
-    number,
-    number,
-    number,
-    number,
-  ] = [0, 0, 0, 0, 0, 0, 0, 0]
+  const corners: [...FourPoints] = [0, 0, 0, 0, 0, 0, 0, 0]
   for (let k = 0; k < 4; k++) {
     const lx = k === 1 || k === 2 ? left + w : left
     const ly = k >= 2 ? top + h : top

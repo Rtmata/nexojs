@@ -155,7 +155,13 @@ export class ForList<T> {
     const { signal } = this.reactivity
     const life = this.owner.child()
     const row = { key, item: signal(item), index: signal(index), life }
-    const fresh = this.content(row.item, row.index, life, phase)
+    let fresh: DocumentFragment
+    try {
+      fresh = this.content(row.item, row.index, life, phase)
+    } catch (error) {
+      life.end() // a template that threw: what this row began ends with it
+      throw error
+    }
     return { ...row, first: fresh.firstChild!, last: fresh.lastChild!, fresh }
   }
 

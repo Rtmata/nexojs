@@ -1,6 +1,6 @@
 # panel
 
-Behaviors for markup that is already on the page: a panel is a plain function of `(el, { signal })` with typed params read from `data-*` attributes, and markup names it with `data-panel`. The core (`panel`, `emit`, `registry`, `attach`, `observe`, the parsers) imports nothing outside `panel/`, and `core.test.ts` checks it. The built-in panels also use the client's shared `motion/` and `settle/` internals (reduced motion, page speed, pointer tracking, waiting for animations), so those come along in a bundle that uses them.
+Behaviors for markup that is already on the page: a panel is a plain function of `(el, { signal })` with typed params read from `data-*` attributes, and markup names it with `data-panel`. The core (`panel`, `emit`, `registry`, `attach`, `observe`, the parsers) imports nothing outside `panel/`, and `core.test.ts` checks it. The built-in panels also use the client's shared `motion/`, `settle/` and `focus/` internals (reduced motion, page speed, pointer tracking, waiting for animations, what is interactive and rendered), so those come along in a bundle that uses them.
 
 ## At a glance
 

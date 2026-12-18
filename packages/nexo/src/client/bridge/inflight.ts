@@ -32,11 +32,13 @@ export class Inflight {
     return flight
   }
 
-  /** The requests started on these targets so far: a whole page counts on every target, and every target counts on the whole page. */
+  /** The requests started on these targets so far, a segment inside or around one included (the same place, as for `start`): a whole page counts on every target, and every target counts on the whole page. */
   count(targets: string[]): number {
     if (targets.includes(TOP)) return this.all
-    const names = [...targets, TOP]
-    return names.reduce((n, name) => n + (this.started.get(name) ?? 0), 0)
+    let n = 0
+    for (const [name, started] of this.started)
+      if (name === TOP || overlaps(targets, name)) n += started
+    return n
   }
 
   /** Something is still running on one of these targets, inside or around one (a whole page covers them all). */

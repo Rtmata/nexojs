@@ -34,10 +34,18 @@ export class GestureMotion {
   }
 }
 
+/** Per element, the `touch-action` it had before any gesture, and the live borrows, latest last. */
+const lent = new WeakMap<
+  HTMLElement,
+  { own: string; borrows: { touchAction: string }[] }
+>()
+
 /**
  * Sets the element's inline `touch-action` for as long as the gesture
- * lives, and gives back the one it had when its signal aborts. An aborted
- * signal takes nothing.
+ * lives. When its signal aborts the latest gesture still alive gets its
+ * own back, or, with none left, the element gets the one it had: abort
+ * listeners run in the order they were added, so each borrow can't
+ * simply put back what it saw. An aborted signal takes nothing.
  */
 export function borrowTouchAction(
   el: HTMLElement,
@@ -45,12 +53,18 @@ export function borrowTouchAction(
   signal: AbortSignal,
 ): void {
   if (signal.aborted) return
-  const own = el.style.touchAction
+  const lending = lent.get(el) ?? { own: el.style.touchAction, borrows: [] }
+  lent.set(el, lending)
+  const borrow = { touchAction }
+  lending.borrows.push(borrow)
   el.style.touchAction = touchAction
   signal.addEventListener(
     'abort',
     () => {
-      el.style.touchAction = own
+      lending.borrows.splice(lending.borrows.indexOf(borrow), 1)
+      const latest = lending.borrows.at(-1)
+      el.style.touchAction = latest?.touchAction ?? lending.own
+      if (!latest) lent.delete(el)
     },
     { once: true },
   )

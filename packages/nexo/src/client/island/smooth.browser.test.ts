@@ -114,6 +114,13 @@ for (const [name, launch, skip] of glEngines) {
       expect(differ).toBeLessThan(20)
     })
 
+    test("a replay with dashes that throws leaves them off: a smooth batch's solid line after it is drawn whole", async () => {
+      expect(await play('solidAfterReplayThrew')).toEqual({
+        threw: true,
+        notRed: 0,
+      })
+    })
+
     test('dashes into a smooth batch or recording made without them throw, saying how to make one with them', async () => {
       const said = await play('dashesWithoutDashes')
       expect(said.shapeIntoSolid).toContain('{ dashes: true }')

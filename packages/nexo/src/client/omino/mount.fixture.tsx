@@ -1779,6 +1779,42 @@ export function forNewRowThrows() {
   return { reported, shown }
 }
 
+/** A new row whose template throws after a part of it began (a component before the broken one): what that row began ends with it. */
+export function forRowThrowsEndsItsLife() {
+  const items = signal(['a'])
+  const lives: AbortSignal[] = []
+  class Probe extends Component {
+    template(_: object, { signal }: ComponentRun): Child {
+      lives.push(signal)
+      return <b>probe</b>
+    }
+  }
+  class Broken extends Component {
+    template(): Child {
+      throw new Error('row c')
+    }
+  }
+  const { controller } = run(
+    <ul>
+      <For each={items}>
+        {(item) => (
+          <li>
+            <Probe />
+            {item.get() === 'c' ? <Broken /> : null}
+          </li>
+        )}
+      </For>
+    </ul>,
+  )
+  const reported = reportedDuring(() => {
+    items.set(['a', 'c'])
+    flush()
+  })
+  const ended = lives.slice(1).every((life) => life.aborted) // the new row's, before the mount ends, which would end them anyway
+  controller.abort()
+  return { reported, built: lives.length, ended }
+}
+
 /** An out-in region whose owner ends while the old content exits builds nothing new. */
 export async function outInAfterOwnerEnds() {
   motionStyles()

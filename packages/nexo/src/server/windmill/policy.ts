@@ -5,14 +5,14 @@ import {
   type PageHashes,
 } from '../http/csp'
 
-/** What a page built ahead of time becomes: its HTML, what of its policy still goes in the header, and its hashes. */
+/** What a page built ahead of time becomes: its HTML, what of its policy still goes in the header, and the hashes of its report-only policy. */
 export interface BuiltPage {
   /** The page without nonces, each built script with its `integrity`, the policy in a `<meta>` when it had one. */
   html: string
   /** What a `<meta>` can't carry (`frame-ancestors 'none'`), for keep and a static host to send; `null` when nothing is left. */
   header: string | null
-  /** What the page names by hash: its inline scripts, built scripts and their chunks, the import map, its inline styles. */
-  hashes: PageHashes
+  /** What the report-only policy names by hash, for keep to write its header with: the inline scripts and styles that carried its own nonce, the built scripts and their chunks, the import map. */
+  reportOnlyHashes: PageHashes
 }
 
 /** The policies a page was answered with, each `null` when it had none. */
@@ -38,8 +38,9 @@ export interface BuiltScripts {
  * the page was answered with (its `Content-Security-Policy` header) goes
  * into a `<meta http-equiv>` at the top of `<head>`, each nonce in it
  * replaced by the page's hashes (see `nonceToHashes`): the inline scripts
- * and styles that carried the answer's nonce (one without it was blocked
- * live and stays blocked), and each built script by its integrity. So
+ * and styles that carried that policy's nonce (one without it was blocked
+ * live and stays blocked; one with the report-only policy's nonce only is
+ * named by that policy alone), and each built script by its integrity. So
  * `'strict-dynamic'`, which ignores `'self'`, still lets the page's own
  * scripts run. When a policy names scripts by hash — the enforced one or
  * the report-only one, whose report then shows what enforcing it would
@@ -58,7 +59,7 @@ export interface BuiltScripts {
  * `integrity` (if any) an object.
  *
  *   policyInPage('<script nonce="ab12">go()</script>', { enforced: "script-src 'nonce-ab12'", reportOnly: null }, scripts)
- *   // { html: '<meta http-equiv="Content-Security-Policy" content="script-src \'sha256-…\'"><script>go()</script>', header: null, hashes: … }
+ *   // { html: '<meta http-equiv="Content-Security-Policy" content="script-src \'sha256-…\'"><script>go()</script>', header: null, reportOnlyHashes: … }
  */
 export function policyInPage(
   html: string,
@@ -72,9 +73,9 @@ export function policyInPage(
     [enforced, reportOnly].flatMap((policy) => noncesIn(policy ?? '')),
   )
 
-  // every start tag without its nonce, each built script with its integrity, and the text of each inline script and style that carried the answer's nonce hashed (one without it was blocked live, and stays blocked); comments left as they are; under script hashes, the app's import map taken out, to be merged
-  const scripts: string[] = []
-  const styles: string[] = []
+  // every start tag without its nonce, each built script with its integrity, and the text of each inline script and style that carried the answer's nonce hashed (one without it was blocked live, and stays blocked), kept with that nonce; comments left as they are; under script hashes, the app's import map taken out, to be merged
+  const scripts: Hashed[] = []
+  const styles: Hashed[] = []
   const chunks = new Set<string>()
   const ownMaps: string[] = []
   const bare = html.replace(
@@ -91,19 +92,22 @@ export function policyInPage(
       let cleanAttributes = withoutNonce(attributes!)
       const url = attributeOf(attributes!, 'src')
       const integrity = url && built.integrityOf(url)
-      const carriesNonce = nonces.has(attributeOf(attributes!, 'nonce') ?? '')
+      const nonce = attributeOf(attributes!, 'nonce') ?? ''
+      const carriesNonce = nonces.has(nonce)
       if (tagName.toLowerCase() === 'style') {
-        if (carriesNonce) styles.push(hashOf(text!))
+        if (carriesNonce) styles.push({ hash: hashOf(text!), nonce })
       } else if (url === null) {
-        if (carriesNonce) scripts.push(hashOf(text!)) // an inline script
+        if (carriesNonce) scripts.push({ hash: hashOf(text!), nonce }) // an inline script
       } else if (integrity) {
         // a built script: named by the hash its integrity checks, the app's own if it wrote one
         for (const chunk of built.chunksOf(url)) chunks.add(chunk)
         const written = attributeOf(attributes!, 'integrity')
         if (written === null) {
-          scripts.push(integrity)
+          scripts.push({ hash: integrity, nonce: null })
           cleanAttributes = `${cleanAttributes.trimEnd()} integrity="${integrity}"`
-        } else scripts.push(...written.trim().split(/\s+/))
+        } else
+          for (const hash of written.trim().split(/\s+/))
+            scripts.push({ hash, nonce: null })
       }
       return `<${tagName}${cleanAttributes}>${text}</${tagName}>`
     },
@@ -115,21 +119,30 @@ export function policyInPage(
     const integrity = { ...map.integrity }
     for (const chunk of [...chunks].sort()) {
       integrity[chunk] ??= built.integrityOf(chunk)!
-      scripts.push(integrity[chunk])
+      scripts.push({ hash: integrity[chunk], nonce: null })
     }
     const text = JSON.stringify({ ...map, integrity }).replaceAll(
       '<',
       '\\u003c',
     )
-    scripts.push(hashOf(text))
+    scripts.push({ hash: hashOf(text), nonce: null })
     importMap = `<script type="importmap">${text}</script>`
   }
-  const hashes = { scripts, styles }
+  // what each policy names by hash: an inline piece only for the policy whose nonce it carried (another policy's nonce never gets in by the hash); the built scripts, chunks and map for both
+  const hashesOf = (policy: string | null): PageHashes => {
+    const own = new Set(noncesIn(policy ?? ''))
+    const named = (list: Hashed[]) =>
+      list
+        .filter(({ nonce }) => nonce === null || own.has(nonce))
+        .map(({ hash }) => hash)
+    return { scripts: named(scripts), styles: named(styles) }
+  }
 
   // the enforced policy split: what a <meta> carries, with the hashes for the nonce, and what only a header can
   const inMeta: string[] = []
   const inHeader: string[] = []
-  const directives = enforced === null ? [] : nonceToHashes(enforced, hashes)
+  const directives =
+    enforced === null ? [] : nonceToHashes(enforced, hashesOf(enforced))
   for (const written of directives) {
     if (HEADER_ONLY_DIRECTIVES.has(written.split(' ')[0]!))
       inHeader.push(written)
@@ -152,7 +165,7 @@ export function policyInPage(
   return {
     html: bare.slice(0, at) + meta + importMap + bare.slice(at),
     header: inHeader.length > 0 ? inHeader.join('; ') : null,
-    hashes,
+    reportOnlyHashes: hashesOf(reportOnly),
   }
 }
 
@@ -177,6 +190,12 @@ function namesScriptsByNonce(policy: string): boolean {
       sources.some((source) => source.startsWith("'nonce-"))
     )
   })
+}
+
+/** A hash the page names, with the nonce its inline script or style carried; `null` for a built script, a chunk or the import map, which every policy names. */
+interface Hashed {
+  hash: string
+  nonce: string | null
 }
 
 /** The nonces a policy names (`'nonce-ab12'` → `ab12`). */

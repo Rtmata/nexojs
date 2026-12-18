@@ -65,6 +65,8 @@ class Grid {
     private readonly page: number,
     signal: AbortSignal,
   ) {
+    // Restored on abort from the first mark: building the expansion marks rows, and a bad aria-level found later throws.
+    signal.addEventListener('abort', () => this.marks.restore(), { once: true })
     this.treegrid = table.querySelector('tr[aria-level]') !== null
     if (this.treegrid)
       this.expansion = new Expansion(
@@ -73,7 +75,6 @@ class Grid {
       )
     this.prepare()
     this.listen(signal)
-    signal.addEventListener('abort', () => this.marks.restore(), { once: true })
   }
 
   private bodyRows(): HTMLTableRowElement[] {
@@ -288,9 +289,9 @@ class Grid {
 
   /** ← / → on a parent row: closed or opened; says whether anything changed (in a plain grid, nothing can). */
   private setOpen(row: HTMLTableRowElement, open: boolean): boolean {
-    const rows = this.expansion
-    if (!rows) return false
-    const changed = open ? rows.open(row) : rows.close(row)
+    const expansion = this.expansion
+    if (!expansion) return false
+    const changed = open ? expansion.open(row) : expansion.close(row)
     if (changed) emit(this.table, 'grid:toggle', { id: row.id, expanded: open })
     return changed
   }

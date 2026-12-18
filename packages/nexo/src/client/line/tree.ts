@@ -1,10 +1,10 @@
 import type { Parent } from './nodes'
 
 /**
- * Which parent each node is in (one at a time), and the listener its
- * signal took it out with: `remove` takes that listener off, so an ended
- * stay's signal never reaches a later one, and a long signal (a level's)
- * doesn't keep one listener per node that came and went.
+ * Which parent each node is in (one at a time), and the abort listener
+ * that will take it out: `remove` takes that listener off, so the signal
+ * of a placement already ended never removes a later one, and a long
+ * signal (a level's) doesn't keep one listener per node that came and went.
  */
 const placements = new WeakMap<
   object,

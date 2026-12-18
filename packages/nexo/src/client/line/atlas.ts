@@ -18,16 +18,16 @@ export interface AtlasSheet {
   readonly resolution: number
 }
 
-/** One frame as TexturePacker writes it. */
+/** One frame as TexturePacker writes it; its numbers checked as they are read. */
 interface PackedFrame {
   readonly filename?: string
-  readonly frame: { x: number; y: number; w: number; h: number }
+  readonly frame?: { x?: unknown; y?: unknown; w?: unknown; h?: unknown }
   readonly rotated?: boolean
   readonly trimmed?: boolean
   /** Where the trimmed rectangle sat in the picture before trimming. */
-  readonly spriteSourceSize?: { x: number; y: number }
+  readonly spriteSourceSize?: { x?: unknown; y?: unknown }
   /** The picture's size before trimming. */
-  readonly sourceSize?: { w: number; h: number }
+  readonly sourceSize?: { w?: unknown; h?: unknown }
   /** How many ms it shows, as Aseprite writes it. */
   readonly duration?: number
 }
@@ -56,21 +56,24 @@ export function readAtlas(json: unknown, url: string): AtlasSheet {
       `line: ${url}'s meta.scale is ${JSON.stringify(meta.scale)}; it's a number above 0 (TexturePacker writes "0.5" for a half-size sheet), or left out for 1`,
     )
 
-  // each animation's frame names, read into its frames
-  const animated: Record<string, Frame[]> = {}
-  for (const [name, list] of Object.entries(animations ?? {})) {
-    if (!Array.isArray(list))
-      throw new Error(
-        `line: ${url}'s animation "${name}" is not a list of frame names`,
-      )
-    animated[name] = list.map((frame: unknown) => {
-      const found = named[String(frame)]
-      if (found) return found
-      throw new Error(
-        `line: ${url}'s animation "${name}" names the frame "${frame}", which it doesn't have`,
-      )
-    })
-  }
+  // each animation's frame names, read into its frames; fromEntries and
+  // hasOwn, so a name from the file (__proto__, constructor) is only a name
+  const animated = Object.fromEntries(
+    Object.entries(animations ?? {}).map(([name, list]) => {
+      if (!Array.isArray(list))
+        throw new Error(
+          `line: ${url}'s animation "${name}" is not a list of frame names`,
+        )
+      const frames = list.map((frame: unknown) => {
+        const key = String(frame)
+        if (Object.hasOwn(named, key)) return named[key]!
+        throw new Error(
+          `line: ${url}'s animation "${name}" names the frame "${frame}", which it doesn't have`,
+        )
+      })
+      return [name, frames]
+    }),
+  )
 
   return {
     image: new URL(meta.image, url).href,
@@ -112,13 +115,31 @@ function entriesOf(frames: unknown, url: string): [string, PackedFrame][] {
 /** A frame as TexturePacker packed it, read into a `Frame`: its rectangle, and where it sat before trimming or turning. */
 function frameOf(url: string, name: string, packed: PackedFrame): Frame {
   if (!packed?.frame)
-    throw new Error(`line: ${url}'s frame "${name}" has no frame`)
-  const { x, y, w, h } = packed.frame
+    throw new Error(
+      `line: ${url}'s frame "${name}" has no "frame" rectangle ({ x, y, w, h })`,
+    )
+  const pixels = (field: string, value: unknown): number => {
+    if (typeof value === 'number' && Number.isFinite(value)) return value
+    throw new Error(
+      `line: ${url}'s frame "${name}" has ${field} ${JSON.stringify(value)}; it's a number of pixels`,
+    )
+  }
+  const { frame } = packed
+  const x = pixels('frame.x', frame.x)
+  const y = pixels('frame.y', frame.y)
+  const w = pixels('frame.w', frame.w)
+  const h = pixels('frame.h', frame.h)
   if (!packed.trimmed && !packed.rotated) return [x, y, w, h]
   // where it sat in its picture and the picture's size, upright; an untrimmed one is its whole picture
   const { spriteSourceSize: at, sourceSize: size } = packed
   const trim = packed.trimmed
-    ? at && size && { x: at.x, y: at.y, w: size.w, h: size.h }
+    ? at &&
+      size && {
+        x: pixels('spriteSourceSize.x', at.x),
+        y: pixels('spriteSourceSize.y', at.y),
+        w: pixels('sourceSize.w', size.w),
+        h: pixels('sourceSize.h', size.h),
+      }
     : { x: 0, y: 0, w, h }
   if (!trim)
     throw new Error(

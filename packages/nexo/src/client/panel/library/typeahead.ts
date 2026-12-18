@@ -1,3 +1,5 @@
+import { collapsed } from './options'
+
 /** How long typed characters keep building one search (APG: "in quick succession"). */
 const QUIET_MS = 500
 
@@ -51,5 +53,5 @@ export class Typeahead {
 
 /** An element's text as a label: whitespace collapsed, lower case. */
 function lowerLabel(item: Element): string {
-  return (item.textContent ?? '').replace(/\s+/g, ' ').trim().toLowerCase()
+  return collapsed(item.textContent).toLowerCase()
 }

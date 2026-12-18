@@ -1,6 +1,6 @@
 /** What island holds of a backend: its own values as handles of their kind, checked by TypeScript (`bunx tsc --noEmit`). */
 import { expect, test } from 'bun:test'
-import type { Handle, HeldBackend, TextureLike } from './backend'
+import type { Handle, HeldBackend, QuadBackend, TextureLike } from './backend'
 import { draw } from './draw'
 import type { Node } from './nodes'
 import type { Renderer } from './renderer'
@@ -37,4 +37,13 @@ test("draw's target is something with a texture, as the backend's targets are: a
     draw(view, node, { target: sharp })
   }
   expect(targets).toBeFunction()
+})
+
+test("a backend's batch carries `draw`, which island sets and its flush reads: a batch without it doesn't compile", () => {
+  const batches = (held: QuadBackend<null>) => {
+    // @ts-expect-error a batch with no `draw` for island to set
+    const bare: QuadBackend<null, { readonly kind: 'bare' }> | null = null
+    return [held, bare]
+  }
+  expect(batches).toBeFunction()
 })

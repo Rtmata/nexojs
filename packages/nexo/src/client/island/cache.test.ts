@@ -242,3 +242,23 @@ test('a cache whose content throws is drawn again by the next draw, and what is 
   draw(view, node)
   expect(quads.filter((q) => q.target === made[0])).toHaveLength(3) // its two sprites and the tiling, drawn into it again
 })
+
+test('a cache whose content threw is drawn again when what it is drawn for comes back to what it was before', () => {
+  const { view, made, quads } = recording()
+  const node = hud()
+  const texture = { width: 10, height: 10, wrapS: 'repeat', wrapT: 'repeat' }
+  add(node, tiling(texture, { x: 20 }), {
+    signal: new AbortController().signal,
+  })
+  draw(view, node)
+  const tolerance = view.curveTolerance
+  view.curveTolerance = tolerance / 2 // drawn again for it, into the same framebuffer: the content throws there
+  Object.assign(texture, { wrapS: 'clamp', wrapT: 'clamp' })
+  expect(() => draw(view, node)).toThrow('island: tiling')
+  Object.assign(texture, { wrapS: 'repeat', wrapT: 'repeat' })
+  view.curveTolerance = tolerance
+  quads.length = 0
+  draw(view, node)
+  expect(made).toHaveLength(1)
+  expect(quads.filter((q) => q.target === made[0])).toHaveLength(3) // its two sprites and the tiling, drawn into it again
+})

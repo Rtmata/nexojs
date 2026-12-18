@@ -1,17 +1,19 @@
 import {
-  countFlashes,
   FLASH_LIMIT,
+  flashesInSecond,
+  flashTimes,
   SAFE_AREA_SHARE,
   type ColorSample,
-  type FlashCount,
+  type FlashTimes,
 } from './flash-counter'
 import type { TestClock } from './test-clock'
 
 /** What the measured source needs from a Playwright page. */
 export interface FlashPage {
   screenshot(): Promise<Uint8Array>
-  /** A function and its argument, or an expression: Playwright's own `evaluate`, which runs outside the page's CSP. */
-  evaluate<R, A>(fn: string | ((arg: A) => R), arg?: A): Promise<R>
+  /** An expression, or a function and its argument: Playwright's own `evaluate`, which runs outside the page's CSP. */
+  evaluate<R>(expression: string): Promise<R>
+  evaluate<R, A>(fn: (arg: A) => R, arg: A): Promise<R>
 }
 
 /** One region of the screen and what the counter found there. */
@@ -50,7 +52,7 @@ const FRAME_MS = 16
  * Sent to the page as its own source, so it may use nothing outside
  * itself.
  */
-class PageTiles {
+class PageCells {
   /** Each sRGB channel value in linear light, the way the eye adds light. */
   private readonly linear = Array.from({ length: 256 }, (_, v) => {
     const c = v / 255
@@ -125,17 +127,17 @@ class PageTiles {
   }
 }
 
-const INSTALL = `window.theaterTiles = new (${PageTiles})()`
+const INSTALL = `window.theaterCells = new (${PageCells})()`
 
 /** Runs in the page: the cells' colours, once `INSTALL` put the reader there. */
-function readTiles([png, side]: readonly [string, number]) {
-  const tiles = (window as unknown as { theaterTiles?: PageTiles }).theaterTiles
-  if (!tiles) {
+function readCells([png, side]: readonly [string, number]) {
+  const cells = (window as unknown as { theaterCells?: PageCells }).theaterCells
+  if (!cells) {
     throw new Error(
       'theater: flashes lost its reader in the page: the page navigated while it measured; measure once the page has loaded',
     )
   }
-  return tiles.read(png, side)
+  return cells.read(png, side)
 }
 
 /** Bytes as base64, in chunks (a spread of a whole screenshot would overflow the stack). */
@@ -154,7 +156,7 @@ async function frame(
 ): Promise<Omit<ColorSample, 't'>[]> {
   await clock.advance(FRAME_MS)
   const png = base64Of(await page.screenshot())
-  return page.evaluate(readTiles, [png, SIDE] as const)
+  return page.evaluate(readCells, [png, SIDE] as const)
 }
 
 /**
@@ -174,16 +176,16 @@ export async function flashes(
   options: { seconds?: number; clock: TestClock },
 ): Promise<FlashReport> {
   const seconds = options.seconds ?? 3
-  if (!(seconds > 0 && Number.isFinite(seconds)))
+  const frames = Math.round((seconds * 1000) / FRAME_MS)
+  if (!(frames >= 1 && Number.isFinite(frames)))
     throw new RangeError(
-      `theater: flashes needs seconds above 0 and finite, got ${seconds}`,
+      `theater: flashes measures at least one ${FRAME_MS} ms frame: seconds of ${FRAME_MS / 2000} or more, and finite; got ${seconds}`,
     )
   await page.evaluate(INSTALL) // an expression Playwright runs itself: no eval in the page, which its CSP may forbid
-  const frames = Math.round((seconds * 1000) / FRAME_MS)
   const series = await recorded(page, options.clock, frames)
-  const counts = series.map(countFlashes)
+  const times = series.map(flashTimes)
   const regions = Array.from({ length: GRID * GRID }, (_, region) =>
-    verdict(counts, region),
+    verdict(times, region),
   )
   return { regions, failures: regions.filter((region) => region.fails) }
 }
@@ -196,31 +198,39 @@ async function recorded(
 ): Promise<ColorSample[][]> {
   const series: ColorSample[][] = Array.from({ length: SIDE * SIDE }, () => [])
   for (let i = 0; i < frames; i++) {
-    const tiles = await frame(page, clock)
-    tiles.forEach((color, tile) =>
-      series[tile]!.push({ t: i * FRAME_MS, ...color }),
+    const cells = await frame(page, clock)
+    cells.forEach((color, cell) =>
+      series[cell]!.push({ t: i * FRAME_MS, ...color }),
     )
   }
   return series
 }
 
 /**
- * A region's verdict from its cells' counts: the rate that more cells than
- * WCAG's safe area holds reach, of each kind — the combined flashing area
- * WCAG allows is 25 % of a 10 degree field, the same share the predicted
- * source judges by.
+ * A region's verdict from its cells' flashes: the rate that more cells than
+ * WCAG's safe area holds reach in the same second, of each kind — the
+ * combined flashing area WCAG allows is 25 % of a 10 degree field, the same
+ * share the predicted source judges by. Cells that flash in different
+ * seconds don't add up.
  */
-function verdict(counts: FlashCount[], region: number): MeasuredFlash {
+function verdict(times: FlashTimes[], region: number): MeasuredFlash {
   const [column, row] = [region % GRID, Math.floor(region / GRID)]
-  const cells = counts.filter((_, cell) => {
+  const cells = times.filter((_, cell) => {
     const [x, y] = [cell % SIDE, Math.floor(cell / SIDE)]
     return Math.floor(x / CELLS) === column && Math.floor(y / CELLS) === row
   })
   const safeCells = Math.floor(SAFE_AREA_SHARE * SIDE * SIDE) // the cells the safe area holds, whole
-  const overSafeArea = (rates: number[]) =>
-    rates.toSorted((a, b) => b - a)[safeCells]!
-  const perSecond = overSafeArea(cells.map((c) => c.perSecond))
-  const redPerSecond = overSafeArea(cells.map((c) => c.redPerSecond))
+  // A second starting at each transition is enough: moved on to the next one, no second loses a flash.
+  const overSafeArea = (each: number[][]) => {
+    let most = 0
+    for (const start of new Set(each.flat())) {
+      const rates = each.map((cell) => flashesInSecond(cell, start))
+      most = Math.max(most, rates.toSorted((a, b) => b - a)[safeCells]!)
+    }
+    return most
+  }
+  const perSecond = overSafeArea(cells.map((cell) => cell.general))
+  const redPerSecond = overSafeArea(cells.map((cell) => cell.red))
   const fails = perSecond > FLASH_LIMIT || redPerSecond > FLASH_LIMIT
   return { column, row, perSecond, redPerSecond, fails }
 }

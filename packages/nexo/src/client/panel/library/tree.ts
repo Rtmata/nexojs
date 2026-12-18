@@ -1,6 +1,7 @@
 import { emit, panel } from '../panel'
 import { Expansion, Nested } from './expand'
 import { Marks } from './marks'
+import { collapsed } from './options'
 import { Typeahead } from './typeahead'
 
 declare global {
@@ -51,7 +52,7 @@ class Tree {
     signal: AbortSignal,
   ) {
     this.nodes = new Nested(root, itemOf)
-    this.typeahead = new Typeahead(signal, ownLabel)
+    this.typeahead = new Typeahead(signal, typeaheadLabel)
     this.prepare()
     this.expansion = new Expansion(this.nodes, this.marks, (node) =>
       node.closest('li')!,
@@ -196,7 +197,7 @@ class Tree {
       this.marks.set(other, 'aria-selected', String(other === item))
     const value =
       item.getAttribute('data-value') ??
-      (ownText(item) || item.textContent!.trim())
+      (ownLabel(item) || item.textContent!.trim())
     emit(this.root, 'tree:select', { id: item.id, value })
     return true
   }
@@ -210,21 +211,17 @@ function itemOf(li: HTMLLIElement): HTMLElement {
     : li
 }
 
-/** For typeahead: an item's own line, lower case. */
-function ownLabel(item: Element): string {
-  return ownText(item as HTMLElement).toLowerCase()
+/** For typeahead: an item's own label, lower case. */
+function typeaheadLabel(item: Element): string {
+  return ownLabel(item as HTMLElement).toLowerCase()
 }
 
 /** An item's own label: all it holds but its group (`<span>Part I</span>`, `<em>Ys</em> II`), whitespace collapsed. */
-function ownText(item: HTMLElement): string {
-  return [...item.childNodes]
-    .filter(
-      (n) => !(n instanceof HTMLUListElement || n instanceof HTMLOListElement),
-    )
-    .map((n) => n.textContent)
-    .join('')
-    .replace(/\s+/g, ' ')
-    .trim()
+function ownLabel(item: HTMLElement): string {
+  const own = [...item.childNodes].filter(
+    (n) => !(n instanceof HTMLUListElement || n instanceof HTMLOListElement),
+  )
+  return collapsed(own.map((n) => n.textContent).join(''))
 }
 
 function isSelected(item: Element): boolean {

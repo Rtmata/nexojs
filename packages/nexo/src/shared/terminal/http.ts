@@ -21,10 +21,11 @@ export function http(options: HttpOptions = {}): Transport {
   const fetch_ = options.fetch ?? ((url, init) => fetch(url, init))
   return {
     async send(call, { signal } = {}) {
+      const [url, init] = request(base, call, signal) // args JSON can't write throw here, as they are: a mistake of this side, not the network's
       let response: Response
       let text: string
       try {
-        response = await fetch_(...request(base, call, signal))
+        response = await fetch_(url, init)
         text = await response.text() // a connection can still break here, mid-body
       } catch (error) {
         throw signal?.aborted ? signal.reason : unreachable(error)
@@ -92,5 +93,13 @@ function parsed(text: string): unknown {
 /** No reply, or one cut short (offline, DNS, CORS, a connection that broke mid-body): still a `CommandError`, so `isCommandError` holds everywhere. An abort isn't one: it keeps its reason (see `send`). */
 function unreachable(error: unknown): CommandError {
   const message = error instanceof Error ? error.message : String(error)
-  return new CommandError('unreachable', `no reply: ${message}`, error)
+  return new CommandError(
+    'unreachable',
+    `no reply: ${message}`,
+    error,
+    undefined,
+    {
+      cause: error,
+    },
+  )
 }

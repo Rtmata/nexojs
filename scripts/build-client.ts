@@ -15,10 +15,11 @@ import {
 import { whenAskedToStop } from '../packages/nexo/src/server/windmill/stop'
 
 const PACKAGE = resolve(import.meta.dir, '../packages/nexo')
-const OUTDIR = '--outdir='
+const OUTDIR_FLAG = '--outdir='
 
 const outdir =
-  Bun.argv.find((a) => a.startsWith(OUTDIR))?.slice(OUTDIR.length) ?? 'dist'
+  Bun.argv.find((a) => a.startsWith(OUTDIR_FLAG))?.slice(OUTDIR_FLAG.length) ??
+  'dist'
 const code = await buildClient(PACKAGE, { outdir, output: 'all' })
 if (!Bun.argv.includes('--watch')) process.exit(code)
 await watchClient(PACKAGE, {

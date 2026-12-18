@@ -42,8 +42,13 @@ const MOVING = new Set([
  * `background-position-x`, `mask-position-y`, and every `offset-*` (motion
  * along a path). A camelCase name reaches here as kebab-case.
  */
-const SIDES =
-  /^(margin|padding|inset)-|^border-[a-z]+-[a-z]+-radius$|^border(-[a-z]+)*-width$|^(background|mask)-position-[xy]$|^offset(-|$)/
+const MOVING_FAMILIES = [
+  /^(margin|padding|inset)-/,
+  /^border-[a-z]+-[a-z]+-radius$/,
+  /^border(-[a-z]+)*-width$/,
+  /^(background|mask)-position-[xy]$/,
+  /^offset(-|$)/,
+]
 const BLURRING = new Set(['filter', 'backdrop-filter'])
 
 /**
@@ -56,7 +61,8 @@ const BLURRING = new Set(['filter', 'backdrop-filter'])
  */
 export function movesThings(property: string, values: unknown[]): boolean {
   const name = cssName(property)
-  if (MOVING.has(name) || SIDES.test(name)) return true
+  if (MOVING.has(name) || MOVING_FAMILIES.some((family) => family.test(name)))
+    return true
   return BLURRING.has(name) && values.some((v) => String(v).includes('blur('))
 }
 

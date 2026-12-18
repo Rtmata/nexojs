@@ -77,3 +77,10 @@ describe('boolean round trip (a fallback of true)', () => {
     expect(boolean().write(false)).toBe(null)
   })
 })
+
+test("oneOf's fallback is one of its words", () => {
+  const typed = () =>
+    // @ts-expect-error 'c' is not in the list
+    oneOf(['a', 'b'], 'c')
+  void typed
+})

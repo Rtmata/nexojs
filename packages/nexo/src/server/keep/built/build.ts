@@ -66,9 +66,9 @@ export class Build {
     private readonly manifest: Manifest,
   ) {
     const publicDir = join(dir, 'public')
-    // with hosts the manifest names pages by URL; kept by host and path, as a request is looked up
+    // with hosts the manifest names pages by whole URL, else by path (read against any origin): kept by `keyOf`, as a request is looked up
     const key = (page: string) =>
-      manifest.hosts ? hostAndPath(new URL(page)) : page
+      this.keyOf(new URL(page, 'http://path.invalid'))
     this.pages = new Set(manifest.pages.map(key))
     this.reportOnly = new Map(
       Object.entries(manifest.reportOnly).map(([page, hashes]) => [
@@ -112,12 +112,8 @@ export class Build {
         { cause: error },
       )
     }
-    const problem = manifestProblem(manifest)
-    if (problem)
-      throw new Error(
-        `keep: built: ${path} is not a build manifest: ${problem}; run the build again`,
-      )
-    return new Build(folder, manifest as Manifest)
+    ensureManifest(manifest, path)
+    return new Build(folder, manifest)
   }
 
   /**
@@ -145,17 +141,17 @@ export class Build {
    */
   isPage(method: string, url: URL): boolean {
     if (method !== 'GET' && method !== 'HEAD') return false
-    return this.pages.has(this.keyOf(url.hostname, url.pathname))
+    return this.pages.has(this.keyOf(url))
   }
 
   /** What the page a URL names was built naming by hash, for its report-only header; `null` for a page built without one. */
   reportOnlyHashes(url: URL): PageHashes | null {
-    return this.reportOnly.get(this.keyOf(url.hostname, url.pathname)) ?? null
+    return this.reportOnly.get(this.keyOf(url)) ?? null
   }
 
   /** A page's key: its path, or with hosts its host and path (`es.museo.mx/arcade`), whatever protocol, port or query the URL brings. */
-  private keyOf(hostname: string, pathname: string): string {
-    return this.manifest.hosts ? hostname + pathname : pathname
+  private keyOf(url: URL): string {
+    return this.manifest.hosts ? url.hostname + url.pathname : url.pathname
   }
 
   /** The file on disk a URL path names in the build (at a host's folder, with hosts), or `null`: what windmill's `image()` reads (`ctx.images`). */
@@ -195,15 +191,13 @@ export class Build {
     }
     if (!found) return null
 
-    // a page answers at its own path only: asked as `/en.html`, or `/` as `/index`, it redirects there, so an old link still works and a page has one URL
+    // a page answers at its own path only: asked as `/en.html`, or `/` as `/index`, it redirects there, so an old link still works and a page has one URL. Its path comes from the request's URL, encoded as the pages are keyed (`/m%C3%BAsica`), never from the decoded file name
     const pageAt =
-      found.name === 'index.html'
-        ? '/'
-        : `/${found.name.replace(/\.html$/, '')}`
+      found.name === 'index.html' ? '/' : url.pathname.replace(/\.html$/, '')
     if (
       found.name.endsWith('.html') &&
-      pageAt !== pathname &&
-      this.pages.has(this.keyOf(url.hostname, pageAt))
+      pageAt !== url.pathname &&
+      this.pages.has(this.keyOf(new URL(pageAt, url)))
     )
       return new Response(null, {
         status: 308,
@@ -241,21 +235,29 @@ export class Build {
   }
 }
 
-/** A page's key with hosts: `es.museo.mx/arcade`. */
-function hostAndPath(url: URL): string {
-  return url.hostname + url.pathname
+/** Throws, saying to run the build again and which field is wrong, unless `value` is a whole manifest. */
+function ensureManifest(
+  value: unknown,
+  path: string,
+): asserts value is Manifest {
+  const problem = manifestProblem(value)
+  if (problem)
+    throw new Error(
+      `keep: built: ${path} is not a build manifest: ${problem}; run the build again`,
+    )
 }
 
 /** What is wrong with a manifest, the first field that is, or `null` when every field is there and of the right kind. */
-function manifestProblem(value: any): string | null {
+function manifestProblem(value: unknown): string | null {
   const strings = (list: unknown) =>
     Array.isArray(list) && list.every((each) => typeof each === 'string')
-  const record = (object: unknown, each: (value: unknown) => boolean) =>
-    typeof object === 'object' &&
-    object !== null &&
-    !Array.isArray(object) &&
-    Object.values(object).every(each)
-  if (typeof value?.version !== 'string') return '`version` is not a string'
+  const record = (
+    object: unknown,
+    each: (value: unknown) => boolean,
+  ): object is Record<string, unknown> =>
+    isRecord(object) && Object.values(object).every(each)
+  if (!isRecord(value) || typeof value.version !== 'string')
+    return '`version` is not a string'
   if (!record(value.assets, (url) => typeof url === 'string'))
     return '`assets` is not an object of URLs'
   if (!record(value.preloads, strings))
@@ -272,7 +274,8 @@ function manifestProblem(value: any): string | null {
   if (
     !record(
       value.reportOnly,
-      (hashes: any) => strings(hashes?.scripts) && strings(hashes?.styles),
+      (hashes) =>
+        isRecord(hashes) && strings(hashes.scripts) && strings(hashes.styles),
     )
   )
     return '`reportOnly` is not an object of page hashes'
@@ -281,4 +284,8 @@ function manifestProblem(value: any): string | null {
   if (value.serviceWorker !== null && typeof value.serviceWorker !== 'string')
     return '`serviceWorker` is neither null nor a path'
   return null
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

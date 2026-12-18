@@ -15,15 +15,16 @@ export interface ImageOptions {
 /**
  * A picture as a page shows it, the data omino's `<Img>` takes: `src`, the
  * variants for `srcset` (narrowest first), the size the picture shows at,
- * and a blurred placeholder to show until it loads.
+ * and a blurred placeholder to show until it loads. Read-only: in a build
+ * every page that asks for the same picture gets this same object.
  */
 export interface ImageData {
-  src: string
-  srcset: { url: string; width: number }[]
-  width: number
-  height: number
+  readonly src: string
+  readonly srcset: readonly { readonly url: string; readonly width: number }[]
+  readonly width: number
+  readonly height: number
   /** A `data:` URL; `null` without a build. */
-  placeholder: string | null
+  readonly placeholder: string | null
 }
 
 /**

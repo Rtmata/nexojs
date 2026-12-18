@@ -139,15 +139,16 @@ export class Renderer {
     const name = tag.toLowerCase() // HTML tag names ignore case: <BR> is <br>
     // bind:value, as it starts: a <textarea> shows it as its text, a <select> marks the options it names (the browser binds it once it mounts)
     const bound = 'bind:value' in rest
-    const value = bound ? readOnce(rest['bind:value']) : undefined
-    const content =
-      name === 'textarea' && bound ? String(value ?? '') : (children as Child)
+    const boundValue = bound ? readOnce(rest['bind:value']) : undefined
+    const shownChildren =
+      name === 'textarea' && bound
+        ? String(boundValue ?? '')
+        : (children as Child)
+    const selected = name === 'option' ? this.selected : undefined
+    const optionValue = selected && optionValueOf(rest.value, children)
     const attributes =
-      name === 'option' && this.selected && rest.value !== undefined
-        ? {
-            ...rest,
-            selected: this.selected.includes(String(readOnce(rest.value))),
-          }
+      selected && optionValue !== undefined
+        ? { ...rest, selected: selected.includes(optionValue) }
         : rest
     const open = `<${tag}${this.attributes.render(tag, attributes)}>`
     const items = () => this.slots.flatten(children as Child, scope)
@@ -156,9 +157,9 @@ export class Renderer {
       return this.rawTag(tag, open, rest, items())
     const renderer =
       name === 'select' && bound
-        ? this.sharing({ selected: textsOf(value) })
+        ? this.sharing({ selected: textsOf(boundValue) })
         : this.inside(name)
-    const inner = await renderer.child(content, scope)
+    const inner = await renderer.child(shownChildren, scope)
     return open + keepFirstNewline(name, inner) + `</${tag}>`
   }
 
@@ -247,6 +248,17 @@ const FOREIGN_ROOTS = new Set(['svg', 'math'])
 
 /** Elements whose first newline the HTML parser drops: one more keeps the author's. */
 const NEWLINE_EATERS = new Set(['pre', 'textarea', 'listing'])
+
+/** An `<option>`'s value as the browser reads it: its `value`, else its text when written as is (`<option>M</option>`), spaces collapsed; `undefined` for text only rendering gives. */
+function optionValueOf(value: unknown, children: unknown): string | undefined {
+  if (value !== undefined) return String(readOnce(value))
+  if (typeof children !== 'string' && typeof children !== 'number')
+    return undefined
+  return String(children)
+    .split(/[\t\n\f\r ]+/)
+    .filter(Boolean)
+    .join(' ')
+}
 
 /** A bound select's value as the texts its options are compared with: a list (`multiple`), one value, or none. */
 function textsOf(value: unknown): string[] {

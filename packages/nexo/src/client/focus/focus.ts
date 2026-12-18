@@ -74,7 +74,7 @@ function lost(before: Element | null): boolean {
  */
 export function giveFocus(element: Element | null | undefined): boolean {
   if (!(element instanceof HTMLElement)) return false
-  if (element.hasAttribute('tabindex') || element.matches(INTERACTIVE)) {
+  if (element.matches(INTERACTIVE)) {
     element.focus({ preventScroll: true })
     return document.activeElement === element
   }

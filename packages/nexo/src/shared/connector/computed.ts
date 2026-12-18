@@ -83,7 +83,7 @@ export class Computed<T>
   [REFRESH](): void {
     if (this.#computing) throw this.#cycle()
     if (this.#isFresh()) return
-    if (!this.#result || this.#dependencies.changed()) this.#recompute()
+    if (!this.#result || this.#checkSources()) this.#recompute()
     this.#stale = false
     this.#checkedAt = current.clock
   }
@@ -98,9 +98,11 @@ export class Computed<T>
     this.#dependencies.add(source)
   }
 
+  /** Added before going live: in a cycle, going live comes back here and must find itself observed. */
   override [SUBSCRIBE](observer: Observer): void {
-    if (this[OBSERVERS].size === 0) this.#goLive()
+    const wasObserved = this[OBSERVERS].size > 0
     super[SUBSCRIBE](observer)
+    if (!wasObserved) this.#goLive()
   }
 
   override [UNSUBSCRIBE](observer: Observer): void {
@@ -126,9 +128,24 @@ export class Computed<T>
     this.#stale = this.#checkedAt !== current.clock
   }
 
+  /** Counts as running: a source that leads back here is a cycle, not a deeper refresh. */
+  #checkSources(): boolean {
+    this.#computing = true
+    try {
+      return this.#dependencies.changed()
+    } finally {
+      this.#computing = false
+    }
+  }
+
   #recompute(): void {
-    const next = this.#run()
-    if (this.#isSameResult(next)) return
+    let next = this.#run()
+    try {
+      if (this.#isSameResult(next)) return
+    } catch (error) {
+      // A throwing `equals` is this node's failure, delivered like any other.
+      next = { error }
+    }
     this.#result = next
     this[VERSION]++
   }

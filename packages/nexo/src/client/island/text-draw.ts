@@ -49,11 +49,11 @@ function textTexture(view: Drawing, node: Text): Made {
   const { scaleMode } = node
   const layout = laidOut(node) // another when its content or style changed: laidOut keeps one while they are the same
   const made = view.made.get(node) as Made | undefined
-  const shown =
+  const upToDate =
     made?.layout === layout &&
     made.resolution === resolution &&
     made.scaleMode === scaleMode
-  if (made && shown) return made
+  if (made && upToDate) return made
   const painted = paintText(node, resolution)
   Object.assign(node, { width: painted.box.width, height: painted.box.height })
   const placed = {

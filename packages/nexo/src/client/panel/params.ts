@@ -79,7 +79,7 @@ export function json<T>(
 /** One of a fixed list of words. */
 export function oneOf<const W extends string>(
   words: readonly W[],
-  fallback: W,
+  fallback: NoInfer<W>,
 ): Param<W> {
   return param(fallback, `one of ${words.join(', ')}`, String, (text) =>
     words.includes(text as W) ? { value: text as W } : undefined,

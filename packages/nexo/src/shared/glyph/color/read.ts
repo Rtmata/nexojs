@@ -178,18 +178,19 @@ class ColorReader {
     name: string,
     inside: string,
   ): { values: string[]; alpha?: string } {
-    const isOne = (part: string) => /^\S+$/.test(part)
+    const isSingleComponent = (part: string) => /^\S+$/.test(part)
     if (inside.includes(',')) {
       const parts = inside.split(',').map((part) => part.trim())
       const fits = parts.length === 3 || parts.length === 4
-      if (!COMMA_SYNTAX.has(name) || !fits || !parts.every(isOne)) this.fail()
+      if (!COMMA_SYNTAX.has(name) || !fits || !parts.every(isSingleComponent))
+        this.fail()
       return { values: parts.slice(0, 3), alpha: parts[3] }
     }
     const [main = '', alpha, ...more] = inside.split('/')
     const values = main.trim().split(/\s+/).filter(Boolean)
     if (more.length > 0) this.fail()
     if (alpha === undefined) return { values }
-    if (!isOne(alpha.trim())) this.fail()
+    if (!isSingleComponent(alpha.trim())) this.fail()
     return { values, alpha: alpha.trim() }
   }
 

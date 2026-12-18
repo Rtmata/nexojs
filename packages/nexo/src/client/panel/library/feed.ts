@@ -87,7 +87,7 @@ class Feed {
 
   /** The first visible focusable element after (or before) the whole feed. */
   private out(direction: 1 | -1): void {
-    const outside = focusables().filter((e) => !this.el.contains(e))
+    const outside = tabbables().filter((e) => !this.el.contains(e))
     const target =
       direction === 1
         ? outside.find((e) => this.isAfter(e))
@@ -111,7 +111,7 @@ class Feed {
 }
 
 /** What Tab reaches now: interactive, enabled, not inert, not taken out with tabindex=-1, rendered. */
-function focusables(): HTMLElement[] {
+function tabbables(): HTMLElement[] {
   return [...document.querySelectorAll<HTMLElement>(INTERACTIVE)].filter(
     (e) =>
       !e.matches(':disabled, [tabindex="-1"]') &&

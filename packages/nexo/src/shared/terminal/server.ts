@@ -75,9 +75,9 @@ export class CommandServer<T extends Table> implements ServeHooks {
       return reply('unknownCommand', `no command "${name}"`)
     const refusal = refused(spec, request)
     if (refusal) return refusal
-    const valid = await argsOrRefusal(spec, request, url)
-    if (valid instanceof Response) return valid
-    return this.run(name, spec, valid.args, request)
+    const checked = await argsOrRefusal(spec, request, url)
+    if (checked instanceof Response) return checked
+    return this.run(name, spec, checked.args, request)
   }
 
   /** The handler's answer, checked against `result` when there is one: what its schema doesn't name never leaves, and one that doesn't meet it is a bug (`internal`). */

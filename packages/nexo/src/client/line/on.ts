@@ -21,8 +21,9 @@ export function on<N extends Common = Common>(
     )
   if (options.signal.aborted) return
   const key = (options.capture ? `${type}capture` : type) as ListenerKey
-  // A node's handlers get events of the nodes under its root only, and N
-  // is what the caller says those nodes are: the one cast between them.
+  // The only cast: listeners keep handlers for any node, and this one only
+  // ever gets events whose nodes are under this node's root, which the
+  // caller declares as N.
   const stored = handler as (event: SceneEvent) => void
   ;(node.listeners[key] ??= []).push(stored)
   const remove = () => {

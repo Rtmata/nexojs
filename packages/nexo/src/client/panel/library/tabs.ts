@@ -45,7 +45,7 @@ interface TabPair {
 class Tabs {
   private readonly marks = new Marks()
   private readonly pairs: TabPair[]
-  /** The bridge's group, where the platform has no focusgroup of its own. */
+  /** Our own focusgroup, built only where the platform has none (`hasFocusGroup()`). */
   private readonly group?: FocusGroup
 
   constructor(
@@ -142,10 +142,15 @@ function pairsIn(el: HTMLElement): TabPair[] {
   return links.map((tab) => ({ tab, panel: sectionOf(el, tab) }))
 }
 
-/** The link's section, by the id as written: `tab.hash` would come percent-encoded (`#a%C3%B1o`). */
+/**
+ * The link's section, as the browser finds a fragment: by the id as written
+ * (`tab.hash` would come percent-encoded, `#a%C3%B1o`), else decoded.
+ */
 function sectionOf(el: HTMLElement, tab: HTMLAnchorElement): HTMLElement {
   const id = tab.getAttribute('href')!.slice(1) // the selector asks for href^="#"
-  const panel = el.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`)
+  const byId = (text: string) =>
+    el.querySelector<HTMLElement>(`[id="${CSS.escape(text)}"]`)
+  const panel = byId(id) ?? byId(decoded(id))
   if (panel) return panel
   throw new Error(
     `panel: tabs: <a href="#${id}"> names no section inside the panel`,
@@ -158,10 +163,15 @@ function sectionOf(el: HTMLElement, tab: HTMLAnchorElement): HTMLElement {
  * matches it. A malformed escape names no section.
  */
 function fragment(): string {
+  return decoded(location.hash.slice(1))
+}
+
+/** Percent-decoded; a malformed escape (`%E0`, a URIError) decodes to nothing. */
+function decoded(text: string): string {
   try {
-    return decodeURIComponent(location.hash.slice(1))
+    return decodeURIComponent(text)
   } catch {
-    return '' // URIError: `#%E0` decodes to nothing
+    return ''
   }
 }
 

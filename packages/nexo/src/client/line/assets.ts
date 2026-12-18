@@ -379,7 +379,7 @@ async function animatedOf(
       const [width, height] = [image.displayWidth, image.displayHeight]
       const cellWidth = width + 2 * EXTRUDE_PX
       const cellHeight = height + 2 * EXTRUDE_PX
-      // sized by the first frame: every frame of an image has its size
+      // sized by the first frame: every frame of an animated image has the same size
       context ??= new OffscreenCanvas(
         cellWidth * columns,
         cellHeight * rows,

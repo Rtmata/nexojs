@@ -18,6 +18,7 @@ import {
   arcTo,
   arcToSvg,
   chamferRect,
+  closePath,
   filletRect,
   regularPoly,
   roundPoly,
@@ -883,6 +884,25 @@ test("arcTo: Canvas 2D's arc tangent to the line in and the line out; in a line,
   const fresh = graphics()
   arcTo(fresh, 10, 10, 20, 0, 5) // no point yet: it starts at the corner, as Canvas 2D does
   expect(cornersOf(fresh)[0]).toEqual(['move', 10, 10])
+})
+
+test('arcTo after an ellipse, a line and a close starts where the run did: at the ellipse’s end, where the line began', () => {
+  const g = graphics()
+  ellipse(g, 50, 50, 10, 10)
+  lineTo(g, 100, 50)
+  closePath(g)
+  arcTo(g, 120, 50, 120, 90, 10)
+  expect(g.path.slice(3)).toEqual([
+    {
+      op: 'arc',
+      x: 110,
+      y: 60,
+      radius: 10,
+      start: -Math.PI / 2,
+      end: 0,
+      anticlockwise: false,
+    },
+  ])
 })
 
 test("arcToSvg: an SVG arc from where the path is, the turn in degrees, as svgPath's A", () => {

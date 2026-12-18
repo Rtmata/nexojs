@@ -16,7 +16,7 @@ function recording(roundPixels = false) {
   const quads: Quad[] = []
   const backend: QuadBackend<null> = {
     ...WITHOUT_GPU_FILTERS,
-    batch: () => ({}),
+    batch: () => ({ draw: {} }),
     addQuad: (_b, _t, quad) => void quads.push(quad),
     addTriangles: () => {},
     flush: () => {},

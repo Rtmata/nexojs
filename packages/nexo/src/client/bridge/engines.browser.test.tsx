@@ -94,6 +94,28 @@ const router = boat()
       ),
     ),
   )
+  .get('/media/c', () =>
+    html(
+      page(
+        'c',
+        '<p id="shown">shown</p>',
+        `<style media="screen">@import url('/media/imported.css');</style>`,
+      ),
+    ),
+  )
+  .get('/media/imported.css', () => css('#shown { letter-spacing: 3px }'))
+  // a page whose <base> is relative to its own URL
+  .get('/dir4/from', () =>
+    html(
+      page(
+        'from',
+        '<a id="to-based" href="/dir3/based" data-bridge-target="_top">based</a>',
+      ),
+    ),
+  )
+  .get('/dir3/based', () =>
+    html(page('based', '<p id="probe">based</p>', '<base href="sub/">')),
+  )
   // sheets bridge and a mount both use
   .get('/rules/:n', (ctx) =>
     render(
@@ -134,6 +156,33 @@ const router = boat()
         '<script type="module" src="/fixture.js"></script>',
       ),
     ),
+  )
+  // a persisted component whose sheet the server wrote as <style> on the first page
+  .get('/served-rules/:n', (ctx) =>
+    ctx.params.n === '1'
+      ? render(
+          <html>
+            <head>
+              <title>served rules 1</title>
+              <script type="module" src="/_nexo/bridge.js" />
+              <script type="module" src="/fixture.js" />
+            </head>
+            <body>
+              <div id="keeper" data-bridge-persist />
+              {withRules([RULE], <p class="ruled">from the server</p>)}
+              <a id="next" href="/served-rules/2" data-bridge-target="_top">
+                next
+              </a>
+            </body>
+          </html>,
+        )
+      : html(
+          page(
+            'served rules 2',
+            `<div id="keeper" data-bridge-persist></div><p id="n">2</p>`,
+            '<script type="module" src="/fixture.js"></script>',
+          ),
+        ),
   )
   // a persisted iframe
   .get('/persist/:n', (ctx) =>
@@ -330,7 +379,8 @@ const router = boat()
         `<div data-bridge-segment="main">ahead</div>
          <a id="hover" href="/ahead-hovered" data-bridge-target="main" data-bridge-prefetch="hover" data-bridge-prefetch-delay="0">hover</a>
          <a id="click" href="/ahead-clicked" data-bridge-target="main">click</a>
-         <a id="plain-eager" href="/ahead-plain" data-bridge-target="_none" data-bridge-prefetch="eager">plain</a>`,
+         <a id="plain-eager" href="/ahead-plain" data-bridge-target="_none" data-bridge-prefetch="eager">plain</a>
+         <a id="eager" href="/ahead-eager" data-bridge-target="main" data-bridge-prefetch="eager">eager</a>`,
       ),
     ),
   )
@@ -339,6 +389,9 @@ const router = boat()
   )
   .get('/ahead-clicked', () =>
     html('<div data-bridge-segment="main">clicked</div>'),
+  )
+  .get('/ahead-eager', () =>
+    html('<div data-bridge-segment="main">brought on sight</div>'),
   )
 
 const app = await keep({ router }).use(bridge()).listen(0)
@@ -432,6 +485,45 @@ for (const [name, engine] of engines) {
       await tab.waitForSelector('#ruled')
       await tab.evaluate(() => (window as any).stopMount())
       expect(await styleOf(tab, '#ruled', 'color')).toBe('rgb(0, 128, 0)')
+      await tab.close()
+    }, 30_000)
+
+    test('a persisted component keeps its withRules sheet the server wrote as <style>, across a whole-page swap whose page lists none', async () => {
+      const tab = await open('/served-rules/1')
+      await tab.waitForFunction(() => 'mountRules' in window)
+      await tab.evaluate(
+        (rule) => (window as any).mountRules('#keeper', rule),
+        RULE,
+      )
+      await tab.click('#next')
+      await tab.waitForFunction(
+        () => document.getElementById('n')?.textContent === '2',
+      )
+      expect(await styleOf(tab, '#keeper .ruled', 'color')).toBe(
+        'rgb(0, 128, 0)',
+      )
+      await tab.close()
+    }, 30_000)
+
+    test("an app's <style media> with an @import is loaded whole too: an adopted sheet can't load it", async () => {
+      const tab = await open('/media/a')
+      await tab.evaluate(() =>
+        document.getElementById('to-b')!.setAttribute('href', '/media/c'),
+      )
+      await tab.click('#to-b')
+      await tab.waitForSelector('#shown', { state: 'attached' })
+      expect(await sameDocument(tab)).toBe(false)
+      await tab.close()
+    }, 30_000)
+
+    test('a relative <base> is read against the page that brings it, as the browser reads it', async () => {
+      const tab = await open('/dir4/from')
+      await tab.click('#to-based')
+      await tab.waitForSelector('#probe')
+      expect(await tab.evaluate(() => document.baseURI)).toBe(
+        new URL('/dir3/sub/', app.url!).href,
+      )
+      expect(await sameDocument(tab)).toBe(true)
       await tab.close()
     }, 30_000)
 
@@ -767,7 +859,16 @@ for (const [name, engine] of engines) {
   })
 
   describe(`bridge in ${name}: brought ahead`, () => {
-    test("a hover's prefetch asks at low priority; a click doesn't", async () => {
+    test('a page fresh in the cache while its prefetch is on its way, asked for and aborted at once, leaves no rejection unhandled', async () => {
+      const tab = await open('/rules/1')
+      await tab.waitForFunction(() => 'cachedWhilePrefetching' in window)
+      expect(
+        await tab.evaluate(() => (window as any).cachedWhilePrefetching()),
+      ).toBe(0)
+      await tab.close()
+    }, 30_000)
+
+    test("a link brought before anyone points at it asks at low priority; a hover's prefetch and a click don't", async () => {
       const tab = await browser.newPage()
       tab.setDefaultTimeout(5000)
       await tab.addInitScript(() => {
@@ -783,6 +884,9 @@ for (const [name, engine] of engines) {
       await tab.waitForSelector('html[data-bridge-started]', {
         state: 'attached',
       })
+      await tab.waitForFunction(
+        () => '/ahead-eager' in (window as any).priorities,
+      )
       await tab.hover('#hover')
       await tab.waitForFunction(
         () => '/ahead-hovered' in (window as any).priorities,
@@ -792,7 +896,8 @@ for (const [name, engine] of engines) {
         document.body.textContent!.includes('clicked'),
       )
       const priorities = await tab.evaluate(() => (window as any).priorities)
-      expect(priorities['/ahead-hovered']).toBe('low')
+      expect(priorities['/ahead-eager']).toBe('low')
+      expect(priorities['/ahead-hovered']).not.toBe('low')
       expect(priorities['/ahead-clicked']).not.toBe('low')
       await tab.close()
     }, 30_000)

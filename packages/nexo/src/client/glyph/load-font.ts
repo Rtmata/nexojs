@@ -69,16 +69,21 @@ export async function loadFont(
       if (typeof src !== 'string') URL.revokeObjectURL(urls[i]!)
   }
 
-  // Every face loaded, or all freed and an error naming the file that failed.
-  const results = await Promise.allSettled(faces.map((face) => face.load()))
-  const failed = results.findIndex((r) => r.status === 'rejected')
-  if (failed >= 0) {
-    release()
-    const cause = (results[failed] as PromiseRejectedResult).reason
-    throw new Error(
-      `glyph: loadFont ${JSON.stringify(family)}: ${notLoaded(files[failed]!.src, failed, cause)}`,
-      { cause },
+  // Every face loaded, or all freed at the first failure and an error naming its file.
+  try {
+    await Promise.all(
+      faces.map((face, i) =>
+        face.load().catch((cause: unknown) => {
+          throw new Error(
+            `glyph: loadFont ${JSON.stringify(family)}: ${loadProblem(files[i]!.src, i, cause)}`,
+            { cause },
+          )
+        }),
+      ),
     )
+  } catch (error) {
+    release()
+    throw error
   }
   if (signal.aborted) {
     release()
@@ -111,7 +116,7 @@ export function faceDescriptors(
  * file and a file that isn't a font alike, so the message gives what the
  * browser said and what to check for that kind of file.
  */
-export function notLoaded(
+export function loadProblem(
   src: LoadableFontFile['src'],
   index: number,
   cause: unknown,

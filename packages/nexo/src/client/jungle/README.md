@@ -123,7 +123,7 @@ A cue is a sound event as FMOD and Wwise have one, as a plain value: `cue({ soun
 - `sounds`: the takes, whole `AudioBuffer`s or regions of one, `{ buffer, offset, duration }` in ms (a sprite: many sounds in one file).
 - Each `trigger(cue, { when? })` picks a take at random, never the one just played, with a `volume` and a `playbackRate` picked inside `[low, high]` (or fixed numbers), and gives its `Voice`.
 - `voices` caps how many takes sound at once: one more fades out the oldest (10 ms) when it starts, so a take placed ahead with `when` sounds until the next one begins.
-- `cue.sounding` lists what is sounding, oldest first.
+- `cue.sounding` lists what is sounding, oldest first, each take with the `AbortController` that stops it: a take making room for one placed ahead stays there until that one starts, so stopping every take in it silences the cue.
 
 ## Decibels
 

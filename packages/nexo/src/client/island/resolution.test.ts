@@ -10,7 +10,7 @@ import { WITHOUT_GPU_FILTERS } from './test-backend.fixture'
 function recording() {
   const corners: number[][] = []
   const backend: QuadBackend<null> = {
-    batch: () => ({}),
+    batch: () => ({ draw: {} }),
     addQuad: (_b, _t, quad) => void corners.push([...quad.corners]),
     addTriangles: () => {},
     flush: () => {},

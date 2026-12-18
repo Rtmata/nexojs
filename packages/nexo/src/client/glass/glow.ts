@@ -74,7 +74,7 @@ function make(halo: GlowFilter): FilterPlan {
     )
   const distance = Math.round(halo.distance)
   if (distance === 0)
-    return { passes: halo.knockout ? [{ fragment: NOTHING }] : [], padding: 0 } // no glow: the picture as it is, or, knocked out, nothing
+    return { passes: halo.knockout ? [{ fragment: NOTHING }] : [], padding: 0 }
   const uniforms = {
     uStrength: [halo.innerStrength, halo.outerStrength],
     uColor: rgb(halo.color, 'glass', 'alpha'),

@@ -1,6 +1,6 @@
 import type { Filter, FilterPlan } from '../line/nodes'
 import { filterBase, type FilterOptions } from './filter'
-import { pointOf } from './point'
+import { pointOf, shown } from './point'
 
 /** A blur turning around a point, as pixi-filters' `RadialBlurFilter`: change any field whenever you like. */
 export interface RadialBlurFilter extends Filter {
@@ -51,6 +51,13 @@ export function radialBlur(options: RadialBlurOptions = {}): RadialBlurFilter {
  */
 function make(spin: RadialBlurFilter): FilterPlan {
   const everywhere = spin.radius < 0 || spin.radius === Infinity
+  if (
+    spin.angle !== 0 &&
+    !(Number.isFinite(spin.kernelSize) && spin.kernelSize >= 1)
+  )
+    throw new Error(
+      `glass: radialBlur's kernelSize is ${shown(spin.kernelSize)}; write a number of samples, 1 or more`,
+    )
   const kernelSize = Math.min(spin.kernelSize, MAX_KERNEL_SIZE)
   const uniforms = {
     uRadian: spin.angle,

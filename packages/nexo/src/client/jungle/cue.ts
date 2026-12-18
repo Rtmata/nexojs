@@ -27,11 +27,18 @@ export interface Cue {
   readonly volume: readonly [number, number]
   readonly playbackRate: readonly [number, number]
   readonly voices: number
-  /** The takes still sounding, oldest first, each with what stops it. */
+  /** The takes still sounding, oldest first, each with what stops it: one making room for a take placed ahead too, until that one starts. */
   readonly sounding: { readonly voice: Voice; readonly stop: AbortController }[]
   /** The take played last, so the next is another: -1 before the first. */
   lastTake: number
 }
+
+/**
+ * The takes a newer one is making room for: still in `sounding` until
+ * their fade ends, no longer counted against `voices`. Module state,
+ * never held across an await.
+ */
+const leaving = new WeakSet<Cue['sounding'][number]>()
 
 /**
  * A sound event, as FMOD and Wwise call one: several takes of a sound,
@@ -101,9 +108,17 @@ export function trigger(
     if (choices < sounds.length && take >= cue.lastTake) take++
     cue.lastTake = take
   }
-  if (sounding.length >= cue.voices) {
-    // the oldest makes room when this take starts, fading out: one placed ahead sounds until then
-    const { volume, source } = sounding.shift()!.voice
+  // a take stopped, or already making room, neither counts nor is faded
+  // again: a source's last `stop()` is the one that counts, so it would
+  // sound again up to `when`
+  const staying = sounding.filter(
+    (take) => !take.stop.signal.aborted && !leaving.has(take),
+  )
+  if (staying.length >= cue.voices) {
+    // the oldest staying makes room when this take starts, fading out: one placed ahead sounds until then
+    const oldest = staying[0]!
+    leaving.add(oldest)
+    const { volume, source } = oldest.voice
     const at = Math.max(options.when ?? 0, destination.context.currentTime)
     volume.setValueAtTime(volume.value, at)
     volume.linearRampToValueAtTime(0, at + STOP_FADE_MS / 1000)

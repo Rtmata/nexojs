@@ -181,11 +181,22 @@ class Drag implements Draggable, TrackEvents {
     }
   }
 
+  /**
+   * The text under the pointer is not selected while it is pressed —
+   * `-webkit-user-select` too, which Safari needs: a mouse starts selecting
+   * on the press, and Firefox keeps what was selected before the slop.
+   */
   private down(event: PointerEvent): void {
     if (event.button !== 0 || this.tracking) return
     this.motion.restart()
     this.tracking = true
     this.start = { x: this.x, y: this.y }
+    const style = this.el.style
+    this.ownSelect = {
+      standard: style.userSelect,
+      webkit: style.webkitUserSelect,
+    }
+    style.webkitUserSelect = style.userSelect = 'none'
     new PointerTrack(event, this, this.options.signal)
   }
 
@@ -201,29 +212,20 @@ class Drag implements Draggable, TrackEvents {
     this.write()
   }
 
-  /**
-   * Marked once it is a drag (a plain click never shows it, not even for a
-   * frame), and the text under the pointer is not selected meanwhile —
-   * `-webkit-user-select` too, which Safari needs.
-   */
+  /** Marked once it is a drag: a plain click never shows it, not even for a frame. */
   private startDragging(): void {
     this.dragging = true
     this.el.setAttribute('data-dragging', '')
-    const style = this.el.style
-    this.ownSelect = {
-      standard: style.userSelect,
-      webkit: style.webkitUserSelect,
-    }
-    style.webkitUserSelect = style.userSelect = 'none'
   }
 
   end(track: PointerTrack, released: boolean): void {
     const dragged = this.dragging
     this.stopTracking()
     if (dragged) swallowClick(this.el)
-    // a click flings nothing; it only brings back inside the bounds what a fling it stopped left past them
+    // a click flings nothing; it only brings back inside the bounds, or onto a snap point, what a fling it stopped left elsewhere
     const outside = this.axes.some((axis) => axis.value !== axis.limited())
-    if (!dragged && !outside) return
+    const snaps = this.options.release?.inertia?.snap !== undefined
+    if (!dragged && !outside && !snaps) return
     this.motion.restart()
     const signal = this.motion.signal()
     const flung = dragged && released
@@ -257,12 +259,13 @@ class Drag implements Draggable, TrackEvents {
   }
 
   private stopTracking(): void {
+    if (!this.tracking) return
     this.tracking = false
+    this.el.style.userSelect = this.ownSelect.standard
+    this.el.style.webkitUserSelect = this.ownSelect.webkit
     if (!this.dragging) return
     this.dragging = false
     this.el.removeAttribute('data-dragging')
-    this.el.style.userSelect = this.ownSelect.standard
-    this.el.style.webkitUserSelect = this.ownSelect.webkit
   }
 
   private write(): void {

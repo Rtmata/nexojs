@@ -29,14 +29,20 @@ declare global {
  * (Radix). `key` (F8) moves focus to the region in use (`toastRegion()`);
  * closing the last message from there brings focus back where the key
  * found it. Where the platform has `ariaNotify`, a new message is
- * announced by its own text alone (the region reads its close button's
- * name too), so the region is `aria-live="off"` meanwhile; elsewhere the
- * region announces it. Placing it is CSS (`position: fixed`); never
+ * announced by its visible text alone, no control's name (the region would
+ * read them), plus the `actions` param ('Actions available') when it has
+ * controls of its own; so the region is `aria-live="off"` meanwhile;
+ * elsewhere the region announces it. Placing it is CSS (`position: fixed`); never
  * `display: none` it. `toast:dismiss` carries `{ text, reason }` (`close`
  * or `timeout`).
  */
 export const toast = panel({
-  params: { duration: number(0), close: string('Close'), key: string('F8') },
+  params: {
+    duration: number(0),
+    close: string('Close'),
+    actions: string('Actions available'),
+    key: string('F8'),
+  },
   connect: (el, params, { signal }) =>
     new Toasts(el as HTMLElement, params, signal),
 })
@@ -57,6 +63,7 @@ export function toastRegion(): HTMLElement | null {
 interface Params {
   duration: number
   close: string
+  actions: string
   key: string
 }
 
@@ -136,21 +143,37 @@ class Toasts {
     if (!this.isPaused()) countdown.run()
   }
 
-  /** New ones arrive and are announced; gone ones are forgotten. */
+  /**
+   * New ones arrive and are announced; gone ones are forgotten. One moved
+   * inside the region (reordered: removed and added again) is the same
+   * message, kept as it is and not announced again.
+   */
   private changed(record: MutationRecord): void {
+    for (const node of record.removedNodes)
+      if (node.parentNode !== this.el) this.forget(node)
     for (const node of record.addedNodes) {
-      if (!(node instanceof HTMLElement)) continue
+      if (!(node instanceof HTMLElement) || this.closeButtons.has(node))
+        continue
       this.arrived(node)
       if (this.notifies) this.notify(node)
     }
-    for (const node of record.removedNodes) this.forget(node)
   }
 
-  /** Its own text only, as urgent as the region: `alert` interrupts. */
+  /**
+   * Its visible text only, no control's name: with controls of its own, the
+   * `actions` text says they are there. As urgent as the region: `alert`
+   * interrupts.
+   */
   private notify(message: HTMLElement): void {
     const urgent = this.el.getAttribute('role') === 'alert'
     const priority = urgent ? 'high' : 'normal'
-    ;(this.el as Notifying).ariaNotify(messageText(message), { priority })
+    const copy = message.cloneNode(true) as HTMLElement
+    const controls = [...copy.querySelectorAll(INTERACTIVE)]
+    for (const control of controls) control.remove()
+    const text = (copy.textContent ?? '').trim()
+    const hasActions = controls.some((c) => !c.matches('[data-toast-dismiss]'))
+    const said = hasActions ? `${text} ${this.params.actions}` : text
+    ;(this.el as Notifying).ariaNotify(said, { priority })
   }
 
   /**
@@ -221,13 +244,15 @@ class Toasts {
     this.el.focus()
   }
 
+  /** Focus gone from the region: no longer paused for it, and the visit the key opened is over. */
   private left(event: FocusEvent): void {
-    if (!this.el.contains(event.relatedTarget as Node | null))
-      this.setPaused('focus', false)
+    if (this.el.contains(event.relatedTarget as Node | null)) return
+    this.setPaused('focus', false)
+    this.focusBeforeKey = undefined
   }
 
-  private setPaused(why: keyof Toasts['paused'], isPaused: boolean): void {
-    this.paused[why] = isPaused
+  private setPaused(why: keyof Toasts['paused'], holds: boolean): void {
+    this.paused[why] = holds
     for (const countdown of this.countdowns.values()) {
       if (this.isPaused()) countdown.pause()
       else countdown.run()

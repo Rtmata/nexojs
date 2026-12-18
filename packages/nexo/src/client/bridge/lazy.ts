@@ -94,9 +94,8 @@ export class Lazy {
       this.watch.release(element),
     )
     const swapper = new BySegments(names, options)
-    const trigger = element
     void new Navigation({
-      trigger,
+      trigger: element,
       wanted,
       swapper,
       options,

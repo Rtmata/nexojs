@@ -85,6 +85,7 @@ export function drawCached(
       const { viewport: outerViewport, inWhole: outerWhole } = view
       const { level, openInverseMasks } = view
       const target = cached.target
+      cached.key = '' // drawn for no key until it is all drawn: a content that throws leaves it to be drawn again, whatever key comes next
       backend.clear(gpu, [0, 0, 0, 0], { target })
       const whole = { size: 1, origin: [0, 0] as const } // whole texture pixels, when the draw snaps at all
       const grid = view.grid ? whole : undefined
@@ -101,11 +102,14 @@ export function drawCached(
       try {
         content(view, [r, 0, 0, r, -frame.x * r, -frame.y * r])
       } finally {
-        // after a content that threw too: what it batched goes into the texture, and what is drawn after goes where it was going
-        drawActive(view)
-        Object.assign(view, { target: outer, resolution, grid: outerGrid })
-        Object.assign(view, { viewport: outerViewport, inWhole: outerWhole })
-        Object.assign(view, { level, openInverseMasks, active: null })
+        // after a content that threw too: what it batched goes into the texture, and what is drawn after goes where it was going, even if drawing that batch throws
+        try {
+          drawActive(view)
+        } finally {
+          Object.assign(view, { target: outer, resolution, grid: outerGrid })
+          Object.assign(view, { viewport: outerViewport, inWhole: outerWhole })
+          Object.assign(view, { level, openInverseMasks, active: null })
+        }
       }
       if (antialias) backend.resolveSamples(gpu, target)
       cached.key = key // only once it is all drawn: a content that threw is drawn again by the next draw

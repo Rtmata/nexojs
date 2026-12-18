@@ -36,8 +36,8 @@ export interface Wanted {
  * fallback takes over as for a request that got no response. A prefetch on
  * its way is remembered, so asking again (another hover, the click itself)
  * joins it instead of fetching twice; it goes at low priority, unless a
- * click is about to use it (`tap`), so it never slows down what the
- * visitor asked for now. Any other method is a change: the whole cache is
+ * click is about to use it (`tap`, `hover`), so it never slows down what
+ * the visitor asked for now. Any other method is a change: the whole cache is
  * dropped as it is sent and again once it is over — answered or not,
  * since the server may have taken it anyway — so nothing shown is older
  * than the change, nor anything asked for while it ran.
@@ -95,8 +95,8 @@ export class Loader {
     signal: AbortSignal,
   ): Promise<Loaded | undefined> {
     const ahead = this.ahead.get(key)?.catch(() => undefined) // a failed prefetch: ask normally
-    const joined = ahead && untilAbortedRejects(ahead, signal)
-    const fresh = this.cache.get(key) ?? (await joined)
+    const fresh =
+      this.cache.get(key) ?? (ahead && (await rejectedOnAbort(ahead, signal)))
     if (fresh) return parse(fresh)
     const stale = wanted.stale ? this.cache.getStale(key) : undefined
     if (!stale) return undefined
@@ -201,10 +201,7 @@ export class Loader {
 const NO_ABORT = new AbortController().signal
 
 /** The promise, unless `signal` aborts first: then a rejection with its reason, while the work itself goes on for whoever else waits. */
-function untilAbortedRejects<T>(
-  work: Promise<T>,
-  signal: AbortSignal,
-): Promise<T> {
+function rejectedOnAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) return Promise.reject(signal.reason)
   return new Promise((resolve, reject) => {
     const abort = () => reject(signal.reason)

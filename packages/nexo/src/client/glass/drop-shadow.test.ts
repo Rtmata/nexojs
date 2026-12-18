@@ -56,3 +56,10 @@ test('an empty kernels list throws: there would be no blur and no padding to wor
     "glass: dropShadow's kernels is []; write one kernel or more, or null",
   )
 })
+
+test('a pixelSize below 0 reads as far as its size above 0: the padding is the same', () => {
+  const shadow = dropShadow({ shadowOnly: true, offset: [-10, 3] })
+  shadow.kernels = [6, 2]
+  shadow.pixelSize = [-2, -2]
+  expect(shadow.make(shadow).padding).toBe(10 + (6 * 2 + 2 * 4) * 2)
+})

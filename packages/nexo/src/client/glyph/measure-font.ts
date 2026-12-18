@@ -1,7 +1,7 @@
 import { cssString } from '../../shared/glyph/css-string'
 import type { Font, FontMetrics } from '../../shared/glyph/fonts'
 import { round } from '../../shared/glyph/grammar/numbers'
-import { faceDescriptors, notLoaded } from './load-font'
+import { faceDescriptors, loadProblem } from './load-font'
 
 /** A name no page uses, so the font measured is this file and nothing the page already has. */
 const PROBE = 'glyph measure probe'
@@ -40,7 +40,7 @@ export async function measureFont(
     await face.load()
   } catch (cause) {
     throw new Error(
-      `glyph: measureFont ${JSON.stringify(font.family)}: ${notLoaded(file.src, 0, cause)}`,
+      `glyph: measureFont ${JSON.stringify(font.family)}: ${loadProblem(file.src, 0, cause)}`,
       { cause },
     )
   }

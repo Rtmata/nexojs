@@ -292,7 +292,7 @@ function drawnInto(
   view: Drawing,
   room: { readonly size: Size; readonly antialias: boolean },
   lent: Target[],
-  draw: (lent: Target) => void,
+  draw: () => void,
 ): Target {
   drawActive(view)
   const { target, level, openInverseMasks, grid, viewport, inWhole } = view
@@ -303,12 +303,15 @@ function drawnInto(
   Object.assign(view, { target: content, active: null })
   Object.assign(view, { level: 0, openInverseMasks: 0 })
   try {
-    draw(content)
+    draw()
   } finally {
-    // after a draw that threw too: what it batched goes into the target, and what is drawn after goes where it was going
-    drawActive(view)
-    Object.assign(view, { target, level, openInverseMasks })
-    Object.assign(view, { grid, viewport, inWhole, active: null })
+    // after a draw that threw too: what it batched goes into the target, and what is drawn after goes where it was going, even if drawing that batch throws
+    try {
+      drawActive(view)
+    } finally {
+      Object.assign(view, { target, level, openInverseMasks })
+      Object.assign(view, { grid, viewport, inWhole, active: null })
+    }
   }
   if (antialias) view.backend.resolveSamples(view.gpu, content)
   return content

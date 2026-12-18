@@ -162,6 +162,40 @@ describe('boat client', () => {
         })
       }
 
+      test("memoryUrl: a clicked link is the router's, not the browser's", async () => {
+        expect(await play('memoryClick')).toEqual({
+          seen: ['to-book:true'],
+          heading: 'book 3',
+        })
+      })
+
+      for (const kind of ['navigation', 'history', 'hash']) {
+        test(`${kind}: back to the entry a #hash jump made returns to where the visitor left it`, async () => {
+          expect(await play('scrollAfterHashJump', kind)).toEqual({
+            heading: 'a',
+            scrollY: 1500,
+          })
+        })
+
+        test(`${kind}: back from a second entry of the same URL returns to the first one's place`, async () => {
+          expect(await play('scrollSameUrlBack', kind)).toEqual({
+            heading: 'a',
+            scrollY: 100,
+          })
+        })
+      }
+
+      test('a leave the source keeps from going (no server behind it) ends the navigation: the scroll is kept again', async () => {
+        expect(await play('scrollAfterLeaveStayed')).toEqual({
+          heading: 'home',
+          scrollY: 0,
+        })
+      })
+
+      test("a new page starts at the top at once, and back puts the scroll back at once, whatever the page's scroll-behavior", async () => {
+        expect(await play('scrollAtOnce')).toEqual({ pushed: 0, back: 2000 })
+      })
+
       for (const kind of ['navigation', 'history', 'hash']) {
         test(`${kind}: the focus after a navigation — document start when lost, the #hash, kept, autofocus; untouched on back and forward`, async () => {
           expect(await play('focusChain', kind)).toEqual({

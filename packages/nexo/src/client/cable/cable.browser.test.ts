@@ -285,6 +285,10 @@ for (const [name, launch, skip] of glEngines) {
       })
     })
 
+    test("a picture from another document (an iframe's canvas) is uploaded as a picture, not as an empty texture of its size", async () => {
+      expect(await play(page, 'fromAnotherDocument')).toEqual([255, 0, 0, 255])
+    })
+
     test('a draw that throws partway leaves no state behind: the next draw reads its attribute per vertex, and the next clear paints colour', async () => {
       expect(await play(page, 'renderLeavesNoState')).toEqual({
         typo: 'cable: the program has no uniform "u_colour" (it has: u_color)',

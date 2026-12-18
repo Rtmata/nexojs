@@ -115,6 +115,15 @@ test('a file without its line height, size or distance range says which, instead
   )
 })
 
+test('a line height that is empty or no number says what it is, instead of laying lines out on each other', () => {
+  expect(() =>
+    readBitmapFont(TEXT.replace('lineHeight=10', 'lineHeight=""'), url),
+  ).toThrow(`line: ${url}'s lineHeight is ""; it's a number`)
+  expect(() =>
+    readBitmapFont(TEXT.replace('lineHeight=10', 'lineHeight=abc'), url),
+  ).toThrow(`line: ${url}'s lineHeight is "abc"; it's a number`)
+})
+
 test('XML with its attributes in single quotes reads the same', () => {
   expect(readBitmapFont(XML.replaceAll('"', "'"), url)).toStrictEqual(READ)
 })

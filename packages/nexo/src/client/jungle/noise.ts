@@ -103,10 +103,10 @@ export function noiseSamples(
     }
   }
   if (color !== 'white') {
-    // the loop closes on itself: a slow slope, level around the middle so
-    // the noise stays centred, meets the last sample with the first, so the
-    // turn back to the start is no jump (white drifts nowhere: any sample
-    // may follow any other)
+    // Tilt the buffer by a straight line so its last sample equals its
+    // first: the loop turns back to the start with no jump.
+    // The line is 0 at the middle, so the noise stays centred.
+    // White needs none: any sample may follow any other.
     const drift = data[length - 1]! - data[0]!
     for (let i = 0; i < length; i++)
       data[i] = data[i]! - drift * (i / (length - 1) - 0.5)

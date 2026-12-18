@@ -58,15 +58,20 @@ export interface CrtOptions extends FilterOptions {
  *   }, { signal })
  */
 export function crt(options: CrtOptions = {}): CrtFilter {
-  const { curvature = 1, lineWidth = 1, lineContrast = 0.25, ...rest } = options
-  const { verticalLine = false, noise = 0, noiseSize = 1, ...more } = rest
   const {
+    curvature = 1,
+    lineWidth = 1,
+    lineContrast = 0.25,
+    verticalLine = false,
+    noise = 0,
+    noiseSize = 1,
     vignetting = 0.3,
     vignettingAlpha = 1,
     vignettingBlur = 0.3,
-    ...last
-  } = more
-  const { seed = 0, time = 0, ...settings } = last
+    seed = 0,
+    time = 0,
+    ...settings
+  } = options
   const lines = { curvature, lineWidth, lineContrast, verticalLine }
   const vignette = { vignetting, vignettingAlpha, vignettingBlur }
   const fields = { ...lines, noise, noiseSize, ...vignette, seed, time }

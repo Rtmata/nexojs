@@ -61,35 +61,43 @@ class DtcgWriter {
   >()
 
   constructor(sources: readonly Defined<unknown>[]) {
-    // Who gave each token, so the same token from two objects names both.
-    const givenBy = new Map<string, number>()
-    for (const [index, source] of sources.entries()) {
-      for (const g of source[DEFINITION].groups) {
-        const known = this.groups.get(g.name)
-        if (known && known.type !== g.type)
-          this.mistakes.add(
-            `${g.name}: the objects given hold it as ${known.type} and ${g.type}; a DTCG group has one $type`,
-          )
-        if (known) known.parts.push(g)
-        else this.groups.set(g.name, { type: g.type, parts: [g] })
-        for (const t of g.tokenNames()) {
-          const path = `${g.name}.${t}`
-          const earlier = givenBy.get(path)
-          if (earlier !== undefined)
-            this.mistakes.add(
-              `${path}: token objects ${earlier + 1} and ${index + 1} given (${nameOf(sources[earlier]!)}, ${nameOf(source)}) both define it; keep it in one`,
-            )
-          givenBy.set(path, index)
-          this.targets.set(`${g.name}-${t}`, { path, type: g.type })
-        }
+    const given = sources.flatMap((source, index) =>
+      source[DEFINITION].groups.map((group) => ({ group, index, source })),
+    )
+    // One file group per name: a DTCG group has one $type
+    for (const { group } of given) {
+      const known = this.groups.get(group.name)
+      if (!known) {
+        this.groups.set(group.name, { type: group.type, parts: [group] })
+        continue
       }
+      if (known.type !== group.type)
+        this.mistakes.add(
+          `${group.name}: the objects given hold it as ${known.type} and ${group.type}; a DTCG group has one $type`,
+        )
+      known.parts.push(group)
     }
+    // Each token from one object, so the same token from two names both; every property a reference may name
+    const givenBy = new Map<string, number>()
+    for (const { group, index, source } of given)
+      for (const t of group.tokenNames()) {
+        const path = `${group.name}.${t}`
+        const earlier = givenBy.get(path)
+        if (earlier !== undefined)
+          this.mistakes.add(
+            `${path}: token objects ${earlier + 1} and ${index + 1} given (${nameOf(sources[earlier]!)}, ${nameOf(source)}) both define it; keep it in one`,
+          )
+        givenBy.set(path, index)
+        this.targets.set(`${group.name}-${t}`, { path, type: group.type })
+      }
   }
 
   files(): DtcgOutput {
     const tokens = this.lightTokens()
-    const parts = [...this.groups.values()].flatMap((g) => g.parts)
-    if (!parts.some((g) => g.hasLightDark())) return { tokens }
+    const tokenGroups = [...this.groups.values()].flatMap(
+      (fileGroup) => fileGroup.parts,
+    )
+    if (!tokenGroups.some((g) => g.hasLightDark())) return { tokens }
     const contexts = {
       light: [this.dualOnly('light')],
       dark: [this.dualOnly('dark')],
@@ -320,9 +328,14 @@ function wideColor(text: string, rgb: Rgb): Json {
   const components = [
     round(lightness),
     round(chroma),
-    hue === null ? 'none' : Math.round(hue * 100) / 100,
+    hue === null ? 'none' : roundHue(hue),
   ]
   return { colorSpace: 'oklch', components, ...opacityOf(rgb.alpha) }
+}
+
+/** Hue in degrees (0 to 360), not a 0-to-1 share like the others: two decimals are already finer than any visible step. */
+function roundHue(degrees: number): number {
+  return Math.round(degrees * 100) / 100
 }
 
 /** DTCG's alpha, only when not opaque. */

@@ -1,8 +1,5 @@
 import type { AnimateOptions } from '../../shared/theater/options'
-import type {
-  PerceptualSpring,
-  SpringOptions,
-} from '../../shared/theater/spring'
+import type { SpringOptions } from '../../shared/theater/spring'
 import { recentOf, velocityOf, type Sample } from '../motion/velocity'
 import { animate } from './animate'
 import { borrowTouchAction, elasticOf, GestureMotion } from './gesture'
@@ -119,9 +116,11 @@ class Pinch implements Pinchable {
     // it starts from what the element shows: its own scale, rotation and offset where pinch moves them
     const shown = getComputedStyle(el)
     this.scale = Number.parseFloat(shown.scale) || 1 // `none` is 1
-    this.rotation = (options.rotate && Number.parseFloat(shown.rotate)) || 0
-    const [x = 0, y = 0] = shown.translate.split(' ').map(Number.parseFloat)
-    this.offset = options.pan ? { x: x || 0, y: y || 0 } : { x: 0, y: 0 }
+    const degrees = Number.parseFloat(shown.rotate) // NaN for `none`
+    this.rotation = options.rotate && Number.isFinite(degrees) ? degrees : 0
+    this.offset = options.pan
+      ? offsetShown(el, shown.translate)
+      : { x: 0, y: 0 }
     borrowTouchAction(el, options.pan ? 'none' : 'pan-x pan-y', options.signal)
     this.listen(options.signal)
   }
@@ -232,9 +231,9 @@ class Pinch implements Pinchable {
     const span = target - this.scale
     if (span === 0) return
     // SPRING fills in a perceptual spring; a physical one comes whole (with SPRING's duration it would be both forms)
-    const own = this.options.release?.spring ?? {}
+    const own: SpringOptions = this.options.release?.spring ?? {}
     const base: SpringOptions =
-      'stiffness' in own ? own : { ...SPRING, ...(own as PerceptualSpring) }
+      own.stiffness !== undefined ? own : { ...SPRING, ...own }
     const spring = { ...base, velocity: velocity / span }
     this.set(target, { spring })
   }
@@ -290,6 +289,26 @@ class Pinch implements Pinchable {
     if (this.options.pan)
       style.translate = `${this.offset.x}px ${this.offset.y}px`
   }
+}
+
+/**
+ * The element's `translate` in px. The computed value keeps a `%`, which
+ * is of the element's own box; `none` is no offset. Anything else (a
+ * `calc()`) can't be read without layout, so it is refused.
+ */
+function offsetShown(el: HTMLElement, translate: string): Point {
+  if (translate === 'none') return { x: 0, y: 0 }
+  const px = (part: string, size: number) => {
+    const isPercent = part.endsWith('%')
+    const value = Number(part.slice(0, isPercent ? -1 : -2))
+    if (Number.isFinite(value) && (isPercent || part.endsWith('px')))
+      return isPercent ? (value * size) / 100 : value
+    throw new TypeError(
+      `theater: pinch with pan starts from the element's translate, in px or %; got ${translate}`,
+    )
+  }
+  const [x = '0px', y = '0px'] = translate.split(' ')
+  return { x: px(x, el.offsetWidth), y: px(y, el.offsetHeight) }
 }
 
 /** `offset` plus how far the middle point went. */

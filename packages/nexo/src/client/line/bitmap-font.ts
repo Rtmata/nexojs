@@ -120,15 +120,18 @@ function distanceRangeOf(
   )
 }
 
-/** A number the font can't be laid out without: a file missing it throws, naming it. */
+/** A number the font can't be laid out without: a file missing it, or with no number there, throws, naming it. */
 function required(
   values: Record<string, string>,
   key: string,
   url: string,
 ): number {
-  const value = Number(values[key])
-  if (values[key] !== undefined && Number.isFinite(value)) return value
-  throw new Error(`line: ${url} has no ${key}`)
+  const written = values[key]
+  if (written === undefined) throw new Error(`line: ${url} has no ${key}`)
+  const value = Number(written)
+  // Number('') is 0: an empty value is no number either
+  if (written.trim() !== '' && Number.isFinite(value)) return value
+  throw new Error(`line: ${url}'s ${key} is "${written}"; it's a number`)
 }
 
 /** One line of the text form, or one element of the XML form: its name and its `key=value` pairs. */

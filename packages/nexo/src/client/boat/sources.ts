@@ -87,7 +87,9 @@ class NavigationUrl implements UrlSource {
     const url = new URL(event.destination.url)
     if (!listener.claims(url)) return
     const how = arrivalOf(event.navigationType)
-    const handler = async () => void (await listener.arrived(url, how))
+    const handler = async () => {
+      await listener.arrived(url, how)
+    }
     event.intercept({ scroll: 'manual', focusReset: 'manual', handler })
   }
 }
@@ -98,10 +100,12 @@ function arrivalOf(type: NavigationType): Arrival {
   return 'push'
 }
 
-/** How a `pushState` source writes and reads its address (pattern: strategy). */
+/** How a `pushState` source writes and reads its address, and what a real navigation from it reaches (pattern: strategy). */
 interface Address {
   read(href: string): URL
   write(url: URL): string
+  /** Whether a real navigation to `url` reaches anything: a server, or another site. */
+  reaches(url: URL): boolean
 }
 
 /**
@@ -112,17 +116,27 @@ export function historyUrl(): UrlSource {
   return new PushStateUrl({
     read: (href) => new URL(href),
     write: (url) => url.href,
+    reaches: () => true,
   })
 }
 
 /**
  * The hash (`#/book/3`): the route is what follows `#`; works on any scheme,
- * `tauri://` included (a Tauri app on Linux).
+ * `tauri://` included (a Tauri app on Linux). Leaving for a URL of the
+ * page's own place goes to its server on http(s); behind another scheme
+ * (`tauri:`, `file:`) there is none, so the page stays and that is
+ * reported. Another site is always left for.
  */
 export function hashUrl(): UrlSource {
   return new PushStateUrl({
     read: fromHash,
     write: (url) => `#${url.pathname}${url.search}${url.hash}`,
+    reaches: (url) => {
+      if (location.protocol === 'http:' || location.protocol === 'https:')
+        return true
+      const page = new URL(location.href)
+      return url.protocol !== page.protocol || url.host !== page.host
+    },
   })
 }
 
@@ -137,7 +151,7 @@ interface EntryState {
 
 class PushStateUrl implements UrlSource {
   private listener?: SourceListener
-  /** The URL the router last heard: a `popstate` that only moves the `#hash` from it is a jump within the page. */
+  /** The URL the router last heard: a `popstate` that only changes the `#hash` from it is a jump within the page. */
   private heard?: URL
 
   constructor(private readonly address: Address) {}
@@ -151,7 +165,14 @@ class PushStateUrl implements UrlSource {
     return state?.nexoEntry ?? this.current().href
   }
 
+  /** A real navigation; one that would reach nothing (a hash app's own path with no server behind it) leaves the page as it is, and is reported. */
   leave(url: URL, options?: { replace?: boolean }): void {
+    if (!this.address.reaches(url))
+      return reportError(
+        new Error(
+          `boat: nothing answers ${url.href}: no route has it, and behind ${location.protocol} there is no server; the page stays. Give it a route, or a notFound page`,
+        ),
+      )
     if (options?.replace) location.replace(url.href)
     else location.assign(url.href)
   }
@@ -177,7 +198,7 @@ class PushStateUrl implements UrlSource {
     }
     const onPop = () => {
       const url = this.current()
-      if (this.heard && withinPage(url, this.heard)) return
+      if (this.heard && jumpWithinPage(url, this.heard)) return
       if (!listener.claims(url)) return
       this.heard = url
       listener.arrived(url, 'traverse')
@@ -186,12 +207,13 @@ class PushStateUrl implements UrlSource {
   }
 }
 
-/** The same page, maybe another `#hash`: a jump the browser scrolls, nothing loads. */
-function withinPage(url: URL, before: URL): boolean {
+/** The same page at another `#hash`: a jump the browser scrolls, nothing loads. The same URL again is another entry of the page, the router's: back to it returns to its own place. */
+function jumpWithinPage(url: URL, before: URL): boolean {
   return (
     url.origin === before.origin &&
     url.pathname === before.pathname &&
-    url.search === before.search
+    url.search === before.search &&
+    url.hash !== before.hash
   )
 }
 

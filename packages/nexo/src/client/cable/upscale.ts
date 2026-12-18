@@ -1,6 +1,6 @@
 import type { Rect } from '../line/nodes'
 import type { Cable } from './cable'
-import { targetSize, type Framebuffer } from './framebuffer'
+import { rowsBottomUpOf, targetSize, type Framebuffer } from './framebuffer'
 import { drawPass, type Size } from './pass'
 import { SHARP_UV } from './sharp'
 import type { Texture } from './texture'
@@ -39,13 +39,13 @@ export function upscale(gpu: Cable, options: UpscaleOptions): void {
   const { x, y, width, height } = options.rect
   const fromBottom = targetSize(gpu, options.target).height - y - height
   // the rect from where the picture's first row goes, and which way its rows run there
-  const inputTopFirst = !options.input.rowsBottomUp
-  const targetTopFirst = !(options.target?.texture.rowsBottomUp ?? true) // the surface's rows run bottom up
-  const top = targetTopFirst ? y : fromBottom + height // the rect's top row, among the target's rows
-  const bottom = targetTopFirst ? y + height : fromBottom
-  const rect = inputTopFirst
-    ? [x, top, width, bottom - top] // the picture's top row onto the rect's
-    : [x, bottom, width, top - bottom] // its bottom row onto the rect's
+  const inputBottomUp = options.input.rowsBottomUp
+  const targetBottomUp = rowsBottomUpOf(options.target)
+  const top = targetBottomUp ? fromBottom + height : y // the rect's top row, among the target's rows
+  const bottom = targetBottomUp ? fromBottom : y + height
+  const rect = inputBottomUp
+    ? [x, bottom, width, top - bottom] // the picture's bottom row onto the rect's
+    : [x, top, width, bottom - top] // its top row onto the rect's
   drawPass(gpu, {
     vertex: VERTEX,
     fragment: FRAGMENTS[options.filterMode],

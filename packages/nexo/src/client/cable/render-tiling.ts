@@ -1,3 +1,4 @@
+import type { FourPoints } from './batch'
 import type { Cable } from './cable'
 import type { Framebuffer } from './framebuffer'
 import { programFor } from './pass'
@@ -5,18 +6,6 @@ import { projectionOf, render } from './render'
 import { SHARP_UV } from './sharp'
 import type { BlendMode, Stencil } from './state'
 import type { Texture } from './texture'
-
-/** Four points, `[x0, y0, … x3, y3]`. */
-type FourPoints = readonly [
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-]
 
 /** One tiling of a frame, as `renderTiling` draws it. */
 export interface RenderTilingOptions {

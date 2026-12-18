@@ -1,6 +1,6 @@
 import { current, keep, stale, type Cable } from './cable'
 import type { Color } from './clear'
-import { aim, type Framebuffer } from './framebuffer'
+import { aim, rowsBottomUpOf, type Framebuffer } from './framebuffer'
 import { program, type Program } from './program'
 import { setUniformValues, type UniformValue } from './render'
 import { SHARP_UV } from './sharp'
@@ -98,7 +98,7 @@ export interface BatchOptions {
  * the same `addQuad` and `addTriangles` as a batch, in the same vertex
  * layout; it grows instead of drawing when full, and starts another
  * draw call only for a 17th texture or past `RECORDED_QUADS` quads' room.
- * Its fields are a batch's: one shape for both (see `room`).
+ * Its fields are a batch's: one shape for all four kinds (see `batchFields`).
  */
 export interface Recording extends BatchFields {
   readonly recorded: Recorded
@@ -362,27 +362,32 @@ export function replay(
     )
   }
   const dashes = shaderProgram.uniforms.get('u_dash')?.location ?? null
-  if (options.dash) {
-    if (!dashes)
-      throw new Error(
-        'cable: replay: dash is for a smooth recording made with { dashes: true }; this one has no dashes to give',
-      )
-    const { dash, gap, resolution } = checkedDash(options.dash, 'replay')
-    gl.uniform4f(dashes, 1, dash, gap, resolution)
+  if (options.dash && !dashes)
+    throw new Error(
+      'cable: replay: dash is for a smooth recording made with { dashes: true }; this one has no dashes to give',
+    )
+  try {
+    if (options.dash) {
+      const { dash, gap, resolution } = checkedDash(options.dash, 'replay')
+      gl.uniform4f(dashes, 1, dash, gap, resolution)
+    }
+    useBlend(gl, options.blend)
+    useStencil(gl, options.stencil)
+    gl.bindVertexArray(recording.vertexArray)
+    for (const { textures, gradients, first, count } of recording.recorded
+      .draws) {
+      bindUnits(gl, gpu, shaderProgram, textures, gradients) // a texture freed while the recording held it throws
+      const offset = first * BYTES_PER_NUMBER // in bytes into the indices
+      gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, offset)
+    }
+  } finally {
+    // the plain state back, whether a draw threw or not; the program is
+    // shared with smooth batches, which read their dashes from their
+    // vertices: off again
+    gl.bindVertexArray(null)
+    if (options.dash) gl.uniform4f(dashes, 0, 0, 0, 0)
+    resetState(gl)
   }
-  useBlend(gl, options.blend)
-  useStencil(gl, options.stencil)
-  gl.bindVertexArray(recording.vertexArray)
-  for (const { textures, gradients, first, count } of recording.recorded
-    .draws) {
-    bindUnits(gl, gpu, shaderProgram, textures, gradients)
-    const offset = first * BYTES_PER_NUMBER // in bytes into the indices
-    gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, offset)
-  }
-  gl.bindVertexArray(null)
-  // the program is shared with smooth batches, which read their dashes from their vertices: off again
-  if (options.dash) gl.uniform4f(dashes, 0, 0, 0, 0)
-  resetState(gl)
 }
 
 /** `dash` checked: dash and gap of 0 or more, a resolution above 0. */
@@ -512,7 +517,7 @@ export function whitePixel(gpu: Cable, signal?: AbortSignal): Texture {
 }
 
 /** Four points, `[x0, y0, … x3, y3]`. */
-type FourPoints = readonly [
+export type FourPoints = readonly [
   number,
   number,
   number,
@@ -760,7 +765,7 @@ export function flush(batch: Batch | SmoothBatch): void {
       current(gpu, batch.program)
       current(gpu, batch)
       upload(gl, batch)
-      draw(gl, batch)
+      drawBatch(gl, batch)
     }
   } finally {
     // emptied, and the plain state back, whether the draw threw or not
@@ -850,19 +855,22 @@ export function unitOf(
 }
 
 function upload(gl: WebGL2RenderingContext, batch: Batch | SmoothBatch): void {
-  const floats = batch.vertexCount * batch.floats
+  const usedFloats = batch.vertexCount * batch.floats
   gl.bindBuffer(gl.ARRAY_BUFFER, batch.vertexBuffer)
-  gl.bufferSubData(gl.ARRAY_BUFFER, 0, batch.vertexData.subarray(0, floats))
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, batch.vertexData.subarray(0, usedFloats))
   const indices = batch.indexData.subarray(0, batch.indexCount)
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, batch.indexBuffer)
   gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, indices)
 }
 
-function draw(gl: WebGL2RenderingContext, batch: Batch | SmoothBatch): void {
+function drawBatch(
+  gl: WebGL2RenderingContext,
+  batch: Batch | SmoothBatch,
+): void {
   const shaderProgram = batch.program
-  const options = batch.draw
+  const drawOptions = batch.draw
   gl.useProgram(shaderProgram.handle)
-  targetUniforms(gl, batch.gpu, shaderProgram, options)
+  targetUniforms(gl, batch.gpu, shaderProgram, drawOptions)
   {
     // a batch's points are where they are drawn already: no matrix, no tint over them (a recording's replay sets them)
     const matrix = shaderProgram.uniforms.get('u_matrix')!.location
@@ -870,12 +878,12 @@ function draw(gl: WebGL2RenderingContext, batch: Batch | SmoothBatch): void {
     const tint = shaderProgram.uniforms.get('u_tint') // a fragment of its own that reads no v_tint leaves it out of the program
     if (tint) gl.uniform4fv(tint.location, WHITE)
   }
-  setUniformValues(gl, shaderProgram, options.uniforms ?? {})
+  setUniformValues(gl, shaderProgram, drawOptions.uniforms ?? {})
   bindUnits(gl, batch.gpu, shaderProgram, batch.textures, batch.gradients)
   {
     // the draw call, under the blend and stencil asked for (flush puts the plain state back)
-    useBlend(gl, options.blend)
-    useStencil(gl, options.stencil)
+    useBlend(gl, drawOptions.blend)
+    useStencil(gl, drawOptions.stencil)
     gl.bindVertexArray(batch.vertexArray)
     gl.drawElements(gl.TRIANGLES, batch.indexCount, gl.UNSIGNED_INT, 0)
   }
@@ -892,8 +900,7 @@ function targetUniforms(
   const resolution = shaderProgram.uniforms.get('u_resolution')!
   gl.uniform2f(resolution.location, width, height)
   const rows = shaderProgram.uniforms.get('u_ySign')!
-  const rowsBottomUp = options.target?.texture.rowsBottomUp ?? true // the surface's do
-  gl.uniform1f(rows.location, rowsBottomUp ? -1 : 1) // y down onto rows bottom up, or top down
+  gl.uniform1f(rows.location, rowsBottomUpOf(options.target) ? -1 : 1) // y down onto rows bottom up, or top down
   // the pixel grid's corner and cell side; a side of 0 tells the shader not to snap
   const [x, y] = options.pixelGrid?.origin ?? [0, 0]
   const grid = shaderProgram.uniforms.get('u_grid') // a smooth recording's program has none: its edges are worked out where they land, not snapped

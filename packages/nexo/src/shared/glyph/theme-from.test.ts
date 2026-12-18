@@ -190,6 +190,13 @@ describe('themeFrom', () => {
       ok: false,
       errors: [{ path: 'font.body', code: 'unsafeText' }],
     })
+    const colors = defineTokens({ color: { primary: 'red' } })
+    expect(
+      themeFrom(colors, { name: 'x', color: { primary: 'rgb(255\f0 0)' } }),
+    ).toMatchObject({
+      ok: false,
+      errors: [{ path: 'color.primary', code: 'unsafeText' }],
+    })
   })
 
   test('a number JSON reads as Infinity is of the wrong kind', () => {

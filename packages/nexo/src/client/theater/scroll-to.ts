@@ -44,12 +44,19 @@ export function scrollTo(
   const at =
     typeof target === 'number'
       ? checkedPosition(target)
-      : direction.startIn(shown(target), container)
+      : direction.startIn(checkedShown(target), container)
   const offset =
     options.offset ??
     (typeof target === 'number' ? 0 : keptRoom(target, container, isVertical))
-  const room = direction.size(container) - direction.viewport(container)
-  const to = Math.min(Math.max(at - offset, 0), Math.max(room, 0))
+  const maxScroll = Math.max(
+    direction.size(container) - direction.viewport(container),
+    0,
+  )
+  // A scroller that runs backward (right to left) counts from 0 down to -maxScroll.
+  const [min, max] = runsBackward(container, isVertical)
+    ? [-maxScroll, 0]
+    : [0, maxScroll]
+  const to = Math.min(Math.max(at - offset, min), max)
 
   // The visitor scrolling during it (wheel, keys, a finger) lets it go where they put it.
   const letGo = new AbortController()
@@ -62,8 +69,9 @@ export function scrollTo(
       letGo.abort()
       return
     }
-    written = v
     container.scrollTo(instantlyTo(v, isVertical))
+    // Where the browser left it, not what was asked: it holds the scroll at the ends and on snap points itself.
+    written = direction.scrolled(container)
   }
   return animate([from, to], write, { ...options, signal, reduce: 'jump' })
 }
@@ -76,7 +84,7 @@ function checkedPosition(position: number): number {
 }
 
 /** A target with no box would read as the top of the page: refused, saying why. */
-function shown(target: Element): Element {
+function checkedShown(target: Element): Element {
   if (target.isConnected && target.getClientRects().length > 0) return target
   throw new TypeError(
     'theater: scrollTo: the element has no box (display: none, or not in the page); scroll to something shown',
@@ -89,12 +97,29 @@ function keptRoom(
   container: Element,
   isVertical: boolean,
 ): number {
-  const padding = getComputedStyle(container)
-  const margin = getComputedStyle(target)
+  const containerStyle = getComputedStyle(container)
+  const targetStyle = getComputedStyle(target)
   const px = (value: string) => Number.parseFloat(value) || 0 // `auto` is none
+  // A scroll-padding in % stays one when computed: a share of the scroller's visible size.
+  const viewport = new Direction(isVertical).viewport(container)
+  const padding = (value: string) =>
+    value.endsWith('%') ? (px(value) * viewport) / 100 : px(value)
   return isVertical
-    ? px(padding.scrollPaddingTop) + px(margin.scrollMarginTop)
-    : px(padding.scrollPaddingLeft) + px(margin.scrollMarginLeft)
+    ? padding(containerStyle.scrollPaddingTop) + px(targetStyle.scrollMarginTop)
+    : padding(containerStyle.scrollPaddingLeft) +
+        px(targetStyle.scrollMarginLeft)
+}
+
+/**
+ * Whether the scroll along this axis counts down from 0: sideways where
+ * text runs right to left (`direction: rtl`), or where lines stack right
+ * to left (`vertical-rl`); up and down in a vertical writing mode whose
+ * text runs bottom to top (`direction: rtl`).
+ */
+function runsBackward(container: Element, isVertical: boolean): boolean {
+  const { direction, writingMode } = getComputedStyle(container)
+  if (writingMode === 'horizontal-tb') return !isVertical && direction === 'rtl'
+  return isVertical ? direction === 'rtl' : writingMode.endsWith('-rl')
 }
 
 /** `instant`: under `scroll-behavior: smooth` each frame's write would start the browser's own glide. */

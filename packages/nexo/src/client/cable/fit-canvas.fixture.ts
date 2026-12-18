@@ -81,6 +81,24 @@ const RULES: Record<string, (devicePixelRatio: number) => number> = {
     ;(window as any).fitTest.start(undefined, css)
     return [(window as any).canvas.width, (window as any).canvas.height]
   },
+  /** The buffer read in the same task as fitCanvas, for a canvas sized `width: 100%; height: 100%` in a box not shown (a tab still hidden). */
+  startedHidden() {
+    const hidden = document.createElement('div')
+    hidden.style.display = 'none'
+    document.body.append(hidden)
+    const canvas = document.createElement('canvas')
+    canvas.style.cssText = 'display:block;width:100%;height:100%'
+    hidden.append(canvas)
+    const { signal } = new AbortController()
+    fitCanvas(canvas, { signal })
+    return [canvas.width, canvas.height]
+  },
+  /** A browser zoom: the CSS width and the density change in one step; the buffer read in the same task, before any observer could answer. */
+  zoom(ratio: number, width: string) {
+    ;(window as any).canvas.style.width = width
+    ;(window as any).fitTest.density(ratio)
+    return (window as any).fitTest.size()
+  },
   size: () => [(window as any).canvas.width, (window as any).canvas.height],
   resolution: () => view.resolution,
   grow: () => ((window as any).canvas.style.width = '150px'),
