@@ -394,6 +394,21 @@ describe('readDtcg follows the resolver: later items override earlier ones, in e
     expect(read.css).toContain('--color-a: #123456;')
   })
 
+  test('a resolver whose sets read each other twice over and over is a mistake, not a read that never ends', () => {
+    const sets: Record<string, unknown> = {
+      s16: { sources: [{ color: { a: hex('#123456') } }] },
+    }
+    for (let i = 0; i < 16; i++) {
+      const next = { $ref: `#/sets/s${i + 1}` }
+      sets[`s${i}`] = { sources: [next, next] } // each set read twice: 2^16 reads of the last
+    }
+    expect(() =>
+      readDtcg({ sets, resolutionOrder: [{ $ref: '#/sets/s0' }] }),
+    ).toThrow(
+      'glyph: readDtcg: the resolver reads its sets over 10000 times; point to each set fewer times',
+    )
+  })
+
   test('a modifier glyph cannot hold: other contexts, or a second one, is a mistake', () => {
     const scheme = (contexts: object) => ({
       type: 'modifier',

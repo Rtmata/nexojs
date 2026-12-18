@@ -1074,8 +1074,8 @@ const GRADIENT_STRIPS_KEPT = 256
  * texture, worked out once per paint (frozen, a paint can't go stale),
  * or a gradient's strip and how the GPU reads it. The strip is painted
  * once per renderer for each set of stops and kept while it is among
- * the most recently used (`gradientStripOf`), or while a recording that reads it
- * lives (`readUntil`, its signal): gradients with equal stops share it,
+ * the most recently used (`gradientStripOf`), or while a recording
+ * reads it (until `readUntil` aborts): gradients with equal stops share it,
  * linear or radial, wherever each is placed, so a gradient made anew
  * each frame to move, turn or grow keeps one strip.
  */
@@ -1112,7 +1112,7 @@ function paintOf(
   }
   const strip = gradientStripOf(view, read.key, paint.colorStops)
   if (readUntil && !readUntil.aborted) {
-    // read by a recording, which draws it without asking for it again: kept until the recording ends
+    // read by a recording, which draws it without asking for it again: kept until `readUntil` aborts (the recording ends, or is recorded again)
     strip.pins++
     const unpin = () => strip.pins--
     readUntil.addEventListener('abort', unpin, { once: true })

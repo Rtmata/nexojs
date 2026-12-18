@@ -52,7 +52,7 @@ export function scrollTo(
     direction.size(container) - direction.viewport(container),
     0,
   )
-  // A scroller that runs backward (right to left) counts from 0 down to -maxScroll.
+  // A scroller that runs backward (right to left, a reversed flex column) counts from 0 down to -maxScroll.
   const [min, max] = runsBackward(container, isVertical)
     ? [-maxScroll, 0]
     : [0, maxScroll]
@@ -111,15 +111,26 @@ function keptRoom(
 }
 
 /**
- * Whether the scroll along this axis counts down from 0: sideways where
- * text runs right to left (`direction: rtl`), or where lines stack right
- * to left (`vertical-rl`); up and down in a vertical writing mode whose
- * text runs bottom to top (`direction: rtl`).
+ * Whether the scroll along this axis counts down from 0: its scroll origin
+ * is at the far end. Along the text's line (inline) that is text running
+ * right to left, or bottom to top (`sideways-lr` unless `rtl`); across the
+ * lines (block), lines stacking right to left (`vertical-rl`,
+ * `sideways-rl`). A reversed flex container turns its main axis round too
+ * (a chat log in `column-reverse`).
  */
 function runsBackward(container: Element, isVertical: boolean): boolean {
-  const { direction, writingMode } = getComputedStyle(container)
-  if (writingMode === 'horizontal-tb') return !isVertical && direction === 'rtl'
-  return isVertical ? direction === 'rtl' : writingMode.endsWith('-rl')
+  const { direction, writingMode, display, flexDirection } =
+    getComputedStyle(container)
+  const isRtl = direction === 'rtl'
+  const isFlex = display.endsWith('flex') // flex, inline-flex
+  const inline =
+    (writingMode === 'sideways-lr' ? !isRtl : isRtl) !==
+    (isFlex && flexDirection === 'row-reverse')
+  const block =
+    writingMode.endsWith('-rl') !==
+    (isFlex && flexDirection === 'column-reverse')
+  const linesAreVertical = writingMode !== 'horizontal-tb'
+  return isVertical === linesAreVertical ? inline : block
 }
 
 /** `instant`: under `scroll-behavior: smooth` each frame's write would start the browser's own glide. */

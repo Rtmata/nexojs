@@ -56,6 +56,16 @@ test("each frame's ms (Aseprite's duration) by its name; a frame without one has
   })
 })
 
+test("a frame's duration that isn't ms above 0 is refused, naming the file and the frame", () => {
+  const meta = { image: 'a.png' }
+  for (const duration of ['100', null, 0]) {
+    const frames = { a: { frame: { x: 0, y: 0, w: 4, h: 4 }, duration } }
+    expect(() => readAtlas({ frames, meta }, url)).toThrow(
+      `line: ${url}'s frame "a" has duration ${JSON.stringify(duration)}; it's a number of ms above 0`,
+    )
+  }
+})
+
 test('frames as a list with filename (the array form)', () => {
   const sheet = readAtlas(
     {

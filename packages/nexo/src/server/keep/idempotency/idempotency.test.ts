@@ -166,7 +166,7 @@ describe('idempotency', () => {
     const r = await post(s, '/huge', 'k1')
     expect((await r.text()).length).toBe(1_000_001)
     expect(warns).toHaveBeenCalledWith(
-      'idempotency: the answer to key "k1" is too big to keep; a retry would run again',
+      'keep: idempotency: the answer to key "k1" is too big to keep; a retry would run again',
     )
     expect(
       (await post(s, '/huge', 'k1')).headers.get(REPLAYED_HEADER),
@@ -276,6 +276,20 @@ describe('idempotency', () => {
     const again = await post(s, '/api/pay', 'k1')
     expect(again.headers.get(REPLAYED_HEADER)).toBe('true')
     expect(payments).toBe(1)
+  })
+
+  test('a request a hook answers with a 404, 405 or 308 of its own, with no route for it, is answered once too', async () => {
+    let moves = 0
+    const s = keep({ router: boat(), csrf: false }).use({
+      onRequest: (ctx) =>
+        ctx.url.pathname === '/api/move'
+          ? Response.redirect(`https://museo.test/moved/${++moves}`, 308)
+          : undefined,
+    })
+    await post(s, '/api/move', 'k1')
+    const again = await post(s, '/api/move', 'k1')
+    expect(again.headers.get(REPLAYED_HEADER)).toBe('true')
+    expect(moves).toBe(1)
   })
 
   test("a key sent without a client never reaches a client's answer, however it is written", async () => {
@@ -497,7 +511,7 @@ describe('idempotency', () => {
     warns.mockRestore()
     expect(
       said.some((line) =>
-        line.startsWith('idempotency: the answer to key "k1" took'),
+        line.startsWith('keep: idempotency: the answer to key "k1" took'),
       ),
     ).toBe(true)
   })

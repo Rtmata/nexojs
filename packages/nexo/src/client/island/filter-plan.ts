@@ -24,7 +24,9 @@ export interface Job {
 
 /**
  * What each filter draws now: its `make`, with the filter's `uniforms`,
- * padded by the larger of the plan's padding and the filter's own. A
+ * padded by the larger of the plan's padding and the filter's own: a
+ * padding that isn't 0 or more, from either, throws (a NaN would leave
+ * the node undrawn, with no error). A
  * name in the filter's `uniforms` that its plan or one of its passes
  * also sets throws: the plan's value would win, and a change to the
  * filter's would do nothing.
@@ -36,6 +38,10 @@ export function plansOf(filters: readonly Filter[]): FilterPlan[] {
         `island: a filter's padding is ${filter.padding} (enabled filter ${i} of the node, from 0); write a number of scene pixels, 0 or more`,
       )
     const made = filter.make(filter)
+    if (!(made.padding >= 0 && made.padding < Infinity))
+      throw new Error(
+        `island: a filter's make gave padding ${made.padding} (enabled filter ${i} of the node, from 0); its make gives a number of scene pixels, 0 or more`,
+      )
     for (const name of Object.keys(filter.uniforms)) {
       const by = setterOf(made, name)
       if (by)

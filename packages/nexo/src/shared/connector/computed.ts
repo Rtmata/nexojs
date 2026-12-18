@@ -83,7 +83,7 @@ export class Computed<T>
   [REFRESH](): void {
     if (this.#computing) throw this.#cycle()
     if (this.#isFresh()) return
-    if (!this.#result || this.#checkSources()) this.#recompute()
+    if (!this.#result || this.#sourcesChanged()) this.#recompute()
     this.#stale = false
     this.#checkedAt = current.clock
   }
@@ -129,7 +129,7 @@ export class Computed<T>
   }
 
   /** Counts as running: a source that leads back here is a cycle, not a deeper refresh. */
-  #checkSources(): boolean {
+  #sourcesChanged(): boolean {
     this.#computing = true
     try {
       return this.#dependencies.changed()

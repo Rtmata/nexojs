@@ -151,8 +151,8 @@ interface EntryState {
 
 class PushStateUrl implements UrlSource {
   private listener?: SourceListener
-  /** The URL the router last heard: a `popstate` that only changes the `#hash` from it is a jump within the page. */
-  private heard?: URL
+  /** The page the router last heard: its URL, and its entry's key (none on an entry someone else wrote). */
+  private heard?: Heard
 
   constructor(private readonly address: Address) {}
 
@@ -161,8 +161,7 @@ class PushStateUrl implements UrlSource {
   }
 
   entry(): string {
-    const state: Partial<EntryState> | null = history.state
-    return state?.nexoEntry ?? this.current().href
+    return entryKey() ?? this.current().href
   }
 
   /** A real navigation; one that would reach nothing (a hash app's own path with no server behind it) leaves the page as it is, and is reported. */
@@ -183,38 +182,55 @@ class PushStateUrl implements UrlSource {
     const state: EntryState = { nexoEntry: newEntryKey() }
     if (options?.replace) history.replaceState(state, '', href)
     else history.pushState(state, '', href)
-    this.heard = url
+    this.heard = { url, key: state.nexoEntry }
     this.listener?.arrived(url, options?.replace ? 'replace' : 'push')
   }
 
   /** Back and forward to what the router claims; a `#hash` jump within the page, or an entry it doesn't own, is the browser's (and bridge's). */
   listen(listener: SourceListener, { signal }: { signal: AbortSignal }): void {
     this.listener = listener
-    this.heard = this.current()
     manualScroll(signal)
     if (history.state === null) {
       const state: EntryState = { nexoEntry: newEntryKey() }
       history.replaceState(state, '') // the first entry has its key too
     }
+    this.heard = { url: this.current(), key: entryKey() }
     const onPop = () => {
-      const url = this.current()
-      if (this.heard && jumpWithinPage(url, this.heard)) return
-      if (!listener.claims(url)) return
-      this.heard = url
-      listener.arrived(url, 'traverse')
+      const arriving = { url: this.current(), key: entryKey() }
+      if (this.heard && jumpWithinPage(arriving, this.heard)) return
+      if (!listener.claims(arriving.url)) return
+      this.heard = arriving
+      listener.arrived(arriving.url, 'traverse')
     }
     addEventListener('popstate', onPop, { signal })
   }
 }
 
-/** The same page at another `#hash`: a jump the browser scrolls, nothing loads. The same URL again is another entry of the page, the router's: back to it returns to its own place. */
-function jumpWithinPage(url: URL, before: URL): boolean {
-  return (
-    url.origin === before.origin &&
-    url.pathname === before.pathname &&
-    url.search === before.search &&
-    url.hash !== before.hash
-  )
+/** A page the router heard: its URL, and its entry's key (`undefined` on an entry the router didn't write). */
+interface Heard {
+  url: URL
+  key: string | undefined
+}
+
+/** The router's key of the entry the browser is on, if the router wrote it. */
+function entryKey(): string | undefined {
+  const state: Partial<EntryState> | null = history.state
+  return state?.nexoEntry
+}
+
+/**
+ * The same page, on an entry the router didn't write (a `#hash` jump's,
+ * bridge's) or on the very entry it last heard: a jump the browser
+ * scrolls, nothing loads. The same URL on another entry the router wrote
+ * is a visit of its own, the router's: back to it returns to its place.
+ */
+function jumpWithinPage(arriving: Heard, before: Heard): boolean {
+  const { url } = arriving
+  const samePage =
+    url.origin === before.url.origin &&
+    url.pathname === before.url.pathname &&
+    url.search === before.url.search
+  return samePage && (arriving.key === undefined || arriving.key === before.key)
 }
 
 /** A key no other entry has, across reloads too (the state outlives the page). */

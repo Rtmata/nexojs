@@ -32,7 +32,8 @@ export interface Written {
  * go (another disk). Every file `files` doesn't name is removed, and the
  * folders left empty. A file of the last build in the way of a folder (or
  * a folder in the way of a file) is removed; two of `files` in each
- * other's way (`feed` and `feed/logo.png`) throw. A file is written beside its place, then moved
+ * other's way (`feed` and `feed/logo.png`) throw before anything is
+ * written. A file is written beside its place, then moved
  * there: a page being read never shows half written, and a linked file is
  * never written through.
  *
@@ -43,27 +44,33 @@ export async function writeChanged(
   files: ReadonlyMap<string, Source>,
 ): Promise<Written> {
   const counts: Written = { written: 0, unchanged: 0, removed: 0 }
+  // the folders a path is inside, outermost first: `a/b/c.png` → `a`, `a/b`
+  const foldersOf = (path: string) => {
+    const parts = dirname(path)
+      .split(sep)
+      .filter((part) => part !== '.')
+    return parts.map((_, at) => join(...parts.slice(0, at + 1)))
+  }
+
+  // two of `files` in each other's way (`feed` and `feed/logo.png`), found before anything is written: the output stays as it was
+  for (const path of files.keys()) {
+    const file = foldersOf(path).find((folder) => files.has(folder))
+    if (file) throw clash(file, path)
+  }
 
   // each file, unless it already holds what it should
   for (const [path, source] of files) {
     const target = join(dir, path)
     const draft = `${target}.windmill-draft`
 
-    // a file of the last build where a folder now goes, or a folder where a file now goes, leaves first; one of this build is a clash of two paths
-    const folders = dirname(path)
-      .split(sep)
-      .filter((part) => part !== '.')
-    for (let depth = 1; depth <= folders.length; depth++) {
-      const folder = join(...folders.slice(0, depth))
+    // a file of the last build where a folder now goes, or a folder where a file now goes, leaves first
+    for (const folder of foldersOf(path)) {
       const there = await stat(join(dir, folder)).catch(() => null)
       if (!there?.isFile()) continue
-      if (files.has(folder)) throw clash(folder, path)
       await rm(join(dir, folder))
       counts.removed++
     }
     if ((await stat(target).catch(() => null))?.isDirectory()) {
-      const inside = [...files.keys()].find((key) => key.startsWith(path + sep))
-      if (inside) throw clash(path, inside)
       await rm(target, { recursive: true })
       counts.removed++
     }

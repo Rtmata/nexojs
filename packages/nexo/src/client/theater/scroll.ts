@@ -350,15 +350,22 @@ export function scroll(
 /**
  * A view's scroller is its subject's nearest (the browser's `ViewTimeline`
  * takes no other), so a `source` beside a `subject` would be followed only
- * where there are no timelines: the same code moving differently by
- * browser. Refused instead: the type refuses it in TypeScript, this for a
- * call from JavaScript.
+ * where there are no timelines; a range given to a scroll timeline would be
+ * used only where there are: the same code moving differently by browser.
+ * Both refused: the type refuses them in TypeScript, this for a call from
+ * JavaScript.
  */
 function checkTimeline(options: ScrollOptions): void {
-  if (!options.subject || !options.source) return
-  throw new TypeError(
-    "theater: scroll: a view follows its subject's nearest scroller, so subject and source can't go together; give the subject only, or a source without a subject",
-  )
+  if (options.subject && options.source)
+    throw new TypeError(
+      "theater: scroll: a view follows its subject's nearest scroller, so subject and source can't go together; give the subject only, or a source without a subject",
+    )
+  const ranged =
+    options.rangeStart !== undefined || options.rangeEnd !== undefined
+  if (!options.subject && ranged)
+    throw new TypeError(
+      "theater: scroll: rangeStart and rangeEnd are a view's; give a subject, or leave the range out",
+    )
 }
 
 /** The scroll read on the page's frames and handed to `seekers`. */

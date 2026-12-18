@@ -35,24 +35,22 @@ export interface IdempotencyOptions {
  * it and plays it again for the rest, so a lost response never means a
  * second order. The same key with another request is refused (422), and
  * while the first is still being answered, so is a second (409). Requests
- * without the header pass as they are: nothing to turn off. `routed` says
- * whether a route answers the request: without one, the 404, 405 or 308
- * the flow answers changes nothing, so it is never recorded; an answer
- * from a hook or a middleware, with no route behind it, is.
+ * without the header pass as they are: nothing to turn off. `routeless`
+ * says whether an answer is the request flow's own for a path no route has
+ * (its 404, 405 or trailing-slash 308): that changed nothing, so it is
+ * never recorded; an answer from a route, a hook or a middleware is,
+ * whatever its status.
  *
  *   keep({ router })                               // memory, an hour
  *   keep({ router, idempotency: { ttl: 24 * 60 * 60 * 1000, store: redisStore } })
  */
 export function idempotency(
   options: IdempotencyOptions,
-  { routed }: { routed: (ctx: Context) => boolean },
+  { routeless }: { routeless: (response: Response) => boolean },
 ): Middleware {
-  const answers = new KeyedAnswers(options, routed)
+  const answers = new KeyedAnswers(options, routeless)
   return (handler) => (ctx) => answers.answer(ctx, handler)
 }
-
-/** What the request flow answers a path no route has: not found, method not allowed, the trailing-slash redirect. */
-const UNROUTED_STATUSES = new Set([404, 405, 308])
 
 /** The longest wait a timer takes (2^31 - 1 ms, about 24.8 days); a longer one fires at once. */
 const LONGEST_TIMER_MS = 2 ** 31 - 1
@@ -65,7 +63,7 @@ class KeyedAnswers {
 
   constructor(
     options: IdempotencyOptions,
-    private readonly routed: (ctx: Context) => boolean,
+    private readonly routeless: (response: Response) => boolean,
   ) {
     this.store = options.store ?? new MemoryStore()
     this.ttl = options.ttl ?? 60 * 60 * 1000
@@ -126,7 +124,7 @@ class KeyedAnswers {
           await this.store.renew(storeKey, owner, this.ttl)
         } catch (error) {
           console.error(
-            `idempotency: can't renew the claim on key "${key}"; once its ttl ends a retry would run again\n`,
+            `keep: idempotency: can't renew the claim on key "${key}"; once its ttl ends a retry would run again\n`,
             error,
           )
         }
@@ -138,13 +136,15 @@ class KeyedAnswers {
       const took = Date.now() - started
       if (took > this.ttl)
         console.warn(
-          `idempotency: the answer to key "${key}" took ${took} ms, longer than ttl (${this.ttl} ms); raise ttl: a retry can come as late as the answer`,
+          `keep: idempotency: the answer to key "${key}" took ${took} ms, longer than ttl (${this.ttl} ms); raise ttl: a retry can come as late as the answer`,
         )
 
-      // a server error, a stream of events, or what the flow answers a path no route has (nothing changed) is sent as it is, the key freed
-      const unrouted =
-        !this.routed(ctx) && UNROUTED_STATUSES.has(response.status)
-      if (response.status >= 500 || isEventStream(response) || unrouted) {
+      // a server error, a stream of events, or the flow's own answer for a path no route has (nothing changed) is sent as it is, the key freed
+      if (
+        response.status >= 500 ||
+        isEventStream(response) ||
+        this.routeless(response)
+      ) {
         await this.free(key, storeKey, owner)
         return response
       }
@@ -153,7 +153,7 @@ class KeyedAnswers {
       const { sent, kept } = await recordingOf(response)
       if (!kept) {
         console.warn(
-          `idempotency: the answer to key "${key}" is too big to keep; a retry would run again`,
+          `keep: idempotency: the answer to key "${key}" is too big to keep; a retry would run again`,
         )
         await this.free(key, storeKey, owner)
         return sent
@@ -188,7 +188,7 @@ class KeyedAnswers {
       await this.store.delete(storeKey, owner)
     } catch (error) {
       console.error(
-        `idempotency: can't free key "${key}"; retries get 409 until its ttl ends\n`,
+        `keep: idempotency: can't free key "${key}"; retries get 409 until its ttl ends\n`,
         error,
       )
     }

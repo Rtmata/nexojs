@@ -29,7 +29,7 @@ interface PackedFrame {
   /** The picture's size before trimming. */
   readonly sourceSize?: { w?: unknown; h?: unknown }
   /** How many ms it shows, as Aseprite writes it. */
-  readonly duration?: number
+  readonly duration?: unknown
 }
 
 /**
@@ -80,9 +80,14 @@ export function readAtlas(json: unknown, url: string): AtlasSheet {
     frames: named,
     animations: animated,
     durations: Object.fromEntries(
-      entries.flatMap(([name, packed]) =>
-        packed.duration === undefined ? [] : [[name, packed.duration]],
-      ),
+      entries.flatMap(([name, { duration }]) => {
+        if (duration === undefined) return []
+        if (typeof duration === 'number' && duration > 0 && duration < Infinity)
+          return [[name, duration]]
+        throw new Error(
+          `line: ${url}'s frame "${name}" has duration ${JSON.stringify(duration)}; it's a number of ms above 0`,
+        )
+      }),
     ),
     resolution,
   }

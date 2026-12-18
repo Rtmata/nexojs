@@ -77,7 +77,7 @@ class DtcgWriter {
         )
       known.parts.push(group)
     }
-    // Each token from one object, so the same token from two names both; every property a reference may name
+    // Which object gave each token: one given by two is a mistake naming both. Also every property a reference may name (targets).
     const givenBy = new Map<string, number>()
     for (const { group, index, source } of given)
       for (const t of group.tokenNames()) {

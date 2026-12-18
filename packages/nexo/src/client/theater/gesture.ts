@@ -34,7 +34,11 @@ export class GestureMotion {
   }
 }
 
-/** Per element, the `touch-action` it had before any gesture, and the live borrows, latest last. */
+/**
+ * Per element, the `touch-action` it had before any gesture, and the live
+ * borrows, latest last: each borrow an object of its own, so two of the
+ * same value stay apart when one ends.
+ */
 const lent = new WeakMap<
   HTMLElement,
   { own: string; borrows: { touchAction: string }[] }

@@ -113,7 +113,7 @@ export class ClientRouter {
 
   /** A clicked link: the router's when it claims the URL. */
   private take(url: URL): boolean {
-    // the link is the page's (same origin, isPlain checked): read on the source, whose origin a memory URL doesn't share
+    // claimClicks passes only same-origin plain links; their path goes onto the source's URL, since a memory source has an origin of its own and claims() compares against it
     const { source } = this.options
     const target = new URL(
       url.pathname + url.search + url.hash,
@@ -157,7 +157,7 @@ export class ClientRouter {
       source.leave(url, { replace: true })
       return this.scroll.stayed() // a source with nothing to leave for keeps the page: the navigation ends there
     }
-    this.scroll.arrived(url, how, arriving)
+    this.scroll.arrived(url, how)
   }
 
   private placeOf(url: URL): Place {

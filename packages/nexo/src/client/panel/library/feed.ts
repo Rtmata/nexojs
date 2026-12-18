@@ -85,7 +85,7 @@ class Feed {
     articles[Math.min(articles.length - 1, Math.max(0, at + by))]?.focus()
   }
 
-  /** The first visible focusable element after (or before) the whole feed. */
+  /** The first element Tab reaches after (or before) the whole feed. */
   private out(direction: 1 | -1): void {
     const outside = tabbables().filter((e) => !this.el.contains(e))
     const target =

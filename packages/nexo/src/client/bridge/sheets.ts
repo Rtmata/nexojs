@@ -55,15 +55,17 @@ export function useSheets(
  * instead of inserted (a policy would block the element), stays while the
  * next page has it too, and leaves with the page that brought it. Its
  * `media` stays its condition, as an `@media` around its CSS (a sheet
- * adopted has no attribute to carry it); one with an `@import` throws, as
- * `adopt` does, read before that `@media` would hide it (an import inside
- * one is dropped too). The key is worked out each time heads are
+ * adopted has no attribute to carry it); one that starts with an
+ * `@import` throws, as `adopt` does, unless this page already has it (it
+ * stays, never adopted). The key is worked out each time heads are
  * compared: nothing is written on the app's element.
  */
 export function sheetsIn(head: HTMLHeadElement): NamedSheet[] {
+  const here = new Set(ownStylesIn(document.head).map(keyOf))
   const own = ownStylesIn(head).map((style): NamedSheet => {
     const name = keyOf(style)
-    refuseImport(style.textContent ?? '', name, 'bridge')
+    // the raw text: ownCss wraps it in @media, where an @import is no longer at the start and refuseImport would miss it
+    if (!here.has(name)) refuseImport(style.textContent ?? '', name, 'bridge')
     return { kind: PAGE_SHEET, name, css: ownCss(style) }
   })
   return [...namedStylesIn(head), ...own]

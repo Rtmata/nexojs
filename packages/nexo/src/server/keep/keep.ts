@@ -329,12 +329,11 @@ class KeepServer implements Server {
       this.listenSetup.build?.isPage(ctx.request.method, ctx.url) ?? false
     const builtHashes = (ctx: Context) =>
       this.listenSetup.build?.reportOnlyHashes(ctx.url) ?? null
-    // a function answers every path; a router, those it has a route for
-    const routed = (ctx: Context) =>
-      typeof router === 'function' ||
-      this.router.match(ctx.request.method, ctx.url.pathname, ctx.lang) !== null
+    // the flow's own answer for a path no route has (404, 405, the trailing-slash redirect): a hook's or a route's is another
+    const routeless = (response: Response) =>
+      this.listenSetup.flow.answeredRouteless(response)
     this.middlewares.push(
-      ...safeguards(options, { builtPage, builtHashes, routed }),
+      ...safeguards(options, { builtPage, builtHashes, routeless }),
     )
     const scripts = new AppScripts(options.scripts, options.env?.public)
     this.setup = Object.freeze({
@@ -507,12 +506,13 @@ class KeepServer implements Server {
     this.unwatch?.abort()
     this.folders.stop()
     const running = this.running
-    const stopped = this.listenSetup
+    const setupAtStop = this.listenSetup
     this.running = null
     if (running && !(await settlesWithin(running.stop(false), grace)))
       await running.stop(true)
     // the requests are over: as before listen(), unless a listen() came meanwhile and set its own
-    if (this.listenSetup === stopped) this.listenSetup = this.developmentSetup()
+    if (this.listenSetup === setupAtStop)
+      this.listenSetup = this.developmentSetup()
   }
 
   /**
@@ -592,18 +592,19 @@ function bunSeconds(ms: number): number {
  * keep's own middlewares, outermost first, each unless turned off with
  * `false`. `builtPage` says which requests a build's page answers,
  * `builtHashes` what such a page names by hash under a report-only
- * policy, `routed` whether a route answers the request.
+ * policy, `routeless` whether an answer is the flow's own for a path no
+ * route has.
  */
 function safeguards(
   options: KeepOptions,
   {
     builtPage,
     builtHashes,
-    routed,
+    routeless,
   }: {
     builtPage: (ctx: Context) => boolean
     builtHashes: (ctx: Context) => PageHashes | null
-    routed: (ctx: Context) => boolean
+    routeless: (response: Response) => boolean
   },
 ): Middleware[] {
   return [
@@ -618,6 +619,6 @@ function safeguards(
     ...(options.csrf === false ? [] : [csrf(options.csrf, { builtPage })]),
     ...(options.idempotency === false
       ? []
-      : [idempotency(options.idempotency ?? {}, { routed })]),
+      : [idempotency(options.idempotency ?? {}, { routeless })]),
   ]
 }

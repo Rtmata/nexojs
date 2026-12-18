@@ -266,8 +266,8 @@ interface Tracking<N> {
   readonly pressed: Map<number, N[]>
 }
 
-/** How often a still pointer re-tests `dynamic` nodes: Pixi's `interactionFrequency`, 10 sixtieths of a second. */
-const STILL_MOVE_EVERY = (10 * 1000) / 60
+/** How often a still pointer re-tests `dynamic` nodes: Pixi's `interactionFrequency`, 10 frames at 60 fps. */
+const STILL_MOVE_EVERY_MS = (10 * 1000) / 60
 
 /** Clicks closer than this, in ms, on the same target count as one more in a row (Pixi's). */
 const CLICK_RUN = 200
@@ -295,7 +295,7 @@ class Boundary<N extends Common> {
   /** The cursor the hovered node asks for, and the one shown. */
   private cursorWanted: string | null = null
   private cursorShown: string | undefined
-  /** The last pointer input, for still-pointer moves: none once the pointer left the canvas (a cancel's point isn't one to move from). */
+  /** The last pointer input on the canvas, for still-pointer moves: none while the pointer is off it (a cancel's point isn't one to move from). */
   private lastInput: PointerInput | null = null
   /** Whether a real move came since the last still-pointer check. */
   private movedSinceStillCheck = false
@@ -311,7 +311,9 @@ class Boundary<N extends Common> {
   ) {}
 
   take(input: PointerInput): void {
-    if (input.type === 'pointerleave') this.lastInput = null
+    const { x, y, canvasWidth, canvasHeight } = input
+    const onCanvas = x >= 0 && y >= 0 && x < canvasWidth && y < canvasHeight // the document's moves come from off it too
+    if (input.type === 'pointerleave' || !onCanvas) this.lastInput = null
     else if (input.type !== 'wheel' && input.type !== 'pointercancel')
       this.lastInput = input
     if (input.type === 'pointermove') this.movedSinceStillCheck = true
@@ -322,7 +324,7 @@ class Boundary<N extends Common> {
   /** Pixi's EventsTicker: a still pointer over moving `dynamic` nodes gets the move it would have made. */
   tick(dt: number): void {
     this.msSinceStillCheck += dt
-    if (this.msSinceStillCheck < STILL_MOVE_EVERY) return
+    if (this.msSinceStillCheck < STILL_MOVE_EVERY_MS) return
     this.msSinceStillCheck = 0
     const last = this.lastInput
     if (!this.hitDynamic || !last || last.pointerType === 'touch') return
@@ -470,10 +472,11 @@ class Boundary<N extends Common> {
    * the cancel goes to what was pressed, not to a hit test (a cancel's
    * point and button can't be trusted), and the press is forgotten, so
    * no later release clicks it. With nothing pressed, nothing is sent.
-   * A pointer that isn't the mouse and is over no node (a touch scrolling
-   * beside the canvas: the cancel listens on the whole window) gets no
-   * leave to forget it, so it is forgotten here; one over nodes is
-   * forgotten in `out`, after its pointerout and pointerleave.
+   * A pointer that isn't the mouse then leaves, as the browser sends
+   * pointerout and pointerleave after a cancel: `out` sends them to what
+   * it was over and forgets it. The canvas's own leave may never come (a
+   * touch scrolling beside the canvas: the cancel and the moves are the
+   * whole document's).
    */
   private cancel(input: PointerInput, global: Point): void {
     const tracking = this.tracking(input.pointerId)
@@ -484,8 +487,7 @@ class Boundary<N extends Common> {
         this.send(input, global, 'touchcancel', pressed)
     }
     tracking.pressed.clear()
-    if (input.pointerType !== 'mouse' && !tracking.over?.length)
-      this.pointers.delete(input.pointerId)
+    if (input.pointerType !== 'mouse') this.out(input, global)
   }
 
   private click(input: PointerInput, global: Point, path: N[]): void {

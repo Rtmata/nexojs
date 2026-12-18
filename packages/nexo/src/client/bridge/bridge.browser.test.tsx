@@ -1169,11 +1169,13 @@ describe.if(chrome)('history and scroll', () => {
     expect(busy).toBeNull()
   })
 
-  test('a step after the swap that throws (pushState over its limit) is reported; the page is not asked for again', async () => {
+  test('a pushState that throws after the swap (over its limit) is reported; the new content still hears bridge:swapped, and the page is not asked for again', async () => {
     await open('/shelf/1')
     await page.evaluate(() => {
       const w = window as any
       w.reported = []
+      w.swappedIn = 0
+      document.addEventListener('bridge:swapped', () => w.swappedIn++)
       addEventListener('error', (event: ErrorEvent) => {
         w.reported.push(event.message)
         event.preventDefault()
@@ -1191,6 +1193,9 @@ describe.if(chrome)('history and scroll', () => {
     expect(
       await page.evaluate(() => (window as any).reported.join()),
     ).toContain('too many pushState calls')
+    expect(
+      await page.evaluate(() => (window as any).swappedIn),
+    ).toBeGreaterThan(0) // the new content still comes to life
   })
 
   test('push adds an entry; back and forward swap the segment again, from the cache', async () => {
@@ -1296,6 +1301,28 @@ describe.if(chrome)('history and scroll', () => {
     await page.waitForSelector('text=inner 7')
     await page.waitForTimeout(400)
     expect(await text('[data-bridge-segment="inner"]')).toBe('inner 7')
+  })
+
+  test('a newer page arriving for a restored page whose inner segment had requests before is still shown', async () => {
+    await open('/shelf/1')
+    version = 1
+    await page.evaluate(() => {
+      const link = document.createElement('a')
+      link.id = 'etag-nested'
+      link.href = '/shelf/2?etag&delay=200&nested'
+      link.dataset.bridgeHistory = 'push'
+      document.querySelector('[data-bridge-segment="shelf"]')!.append(link) // the shelf's, as the page's other etag links
+      link.click()
+    })
+    await page.waitForSelector('text=v1')
+    await page.click('#inner-link') // a request on the inner segment, long before the return
+    await page.waitForSelector('text=inner 7')
+    await page.goBack()
+    await page.waitForSelector('text=game 1')
+    version = 2
+    await page.goForward() // stale v1 at once; the revalidation takes 200 ms
+    await page.waitForSelector('text=v1')
+    await page.waitForSelector('text=v2') // nothing was asked for meanwhile: the newer page comes in
   })
 
   test('two returns in a row, the first cut short: everything between is still brought', async () => {

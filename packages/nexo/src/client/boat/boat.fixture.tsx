@@ -761,3 +761,80 @@ export async function scrollAfterLeaveStayed() {
   scrollTo(0, 0)
   return at
 }
+
+/** /b placed on the next frame, and before that frame a replace by /c#target, which takes a while to load: /c lands at its #target. */
+export async function replacedBeforePlaced() {
+  const memory = memoryUrl('/a')
+  const controller = new AbortController()
+  const router = boat({
+    routes: routes()
+      .get('/a', { page: tall('a') })
+      .get('/b', { page: tall('b') })
+      .get('/c', {
+        load: () => wait(30),
+        page: () => (
+          <section style="height: 5000px">
+            <h1>c</h1>
+            <p id="target" style="margin-top: 1200px">
+              target
+            </p>
+          </section>
+        ),
+      }),
+    source: memory,
+    reactivity: connector,
+    signal: controller.signal,
+  })
+  const host = document.createElement('div')
+  document.body.replaceChildren(host)
+  mount(<main>{router.page}</main>, host, {
+    signal: controller.signal,
+    reactivity: connector,
+  })
+  await settle()
+  router.visit('/b')
+  await wait(0) // /b arrived: its frame is asked for, not yet run
+  await traversed(() => router.visit('/c#target', { replace: true }))
+  const target = document.getElementById('target')!.getBoundingClientRect()
+  const at = { heading: host.querySelector('h1')?.textContent, top: target.top }
+  controller.abort()
+  scrollTo(0, 0)
+  return at
+}
+
+/** With historyUrl and hashUrl, a #hash jump on /book/3 and back again: nothing loads again. */
+export async function hashJumpAndBack(kind: 'history' | 'hash') {
+  history.replaceState(null, '', kind === 'hash' ? '/#/book/3' : '/book/3')
+  const log: string[] = []
+  const { controller } = start(sourceFor(kind), log, false)
+  await wait(40)
+  await settle()
+  location.hash = kind === 'hash' ? '#/book/3#notes' : '#notes'
+  await wait(40)
+  history.back()
+  await wait(80)
+  await settle()
+  controller.abort()
+  history.replaceState(null, '', '/')
+  return log
+}
+
+/** /a at 1500, a jump to a #hash nothing on the page has (the page doesn't move), a link to /b, then back: 1500, the jump's own entry's place. */
+export async function scrollAfterStillHashJump(
+  kind: 'navigation' | 'history' | 'hash',
+) {
+  history.replaceState(null, '', kind === 'hash' ? '/#/a' : '/a')
+  const { router, heading, controller } = tallRouter(sourceFor(kind))
+  await settle()
+  scrollTo({ top: 1500, behavior: 'instant' })
+  await wait(50)
+  location.hash = kind === 'hash' ? '#/a#nowhere' : '#nowhere'
+  await wait(50)
+  await traversed(() => router.visit('/b'))
+  await traversed(() => history.back())
+  const at = { heading: heading(), scrollY }
+  controller.abort()
+  history.replaceState(null, '', '/')
+  scrollTo(0, 0)
+  return at
+}

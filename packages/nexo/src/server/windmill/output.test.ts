@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { writeChanged } from './output'
@@ -23,7 +23,7 @@ describe('writeChanged', () => {
     await writeChanged(dir, new Map([['feed', bytes('a file again')]]))
     expect(await readFile(join(dir, 'feed'), 'utf8')).toBe('a file again')
   })
-  test('a file and a folder of this same build at one path stop the write, naming both', async () => {
+  test('a file and a folder of this same build at one path stop the write before it begins, naming both', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'windmill-output-'))
     dirs.push(dir)
     const page = ['feed', bytes('a page')] as const
@@ -35,5 +35,6 @@ describe('writeChanged', () => {
       await expect(writeChanged(dir, new Map(files))).rejects.toThrow(
         'windmill: feed is a file of this build and the folder of feed/logo.png; change one of their paths',
       )
+    expect(await readdir(dir)).toEqual([]) // found before anything is written
   })
 })

@@ -23,7 +23,7 @@ export function tauri(options: { invoke: Invoke }): Transport {
       if (signal?.aborted) throw signal.reason
       const args = call.args ?? undefined
       if (args !== undefined && !isRecord(args)) throw notNamed(call.name)
-      return rejectedOnAbort(
+      return rejectOnAbort(
         invoked(options.invoke, call.name, args).catch(toCommandError),
         signal,
       )
@@ -61,8 +61,8 @@ function messageOf(error: unknown): string {
   return 'internal error'
 }
 
-/** The promise, unless the signal aborts first: then its reason. */
-function rejectedOnAbort<T>(
+/** The promise, unless the signal aborts first: then its reason (as client/loading's `rejectOnAbort`, which shared code can't import). */
+function rejectOnAbort<T>(
   promise: Promise<T>,
   signal?: AbortSignal,
 ): Promise<T> {

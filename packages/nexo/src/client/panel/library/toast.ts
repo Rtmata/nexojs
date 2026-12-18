@@ -4,6 +4,7 @@ import { number, string } from '../params'
 import { topModal } from './close-top'
 import { INTERACTIVE } from '../../focus/focusable'
 import { Marks } from './marks'
+import { collapsed } from './text'
 import { animationsDone } from './motion'
 
 declare global {
@@ -160,17 +161,21 @@ class Toasts {
   }
 
   /**
-   * Its visible text only, no control's name: with controls of its own, the
-   * `actions` text says they are there. As urgent as the region: `alert`
-   * interrupts.
+   * Its visible text only: a link's text is part of it, a button's name or
+   * what a closed `<details>` or `[hidden]` hides is not. With controls of
+   * its own (links too), the `actions` text says they are there. As urgent
+   * as the region: `alert` interrupts.
    */
   private notify(message: HTMLElement): void {
     const urgent = this.el.getAttribute('role') === 'alert'
     const priority = urgent ? 'high' : 'normal'
     const copy = message.cloneNode(true) as HTMLElement
     const controls = [...copy.querySelectorAll(INTERACTIVE)]
-    for (const control of controls) control.remove()
-    const text = (copy.textContent ?? '').trim()
+    const unsaid = copy.querySelectorAll(
+      'details:not([open]), [hidden], :is(' + INTERACTIVE + '):not(a, area)',
+    )
+    for (const el of unsaid) el.remove()
+    const text = collapsed(copy.textContent)
     const hasActions = controls.some((c) => !c.matches('[data-toast-dismiss]'))
     const said = hasActions ? `${text} ${this.params.actions}` : text
     ;(this.el as Notifying).ariaNotify(said, { priority })
@@ -251,8 +256,8 @@ class Toasts {
     this.focusBeforeKey = undefined
   }
 
-  private setPaused(why: keyof Toasts['paused'], holds: boolean): void {
-    this.paused[why] = holds
+  private setPaused(why: keyof Toasts['paused'], isHolding: boolean): void {
+    this.paused[why] = isHolding
     for (const countdown of this.countdowns.values()) {
       if (this.isPaused()) countdown.pause()
       else countdown.run()

@@ -153,8 +153,9 @@ function checkedSet(
   // Contrast is measured last, once references and pairs are sound. A theme checks its pairs before cycles: it finds cycles in the merged tokens, which need its pairs sound.
   const cycles = referenceCycles(set, paths).map((error) => error.message)
   if (cycles.length > 0) throw new Error(`glyph: ${cycles.join('; ')}`)
-  const named = checkProblems(set, contrastChecks)
-  if (named.length > 0) throw new Error(`glyph: ${named.join('; ')}`)
+  const pairProblems = checkProblems(set, contrastChecks)
+  if (pairProblems.length > 0)
+    throw new Error(`glyph: ${pairProblems.join('; ')}`)
   const shortfalls = contrastShortfalls(set).map(lineOf)
   if (shortfalls.length > 0) throw new Error(`glyph: ${shortfalls.join('; ')}`)
   return set

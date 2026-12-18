@@ -1,5 +1,6 @@
 import { uniqueId } from './ids'
 import type { Marks } from './marks'
+import { collapsed } from './text'
 
 /**
  * A list's options and the active one (APG's `aria-activedescendant`
@@ -60,9 +61,4 @@ export class Options {
   static valueOf(option: Element): string {
     return option.getAttribute('data-value') ?? collapsed(option.textContent)
   }
-}
-
-/** Text as a value: whitespace collapsed (an option with nested markup has line breaks inside). */
-export function collapsed(text: string | null): string {
-  return (text ?? '').replace(/\s+/g, ' ').trim()
 }

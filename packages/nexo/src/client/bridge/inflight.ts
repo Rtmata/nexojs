@@ -15,9 +15,8 @@ import { announce } from './events'
  */
 export class Inflight {
   private readonly flights = new Map<string, Flight>()
-  /** How many requests each target has seen start, and all of them together: a navigation can tell whether anything came after it. */
+  /** How many requests each target has seen start: a navigation can tell whether anything came after it. */
   private readonly started = new Map<string, number>()
-  private all = 0
 
   start(targets: string[], trigger: Element, busy: Element[]): Flight {
     if (targets.includes(TOP)) this.abortAll()
@@ -28,17 +27,25 @@ export class Inflight {
       this.flights.set(name, flight)
       this.started.set(name, (this.started.get(name) ?? 0) + 1)
     }
-    this.all++
     return flight
   }
 
-  /** The requests started on these targets so far, a segment inside or around one included (the same place, as for `start`): a whole page counts on every target, and every target counts on the whole page. */
-  count(targets: string[]): number {
-    if (targets.includes(TOP)) return this.all
-    let n = 0
-    for (const [name, started] of this.started)
-      if (name === TOP || overlaps(targets, name)) n += started
-    return n
+  /** How many requests each target has seen start so far: what `startedSince` compares with later. */
+  counts(): ReadonlyMap<string, number> {
+    return new Map(this.started)
+  }
+
+  /** Whether a request started since `before` (a `counts()`) on these targets, on a segment inside or around one (the same place, as for `start`), or on the whole page; a whole page among the targets counts any. The page is read now, once: the names that changed are compared with what it holds at this moment. */
+  startedSince(
+    before: ReadonlyMap<string, number>,
+    targets: string[],
+  ): boolean {
+    for (const [name, started] of this.started) {
+      if (started === (before.get(name) ?? 0)) continue
+      if (name === TOP || targets.includes(TOP) || overlaps(targets, name))
+        return true
+    }
+    return false
   }
 
   /** Something is still running on one of these targets, inside or around one (a whole page covers them all). */

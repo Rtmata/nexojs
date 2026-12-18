@@ -1,7 +1,7 @@
 import { panel } from '../panel'
 import { number } from '../params'
 import { Marks } from './marks'
-import { collapsed } from './options'
+import { collapsed } from './text'
 
 /**
  * Tooltip (WAI-ARIA APG Tooltip) as the platform writes it: an interest
@@ -74,16 +74,21 @@ export const tooltip = panel({
     if (expanding.length > 0)
       tip.addEventListener('toggle', toggled, { signal })
 
-    // Where hint is unknown it is manual: opened by a click or a tap, with no interest to lose, nothing would close it. A toggletip opens as auto (light dismiss), switched before it opens: switched while open, it closes.
-    const toggletip = invokers.some((invoker) => opensOnActivation(invoker, el))
-    if (toggletip && !hasHint())
-      tip.addEventListener(
-        'beforetoggle',
-        (event) => {
-          if (event.newState === 'open') marks.set(tip, 'popover', 'auto')
-        },
-        { signal },
-      )
+    // Where hint is unknown it is manual, which nothing closes once a click or a tap opened it (no interest to lose): that opening alone is auto (light dismiss), set before the popover opens (set while open, it closes), and its own type comes back when it closes. Hover and focus keep it manual, so they close no menu.
+    if (!hasHint()) {
+      const own = tip.getAttribute('popover')!
+      const asAuto = () => {
+        if (!tip.matches(':popover-open')) marks.set(tip, 'popover', 'auto')
+      }
+      const activators = invokers.filter((i) => opensOnActivation(i, el))
+      for (const invoker of activators)
+        invoker.addEventListener('click', asAuto, { signal })
+      const closed = (event: ToggleEvent) => {
+        if (event.newState === 'closed' && !tip.matches(':popover-open'))
+          marks.set(tip, 'popover', own)
+      }
+      tip.addEventListener('toggle', closed, { signal })
+    }
 
     if (hasInterest()) return
     new Interest(tip, delays, signal)

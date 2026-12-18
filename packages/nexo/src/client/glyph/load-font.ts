@@ -69,21 +69,31 @@ export async function loadFont(
       if (typeof src !== 'string') URL.revokeObjectURL(urls[i]!)
   }
 
-  // Every face loaded, or all freed at the first failure and an error naming its file.
+  // Every face loaded, or all freed at the first failure (an error naming its file) or at an abort, even while a file never answers.
+  const waited = new AbortController()
+  const aborted = new Promise<never>((_, reject) =>
+    signal.addEventListener('abort', () => reject(signal.reason), {
+      once: true,
+      signal: waited.signal,
+    }),
+  )
+  const loaded = Promise.all(
+    faces.map((face, i) =>
+      face.load().catch((cause: unknown) => {
+        throw new Error(
+          `glyph: loadFont ${JSON.stringify(family)}: ${loadProblem(files[i]!.src, i, cause)}`,
+          { cause },
+        )
+      }),
+    ),
+  )
   try {
-    await Promise.all(
-      faces.map((face, i) =>
-        face.load().catch((cause: unknown) => {
-          throw new Error(
-            `glyph: loadFont ${JSON.stringify(family)}: ${loadProblem(files[i]!.src, i, cause)}`,
-            { cause },
-          )
-        }),
-      ),
-    )
+    await Promise.race([loaded, aborted])
   } catch (error) {
     release()
     throw error
+  } finally {
+    waited.abort()
   }
   if (signal.aborted) {
     release()

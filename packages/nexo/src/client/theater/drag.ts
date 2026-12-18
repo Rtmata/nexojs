@@ -121,8 +121,12 @@ class Drag implements Draggable, TrackEvents {
   private tracking = false
   /** Past the slop: a drag, not a click. */
   private dragging = false
-  /** The element's own inline user-select, given back when a drag ends. */
+  /** The element's own inline user-select, taken on the press and given back when it ends (drag or click). */
   private ownSelect = { standard: '', webkit: '' }
+  /** The release's inertia, one per axis, while it may still run. */
+  private flings: Playback[] = []
+  /** The press stopped a fling partway: its release still lands on a snap point. */
+  private stoppedFling = false
   private readonly motion: GestureMotion
 
   constructor(
@@ -188,6 +192,8 @@ class Drag implements Draggable, TrackEvents {
    */
   private down(event: PointerEvent): void {
     if (event.button !== 0 || this.tracking) return
+    this.stoppedFling = this.flings.some((f) => f.playState === 'running')
+    this.flings = []
     this.motion.restart()
     this.tracking = true
     this.start = { x: this.x, y: this.y }
@@ -222,10 +228,10 @@ class Drag implements Draggable, TrackEvents {
     const dragged = this.dragging
     this.stopTracking()
     if (dragged) swallowClick(this.el)
-    // a click flings nothing; it only brings back inside the bounds, or onto a snap point, what a fling it stopped left elsewhere
+    // a click flings nothing; it only brings back inside the bounds what is past them, or onto a snap point a fling it stopped
     const outside = this.axes.some((axis) => axis.value !== axis.limited())
     const snaps = this.options.release?.inertia?.snap !== undefined
-    if (!dragged && !outside && !snaps) return
+    if (!dragged && !outside && !(snaps && this.stoppedFling)) return
     this.motion.restart()
     const signal = this.motion.signal()
     const flung = dragged && released
@@ -242,7 +248,7 @@ class Drag implements Draggable, TrackEvents {
         signal,
       })
     const fling = { ...inertia, velocity, bounds: axis.bounds }
-    this.run(axis, [axis.value], { inertia: fling, signal })
+    this.flings.push(this.run(axis, [axis.value], { inertia: fling, signal }))
   }
 
   /** A value animation of one axis; under reduced motion it jumps (it moves the element). */

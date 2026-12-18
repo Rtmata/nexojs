@@ -15,6 +15,7 @@ import {
   bezierTo,
   ellipse,
   quadraticTo,
+  arc,
   arcTo,
   arcToSvg,
   chamferRect,
@@ -893,6 +894,24 @@ test('arcTo after an ellipse, a line and a close starts where the run did: at th
   closePath(g)
   arcTo(g, 120, 50, 120, 90, 10)
   expect(g.path.slice(3)).toEqual([
+    {
+      op: 'arc',
+      x: 110,
+      y: 60,
+      radius: 10,
+      start: -Math.PI / 2,
+      end: 0,
+      anticlockwise: false,
+    },
+  ])
+})
+
+test('arcTo after a run that began with an arc and no move, then a close, starts where the arc began, as flatten does', () => {
+  const g = graphics()
+  arc(g, 50, 50, 10, 0, Math.PI)
+  closePath(g)
+  arcTo(g, 120, 50, 120, 90, 10)
+  expect(g.path.slice(2)).toEqual([
     {
       op: 'arc',
       x: 110,

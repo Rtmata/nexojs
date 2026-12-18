@@ -1,7 +1,7 @@
 import { emit, panel } from '../panel'
 import { Expansion, Nested } from './expand'
 import { Marks } from './marks'
-import { collapsed } from './options'
+import { collapsed } from './text'
 import { Typeahead } from './typeahead'
 
 declare global {

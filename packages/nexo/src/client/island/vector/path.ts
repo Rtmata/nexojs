@@ -108,7 +108,7 @@ function openContour(contours: Contour[], command: Segment): Contour {
 type Segment = Exclude<Command, { op: 'move' | 'close' | 'ellipse' }>
 
 /** Where a segment with no point before it starts, as Canvas 2D does: its own first point. */
-function startOf(command: Segment): number[] {
+export function startOf(command: Segment): number[] {
   if (command.op === 'arc') return arcPoint(command, command.start)
   if (command.op === 'line') return [command.x, command.y]
   if (command.op === 'quadratic') return [command.cx, command.cy]

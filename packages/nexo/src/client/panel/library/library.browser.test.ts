@@ -1921,6 +1921,60 @@ for (const [name, engine] of engines) {
       expect(await open()).toBe(false)
     })
 
+    test('where hint is unknown, a toggletip is auto only when a click opens it: a hover leaves an open menu alone, and a close gives back its own popover', async () => {
+      await page.mouse.move(700, 100)
+      // An engine without hint, as far as the panel's probe can tell: assigning 'hint' reads back as manual
+      await page.evaluate(() => {
+        const own = Object.getOwnPropertyDescriptor(
+          HTMLElement.prototype,
+          'popover',
+        )!
+        ;(window as any).ownPopover = own
+        Object.defineProperty(HTMLElement.prototype, 'popover', {
+          configurable: true,
+          get() {
+            const value = own.get!.call(this)
+            return value === 'hint' ? 'manual' : value
+          },
+          set(value) {
+            own.set!.call(this, value)
+          },
+        })
+      })
+      await call(
+        'setup',
+        tip('Free shipping over $50').replace(
+          'interestfor="tip"',
+          'interestfor="tip" popovertarget="tip" popovertargetaction="show"',
+        ) + '<div id="menu" popover="auto">menu</div>',
+      )
+      await page.evaluate(() =>
+        Object.defineProperty(
+          HTMLElement.prototype,
+          'popover',
+          (window as any).ownPopover,
+        ),
+      )
+      await page.evaluate(() => document.getElementById('menu')!.showPopover())
+      await page.mouse.move(30, 15)
+      await until(true)
+      const menuOpen = await page.evaluate(() =>
+        document.getElementById('menu')!.matches(':popover-open'),
+      )
+      expect(menuOpen).toBe(true)
+      await page.mouse.move(700, 100)
+      await until(false)
+      await page.evaluate(() => document.getElementById('info')!.click())
+      expect(await call('attributes', '#tip', ['popover'])).toEqual({
+        popover: 'auto',
+      })
+      await page.mouse.click(700, 100)
+      await page.waitForFunction(
+        () =>
+          document.getElementById('tip')!.getAttribute('popover') === 'hint', // the toggle event comes in a task of its own
+      )
+    })
+
     test('a tooltip without the popover attribute is an error', async () => {
       expect(
         await call(
@@ -2101,6 +2155,13 @@ for (const [name, engine] of engines) {
       })
       await call('setup', region('data-toast-actions="Hay acciones"'))
       await call('say', 'Borrado <button>Deshacer</button>')
+      await call('say', 'Tu <a href="/pedido/123">pedido 123</a> se envió')
+      await page.evaluate(() =>
+        document.getElementById('page')!.insertAdjacentHTML(
+          'beforeend',
+          '<div>Error al guardar <details><summary>Detalles</summary>Disco lleno</details></div>', // a details can't go in a <p>
+        ),
+      )
       await later(10)
       const notified = await page.evaluate(() => {
         const w = window as any
@@ -2108,7 +2169,15 @@ for (const [name, engine] of engines) {
           (Element.prototype as any).ariaNotify = w.ownAriaNotify
         return w.notified
       })
-      expect(notified).toEqual(native ? ['Borrado Hay acciones'] : [])
+      expect(notified).toEqual(
+        native
+          ? [
+              'Borrado Hay acciones',
+              'Tu pedido 123 se envió Hay acciones', // a link's text is the message's
+              'Error al guardar Hay acciones', // what a closed details hides isn't said
+            ]
+          : [],
+      )
     })
 
     test('ending with focus on a close button after F8: focus stays in the region', async () => {
@@ -2928,6 +2997,29 @@ for (const [name, engine] of engines) {
       await page.click('#next')
       await call('settled')
       expect(await call('carouselState')).toMatchObject({ status: '3 de 3' })
+    })
+
+    test('carousel: a slide named by aria-labelledby is announced by that name as the accessible name reads it; one that names nothing falls back', async () => {
+      await call(
+        'setup',
+        screens('data-carousel-position="{n} de {total}"')
+          .replace(
+            '<li aria-label="Title screen">B</li>',
+            '<li aria-labelledby="shot-b"><img id="shot-b" alt="Pantalla de título"></li>',
+          )
+          .replace(
+            '<li>C</li>',
+            '<li aria-labelledby="nobody">C</li><li aria-labelledby="nobody" aria-label="Cuarta">D</li>',
+          ),
+      )
+      const statusAfterNext = async () => {
+        await page.click('#next')
+        await call('settled')
+        return ((await call('carouselState')) as { status: string }).status
+      }
+      expect(await statusAfterNext()).toBe('Pantalla de título')
+      expect(await statusAfterNext()).toBe('3 de 4')
+      expect(await statusAfterNext()).toBe('Cuarta')
     })
 
     test('carousel: quick clicks build on the slide being scrolled to; the change is told once it settles', async () => {

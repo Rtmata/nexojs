@@ -223,6 +223,27 @@ for (const [name, engine] of engines) {
       )
     })
 
+    test('loadFont: an abort while a file never answers rejects at once, with the reason', async () => {
+      const message = await page.evaluate(async () => {
+        const g = (window as any).glyph
+        const stop = new AbortController()
+        const loading = g.loadFont(
+          { family: 'Waiting', files: [{ src: '/fonts/never.ttf' }] },
+          { signal: stop.signal },
+        )
+        setTimeout(() => stop.abort(new Error('the dialog closed')), 50)
+        const waited = new Promise((resolve) =>
+          setTimeout(() => resolve('still waiting'), 2000),
+        )
+        try {
+          return await Promise.race([loading, waited])
+        } catch (error) {
+          return (error as Error).message
+        }
+      })
+      expect(message).toBe('the dialog closed')
+    })
+
     test("loadFont checks a person's weight, style and display before any CSS is written", async () => {
       const messages = await page.evaluate(async () => {
         const g = (window as any).glyph

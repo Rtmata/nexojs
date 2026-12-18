@@ -220,17 +220,17 @@ function verdict(times: FlashTimes[], region: number): MeasuredFlash {
     return Math.floor(x / CELLS) === column && Math.floor(y / CELLS) === row
   })
   const safeCells = Math.floor(SAFE_AREA_SHARE * SIDE * SIDE) // the cells the safe area holds, whole
-  // A second starting at each transition is enough: moved on to the next one, no second loses a flash.
-  const overSafeArea = (each: number[][]) => {
+  // Seconds starting at each transition of any cell are enough to find the most; [safeCells] in descending order is the rate more cells than the safe area reach
+  const rateOverSafeArea = (cellTimes: number[][]) => {
     let most = 0
-    for (const start of new Set(each.flat())) {
-      const rates = each.map((cell) => flashesInSecond(cell, start))
+    for (const start of new Set(cellTimes.flat())) {
+      const rates = cellTimes.map((times) => flashesInSecond(times, start))
       most = Math.max(most, rates.toSorted((a, b) => b - a)[safeCells]!)
     }
     return most
   }
-  const perSecond = overSafeArea(cells.map((cell) => cell.general))
-  const redPerSecond = overSafeArea(cells.map((cell) => cell.red))
+  const perSecond = rateOverSafeArea(cells.map((cell) => cell.general))
+  const redPerSecond = rateOverSafeArea(cells.map((cell) => cell.red))
   const fails = perSecond > FLASH_LIMIT || redPerSecond > FLASH_LIMIT
   return { column, row, perSecond, redPerSecond, fails }
 }

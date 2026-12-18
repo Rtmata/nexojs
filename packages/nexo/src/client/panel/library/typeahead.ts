@@ -1,4 +1,4 @@
-import { collapsed } from './options'
+import { collapsed } from './text'
 
 /** How long typed characters keep building one search (APG: "in quick succession"). */
 const QUIET_MS = 500

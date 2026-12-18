@@ -62,11 +62,13 @@ export function readDtcg(json: unknown): DtcgTokens {
 
 class DtcgReader {
   readonly mistakes = new Mistakes('readDtcg')
-  /** Every token, with its light value: a token file's only side. */
+  /** Every token, with its light value: a token file's only side, a resolver's light one. */
   private readonly light = new Map<string, Found>()
   /** A resolver's dark side: what its sets and the modifier's dark context give, by path. */
   private readonly dark = new Map<string, Found>()
   private hasReadModifier = false
+  /** Sets read so far: a set two others read is read twice, so nested ones could grow without end. */
+  private setReads = 0
 
   /** The file's tokens grouped as glyph wants them, ready for `defineTokens`. */
   groups(json: unknown): Record<string, unknown> {
@@ -183,6 +185,12 @@ class DtcgReader {
         )
         return
       }
+      this.setReads++
+      if (this.setReads === MAX_SET_READS + 1)
+        this.mistakes.add(
+          `the resolver reads its sets over ${MAX_SET_READS} times; point to each set fewer times`,
+        )
+      if (this.setReads > MAX_SET_READS) return
       sets.add(target)
       for (const s of target.sources) this.source(json, s, into, sets)
       sets.delete(target)
@@ -523,6 +531,14 @@ function colorProblem(
     return "a colour's alpha is a number from 0 to 1"
   return undefined
 }
+
+/**
+ * More set reads than any real resolver makes: past it, sets that read each
+ * other twice over (2^n reads) would hang whatever reads the file. Each
+ * read is kept, not cached, because a later read must win over an earlier
+ * one.
+ */
+const MAX_SET_READS = 10_000
 
 /** A missing shadow length: DTCG makes blur and spread optional; glyph also reads a missing offset as zero. */
 const ZERO = { value: 0, unit: 'px' }

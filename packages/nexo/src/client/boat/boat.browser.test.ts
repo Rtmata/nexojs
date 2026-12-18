@@ -192,6 +192,25 @@ describe('boat client', () => {
         })
       })
 
+      test('a replace that comes before the page it replaces is placed lands at its own #target', async () => {
+        const result = await play('replacedBeforePlaced')
+        expect(result.heading).toBe('c')
+        expect(Math.abs(result.top)).toBeLessThan(2)
+      })
+
+      for (const kind of ['history', 'hash'])
+        test(`${kind}: back from a #hash jump loads nothing again`, async () => {
+          expect(await play('hashJumpAndBack', kind)).toEqual(['load 3'])
+        })
+
+      for (const kind of ['navigation', 'history', 'hash'])
+        test(`${kind}: back to the entry of a #hash jump that didn't move the page returns to where the visitor was`, async () => {
+          expect(await play('scrollAfterStillHashJump', kind)).toEqual({
+            heading: 'a',
+            scrollY: 1500,
+          })
+        })
+
       test("a new page starts at the top at once, and back puts the scroll back at once, whatever the page's scroll-behavior", async () => {
         expect(await play('scrollAtOnce')).toEqual({ pushed: 0, back: 2000 })
       })

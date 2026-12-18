@@ -41,7 +41,7 @@ const IMPORT_AT_START =
 const NAMED = Symbol.for('nexo.named-sheet')
 const USE = Symbol.for('nexo.named-sheet.use')
 
-/** Who uses an adopted sheet now, and whether it leaves when the last one goes. */
+/** Who uses a sheet now (adopted, or the server's `<style>`), and whether it leaves when the last one goes. */
 interface Use {
   users: number
   whileUsed: boolean
@@ -133,11 +133,11 @@ function release(counted: Counted): void {
 
 /** Whether the sheet of this kind and name, adopted or the server's `<style>`, has a living user. */
 export function inUse(kind: SheetKind, name: string): boolean {
-  const counted: (Counted | null | undefined)[] = [
+  const candidates: (Counted | null | undefined)[] = [
     adoptedOf(kind, name),
     styleOf(kind, name),
   ]
-  return counted.some((sheet) => (sheet?.[USE]?.users ?? 0) > 0)
+  return candidates.some((sheet) => (sheet?.[USE]?.users ?? 0) > 0)
 }
 
 /** The named sheets adopted into the document, in their order (the server's `<style>` aren't among them: `namedStylesIn(document.head)`). */

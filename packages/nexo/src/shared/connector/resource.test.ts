@@ -228,6 +228,27 @@ describe('resource ends and errors (review)', () => {
     book.dispose()
   })
 
+  test('a source that throws while a load is in flight leaves it in error, not loading forever', () => {
+    const errors: unknown[] = []
+    const id = signal(1)
+    const book = resource(
+      () => {
+        if (id.get() === 2) throw new Error('no such book')
+        return id.get()
+      },
+      (_, { signal }) =>
+        new Promise((_, reject) =>
+          signal.addEventListener('abort', () => reject(signal.reason)),
+        ),
+      { scheduler: connector.sync, onError: (e) => errors.push(e) },
+    )
+    expect(book.status.get()).toBe('loading')
+    id.set(2)
+    expect(errors).toHaveLength(1)
+    expect(book.status.get()).toBe('error')
+    expect(book.error.get()).toBe(errors[0])
+  })
+
   test('ended by hand, it stops listening to its signal', () => {
     const page = new AbortController()
     const add = spyOn(page.signal, 'addEventListener')

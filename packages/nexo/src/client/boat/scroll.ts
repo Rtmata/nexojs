@@ -13,8 +13,8 @@ export class Scroll {
   private readonly positions = new Map<string, number>()
   /** The entry the visitor is on, as last seen. */
   private entry: string
-  /** The entry a navigation under way goes to; until its page is placed the scroll is the page on its way out, no entry's. */
-  private arrivingAt: string | null = null
+  /** The navigation under way, by the entry it goes to: until its page is placed the scroll is the page on its way out, no entry's. A later one replaces it, even to the same entry (a replace). */
+  private underWay: { readonly entry: string } | null = null
   /** What had the focus when the visitor left the page before. */
   private focusedBefore: Element | null = null
 
@@ -23,12 +23,14 @@ export class Scroll {
     signal: AbortSignal,
   ) {
     this.entry = source.entry()
-    addEventListener('scroll', () => this.remember(), { passive: true, signal })
+    const remember = () => this.remember()
+    addEventListener('scroll', remember, { passive: true, signal })
+    addEventListener('hashchange', remember, { signal }) // a #hash jump that doesn't move the page is a new entry too
   }
 
-  /** Every scroll, under the entry the visitor is on now, so an entry the router never arrives at (a `#hash` jump's) keeps its place too. Kept in memory, nothing to rate-limit: written as it moves, not only once it settles. */
+  /** Every scroll, and every #hash change, under the entry the visitor is on now, so an entry the router never arrives at (a `#hash` jump's) keeps its place too. Kept in memory, nothing to rate-limit: written as it moves, not only once it settles. */
   private remember(): void {
-    if (this.arrivingAt !== null) return
+    if (this.underWay) return
     this.entry = this.source.entry()
     this.positions.set(this.entry, scrollY)
   }
@@ -37,27 +39,33 @@ export class Scroll {
   leaving(arriving: string): void {
     this.positions.set(this.entry, scrollY)
     this.focusedBefore = document.activeElement
-    this.arrivingAt = arriving
+    this.underWay = { entry: arriving }
   }
 
   /** A navigation that places no page (it left for the server, or the source kept the page before): the scroll is the visitor's again, under the entry the source is on now. */
   stayed(): void {
-    this.arrivingAt = null
+    this.underWay = null
     this.entry = this.source.entry()
   }
 
-  /** After the new page is in, on the next frame: scroll, then focus. */
-  arrived(url: URL, how: Arrival, entry: string): void {
-    requestAnimationFrame(() => this.place(url, how, entry))
+  /** After the new page of the navigation under way is in, on the next frame: scroll, then focus. */
+  arrived(url: URL, how: Arrival): void {
+    const navigation = this.underWay
+    if (!navigation) return // no navigation began: nothing to place
+    requestAnimationFrame(() => this.place(url, how, navigation))
   }
 
-  private place(url: URL, how: Arrival, entry: string): void {
-    if (entry !== this.arrivingAt) return // a later navigation took over: its page is placed instead
-    this.arrivingAt = null
-    this.entry = entry
+  private place(
+    url: URL,
+    how: Arrival,
+    navigation: { readonly entry: string },
+  ): void {
+    if (navigation !== this.underWay) return // a later navigation took over: its page is placed instead
+    this.underWay = null
+    this.entry = navigation.entry
     if (how === 'traverse')
       return scrollTo({
-        top: this.positions.get(entry) ?? 0,
+        top: this.positions.get(navigation.entry) ?? 0,
         behavior: 'instant',
       })
     const target = elementOfHash(url.hash)

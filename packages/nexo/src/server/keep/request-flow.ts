@@ -14,6 +14,8 @@ interface Visit {
 /** One step of the flow: an answer, or `null` to let the next step try. */
 interface Step {
   answer(visit: Visit): Response | null | Promise<Response | null>
+  /** Its answer is the flow's own for a path no route has (a 404, a 405, the trailing-slash redirect): it changed nothing. */
+  readonly routeless?: true
 }
 
 /**
@@ -30,6 +32,8 @@ interface Step {
  */
 export class RequestFlow {
   private readonly steps: readonly Step[]
+  /** The answers its routeless steps gave, by the very object: what idempotency never records. */
+  private readonly routeless = new WeakSet<Response>()
 
   constructor(
     private readonly router: KeepRouter,
@@ -69,10 +73,17 @@ export class RequestFlow {
     }
   }
 
+  /** Whether this is the flow's own answer for a path no route has (not a hook's or a route's): it changed nothing. */
+  answeredRouteless(response: Response): boolean {
+    return this.routeless.has(response)
+  }
+
   private async walk(visit: Visit): Promise<Response> {
     for (const step of this.steps) {
       const response = await step.answer(visit)
-      if (response) return response
+      if (!response) continue
+      if (step.routeless) this.routeless.add(response)
+      return response
     }
     throw new Error('keep: no step answered') // NotFound always answers
   }
@@ -93,6 +104,7 @@ export class RequestFlow {
 }
 
 class TrailingSlash implements Step {
+  readonly routeless = true
   answer(visit: Visit): Response | null {
     const { ctx } = visit
     const { pathname } = ctx.url
@@ -142,6 +154,7 @@ class StaticStep implements Step {
 }
 
 class MethodNotAllowed implements Step {
+  readonly routeless = true
   constructor(private readonly router: KeepRouter) {}
 
   answer({ ctx }: Visit): Response | null {
@@ -156,6 +169,7 @@ class MethodNotAllowed implements Step {
 }
 
 class NotFound implements Step {
+  readonly routeless = true
   constructor(private readonly router: KeepRouter) {}
 
   answer({ ctx }: Visit): Response | Promise<Response> {

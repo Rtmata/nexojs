@@ -605,12 +605,12 @@ for (const [i, [name]] of engines.entries()) {
       expect(translate).toBe('0px')
     })
 
-    test('drag: a press that stops a moving shelf with snap points still lands it on one', async () => {
+    test('drag: a press that stops a fling with snap points still lands it on one; a click on a shelf at rest moves nothing', async () => {
       const page = await securePage(
         browser,
         '<div id="shelf" style="width: 300px; height: 100px"></div>',
       )
-      const x = await page.evaluate(async () => {
+      const [stopped, still] = await page.evaluate(async () => {
         const shelf = document.getElementById('shelf')!
         const shelfDrag = (window as any).theater.drag(shelf, {
           signal: new AbortController().signal,
@@ -618,26 +618,44 @@ for (const [i, [name]] of engines.entries()) {
           release: {
             inertia: {
               snap: (x: number) => Math.round(x / 220) * 220,
-              timeConstant: 100, // settles within the wait
+              timeConstant: 300,
             },
           },
         })
-        shelfDrag.set({ x: -1000 }, { duration: 1000, easing: 'linear' })
-        await new Promise((resolve) => setTimeout(resolve, 330))
-        const at = (type: string) =>
+        const at = (type: string, x: number) =>
           new PointerEvent(type, {
             pointerId: 7,
-            clientX: 100,
+            clientX: x,
             clientY: 50,
             button: 0,
             bubbles: true,
           })
-        shelf.dispatchEvent(at('pointerdown')) // stops it between two snap points
-        document.dispatchEvent(at('pointerup'))
-        await new Promise((resolve) => setTimeout(resolve, 1500))
-        return shelfDrag.x
+        const frame = () => new Promise(requestAnimationFrame)
+        const wait = (ms: number) =>
+          new Promise((resolve) => setTimeout(resolve, ms))
+        // A fling to the left, stopped by a press partway
+        shelf.dispatchEvent(at('pointerdown', 250))
+        for (const x of [230, 200, 160, 110]) {
+          await frame()
+          document.dispatchEvent(at('pointermove', x))
+        }
+        document.dispatchEvent(at('pointerup', 110))
+        await frame()
+        await frame()
+        shelf.dispatchEvent(at('pointerdown', 100))
+        document.dispatchEvent(at('pointerup', 100))
+        await wait(2500)
+        const stopped = shelfDrag.x
+        // At rest off the grid: a click is a click
+        shelfDrag.set({ x: -100 }, { duration: 50 })
+        await wait(200)
+        shelf.dispatchEvent(at('pointerdown', 100))
+        document.dispatchEvent(at('pointerup', 100))
+        await wait(1000)
+        return [stopped, shelfDrag.x]
       })
-      expect(x % 220).toBeCloseTo(0, 5)
+      expect(stopped % 220).toBeCloseTo(0, 5)
+      expect(still).toBeCloseTo(-100, 5)
     })
 
     test('flip: an element whose transform-origin is its corner starts where it was', async () => {
@@ -746,6 +764,35 @@ for (const [i, [name]] of engines.entries()) {
       expect(seen[0]).toBe('3deg')
       expect(seen[1]).toBe('5px')
       expect(seen[2]).toBeCloseTo(2 * Math.exp(0.1), 5)
+    })
+
+    test("pinch with pan reports a translate from the page's CSS it can't read (a calc()) and still connects, from no offset", async () => {
+      const { page } = await clockedPage(
+        browser,
+        '<div id="z" style="width: 200px; height: 100px; translate: calc(-50% + 4px) -50%"></div>',
+      )
+      const seen = await page.evaluate(() => {
+        const z = document.getElementById('z')!
+        let reported = ''
+        const caught = (event: ErrorEvent) => {
+          reported = event.error?.message ?? event.message
+          event.preventDefault()
+        }
+        window.addEventListener('error', caught)
+        let thrown = ''
+        try {
+          ;(window as any).theater.pinch(z, {
+            signal: new AbortController().signal,
+            pan: true,
+          })
+        } catch (error) {
+          thrown = (error as Error).message
+        }
+        window.removeEventListener('error', caught)
+        return { thrown, reported }
+      })
+      expect(seen.thrown).toBe('')
+      expect(seen.reported).toStartWith('theater: pinch with pan')
     })
 
     test('pinch with pan starts from a translate in %, of its own box: a centred image does not jump', async () => {
@@ -950,6 +997,30 @@ for (const [i, [name]] of engines.entries()) {
       ).toBeCloseTo(-750, 0)
     })
 
+    test('scrollTo reaches the far end of scrollers that count down from 0: sideways-lr text, a reversed flex column', async () => {
+      const { page, clock } = await clockedPage(
+        browser,
+        `<div id="up" style="writing-mode: sideways-lr; height: 300px; width: 100px; overflow: auto"><span style="display: inline-block; inline-size: 1000px">x</span></div>
+        <div id="chat" style="display: flex; flex-direction: column-reverse; height: 100px; overflow: auto"><div style="height: 1000px; flex: none">y</div></div>`,
+      )
+      await page.evaluate(() => {
+        const { scrollTo } = (window as any).theater
+        for (const id of ['up', 'chat'])
+          scrollTo(-700, {
+            container: document.getElementById(id),
+            axis: 'y',
+            duration: 100,
+          })
+      })
+      await clock.advance(0)
+      await clock.advance(200)
+      expect(
+        await page.evaluate(() =>
+          ['up', 'chat'].map((id) => document.getElementById(id)!.scrollTop),
+        ),
+      ).toEqual([-700, -700])
+    })
+
     test('scrollTo reads a scroll-padding in % as a share of the scroller, as anchors do', async () => {
       const { page, clock } = await clockedPage(
         browser,
@@ -1028,6 +1099,25 @@ for (const [i, [name]] of engines.entries()) {
       })
       expect(thrown).toBe(
         "theater: scroll: a view follows its subject's nearest scroller, so subject and source can't go together; give the subject only, or a source without a subject",
+      )
+    })
+
+    test("scroll: a range without a subject is refused from JavaScript too (a range is a view's)", async () => {
+      const { page } = await clockedPage(browser, '<div id="box"></div>')
+      const thrown = await page.evaluate(() => {
+        try {
+          ;(window as any).theater.scroll(() => {}, {
+            source: document.getElementById('box'),
+            rangeStart: 'entry 0%',
+            signal: new AbortController().signal,
+          })
+          return ''
+        } catch (error) {
+          return (error as Error).message
+        }
+      })
+      expect(thrown).toBe(
+        "theater: scroll: rangeStart and rangeEnd are a view's; give a subject, or leave the range out",
       )
     })
 

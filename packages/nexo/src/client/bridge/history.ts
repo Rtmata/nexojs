@@ -108,9 +108,9 @@ export class HistoryKeeper implements PageKeeper {
     const swapped = [...this.current.targets, ...targets]
     const content = stamp()
     const index = this.current.index + (mode === 'push' ? 1 : 0)
-    this.current = { url: url.href, targets: swapped, scrollY, content, index }
-    this.shown = this.current
-    this.write(mode === 'push' ? 'pushState' : 'replaceState', this.current)
+    const entry = { url: url.href, targets: swapped, scrollY, content, index }
+    this.write(mode === 'push' ? 'pushState' : 'replaceState', entry) // first: one the browser refuses (past its limit) never becomes the current entry
+    this.current = this.shown = entry
   }
 
   /** A whole-page swap took out the page `shown` was showing: kept, with the oldest let go past the limit, and any from before a change. */

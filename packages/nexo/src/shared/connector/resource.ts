@@ -17,7 +17,8 @@ import { isList, watch, type Values, type WatchSource } from './watch'
  * it ended. `loading`: its sources changed (or it was just made with them all
  * defined), there's no value yet. `reloading`: `reload()`
  * ran, the last value stays. `ready` / `error`: the load settled (`error` too
- * when no load could start: its scheduler threw). `local`: the
+ * when a run failed with no load alive: its scheduler threw, or a source
+ * threw while it loaded). `local`: the
  * value was written by hand, with `set` or `update`.
  */
 export type ResourceStatus =
@@ -121,10 +122,15 @@ export class Resource<T> {
     )
   }
 
-  /** A run that fails before any load (its scheduler throws) would leave the first `loading` true forever. */
+  /**
+   * A run that fails with no load alive (its scheduler threw before the
+   * first, or a source threw after the run aborted the one in flight)
+   * would leave `loading` or `reloading` true forever.
+   */
   private runFailed(error: unknown): void {
-    if (this.statusState.peek() === 'loading' && !this.load)
-      this.write(undefined, error, 'error')
+    const loadAlive = this.load !== undefined && !this.load.signal.aborted
+    if (isBusy(this.statusState.peek()) && !loadAlive)
+      this.write(this.valueState.peek(), error, 'error')
     callOnError(this.onError, error)
   }
 

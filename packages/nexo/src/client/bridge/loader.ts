@@ -1,4 +1,5 @@
 import { withSegments, withoutSegments } from '../../shared/bridge/segment-url'
+import { rejectOnAbort } from '../loading/load'
 import type { Cached, ResponseCache } from './cache'
 import { freshnessOf } from './freshness'
 
@@ -95,8 +96,9 @@ export class Loader {
     signal: AbortSignal,
   ): Promise<Loaded | undefined> {
     const ahead = this.ahead.get(key)?.catch(() => undefined) // a failed prefetch: ask normally
+    // the prefetch is joined only on a cache miss: joined earlier, an abort after a hit would reject with nobody listening
     const fresh =
-      this.cache.get(key) ?? (ahead && (await rejectedOnAbort(ahead, signal)))
+      this.cache.get(key) ?? (ahead && (await rejectOnAbort(ahead, signal)))
     if (fresh) return parse(fresh)
     const stale = wanted.stale ? this.cache.getStale(key) : undefined
     if (!stale) return undefined
@@ -199,18 +201,6 @@ export class Loader {
 }
 
 const NO_ABORT = new AbortController().signal
-
-/** The promise, unless `signal` aborts first: then a rejection with its reason, while the work itself goes on for whoever else waits. */
-function rejectedOnAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(signal.reason)
-  return new Promise((resolve, reject) => {
-    const abort = () => reject(signal.reason)
-    signal.addEventListener('abort', abort, { once: true })
-    work
-      .then(resolve, reject)
-      .finally(() => signal.removeEventListener('abort', abort))
-  })
-}
 
 /** The `Idempotency-Key` header, when the request has a key. */
 function keyed(wanted: Wanted): Record<string, string> {

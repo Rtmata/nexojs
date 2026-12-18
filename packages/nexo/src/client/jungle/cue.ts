@@ -27,17 +27,13 @@ export interface Cue {
   readonly volume: readonly [number, number]
   readonly playbackRate: readonly [number, number]
   readonly voices: number
-  /** The takes still sounding, oldest first, each with what stops it: one making room for a take placed ahead too, until that one starts. */
+  /** The takes still sounding, oldest first, each with what stops it; one fading out to make room stays here until its fade ends. */
   readonly sounding: { readonly voice: Voice; readonly stop: AbortController }[]
   /** The take played last, so the next is another: -1 before the first. */
   lastTake: number
 }
 
-/**
- * The takes a newer one is making room for: still in `sounding` until
- * their fade ends, no longer counted against `voices`. Module state,
- * never held across an await.
- */
+/** The takes fading out to make room for a newer one: still in `sounding`, no longer counted against `voices`. */
 const leaving = new WeakSet<Cue['sounding'][number]>()
 
 /**
@@ -108,11 +104,11 @@ export function trigger(
     if (choices < sounds.length && take >= cue.lastTake) take++
     cue.lastTake = take
   }
-  // a take stopped, or already making room, neither counts nor is faded
-  // again: a source's last `stop()` is the one that counts, so it would
-  // sound again up to `when`
+  // Not counted, and not faded again: a take already stopped or fading
+  // out. Fading it again would call `source.stop()` with a later time, and
+  // the last call wins, so it would keep sounding until the new take's `when`.
   const staying = sounding.filter(
-    (take) => !take.stop.signal.aborted && !leaving.has(take),
+    (playing) => !playing.stop.signal.aborted && !leaving.has(playing),
   )
   if (staying.length >= cue.voices) {
     // the oldest staying makes room when this take starts, fading out: one placed ahead sounds until then

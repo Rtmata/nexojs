@@ -58,7 +58,8 @@ function make(soft: KawaseBlurFilter): FilterPlan {
 /**
  * The kernels a filter draws: its `kernels` while they aren't null, or
  * pixi-filters' from `strength` and its `quality`. An empty list throws,
- * naming `owner`: there would be no passes, and no blur. kawaseBlur,
+ * naming `owner`: there would be no passes, and no blur; so does one
+ * with a kernel that isn't finite: the padding would be NaN. kawaseBlur,
  * advancedBloom and dropShadow take theirs here.
  *
  *   kernelsFor(soft, soft.strength, 'kawaseBlur') // [4, 2.666…, 1.333…]
@@ -75,15 +76,19 @@ export function kernelsFor(
     throw new Error(
       `glass: ${owner}'s kernels is []; write one kernel or more, or null`,
     )
+  if (blurring.kernels?.some((kernel) => !Number.isFinite(kernel)))
+    throw new Error(
+      `glass: ${owner}'s kernels is ${shown(blurring.kernels)}; write finite numbers, or null`,
+    )
   return blurring.kernels ?? kernelsOf(strength, blurring.quality, owner)
 }
 
 /**
  * pixi-filters' kernels: `strength` first, each next one `strength /
  * quality` nearer; one kernel of 0 when the strength is 0. `owner` names
- * the filter in what throws: a `quality` that isn't finite would make no
- * kernels, and no blur; a strength that isn't finite, a NaN padding, and
- * the node wouldn't draw.
+ * the filter in what throws. A `quality` that isn't finite would make no
+ * kernels, and no blur. A strength that isn't finite would make the
+ * padding NaN, and the node wouldn't draw. Both throw.
  *
  *   kernelsOf(4, 3, 'kawaseBlur') // [4, 2.666…, 1.333…]
  */

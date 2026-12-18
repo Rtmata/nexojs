@@ -94,6 +94,19 @@ test("a filter's padding that isn't 0 or more scene pixels throws, instead of a 
   }
 })
 
+test("a padding its make gives that isn't 0 or more scene pixels throws, saying which filter, instead of a node that isn't drawn", () => {
+  const { view } = recording()
+  for (const padding of [-1, NaN, Infinity]) {
+    const wrong = {
+      ...filter(shader),
+      make: () => ({ passes: [shader], padding }),
+    }
+    expect(() => draw(view, sprite(box, { filters: [wrong] }))).toThrow(
+      `island: a filter's make gave padding ${padding} (enabled filter 0 of the node, from 0); its make gives a number of scene pixels, 0 or more`,
+    )
+  }
+})
+
 test('the scene in CSS pixels: targets and padding in real ones', () => {
   const { view, lent } = recording(2)
   draw(view, sprite(box, { filters: [filter({ ...shader, padding: 1 })] }))

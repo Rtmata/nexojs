@@ -2,7 +2,7 @@ import { reducedMotion } from '../../motion/reduce'
 import { emit, panel } from '../panel'
 import { number, string } from '../params'
 import { Marks } from './marks'
-import { collapsed } from './options'
+import { collapsed } from './text'
 import { hideVisually } from './visually-hidden'
 
 declare global {
@@ -101,9 +101,7 @@ class Carousel {
         marks.set(
           slide,
           'aria-label',
-          params.position
-            .replace('{n}', String(i + 1))
-            .replace('{total}', String(slides.length)),
+          positionOf(params.position, i, slides.length),
         )
     })
     if (toggle && params.interval <= 0) marks.toggle(toggle, 'hidden', true)
@@ -172,11 +170,27 @@ class Carousel {
     const before = this.current
     this.arrived()
     if (this.current === before) return
-    const slide = this.slides()[this.current]
-    // Every slide has a name: its own (aria-labelledby wins, as in the accessible name), or the position the panel gave it
-    if (slide)
-      this.status.textContent =
-        labelledText(slide) ?? slide.getAttribute('aria-label') ?? ''
+    const slides = this.slides()
+    const slide = slides[this.current]
+    if (!slide) return
+
+    // Its name as the accessible name reads it: what aria-labelledby points to (each one's aria-label, an image's alt, else its text), else its aria-label (the position the panel gave an unnamed one), else its position
+    const root = slide.getRootNode() as Document | ShadowRoot // a connected slide's: the page or a shadow root
+    const nameOf = (el: Element) =>
+      collapsed(
+        el.getAttribute('aria-label') ??
+          (el instanceof HTMLImageElement ? el.alt : el.textContent),
+      )
+    const labelled = (slide.getAttribute('aria-labelledby') ?? '')
+      .split(/\s+/)
+      .map((id) => root.getElementById(id))
+      .map((el) => (el ? nameOf(el) : ''))
+      .filter(Boolean)
+      .join(' ')
+    this.status.textContent =
+      labelled ||
+      slide.getAttribute('aria-label') ||
+      positionOf(this.params.position, this.current, slides.length)
   }
 
   /** The slide whose start is nearest the scroller's is the current one (any direction). */
@@ -259,15 +273,11 @@ class Carousel {
   }
 }
 
-/** The text of the elements `aria-labelledby` names, in its order; null without one. */
-function labelledText(slide: HTMLElement): string | null {
-  const ids = slide.getAttribute('aria-labelledby')
-  if (ids === null) return null
-  const root = slide.getRootNode() as Document | ShadowRoot
-  const texts = ids
-    .split(/\s+/)
-    .map((id) => collapsed(root.getElementById(id)?.textContent ?? ''))
-  return texts.filter(Boolean).join(' ')
+/** The `position` text for the slide at `index` (from 0) of `total`. */
+function positionOf(template: string, index: number, total: number): string {
+  return template
+    .replace('{n}', String(index + 1))
+    .replace('{total}', String(total))
 }
 
 /** Without `data-carousel-slides`: the first list, else an error that says to mark them. */

@@ -104,6 +104,16 @@ const router = boat()
     ),
   )
   .get('/media/imported.css', () => css('#shown { letter-spacing: 3px }'))
+  // pages that share one <style> with an @import: it is already in when the next one comes
+  .get('/imports/:n', (ctx) =>
+    html(
+      page(
+        `imports ${ctx.params.n}`,
+        `<p id="n">${ctx.params.n}</p><a id="next" href="/imports/2" data-bridge-target="_top">next</a>`,
+        `<style>@import url('/media/imported.css');</style>`,
+      ),
+    ),
+  )
   // a page whose <base> is relative to its own URL
   .get('/dir4/from', () =>
     html(
@@ -513,6 +523,16 @@ for (const [name, engine] of engines) {
       await tab.click('#to-b')
       await tab.waitForSelector('#shown', { state: 'attached' })
       expect(await sameDocument(tab)).toBe(false)
+      await tab.close()
+    }, 30_000)
+
+    test("an app's <style> with an @import that the next page shares too stays as it is: the swap is bridge's", async () => {
+      const tab = await open('/imports/1')
+      await tab.click('#next')
+      await tab.waitForFunction(
+        () => document.getElementById('n')?.textContent === '2',
+      )
+      expect(await sameDocument(tab)).toBe(true)
       await tab.close()
     }, 30_000)
 

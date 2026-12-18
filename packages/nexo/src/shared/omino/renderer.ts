@@ -144,11 +144,13 @@ export class Renderer {
       name === 'textarea' && bound
         ? String(boundValue ?? '')
         : (children as Child)
-    const selected = name === 'option' ? this.selected : undefined
-    const optionValue = selected && optionValueOf(rest.value, children)
+    const selectedValues = name === 'option' ? this.selected : undefined
+    const optionValue = selectedValues
+      ? optionValueOf(rest.value, children)
+      : undefined
     const attributes =
-      selected && optionValue !== undefined
-        ? { ...rest, selected: selected.includes(optionValue) }
+      selectedValues && optionValue !== undefined
+        ? { ...rest, selected: selectedValues.includes(optionValue) }
         : rest
     const open = `<${tag}${this.attributes.render(tag, attributes)}>`
     const items = () => this.slots.flatten(children as Child, scope)
@@ -249,7 +251,7 @@ const FOREIGN_ROOTS = new Set(['svg', 'math'])
 /** Elements whose first newline the HTML parser drops: one more keeps the author's. */
 const NEWLINE_EATERS = new Set(['pre', 'textarea', 'listing'])
 
-/** An `<option>`'s value as the browser reads it: its `value`, else its text when written as is (`<option>M</option>`), spaces collapsed; `undefined` for text only rendering gives. */
+/** An `<option>`'s value as the browser reads it: its `value`, else its text when written as is (`<option>M</option>`), spaces collapsed; `undefined` when the text only comes out of rendering (a component, an expression). */
 function optionValueOf(value: unknown, children: unknown): string | undefined {
   if (value !== undefined) return String(readOnce(value))
   if (typeof children !== 'string' && typeof children !== 'number')

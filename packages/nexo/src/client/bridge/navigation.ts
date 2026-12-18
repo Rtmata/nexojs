@@ -48,8 +48,8 @@ export interface NavigationParts {
  *   new Navigation({ trigger: link, wanted, swapper, options, session, fallback }).run()
  */
 export class Navigation {
-  /** The requests counted on the targets when this one started: the same later means nothing came after it. */
-  private requestsAtStart = 0
+  /** How many requests each target had seen start when this one started (its own counted): what a later request is told apart from. */
+  private startedAtStart: ReadonlyMap<string, number> = new Map()
   private outcome: Outcome = 'cancelled'
 
   constructor(private readonly parts: NavigationParts) {}
@@ -89,7 +89,7 @@ export class Navigation {
     const { swapper, trigger, session, signal } = this.parts
     const { targets } = swapper
     const flight = session.inflight.start(targets, trigger, swapper.busy())
-    this.requestsAtStart = session.inflight.count(targets)
+    this.startedAtStart = session.inflight.counts()
     flight.cancelsWith(signal)
     return flight
   }
@@ -198,13 +198,8 @@ export class Navigation {
     }
     flight.end()
     if (!elements) return
-    // the content is in: a step after it that throws (a pushState past the browser's limit) is reported, and the page is not asked for again
     this.outcome = 'swapped'
-    try {
-      this.done(loaded, elements, before)
-    } catch (error) {
-      reportError(error)
-    }
+    this.done(loaded, elements, before)
   }
 
   /** The change of view: the trigger's word, else the arriving page's `<html>`. */
@@ -238,7 +233,12 @@ export class Navigation {
       before.focused,
     )
     this.retitle(loaded.page.title)
-    this.record(arrived, before.scrollY)
+    // the content is in: a pushState past the browser's limit (Firefox and Safari throw) is reported, the new content still comes to life, and the page is not asked for again
+    try {
+      this.record(arrived, before.scrollY)
+    } catch (error) {
+      reportError(error)
+    }
     for (const element of elements) swapped(element, arrived)
   }
 
@@ -317,8 +317,10 @@ export class Navigation {
     void loaded.revalidated?.then((changed) => {
       const { session, swapper, wanted } = this.parts
       const here = samePage(new URL(location.href), loaded.url)
-      const untouched =
-        session.inflight.count(swapper.targets) === this.requestsAtStart
+      const untouched = !session.inflight.startedSince(
+        this.startedAtStart,
+        swapper.targets,
+      )
       if (changed && here && untouched)
         void new Navigation({
           ...this.parts,

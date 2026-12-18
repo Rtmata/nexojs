@@ -148,12 +148,13 @@ function samplesOf(
   const rate = animation.playbackRate
   const now = Number(animation.currentTime ?? 0)
   const timing = effect.getComputedTiming()
-  // In page ms: forward to its end, backward to its start; standing still (rate 0) it never ends
-  const toGo = rate > 0 ? Number(timing.endTime) - now : now
-  const timeLeftMs = rate === 0 ? Infinity : toGo / Math.abs(rate)
-  const delayLeft = Math.max(Number(timing.delay) - now, 0)
+  // The animation's own ms, divided by its rate: page ms. Forward to its end, backward to its start; standing still (rate 0) it never ends
+  const toGoAnimationMs = rate > 0 ? Number(timing.endTime) - now : now
+  const timeLeftMs = rate === 0 ? Infinity : toGoAnimationMs / Math.abs(rate)
+  const delayLeftAnimationMs = Math.max(Number(timing.delay) - now, 0)
   const repeatsAfterMs =
-    (delayLeft + 2 * Number(timing.duration)) / Math.abs(rate) + MIN_WATCH_MS
+    (delayLeftAnimationMs + 2 * Number(timing.duration)) / Math.abs(rate) +
+    MIN_WATCH_MS
   const span = Number.isFinite(timeLeftMs)
     ? Math.min(Math.max(timeLeftMs, MIN_WATCH_MS), repeatsAfterMs)
     : ENDLESS_MS

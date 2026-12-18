@@ -2,7 +2,8 @@ import { emit, panel } from '../panel'
 import { oneOf } from '../params'
 import { SelectSource } from './combobox-select'
 import { Marks } from './marks'
-import { collapsed, Options } from './options'
+import { Options } from './options'
+import { collapsed } from './text'
 
 declare global {
   interface GlobalEventHandlersEventMap {

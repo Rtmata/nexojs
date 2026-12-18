@@ -294,21 +294,27 @@ class Pinch implements Pinchable {
 /**
  * The element's `translate` in px. The computed value keeps a `%`, which
  * is of the element's own box; `none` is no offset. Anything else (a
- * `calc()`) can't be read without layout, so it is refused.
+ * `calc()`) can't be read without layout: it comes from the page's CSS,
+ * so it is reported and pinch starts from no offset.
  */
 function offsetShown(el: HTMLElement, translate: string): Point {
-  if (translate === 'none') return { x: 0, y: 0 }
   const px = (part: string, size: number) => {
     const isPercent = part.endsWith('%')
     const value = Number(part.slice(0, isPercent ? -1 : -2))
-    if (Number.isFinite(value) && (isPercent || part.endsWith('px')))
-      return isPercent ? (value * size) / 100 : value
-    throw new TypeError(
-      `theater: pinch with pan starts from the element's translate, in px or %; got ${translate}`,
-    )
+    const isRead = Number.isFinite(value) && (isPercent || part.endsWith('px'))
+    if (!isRead) return NaN
+    return isPercent ? (value * size) / 100 : value
   }
+  if (translate === 'none') return { x: 0, y: 0 }
   const [x = '0px', y = '0px'] = translate.split(' ')
-  return { x: px(x, el.offsetWidth), y: px(y, el.offsetHeight) }
+  const offset = { x: px(x, el.offsetWidth), y: px(y, el.offsetHeight) }
+  if (Number.isFinite(offset.x) && Number.isFinite(offset.y)) return offset
+  reportError(
+    new TypeError(
+      `theater: pinch with pan starts from the element's translate, in px or %; got ${translate}, so it starts from no offset`,
+    ),
+  )
+  return { x: 0, y: 0 }
 }
 
 /** `offset` plus how far the middle point went. */

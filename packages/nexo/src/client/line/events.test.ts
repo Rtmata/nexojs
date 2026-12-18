@@ -95,6 +95,21 @@ function manualFrames() {
   return { frames, at }
 }
 
+/** The maps a pointer's tracking (`{ over, pressed }`) went into while `run` ran: what events keeps by pointer. */
+function trackingMaps(run: () => void): Map<unknown, unknown>[] {
+  const sets = spyOn(Map.prototype, 'set')
+  try {
+    run()
+    return sets.mock.calls.flatMap(([, value], i) =>
+      typeof value === 'object' && value !== null && 'pressed' in value
+        ? [sets.mock.contexts[i] as Map<unknown, unknown>]
+        : [],
+    )
+  } finally {
+    sets.mockRestore()
+  }
+}
+
 /** Each test's life: handlers and events end with it. */
 let stop: AbortController
 beforeEach(() => (stop = new AbortController()))
@@ -590,20 +605,29 @@ describe('presses, clicks and taps', () => {
 
   test('a touch cancelled off the canvas (a scroll beside it) is forgotten: nothing stays kept for its id', () => {
     const { root } = scene()
-    const sets = spyOn(Map.prototype, 'set')
-    start(root).send('pointercancel', 500, 500, {
-      pointerType: 'touch',
-      pointerId: 7,
-      button: -1,
-    })
-    // the maps a pointer's tracking ({ over, pressed }) went into
-    const tracked = sets.mock.calls.flatMap(([, value], i) =>
-      typeof value === 'object' && value !== null && 'pressed' in value
-        ? [sets.mock.contexts[i] as Map<unknown, unknown>]
-        : [],
+    const tracked = trackingMaps(() =>
+      start(root).send('pointercancel', 500, 500, {
+        pointerType: 'touch',
+        pointerId: 7,
+        button: -1,
+      }),
     )
-    sets.mockRestore()
     expect(tracked.length).toBeGreaterThan(0)
+    for (const pointers of tracked) expect(pointers.size).toBe(0)
+  })
+
+  test('a touch cancelled over a node off the canvas leaves it, as the browser sends pointerout and pointerleave after a cancel, and is forgotten', () => {
+    const { root } = scene()
+    const far = box('far', { eventMode: 'static', box: [200, 200, 300, 300] })
+    root.children.push(far)
+    const seen = record([far], ['pointerout', 'pointerleave'])
+    const touch = { pointerType: 'touch', pointerId: 7 }
+    const tracked = trackingMaps(() => {
+      const { send } = start(root)
+      send('pointermove', 250, 250, touch) // the document's moves reach the scene off the canvas too
+      send('pointercancel', 250, 250, { ...touch, button: -1 })
+    })
+    expect(seen).toEqual(['pointerout:far', 'pointerleave:far'])
     for (const pointers of tracked) expect(pointers.size).toBe(0)
   })
 })
@@ -824,13 +848,17 @@ describe('moves', () => {
   test('a still pointer that left the canvas gets no more moves, nor an over again', () => {
     const { root, a } = scene()
     a.eventMode = 'dynamic'
-    const seen = record([a], ['pointerover', 'pointermove'])
+    const seen = record(
+      [a],
+      ['pointerover', 'pointermove', 'globalpointermove'],
+    )
     const { send, clock } = start(root)
     send('pointermove', 5, 5, { pointerType: 'pen' })
     send('pointerleave', 5, 5, { pointerType: 'pen' })
+    send('pointermove', 500, 500, { pointerType: 'pen' }) // on the page beside it: the document's moves come too
     seen.length = 0
     clock.at(0)
-    for (let now = 16; now <= 400; now += 16) clock.at(now)
+    for (let now = 16; now <= 600; now += 16) clock.at(now)
     expect(seen).toEqual([])
   })
 

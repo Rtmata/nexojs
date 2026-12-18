@@ -71,3 +71,10 @@ test('a blur strength that is not a finite number throws, naming the filter: the
     "glass: dropShadow's blur strength is NaN; write a number of scene pixels",
   )
 })
+
+test('kernels given that are not finite numbers throw, naming the filter: the padding would be NaN', () => {
+  const soft = kawaseBlur({ kernels: [4, NaN] })
+  expect(() => soft.make(soft)).toThrow(
+    "glass: kawaseBlur's kernels is [4, NaN]; write finite numbers, or null",
+  )
+})
