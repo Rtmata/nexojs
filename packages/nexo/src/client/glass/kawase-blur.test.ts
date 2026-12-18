@@ -24,15 +24,13 @@ test('kernels as pixi-filters makes them: strength, then strength / quality near
   expect(kernelsOf(5, 0, 'kawaseBlur')).toEqual([5])
 })
 
-test('one pass per kernel, each reading kernel + 0.5 times pixelSize; padding the reach added up, each to the next whole pixel, pixelSize included (pixi-filters leaves it out and cuts the blur)', () => {
+test('one pass per kernel, each reading kernel + 0.5 times pixelSize; padding the reach added up, each rounded up to a whole pixel (a read on a whole pixel reaches no further), pixelSize included (pixi-filters leaves it out and cuts the blur)', () => {
   const soft = kawaseBlur({ kernels: [3, 1], pixelSize: [2, 1] })
   expect(offsets(soft)).toEqual([
     [7, 3.5],
     [3, 1.5],
   ])
-  expect(soft.make(soft).padding).toBe(
-    Math.floor(3.5 * 2) + 1 + (Math.floor(1.5 * 2) + 1),
-  )
+  expect(soft.make(soft).padding).toBe(Math.ceil(3.5 * 2) + Math.ceil(1.5 * 2))
   expect(kawaseBlur().make(kawaseBlur()).padding).toBe(11)
 })
 
@@ -65,7 +63,7 @@ test('an empty kernels list throws: there would be no passes and no blur', () =>
 
 test('a pixelSize below 0 reads as far as its size above 0 (the shader reads both diagonals): the padding is the same', () => {
   const back = kawaseBlur({ kernels: [3, 1], pixelSize: [-2, 1] })
-  expect(back.make(back).padding).toBe(12)
+  expect(back.make(back).padding).toBe(Math.ceil(3.5 * 2) + Math.ceil(1.5 * 2))
 })
 
 test('a blur strength that is not a finite number throws, naming the filter: the padding would be NaN, and the node not drawn', () => {

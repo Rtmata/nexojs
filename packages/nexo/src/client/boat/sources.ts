@@ -203,7 +203,7 @@ class PushStateUrl implements UrlSource {
     const onPop = () => {
       const arriving = { url: this.current(), key: entryKey() }
       if (this.heard && jumpWithinPage(arriving, this.heard)) {
-        // a jump onto an entry without a key leaves the visit before as the one compared
+        // a jump onto an entry without a key keeps the entry before as the one compared
         if (arriving.key !== undefined) this.heard = arriving
         return
       }

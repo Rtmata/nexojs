@@ -58,16 +58,21 @@ function make(soft: KawaseBlurFilter): FilterPlan {
  * How far the passes for `kernels` reach past a pixel at most, added up,
  * in whole scene pixels: each reads |kernel + 0.5| × `pixelSize` away
  * (both ways), and a read between two pixels blends in the farther one,
- * so a pass reaches the next whole pixel past it. The drop shadow pads
- * by it too.
+ * so each is rounded up (a read on a whole pixel reaches that pixel
+ * only). The drop shadow pads by it too.
+ *
+ * shortcut: counted in scene pixels; a filter run at a resolution below
+ * 1 reads in larger texels, so a pass can reach up to one texel more
+ * (under 1/255 of alpha, per the review). Count in texels if a case
+ * ever shows the edge.
  */
 export function kawaseReach(
   kernels: readonly number[],
   pixelSize: readonly [number, number],
 ): number {
-  const size = Math.max(...pixelSize.map(Math.abs))
+  const step = Math.max(...pixelSize.map(Math.abs))
   return kernels.reduce(
-    (sum, k) => sum + Math.floor(Math.abs(k + 0.5) * size) + 1,
+    (sum, k) => sum + Math.ceil(Math.abs(k + 0.5) * step),
     0,
   )
 }
