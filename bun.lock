@@ -11,9 +11,16 @@
         "typescript": "^7.0.2",
       },
     },
+    "packages/create-nexo": {
+      "name": "create-nexo",
+      "version": "0.1.0",
+      "bin": {
+        "create-nexo": "./index.js",
+      },
+    },
     "packages/nexo": {
       "name": "@nexoamigos/nexo",
-      "version": "0.0.0",
+      "version": "0.1.0",
     },
   },
   "packages": {
@@ -64,6 +71,8 @@
     "@typescript/typescript-win32-x64": ["@typescript/typescript-win32-x64@7.0.2", "", { "os": "win32", "cpu": "x64" }, "sha512-0BQ3HkAHHlKLSp1qRvf3SUhGpGsDuhB/jgFw75guyqbxJqEaS0Cw/VFO8i2nHglJUzQCRtMMR/IBAKE3ETMC4g=="],
 
     "bun-types": ["bun-types@1.4.2", "", { "dependencies": { "@types/node": "*" } }, "sha512-bxV1FgK7yBIzjRe5zBozIM4Bem11ZJcCXSrjWRG3YWLt8yFDePu4cLjpebO8OvPeIE9trbyPF4fuj3Cia4Fj3w=="],
+
+    "create-nexo": ["create-nexo@workspace:packages/create-nexo"],
 
     "playwright": ["playwright@1.64.0", "", { "dependencies": { "playwright-core": "1.64.0" }, "bin": { "playwright": "cli.js" } }, "sha512-kVzTnYFYEyQ9RGzBjNCd2+yEqWmVbxl3AHPynv3qQ6JTjv4a+kwRcnqQwIpuP3NnrnIrE/Q6wWAIAvMfIE2/Yg=="],
 

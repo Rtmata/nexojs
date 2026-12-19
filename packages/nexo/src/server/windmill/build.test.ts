@@ -227,6 +227,59 @@ describe('build', () => {
     expect(page).toContain(preloads['/a.js'][0])
   })
 
+  test("a script reads Nexo from its source, as Bun's runtime does, not from a dist/ that may lag behind it", async () => {
+    const app = join(folder, 'nexo-source')
+    const nexo = join(app, 'node_modules', '@nexoamigos', 'nexo')
+    await put(
+      join(nexo, 'package.json'),
+      JSON.stringify({
+        name: '@nexoamigos/nexo',
+        type: 'module',
+        exports: {
+          './probe': {
+            'nexo-source': './src/probe.ts',
+            bun: './src/probe.ts',
+            types: './dist/probe.d.ts',
+            default: './dist/probe.js',
+          },
+        },
+      }),
+    )
+    await put(join(nexo, 'src', 'probe.ts'), `export const read = 'source'\n`)
+    await put(join(nexo, 'dist', 'probe.js'), `export const read = 'stale'\n`)
+    await put(
+      join(app, 'src', 'app.ts'),
+      `import { read } from '@nexoamigos/nexo/probe'\nconsole.log(read)\n`,
+    )
+    const out = join(app, 'dist')
+    const log = spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      await build({
+        server: keep({
+          router: boat().get('/', {
+            page: () => html('home'),
+            prerender: true,
+          }),
+          scripts: { entry: join(app, 'src', 'app.ts'), at: '/app.js' },
+        }),
+        out,
+        entry: join(folder, 'src', 'main.ts'),
+      })
+    } finally {
+      log.mockRestore()
+    }
+    const { assets } = JSON.parse(
+      await readFile(join(out, 'server', 'manifest.json'), 'utf8'),
+    )
+    const script = await readFile(
+      join(out, 'public', assets['/app.js']),
+      'utf8',
+    )
+
+    expect(script).toContain('"source"')
+    expect(script).not.toContain('"stale"')
+  })
+
   test('bundles the scripts minified with the public env, maps apart, and the stylesheets with their url()s hashed', async () => {
     const { assets } = JSON.parse(
       await readFile(join(dist, 'server', 'manifest.json'), 'utf8'),

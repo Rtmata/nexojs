@@ -1,0 +1,19 @@
+{
+  "name": "nexo-static",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --watch src/dev.ts",
+    "build": "bun src/build.ts",
+    "start": "bun src/main.ts",
+    "check": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@nexoamigos/nexo": "^0.1.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.2",
+    "typescript": "^7.0.2"
+  }
+}

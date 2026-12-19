@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { clientBuildPlugin, watchClient } from './client-build'
+import { packageBuildPlugin, watchPackage } from './package-build'
 
 let pkg: string
 
@@ -27,16 +27,15 @@ async function appears(path: string, part: string, ms: number) {
   return false
 }
 
-// a package in small: one client subpath, one pattern of pieces, one server-only path
+/** A subpath's exports target: its source for Bun, and its build for the rest. */
+function built(source: string) {
+  const dist = source.replace('./src/', './dist/').replace('.ts', '')
+  return { bun: source, types: `${dist}.d.ts`, default: `${dist}.js` }
+}
+
+// a package in small: two subpaths and one pattern of pieces
 beforeAll(async () => {
-  pkg = await mkdtemp(join(tmpdir(), 'nexo-client-build-'))
-  const built = (source: string) => ({
-    'nexo-built': {
-      types: source,
-      default: source.replace('./src/', './dist/').replace('.ts', '.js'),
-    },
-    default: source,
-  })
+  pkg = await mkdtemp(join(tmpdir(), 'nexo-package-build-'))
   await put(
     join(pkg, 'package.json'),
     JSON.stringify({
@@ -45,7 +44,7 @@ beforeAll(async () => {
       exports: {
         './a': built('./src/a.ts'),
         './b/*': built('./src/b/pieces/*.ts'),
-        './server': './src/server.ts',
+        './server': built('./src/server.ts'),
       },
     }),
   )
@@ -56,35 +55,13 @@ beforeAll(async () => {
 afterAll(() => rm(pkg, { recursive: true, force: true }))
 
 describe('nexoClient, the Vite plugin', () => {
-  test("adds nexo-built to Vite's client conditions, keeping Vite's own", () => {
-    const plugin = clientBuildPlugin(pkg)
-    expect(plugin.config({}, { command: 'serve' })).toEqual({
-      resolve: {
-        conditions: [
-          'nexo-built',
-          'module',
-          'browser',
-          'development|production',
-        ],
-      },
-    })
-  })
-
-  test('adds only nexo-built when the app lists its own conditions', () => {
-    const plugin = clientBuildPlugin(pkg)
-    const app = { resolve: { conditions: ['custom', 'browser'] } }
-    expect(plugin.config(app, { command: 'build' })).toEqual({
-      resolve: { conditions: ['nexo-built'] },
-    })
-  })
-
-  test('builds every client subpath once when Vite starts', async () => {
-    const plugin = clientBuildPlugin(pkg)
+  test('builds every subpath once when Vite starts', async () => {
+    const plugin = packageBuildPlugin(pkg)
     plugin.config({}, { command: 'build' })
     await plugin.buildStart()
     expect(await textOf(join(pkg, 'dist/a.js'))).toContain('first')
     expect(await textOf(join(pkg, 'dist/b/pieces/x.js'))).not.toBeNull()
-    expect(await textOf(join(pkg, 'dist/server.js'))).toBeNull()
+    expect(await textOf(join(pkg, 'dist/server.js'))).toContain('3000')
 
     // a second buildStart (another environment) builds nothing again
     await rm(join(pkg, 'dist'), { recursive: true })
@@ -94,7 +71,7 @@ describe('nexoClient, the Vite plugin', () => {
   })
 
   test('in dev, rebuilds on a source change until Vite closes', async () => {
-    const plugin = clientBuildPlugin(pkg)
+    const plugin = packageBuildPlugin(pkg)
     plugin.config({}, { command: 'serve' })
     await plugin.buildStart()
     const a = join(pkg, 'dist/a.js')
@@ -108,7 +85,7 @@ describe('nexoClient, the Vite plugin', () => {
   })
 
   test("in dev, a new piece and a new subpath in exports are built too, from Vite's own process", async () => {
-    const plugin = clientBuildPlugin(pkg)
+    const plugin = packageBuildPlugin(pkg)
     plugin.config({}, { command: 'serve' })
     await plugin.buildStart()
     const manifest = join(pkg, 'package.json')
@@ -124,10 +101,7 @@ describe('nexoClient, the Vite plugin', () => {
 
       await put(join(pkg, 'src/c.ts'), `export const c = 'new subpath'\n`)
       const exports = JSON.parse(before).exports
-      exports['./c'] = {
-        'nexo-built': { types: './src/c.ts', default: './dist/c.js' },
-        default: './src/c.ts',
-      }
+      exports['./c'] = built('./src/c.ts')
       await put(manifest, JSON.stringify({ ...JSON.parse(before), exports }))
       expect(await appears(join(pkg, 'dist/c.js'), 'new subpath', 5000)).toBe(
         true,
@@ -143,7 +117,7 @@ describe('nexoClient, the Vite plugin', () => {
   test('a burst of changes is built once', async () => {
     const stop = new AbortController()
     const codes: number[] = []
-    const stopped = watchClient(pkg, {
+    const stopped = watchPackage(pkg, {
       outdir: 'dist',
       signal: stop.signal,
       built: (code) => codes.push(code),
@@ -164,7 +138,7 @@ describe('nexoClient, the Vite plugin', () => {
     const before = await readFile(manifest, 'utf8')
     const stop = new AbortController()
     const codes: number[] = []
-    const stopped = watchClient(pkg, {
+    const stopped = watchPackage(pkg, {
       outdir: 'dist',
       signal: stop.signal,
       built: (code) => codes.push(code),
@@ -190,7 +164,7 @@ describe('nexoClient, the Vite plugin', () => {
 
   test('a build that fails stops Vite, saying where to look', async () => {
     await put(join(pkg, 'src/a.ts'), `export const word = \n`)
-    const plugin = clientBuildPlugin(pkg)
+    const plugin = packageBuildPlugin(pkg)
     plugin.config({}, { command: 'build' })
     await expect(plugin.buildStart()).rejects.toThrow(
       /^windmill: nexoClient: bun build failed/,

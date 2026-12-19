@@ -24,7 +24,12 @@ const fixture = await bundle()
 
 async function bundle(): Promise<string> {
   const entry = new URL('./engines.fixture.tsx', import.meta.url).pathname
-  const built = await Bun.build({ entrypoints: [entry], format: 'esm' })
+  // `nexo-source`: the JSX runtime read from its source, as the code under test, not from dist/
+  const built = await Bun.build({
+    entrypoints: [entry],
+    format: 'esm',
+    conditions: ['nexo-source'],
+  })
   if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
   return built.outputs[0]!.text()
 }

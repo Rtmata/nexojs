@@ -1,0 +1,3 @@
+[test]
+# the templates' tests run inside each created project (create-nexo/create.test.ts), where @nexoamigos/nexo is installed
+pathIgnorePatterns = ["packages/create-nexo/templates/**"]

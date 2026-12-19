@@ -1,0 +1,54 @@
+# Publishes on a version tag through npm trusted publishing: no token is
+# stored, npm trusts this workflow file (configured per package on npmjs.com)
+# and signs the provenance on its own.
+name: Publish
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5 # the same as mise.toml
+      # trusted publishing needs npm 11.5.1 or later, which Node 24 brings
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - run: bun install --frozen-lockfile
+      - name: The tag names the version of @nexoamigos/nexo
+        run: |
+          version=$(node -p "require('./packages/nexo/package.json').version")
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "tag $GITHUB_REF_NAME doesn't match @nexoamigos/nexo $version"
+            exit 1
+          fi
+      # create-nexo keeps its own version: it is published only when that version is new
+      - name: Publish
+        run: |
+          for dir in packages/nexo packages/create-nexo; do
+            name=$(node -p "require('./$dir/package.json').name")
+            version=$(node -p "require('./$dir/package.json').version")
+            # a version npm lacks prints nothing; a network error then tries the publish, which fails loud
+            if [ -n "$(npm view "$name@$version" version 2>/dev/null)" ]; then
+              echo "$name@$version is already on npm"
+              continue
+            fi
+            (cd "$dir" && npm publish --access public)
+          done

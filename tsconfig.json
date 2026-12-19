@@ -3,6 +3,8 @@
     "target": "ESNext",
     "module": "Preserve",
     "moduleResolution": "bundler",
+    // self-references (the JSX runtime in tests) read the source, as Bun does, never a dist/ that may be stale or unbuilt
+    "customConditions": ["bun"],
     "moduleDetection": "force",
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "types": ["bun"],
@@ -12,8 +14,16 @@
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
+    // create-nexo's bin is plain JS so Node runs it without a build; tsc still checks it
+    "allowJs": true,
+    "checkJs": true,
     "jsx": "react-jsx",
     "jsxImportSource": "@nexoamigos/nexo/omino"
   },
-  "include": ["packages/*/src", "scripts"]
+  "include": [
+    "packages/*/src",
+    "scripts",
+    "packages/create-nexo/index.js",
+    "packages/create-nexo/create.test.ts"
+  ]
 }

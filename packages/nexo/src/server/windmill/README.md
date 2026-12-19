@@ -211,7 +211,7 @@ Bun's image pipeline can also write a lossless WebP (`webp({ lossless: true })`,
 
 ## Vite
 
-An app built with Vite (a Tauri + SvelteKit app, say) uses Nexo's client modules already built, never their TypeScript: Bun bundles them into the package's `dist/`, and Vite reads them from there. `nexoClient()` keeps that folder current:
+An app built with Vite (a Tauri + SvelteKit app, say) uses Nexo already built, never its TypeScript: every subpath's `default` condition is its `.js` in the package's `dist/` (and `types` its `.d.ts`), which Vite reads by itself; only Bun's runtime (`bun`) and the bundles Nexo makes for the browser (`nexo-source`) take the `.ts`. Nexo installed from npm comes built. An app that links Nexo from its source keeps that folder current with `nexoClient()`:
 
 ```js
 // vite.config.js
@@ -224,13 +224,14 @@ export default defineConfig({
 })
 ```
 
-- **It adds the `nexo-built` condition** to the conditions Vite resolves the page's imports with, so `@nexoamigos/nexo/omino` is `dist/shared/omino/index.js` for Vite while Bun, the server and Nexo's own tests keep reading the `.ts`. Types still come from the `.ts`. With no conditions of the app's own it gives Vite's usual ones too (`module`, `browser`, `development|production`), because a list a plugin gives replaces them; when the app lists its own, it adds only `nexo-built` to them.
-- **When Vite starts**, in `vite dev` and `vite build`, it builds every client module once and waits for it: one `bun build` of every `exports` path marked `nexo-built`, with shared code in chunks of its own, so a class two modules use (omino's `Element`) exists once. A build that fails stops Vite with `windmill: nexoClient: bun build failed`, Bun's errors above it.
-- **In `vite dev`** it then watches Nexo's `src/` and `package.json` from Vite's own process (`fs.watch`, recursive): after a change, once a burst of them goes quiet, it builds every client module once more, listing them again, so a new piece file or a change to `exports` is built too, and Vite picks up the new files. A change during a build makes one more after it. A build that can't even start (a `package.json` saved halfway) is said on stderr, starting `windmill:`, and the next change tries again. Watching stops when Vite closes, and no process is left behind if Vite is killed.
-- **It needs Bun**, also when Vite runs on Node (the `vite` command starts Node): it runs the `bun` on `PATH`, or under Bun that same Bun. The package is meant to be linked (`"@nexoamigos/nexo": "link:…"`), so `dist/` is the package's own folder.
+- **When Vite starts**, in `vite dev` and `vite build`, it builds every module once and waits for it: one `bun build` of every `exports` path, with shared code in chunks of its own, so a class two modules use (omino's `Element`) exists once. A build that fails stops Vite with `windmill: nexoClient: bun build failed`, Bun's errors above it.
+- **In `vite dev`** it then watches Nexo's `src/` and `package.json` from Vite's own process (`fs.watch`, recursive): after a change, once a burst of them goes quiet, it builds every module once more, listing them again, so a new piece file or a change to `exports` is built too, and Vite picks up the new files. A change during a build makes one more after it. A build that can't even start (a `package.json` saved halfway) is said on stderr, starting `windmill:`, and the next change tries again. Watching stops when Vite closes, and no process is left behind if Vite is killed.
+- **It builds the `.js` only.** The `.d.ts` come from the repo's `bun run build`; a `tsconfig.json` with `"customConditions": ["nexo-source"]` reads the `.ts` instead.
+- **Vite loads the plugin itself from `dist/`**, so a fresh clone of Nexo needs one `bun run build` before the app's first `vite`.
+- **It needs Bun**, also when Vite runs on Node (the `vite` command starts Node): it runs the `bun` on `PATH`, or under Bun that same Bun.
 - The plugin is a plain object with Vite's hook names (`config`, `buildStart`, `closeBundle`): Nexo imports nothing from Vite and adds no dependency.
 
-Nexo's repository builds the same folder by hand with `bun run build:client` (`--watch` to keep it current, the same way, until Ctrl+C).
+Nexo's repository builds the same folder by hand with `bun run build`, the `.d.ts` too (`--watch` to keep it current, the same way, until Ctrl+C).
 
 ## Environment variables
 

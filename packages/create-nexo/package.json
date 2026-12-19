@@ -1,0 +1,31 @@
+{
+  "name": "create-nexo",
+  "version": "0.1.0",
+  "description": "Start a Nexo project: bun create nexo my-app.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "create-nexo": "./index.js"
+  },
+  "files": [
+    "index.js",
+    "templates"
+  ],
+  "engines": {
+    "node": ">=20.11"
+  },
+  "keywords": [
+    "nexo",
+    "bun",
+    "create",
+    "starter",
+    "template"
+  ],
+  "homepage": "https://github.com/Rtmata/nexojs/tree/main/packages/create-nexo#readme",
+  "bugs": "https://github.com/Rtmata/nexojs/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Rtmata/nexojs.git",
+    "directory": "packages/create-nexo"
+  }
+}

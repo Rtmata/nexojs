@@ -12,7 +12,12 @@ export const chrome = Boolean(
 /** The pieces in `theater.fixture.ts`, bundled once per test file. */
 export async function bundle(): Promise<string> {
   const entry = new URL('./theater.fixture.ts', import.meta.url).pathname
-  const built = await Bun.build({ entrypoints: [entry], format: 'esm' })
+  // `nexo-source`: the JSX runtime read from its source, as the code under test, not from dist/
+  const built = await Bun.build({
+    entrypoints: [entry],
+    format: 'esm',
+    conditions: ['nexo-source'],
+  })
   return built.outputs[0]!.text()
 }
 

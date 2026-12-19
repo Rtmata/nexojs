@@ -188,6 +188,15 @@ export interface DiskFile extends Blob {
 }
 
 /**
+ * The condition Nexo's `exports` give its `.ts` under, for the scripts
+ * bundled here: they read Nexo as written, the code Bun's runtime runs,
+ * never a `dist/` that may lag behind it. Bun's bundler for the browser
+ * takes no `bun` condition, and that one would also pick other packages'
+ * Bun-only builds.
+ */
+const NEXO_SOURCE = ['nexo-source']
+
+/**
  * One browser-ready script from a TypeScript entry file and everything it
  * imports, types stripped, nothing minified: the one transformation client
  * code goes through. Bun's bundler does it in memory. `publicEnv` (the
@@ -205,6 +214,7 @@ export async function bundleForBrowser(
     entrypoints: [entry],
     target: 'browser',
     format: 'esm',
+    conditions: NEXO_SOURCE,
     define: publicEnv && { __nexoPublicEnv: JSON.stringify(publicEnv) },
   })
   if (!built.success)
@@ -310,6 +320,7 @@ export async function bundleToFiles(
       entrypoints: [...entries],
       outdir,
       target: options.target,
+      conditions: NEXO_SOURCE,
       format: options.format ?? 'esm',
       root: options.root,
       minify: options.minify ?? false,

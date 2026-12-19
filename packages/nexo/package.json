@@ -1,285 +1,304 @@
 {
   "name": "@nexoamigos/nexo",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "A no-magic, server-first full-stack framework for Bun.",
-  "type": "module",
-  "license": "MIT",
-  "exports": {
-    "./boat": {
-      "nexo-built": {
-        "types": "./src/shared/boat/index.ts",
-        "default": "./dist/shared/boat/index.js"
-      },
-      "default": "./src/shared/boat/index.ts"
-    },
-    "./boat/*": {
-      "nexo-built": {
-        "types": "./src/shared/boat/pieces/*.ts",
-        "default": "./dist/shared/boat/pieces/*.js"
-      },
-      "default": "./src/shared/boat/pieces/*.ts"
-    },
-    "./boat/client": {
-      "nexo-built": {
-        "types": "./src/client/boat/index.ts",
-        "default": "./dist/client/boat/index.js"
-      },
-      "default": "./src/client/boat/index.ts"
-    },
-    "./boat/client/*": {
-      "nexo-built": {
-        "types": "./src/client/boat/pieces/*.ts",
-        "default": "./dist/client/boat/pieces/*.js"
-      },
-      "default": "./src/client/boat/pieces/*.ts"
-    },
-    "./bridge": "./src/server/bridge/index.ts",
-    "./bridge/client": {
-      "nexo-built": {
-        "types": "./src/client/bridge/bridge.ts",
-        "default": "./dist/client/bridge/bridge.js"
-      },
-      "default": "./src/client/bridge/bridge.ts"
-    },
-    "./cable": {
-      "nexo-built": {
-        "types": "./src/client/cable/index.ts",
-        "default": "./dist/client/cable/index.js"
-      },
-      "default": "./src/client/cable/index.ts"
-    },
-    "./cable/*": {
-      "nexo-built": {
-        "types": "./src/client/cable/pieces/*.ts",
-        "default": "./dist/client/cable/pieces/*.js"
-      },
-      "default": "./src/client/cable/pieces/*.ts"
-    },
-    "./connector": {
-      "nexo-built": {
-        "types": "./src/shared/connector/index.ts",
-        "default": "./dist/shared/connector/index.js"
-      },
-      "default": "./src/shared/connector/index.ts"
-    },
-    "./connector/*": {
-      "nexo-built": {
-        "types": "./src/shared/connector/pieces/*.ts",
-        "default": "./dist/shared/connector/pieces/*.js"
-      },
-      "default": "./src/shared/connector/pieces/*.ts"
-    },
-    "./glass": {
-      "nexo-built": {
-        "types": "./src/client/glass/index.ts",
-        "default": "./dist/client/glass/index.js"
-      },
-      "default": "./src/client/glass/index.ts"
-    },
-    "./glass/*": {
-      "nexo-built": {
-        "types": "./src/client/glass/pieces/*.ts",
-        "default": "./dist/client/glass/pieces/*.js"
-      },
-      "default": "./src/client/glass/pieces/*.ts"
-    },
-    "./glyph": {
-      "nexo-built": {
-        "types": "./src/shared/glyph/index.ts",
-        "default": "./dist/shared/glyph/index.js"
-      },
-      "default": "./src/shared/glyph/index.ts"
-    },
-    "./glyph/*": {
-      "nexo-built": {
-        "types": "./src/shared/glyph/pieces/*.ts",
-        "default": "./dist/shared/glyph/pieces/*.js"
-      },
-      "default": "./src/shared/glyph/pieces/*.ts"
-    },
-    "./glyph/client": {
-      "nexo-built": {
-        "types": "./src/client/glyph/index.ts",
-        "default": "./dist/client/glyph/index.js"
-      },
-      "default": "./src/client/glyph/index.ts"
-    },
-    "./glyph/client/*": {
-      "nexo-built": {
-        "types": "./src/client/glyph/pieces/*.ts",
-        "default": "./dist/client/glyph/pieces/*.js"
-      },
-      "default": "./src/client/glyph/pieces/*.ts"
-    },
-    "./island": {
-      "nexo-built": {
-        "types": "./src/client/island/index.ts",
-        "default": "./dist/client/island/index.js"
-      },
-      "default": "./src/client/island/index.ts"
-    },
-    "./island/*": {
-      "nexo-built": {
-        "types": "./src/client/island/pieces/*.ts",
-        "default": "./dist/client/island/pieces/*.js"
-      },
-      "default": "./src/client/island/pieces/*.ts"
-    },
-    "./jungle": {
-      "nexo-built": {
-        "types": "./src/client/jungle/index.ts",
-        "default": "./dist/client/jungle/index.js"
-      },
-      "default": "./src/client/jungle/index.ts"
-    },
-    "./jungle/*": {
-      "nexo-built": {
-        "types": "./src/client/jungle/pieces/*.ts",
-        "default": "./dist/client/jungle/pieces/*.js"
-      },
-      "default": "./src/client/jungle/pieces/*.ts"
-    },
-    "./line": {
-      "nexo-built": {
-        "types": "./src/client/line/index.ts",
-        "default": "./dist/client/line/index.js"
-      },
-      "default": "./src/client/line/index.ts"
-    },
-    "./line/*": {
-      "nexo-built": {
-        "types": "./src/client/line/pieces/*.ts",
-        "default": "./dist/client/line/pieces/*.js"
-      },
-      "default": "./src/client/line/pieces/*.ts"
-    },
-    "./keep": "./src/server/keep/index.ts",
-    "./omino": {
-      "nexo-built": {
-        "types": "./src/shared/omino/index.ts",
-        "default": "./dist/shared/omino/index.js"
-      },
-      "default": "./src/shared/omino/index.ts"
-    },
-    "./omino/*": {
-      "nexo-built": {
-        "types": "./src/shared/omino/pieces/*.ts",
-        "default": "./dist/shared/omino/pieces/*.js"
-      },
-      "default": "./src/shared/omino/pieces/*.ts"
-    },
-    "./omino/client": {
-      "nexo-built": {
-        "types": "./src/client/omino/index.ts",
-        "default": "./dist/client/omino/index.js"
-      },
-      "default": "./src/client/omino/index.ts"
-    },
-    "./omino/jsx-dev-runtime": {
-      "nexo-built": {
-        "types": "./src/shared/omino/jsx-dev-runtime.ts",
-        "default": "./dist/shared/omino/jsx-dev-runtime.js"
-      },
-      "default": "./src/shared/omino/jsx-dev-runtime.ts"
-    },
-    "./omino/jsx-runtime": {
-      "nexo-built": {
-        "types": "./src/shared/omino/jsx-runtime.ts",
-        "default": "./dist/shared/omino/jsx-runtime.js"
-      },
-      "default": "./src/shared/omino/jsx-runtime.ts"
-    },
-    "./panel": {
-      "nexo-built": {
-        "types": "./src/client/panel/index.ts",
-        "default": "./dist/client/panel/index.js"
-      },
-      "default": "./src/client/panel/index.ts"
-    },
-    "./panel/*": {
-      "nexo-built": {
-        "types": "./src/client/panel/pieces/*.ts",
-        "default": "./dist/client/panel/pieces/*.js"
-      },
-      "default": "./src/client/panel/pieces/*.ts"
-    },
-    "./quarry": {
-      "nexo-built": {
-        "types": "./src/shared/quarry/index.ts",
-        "default": "./dist/shared/quarry/index.js"
-      },
-      "default": "./src/shared/quarry/index.ts"
-    },
-    "./terminal": {
-      "nexo-built": {
-        "types": "./src/shared/terminal/index.ts",
-        "default": "./dist/shared/terminal/index.js"
-      },
-      "default": "./src/shared/terminal/index.ts"
-    },
-    "./terminal/*": {
-      "nexo-built": {
-        "types": "./src/shared/terminal/pieces/*.ts",
-        "default": "./dist/shared/terminal/pieces/*.js"
-      },
-      "default": "./src/shared/terminal/pieces/*.ts"
-    },
-    "./theater": {
-      "nexo-built": {
-        "types": "./src/client/theater/index.ts",
-        "default": "./dist/client/theater/index.js"
-      },
-      "default": "./src/client/theater/index.ts"
-    },
-    "./theater/*": {
-      "nexo-built": {
-        "types": "./src/client/theater/pieces/*.ts",
-        "default": "./dist/client/theater/pieces/*.js"
-      },
-      "default": "./src/client/theater/pieces/*.ts"
-    },
-    "./theater/flashes": "./src/shared/theater/flashes.ts",
-    "./theater/test-clock": "./src/shared/theater/test-clock.ts",
-    "./voices": {
-      "nexo-built": {
-        "types": "./src/shared/voices/index.ts",
-        "default": "./dist/shared/voices/index.js"
-      },
-      "default": "./src/shared/voices/index.ts"
-    },
-    "./witness": "./src/server/witness/index.ts",
-    "./windmill": "./src/server/windmill/index.ts",
-    "./windmill/service-worker": {
-      "nexo-built": {
-        "types": "./src/client/windmill/service-worker.ts",
-        "default": "./dist/client/windmill/service-worker.js"
-      },
-      "default": "./src/client/windmill/service-worker.ts"
-    },
-    "./windmill/vite": "./src/server/windmill/vite.ts",
-    "./windmill/*": {
-      "nexo-built": {
-        "types": "./src/shared/windmill/pieces/*.ts",
-        "default": "./dist/shared/windmill/pieces/*.js"
-      },
-      "default": "./src/shared/windmill/pieces/*.ts"
-    }
-  },
-  "files": [
-    "src",
-    "!src/**/*.test.ts",
-    "!src/**/*.test.tsx",
-    "!src/**/*.fixture.ts",
-    "!src/**/*.fixture.tsx",
-    "!src/**/fixtures/**"
+  "keywords": [
+    "bun",
+    "framework",
+    "full-stack",
+    "server-first",
+    "typescript",
+    "jsx",
+    "signals",
+    "router",
+    "web-standards",
+    "webgl"
   ],
+  "homepage": "https://github.com/Rtmata/nexojs#readme",
+  "bugs": {
+    "url": "https://github.com/Rtmata/nexojs/issues"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Rtmata/nexojs.git",
     "directory": "packages/nexo"
   },
+  "license": "MIT",
+  "type": "module",
   "sideEffects": [
-    "./src/client/bridge/served.ts",
-    "./dist/client/bridge/served.js"
-  ]
+    "./src/client/bridge/served.ts"
+  ],
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.test.ts",
+    "!src/**/*.test.tsx",
+    "!src/**/*.fixture.*",
+    "!src/**/fixtures",
+    "!src/**/*.bench.ts",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "prepack": "bun ../../scripts/build.ts && bun ../../scripts/pin-readme.ts"
+  },
+  "exports": {
+    "./boat": {
+      "nexo-source": "./src/shared/boat/index.ts",
+      "bun": "./src/shared/boat/index.ts",
+      "types": "./dist/shared/boat/index.d.ts",
+      "default": "./dist/shared/boat/index.js"
+    },
+    "./boat/*": {
+      "nexo-source": "./src/shared/boat/pieces/*.ts",
+      "bun": "./src/shared/boat/pieces/*.ts",
+      "types": "./dist/shared/boat/pieces/*.d.ts",
+      "default": "./dist/shared/boat/pieces/*.js"
+    },
+    "./boat/client": {
+      "nexo-source": "./src/client/boat/index.ts",
+      "bun": "./src/client/boat/index.ts",
+      "types": "./dist/client/boat/index.d.ts",
+      "default": "./dist/client/boat/index.js"
+    },
+    "./boat/client/*": {
+      "nexo-source": "./src/client/boat/pieces/*.ts",
+      "bun": "./src/client/boat/pieces/*.ts",
+      "types": "./dist/client/boat/pieces/*.d.ts",
+      "default": "./dist/client/boat/pieces/*.js"
+    },
+    "./bridge": {
+      "nexo-source": "./src/server/bridge/index.ts",
+      "bun": "./src/server/bridge/index.ts",
+      "types": "./dist/server/bridge/index.d.ts",
+      "default": "./dist/server/bridge/index.js"
+    },
+    "./bridge/client": {
+      "nexo-source": "./src/client/bridge/bridge.ts",
+      "bun": "./src/client/bridge/bridge.ts",
+      "types": "./dist/client/bridge/bridge.d.ts",
+      "default": "./dist/client/bridge/bridge.js"
+    },
+    "./cable": {
+      "nexo-source": "./src/client/cable/index.ts",
+      "bun": "./src/client/cable/index.ts",
+      "types": "./dist/client/cable/index.d.ts",
+      "default": "./dist/client/cable/index.js"
+    },
+    "./cable/*": {
+      "nexo-source": "./src/client/cable/pieces/*.ts",
+      "bun": "./src/client/cable/pieces/*.ts",
+      "types": "./dist/client/cable/pieces/*.d.ts",
+      "default": "./dist/client/cable/pieces/*.js"
+    },
+    "./connector": {
+      "nexo-source": "./src/shared/connector/index.ts",
+      "bun": "./src/shared/connector/index.ts",
+      "types": "./dist/shared/connector/index.d.ts",
+      "default": "./dist/shared/connector/index.js"
+    },
+    "./connector/*": {
+      "nexo-source": "./src/shared/connector/pieces/*.ts",
+      "bun": "./src/shared/connector/pieces/*.ts",
+      "types": "./dist/shared/connector/pieces/*.d.ts",
+      "default": "./dist/shared/connector/pieces/*.js"
+    },
+    "./glass": {
+      "nexo-source": "./src/client/glass/index.ts",
+      "bun": "./src/client/glass/index.ts",
+      "types": "./dist/client/glass/index.d.ts",
+      "default": "./dist/client/glass/index.js"
+    },
+    "./glass/*": {
+      "nexo-source": "./src/client/glass/pieces/*.ts",
+      "bun": "./src/client/glass/pieces/*.ts",
+      "types": "./dist/client/glass/pieces/*.d.ts",
+      "default": "./dist/client/glass/pieces/*.js"
+    },
+    "./glyph": {
+      "nexo-source": "./src/shared/glyph/index.ts",
+      "bun": "./src/shared/glyph/index.ts",
+      "types": "./dist/shared/glyph/index.d.ts",
+      "default": "./dist/shared/glyph/index.js"
+    },
+    "./glyph/*": {
+      "nexo-source": "./src/shared/glyph/pieces/*.ts",
+      "bun": "./src/shared/glyph/pieces/*.ts",
+      "types": "./dist/shared/glyph/pieces/*.d.ts",
+      "default": "./dist/shared/glyph/pieces/*.js"
+    },
+    "./glyph/client": {
+      "nexo-source": "./src/client/glyph/index.ts",
+      "bun": "./src/client/glyph/index.ts",
+      "types": "./dist/client/glyph/index.d.ts",
+      "default": "./dist/client/glyph/index.js"
+    },
+    "./glyph/client/*": {
+      "nexo-source": "./src/client/glyph/pieces/*.ts",
+      "bun": "./src/client/glyph/pieces/*.ts",
+      "types": "./dist/client/glyph/pieces/*.d.ts",
+      "default": "./dist/client/glyph/pieces/*.js"
+    },
+    "./island": {
+      "nexo-source": "./src/client/island/index.ts",
+      "bun": "./src/client/island/index.ts",
+      "types": "./dist/client/island/index.d.ts",
+      "default": "./dist/client/island/index.js"
+    },
+    "./island/*": {
+      "nexo-source": "./src/client/island/pieces/*.ts",
+      "bun": "./src/client/island/pieces/*.ts",
+      "types": "./dist/client/island/pieces/*.d.ts",
+      "default": "./dist/client/island/pieces/*.js"
+    },
+    "./jungle": {
+      "nexo-source": "./src/client/jungle/index.ts",
+      "bun": "./src/client/jungle/index.ts",
+      "types": "./dist/client/jungle/index.d.ts",
+      "default": "./dist/client/jungle/index.js"
+    },
+    "./jungle/*": {
+      "nexo-source": "./src/client/jungle/pieces/*.ts",
+      "bun": "./src/client/jungle/pieces/*.ts",
+      "types": "./dist/client/jungle/pieces/*.d.ts",
+      "default": "./dist/client/jungle/pieces/*.js"
+    },
+    "./line": {
+      "nexo-source": "./src/client/line/index.ts",
+      "bun": "./src/client/line/index.ts",
+      "types": "./dist/client/line/index.d.ts",
+      "default": "./dist/client/line/index.js"
+    },
+    "./line/*": {
+      "nexo-source": "./src/client/line/pieces/*.ts",
+      "bun": "./src/client/line/pieces/*.ts",
+      "types": "./dist/client/line/pieces/*.d.ts",
+      "default": "./dist/client/line/pieces/*.js"
+    },
+    "./keep": {
+      "nexo-source": "./src/server/keep/index.ts",
+      "bun": "./src/server/keep/index.ts",
+      "types": "./dist/server/keep/index.d.ts",
+      "default": "./dist/server/keep/index.js"
+    },
+    "./omino": {
+      "nexo-source": "./src/shared/omino/index.ts",
+      "bun": "./src/shared/omino/index.ts",
+      "types": "./dist/shared/omino/index.d.ts",
+      "default": "./dist/shared/omino/index.js"
+    },
+    "./omino/*": {
+      "nexo-source": "./src/shared/omino/pieces/*.ts",
+      "bun": "./src/shared/omino/pieces/*.ts",
+      "types": "./dist/shared/omino/pieces/*.d.ts",
+      "default": "./dist/shared/omino/pieces/*.js"
+    },
+    "./omino/client": {
+      "nexo-source": "./src/client/omino/index.ts",
+      "bun": "./src/client/omino/index.ts",
+      "types": "./dist/client/omino/index.d.ts",
+      "default": "./dist/client/omino/index.js"
+    },
+    "./omino/jsx-dev-runtime": {
+      "nexo-source": "./src/shared/omino/jsx-dev-runtime.ts",
+      "bun": "./src/shared/omino/jsx-dev-runtime.ts",
+      "types": "./dist/shared/omino/jsx-dev-runtime.d.ts",
+      "default": "./dist/shared/omino/jsx-dev-runtime.js"
+    },
+    "./omino/jsx-runtime": {
+      "nexo-source": "./src/shared/omino/jsx-runtime.ts",
+      "bun": "./src/shared/omino/jsx-runtime.ts",
+      "types": "./dist/shared/omino/jsx-runtime.d.ts",
+      "default": "./dist/shared/omino/jsx-runtime.js"
+    },
+    "./panel": {
+      "nexo-source": "./src/client/panel/index.ts",
+      "bun": "./src/client/panel/index.ts",
+      "types": "./dist/client/panel/index.d.ts",
+      "default": "./dist/client/panel/index.js"
+    },
+    "./panel/*": {
+      "nexo-source": "./src/client/panel/pieces/*.ts",
+      "bun": "./src/client/panel/pieces/*.ts",
+      "types": "./dist/client/panel/pieces/*.d.ts",
+      "default": "./dist/client/panel/pieces/*.js"
+    },
+    "./quarry": {
+      "nexo-source": "./src/shared/quarry/index.ts",
+      "bun": "./src/shared/quarry/index.ts",
+      "types": "./dist/shared/quarry/index.d.ts",
+      "default": "./dist/shared/quarry/index.js"
+    },
+    "./terminal": {
+      "nexo-source": "./src/shared/terminal/index.ts",
+      "bun": "./src/shared/terminal/index.ts",
+      "types": "./dist/shared/terminal/index.d.ts",
+      "default": "./dist/shared/terminal/index.js"
+    },
+    "./terminal/*": {
+      "nexo-source": "./src/shared/terminal/pieces/*.ts",
+      "bun": "./src/shared/terminal/pieces/*.ts",
+      "types": "./dist/shared/terminal/pieces/*.d.ts",
+      "default": "./dist/shared/terminal/pieces/*.js"
+    },
+    "./theater": {
+      "nexo-source": "./src/client/theater/index.ts",
+      "bun": "./src/client/theater/index.ts",
+      "types": "./dist/client/theater/index.d.ts",
+      "default": "./dist/client/theater/index.js"
+    },
+    "./theater/*": {
+      "nexo-source": "./src/client/theater/pieces/*.ts",
+      "bun": "./src/client/theater/pieces/*.ts",
+      "types": "./dist/client/theater/pieces/*.d.ts",
+      "default": "./dist/client/theater/pieces/*.js"
+    },
+    "./theater/flashes": {
+      "nexo-source": "./src/shared/theater/flashes.ts",
+      "bun": "./src/shared/theater/flashes.ts",
+      "types": "./dist/shared/theater/flashes.d.ts",
+      "default": "./dist/shared/theater/flashes.js"
+    },
+    "./theater/test-clock": {
+      "nexo-source": "./src/shared/theater/test-clock.ts",
+      "bun": "./src/shared/theater/test-clock.ts",
+      "types": "./dist/shared/theater/test-clock.d.ts",
+      "default": "./dist/shared/theater/test-clock.js"
+    },
+    "./voices": {
+      "nexo-source": "./src/shared/voices/index.ts",
+      "bun": "./src/shared/voices/index.ts",
+      "types": "./dist/shared/voices/index.d.ts",
+      "default": "./dist/shared/voices/index.js"
+    },
+    "./witness": {
+      "nexo-source": "./src/server/witness/index.ts",
+      "bun": "./src/server/witness/index.ts",
+      "types": "./dist/server/witness/index.d.ts",
+      "default": "./dist/server/witness/index.js"
+    },
+    "./windmill": {
+      "nexo-source": "./src/server/windmill/index.ts",
+      "bun": "./src/server/windmill/index.ts",
+      "types": "./dist/server/windmill/index.d.ts",
+      "default": "./dist/server/windmill/index.js"
+    },
+    "./windmill/service-worker": {
+      "nexo-source": "./src/client/windmill/service-worker.ts",
+      "bun": "./src/client/windmill/service-worker.ts",
+      "types": "./dist/client/windmill/service-worker.d.ts",
+      "default": "./dist/client/windmill/service-worker.js"
+    },
+    "./windmill/vite": {
+      "nexo-source": "./src/server/windmill/vite.ts",
+      "bun": "./src/server/windmill/vite.ts",
+      "types": "./dist/server/windmill/vite.d.ts",
+      "default": "./dist/server/windmill/vite.js"
+    },
+    "./windmill/*": {
+      "nexo-source": "./src/shared/windmill/pieces/*.ts",
+      "bun": "./src/shared/windmill/pieces/*.ts",
+      "types": "./dist/shared/windmill/pieces/*.d.ts",
+      "default": "./dist/shared/windmill/pieces/*.js"
+    }
+  }
 }

@@ -6,24 +6,18 @@
  */
 import { describe, expect, test } from 'bun:test'
 import { resolve } from 'node:path'
+import type { ExportTarget } from '../packages/nexo/src/server/windmill/package-build'
 
 const PACKAGE = resolve(import.meta.dir, '../packages/nexo')
 const NAME = '@nexoamigos/nexo'
 const FROM = `${PACKAGE}/src/index.ts` // any file inside: self-reference
 
-type Target = string | { default: string }
-
 const pkg = await Bun.file(`${PACKAGE}/package.json`).json()
-const exports = Object.entries(pkg.exports as Record<string, Target>)
-
-/** The source a key points at. */
-function sourceOf(target: Target): string {
-  return typeof target === 'string' ? target : target.default
-}
+const exports = Object.entries(pkg.exports as Record<string, ExportTarget>)
 
 /** Every `[import path, file]` a pattern key stands for. */
-function piecesOf(key: string, target: Target): [string, string][] {
-  const source = sourceOf(target).slice(2)
+function piecesOf(key: string, target: ExportTarget): [string, string][] {
+  const source = target.bun.slice(2)
   const glob = new Bun.Glob(source.replace('*', '**/*'))
   const [before, after] = source.split('*') as [string, string]
   return [...glob.scanSync({ cwd: PACKAGE })].map((file) => [
@@ -173,7 +167,7 @@ const kept = FORMER.filter((path) => !(path in RENAMED))
 describe('the exports map', () => {
   test('every pattern points at a pieces/ folder', () => {
     for (const [, target] of patterns)
-      expect(sourceOf(target)).toMatch(/\/pieces\/\*\.ts$/)
+      expect(target.bun).toMatch(/\/pieces\/\*\.ts$/)
   })
 
   test.each(pieces)('%s is its file in pieces/', (path, file) => {
@@ -184,9 +178,7 @@ describe('the exports map', () => {
     '%s, an exact key, wins over the patterns',
     (key, target) => {
       const path = key === '.' ? NAME : `${NAME}/${key.slice(2)}`
-      expect(Bun.resolveSync(path, FROM)).toBe(
-        resolve(PACKAGE, sourceOf(target)),
-      )
+      expect(Bun.resolveSync(path, FROM)).toBe(resolve(PACKAGE, target.bun))
     },
   )
 
@@ -197,11 +189,6 @@ describe('the exports map', () => {
   test.each(Object.entries(RENAMED))('%s is now %s', (before, after) => {
     expect(() => Bun.resolveSync(`${NAME}/${before}`, FROM)).toThrow()
     expect(() => Bun.resolveSync(`${NAME}/${after}`, FROM)).not.toThrow()
-  })
-
-  test('flashes and test-clock run beside the browser: no browser build', () => {
-    for (const key of ['./theater/flashes', './theater/test-clock'])
-      expect(pkg.exports[key]).toStartWith('./src/shared/theater/')
   })
 
   test('a piece imported through a pattern works', async () => {

@@ -76,11 +76,15 @@ clone it and register its package for linking, once per machine.
 
 ```sh
 git clone git@github.com:Rtmata/nexojs.git ~/projects/nexoamigos/nexojs
-cd ~/projects/nexoamigos/nexojs && bun install
+cd ~/projects/nexoamigos/nexojs && bun install && bun run build
 cd packages/nexo && bun link
 ```
 
-A project then depends on it with `link:`, a live link to that folder: a change in Nexo shows in every project at once.
+A project then depends on it with `link:`, a live link to that folder: Bun runs Nexo's `.ts` as written, and Nexo's own
+bundles for the browser read it too (the `nexo-source` condition), so a change in Nexo shows in every project at once.
+TypeScript reads the `.d.ts` in the package's `dist/`, which `bun run build` writes (`--watch` keeps them current while
+you change Nexo); a project's `tsconfig.json` with `"customConditions": ["nexo-source"]` reads the `.ts` instead. So
+does an app built with Vite, which reads the `.js` in `dist/`: see windmill's README, Vite.
 
 ### 2. The base files
 
