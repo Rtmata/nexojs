@@ -38,7 +38,7 @@ test("changing a field changes the next make; with kernels given, the blur part 
     [13, 13],
     [5, 5],
   ])
-  expect(plan.padding).toBe(10 + 6.5 * 2 + 2.5 * 2)
+  expect(plan.padding).toBe(10 + (6.5 * 2 + 1) + (2.5 * 2 + 1))
 })
 
 test("kernels given are padded by their passes' reach added up, as kawaseBlur's: four passes of 10 reach 44 (each to the next whole pixel)", () => {
@@ -71,7 +71,7 @@ test('a pixelSize below 0 reads as far as its size above 0: the padding is the s
   const shadow = dropShadow({ shadowOnly: true, offset: [-10, 3] })
   shadow.kernels = [6, 2]
   shadow.pixelSize = [-2, -2]
-  expect(shadow.make(shadow).padding).toBe(10 + 6.5 * 2 + 2.5 * 2)
+  expect(shadow.make(shadow).padding).toBe(10 + (6.5 * 2 + 1) + (2.5 * 2 + 1))
 })
 
 test('a blur below 0 throws, naming the field, instead of a padding below 0; a kernel below 0 reaches |kernel + 0.5|, as the shader reads it', () => {
@@ -90,5 +90,5 @@ test('each pass reads between two pixels, so it reaches the next whole one: [4, 
 
 test('a fractional offset is rounded up with the blur, not dropped: the shadow is never cut at the edge', () => {
   const shadow = dropShadow({ kernels: [5.5], offset: [2.5, 0] })
-  expect(shadow.make(shadow).padding).toBe(Math.ceil(2.5 + 6))
+  expect(shadow.make(shadow).padding).toBe(Math.ceil(2.5 + 7))
 })

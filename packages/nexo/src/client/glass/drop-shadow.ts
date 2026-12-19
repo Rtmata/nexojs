@@ -91,7 +91,7 @@ function make(shadow: DropShadowFilter): FilterPlan {
     ...kawasePasses(kernels, pixelSize, clamp),
     ...(shadow.shadowOnly ? [] : [{ fragment: OVER }]),
   ]
-  const reach = kawaseReach(kernels, pixelSize)
+  const reach = kawaseReach(kernels, pixelSize, shadow.resolution)
   const pixiReach =
     (shadow.blur * 2 + Math.max(1, Math.round(shadow.quality)) * 4) *
     Math.max(...pixelSize.map(Math.abs))

@@ -50,31 +50,35 @@ export function kawaseBlur(options: KawaseBlurOptions = {}): KawaseBlurFilter {
 function make(soft: KawaseBlurFilter): FilterPlan {
   const kernels = kernelsFor(soft, soft.strength, 'kawaseBlur')
   const pixelSize = pairOf(soft.pixelSize, "kawaseBlur's pixelSize")
-  const padding = kawaseReach(kernels, pixelSize)
+  const padding = kawaseReach(kernels, pixelSize, soft.resolution)
   return { passes: kawasePasses(kernels, pixelSize, soft.clamp), padding }
 }
 
 /**
  * How far the passes for `kernels` reach past a pixel at most, added up,
- * in whole scene pixels: each reads |kernel + 0.5| × `pixelSize` away
- * (both ways), and a read between two pixels blends in the farther one,
- * so each is rounded up (a read on a whole pixel reaches that pixel
- * only). The drop shadow pads by it too.
+ * in whole scene pixels. Each reads |kernel + 0.5| × `pixelSize` away
+ * (both ways) in the filter's own pixels, `resolution` of them a scene
+ * pixel, and a read between two of them blends in the farther one: so a
+ * pass reaches the next whole one past its read. The drop shadow pads by
+ * it too.
  *
- * shortcut: counted in scene pixels; a filter run at a resolution below
- * 1 reads in larger texels, so a pass can reach up to one texel more
- * (under 1/255 of alpha, per the review). Count in texels if a case
- * ever shows the edge.
+ * shortcut: the filter's own `resolution` is counted, not the renderer's;
+ * a renderer drawing below 1 real pixel a scene pixel could still cut a
+ * texel. Count with the draw's whole resolution if a case shows it.
  */
 export function kawaseReach(
   kernels: readonly number[],
   pixelSize: readonly [number, number],
+  resolution: number | 'inherit',
 ): number {
   const step = Math.max(...pixelSize.map(Math.abs))
-  return kernels.reduce(
-    (sum, k) => sum + Math.ceil(Math.abs(k + 0.5) * step),
-    0,
-  )
+  const ownPerScene =
+    typeof resolution === 'number' ? Math.min(1, resolution) : 1 // above 1 the reach is shorter: counting 1 never cuts
+  const reach = kernels.reduce((sum, k) => {
+    const ownPixels = Math.floor(Math.abs(k + 0.5) * step * ownPerScene) + 1
+    return sum + ownPixels / ownPerScene
+  }, 0)
+  return Math.ceil(reach)
 }
 
 /**

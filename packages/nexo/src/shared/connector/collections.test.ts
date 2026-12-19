@@ -200,6 +200,15 @@ describe('SignalDate', () => {
     expect(+date - 1000).toBe(0)
     expect(JSON.stringify(date)).toBe('"1970-01-01T00:00:01.000Z"')
   })
+
+  test('turned into a number or text, it is read as tracked: `+date` and `${date}` follow setTime', () => {
+    const date = new SignalDate(1000)
+    const text = computed(() => `${date}`)
+    const number = computed(() => +date)
+    date.setTime(5)
+    expect(text.get()).toBe(new Date(5).toString())
+    expect(number.get()).toBe(5)
+  })
 })
 
 describe('SignalURL', () => {
