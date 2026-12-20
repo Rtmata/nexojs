@@ -47,7 +47,7 @@ dist/
 | Option          | What it does                                                                                                                                                                                                                                                                         |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `server`        | Required. The app's keep server; anything with keep's `setup` and `fetch` works (see `BuildServer`).                                                                                                                                                                                 |
-| `entry`         | Required. The production entry, bundled for Bun (every import inside it) as `server/index.js`, or compiled into the executable.                                                                                                                                                      |
+| `entry`         | Required with `'server'` and `'binary'`, which run it: the production entry, bundled for Bun (every import inside it) as `server/index.js`, or compiled into the executable. `'static'` runs nothing, so it takes none.                                                              |
 | `out`           | The folder to write, `'dist'` by default. A folder that holds files but no build is refused: the build removes what it didn't make.                                                                                                                                                  |
 | `assets`        | The files pages name through `ctx.asset` besides the scripts, as URL paths of files in a static folder. A stylesheet is bundled and minified, and the files its `url()`s name get hashed names; any other file gets a hashed copy.                                                   |
 | `origin`        | The site's origin, `'http://localhost'` by default. Pages are rendered at it (`ctx.url`), and with the language in the host each language's pages go to its host.                                                                                                                    |
@@ -211,20 +211,20 @@ Bun's image pipeline can also write a lossless WebP (`webp({ lossless: true })`,
 
 ## Vite
 
-An app built with Vite (a Tauri + SvelteKit app, say) uses Nexo already built, never its TypeScript: every subpath's `default` condition is its `.js` in the package's `dist/` (and `types` its `.d.ts`), which Vite reads by itself; only Bun's runtime (`bun`) and the bundles Nexo makes for the browser (`nexo-source`) take the `.ts`. Nexo installed from npm comes built. An app that links Nexo from its source keeps that folder current with `nexoClient()`:
+An app built with Vite (a Tauri + SvelteKit app, say) uses Nexo already built, never its TypeScript: every subpath's `default` condition is its `.js` in the package's `dist/` (and `types` its `.d.ts`), which Vite reads by itself; only Bun's runtime (`bun`) and the bundles Nexo makes for the browser (`nexo-source`) take the `.ts`. Nexo installed from npm comes built. An app that links Nexo from its source keeps that folder current with `buildNexo()`:
 
 ```js
 // vite.config.js
 import { defineConfig } from 'vite'
 import { sveltekit } from '@sveltejs/kit/vite'
-import { nexoClient } from '@nexoamigos/nexo/windmill/vite'
+import { buildNexo } from '@nexoamigos/nexo/windmill/vite'
 
 export default defineConfig({
-  plugins: [nexoClient(), sveltekit()],
+  plugins: [buildNexo(), sveltekit()],
 })
 ```
 
-- **When Vite starts**, in `vite dev` and `vite build`, it builds every module once and waits for it: one `bun build` of every `exports` path, with shared code in chunks of its own, so a class two modules use (omino's `Element`) exists once. A build that fails stops Vite with `windmill: nexoClient: bun build failed`, Bun's errors above it.
+- **When Vite starts**, in `vite dev` and `vite build`, it builds every module once and waits for it: one `bun build` of every `exports` path, with shared code in chunks of its own, so a class two modules use (omino's `OminoElement`) exists once. A build that fails stops Vite with `windmill: buildNexo: bun build failed`, Bun's errors above it.
 - **In `vite dev`** it then watches Nexo's `src/` and `package.json` from Vite's own process (`fs.watch`, recursive): after a change, once a burst of them goes quiet, it builds every module once more, listing them again, so a new piece file or a change to `exports` is built too, and Vite picks up the new files. A change during a build makes one more after it. A build that can't even start (a `package.json` saved halfway) is said on stderr, starting `windmill:`, and the next change tries again. Watching stops when Vite closes, and no process is left behind if Vite is killed.
 - **It builds the `.js` only.** The `.d.ts` come from the repo's `bun run build`; a `tsconfig.json` with `"customConditions": ["nexo-source"]` reads the `.ts` instead.
 - **Vite loads the plugin itself from `dist/`**, so a fresh clone of Nexo needs one `bun run build` before the app's first `vite`.

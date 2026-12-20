@@ -26,12 +26,16 @@ const router = boat().get(home, {
           data-bridge-history="replace"
         >
           <label for="name">Your name</label>
-          <input id="name" name="name" value={name} />
+          <input id="name" name="name" autocomplete="name" value={name} />
           <button>Greet</button>
         </form>
-        <Segment name="greeting">
-          <p>Hello, {name || 'world'}!</p>
-        </Segment>
+        {/* bridge replaces the segment whole, so the status region that
+            announces the new greeting to screen readers sits around it */}
+        <div role="status">
+          <Segment name="greeting">
+            <p>Hello, {name || 'world'}!</p>
+          </Segment>
+        </div>
         <p class={box()} {...panels.markup({ counter: { start: 0 } })}>
           <button type="button">Add one</button>
           <output>0</output>

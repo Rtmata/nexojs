@@ -13,7 +13,7 @@ test('greets the name the form sends, as a whole page', async () => {
 
 test('bridge asks for the greeting alone', async () => {
   const html = await get('/?name=Ana&_segment=greeting')
-  expect(html).toMatch(/data-bridge-segment="greeting"/)
+  expect(html).toContain('data-bridge-segment="greeting"')
   expect(html).toContain('Hello, Ana!')
   expect(html).not.toContain('<form')
 })

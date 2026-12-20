@@ -7,10 +7,10 @@ import { runBun } from '../dock/bun'
  * Nexo built for everything that isn't Bun (Node, Vite, other bundlers):
  * one `bun build` of every subpath in the package's `exports`, each piece
  * a pattern matches included, with `splitting` so code they share
- * (omino's `Element`) exists once. ESM, nothing minified. Each subpath's
+ * (omino's `OminoElement`) exists once. ESM, nothing minified. Each subpath's
  * `bun` condition is its `.ts`; `default` is the `.js` built here, in
  * `dist/` (`types`, the `.d.ts` beside it, comes from TypeScript: the
- * repo's `scripts/build.ts`). Used by `nexoClient()` (`windmill/vite`) and
+ * repo's `scripts/build.ts`). Used by `buildNexo()` (`windmill/vite`) and
  * by the repo's `bun run build`.
  */
 
@@ -179,8 +179,8 @@ export function watchPackage(
   })
 }
 
-/** What `nexoClient()` gives: a Vite plugin, as a plain object with Vite's hook names. */
-export interface NexoClientPlugin {
+/** What `buildNexo()` gives: a Vite plugin, as a plain object with Vite's hook names. */
+export interface NexoBuildPlugin {
   name: string
   config(config: unknown, env: { command: 'build' | 'serve' }): void
   buildStart(): Promise<void>
@@ -188,14 +188,14 @@ export interface NexoClientPlugin {
 }
 
 /**
- * The plugin `nexoClient()` gives, for the package in `packageDir`: when
+ * The plugin `buildNexo()` gives, for the package in `packageDir`: when
  * Vite starts (dev or build) it builds the modules into `dist/` once and
  * waits for them; in dev it then watches Nexo's sources from Vite's own
  * process (`watchPackage`) and builds them again on every change, until
  * Vite closes. Vite reads `dist/` by itself: it is each subpath's
  * `default`.
  */
-export function packageBuildPlugin(packageDir: string): NexoClientPlugin {
+export function packageBuildPlugin(packageDir: string): NexoBuildPlugin {
   let command: 'build' | 'serve' = 'build'
   // Vite calls buildStart once per environment: one build is enough for all
   let started: Promise<void> | null = null
@@ -206,7 +206,7 @@ export function packageBuildPlugin(packageDir: string): NexoClientPlugin {
     const code = await buildPackage(packageDir, { outdir: 'dist' })
     if (code !== 0)
       throw new Error(
-        `windmill: nexoClient: bun build failed (exit ${code}) building Nexo's modules in ${packageDir}; its errors are above`,
+        `windmill: buildNexo: bun build failed (exit ${code}) building Nexo's modules in ${packageDir}; its errors are above`,
       )
 
     // in dev, build again on every change while Vite runs; a failed build's errors are on stderr, and the next change tries again
@@ -222,7 +222,7 @@ export function packageBuildPlugin(packageDir: string): NexoClientPlugin {
   }
 
   return {
-    name: 'nexo-client',
+    name: 'nexo-build',
     config(_, env) {
       command = env.command
     },

@@ -3,4 +3,4 @@
 import { build } from '@nexoamigos/nexo/windmill'
 import { server } from './app'
 
-await build({ server, entry: './src/main.ts', out: 'dist', target: 'static' })
+await build({ server, out: 'dist', target: 'static' })

@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test'
-import { server } from './app'
+import { router, server } from './app'
 
 test('the home page is written at build time', async () => {
-  const { pages } = await server.setup.router.prerendered!('http://localhost')
+  const { pages } = await router.prerendered('http://localhost')
   const paths = pages.map((page) => new URL(page.url).pathname)
   expect(paths).toEqual(['/'])
 })

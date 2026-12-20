@@ -16,7 +16,7 @@ bun run start   # serves dist/ the way production will
 
 ```
 src/
-├── app.tsx           ← the server: routes and pages, shared by the three entries below
+├── app.tsx           ← the server: routes and pages, which dev.ts, main.ts and build.ts start from
 ├── page.tsx          ← the frame every page sits in, with the site's styles
 ├── styles.ts         ← colours, type and spacing (tokens), and the recipes the markup uses
 ├── counter.panel.ts  ← a panel: behaviour for markup the server wrote

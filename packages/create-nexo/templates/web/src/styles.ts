@@ -19,7 +19,9 @@ export const tokens = defineTokens(
     radius: { box: '0.5rem' },
   },
   {
-    // Checked when this file loads, on both sides: a pair that falls short throws.
+    // [foreground, background, use]: 'text' asks for 4.5:1, 'ui' (borders,
+    // icons) for 3:1. Checked when this file loads, on both sides: a pair
+    // that falls short throws.
     contrastChecks: [
       ['text', 'surface', 'text'],
       ['on-primary', 'primary', 'text'],

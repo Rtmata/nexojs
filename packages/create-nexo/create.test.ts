@@ -117,10 +117,10 @@ describe('create-nexo', () => {
   })
 })
 
-// Each template as someone gets it: created, installed, checked, tested
-// (and built, for static). Nexo isn't on npm yet, so the project installs
-// this repo's packages/nexo packed as npm would publish it: built as
-// `prepack` builds it, and only the files the package lists.
+// Each template as someone gets it: created, installed, checked, tested and
+// built. Nexo isn't on npm yet, so the project installs this repo's
+// packages/nexo packed as npm would publish it: built as `prepack` builds
+// it, and only the files the package lists.
 describe('the templates', () => {
   let nexoTarball = ''
   beforeAll(() => {
@@ -142,9 +142,13 @@ describe('the templates', () => {
     nexoTarball = packed.output.trim()
   }, PROJECT_STEP_TIMEOUT_MS)
 
-  test.each(['web', 'static'])(
-    '%s installs, passes tsc and its own tests (static also builds)',
-    (template) => {
+  // each template, and a file its build must write
+  test.each([
+    ['web', join('dist', 'server', 'index.js')],
+    ['static', join('dist', 'public', 'index.html')],
+  ])(
+    '%s installs, passes tsc and its own tests, and builds %s',
+    (template, builtFile) => {
       const cwd = freshFolder()
       expect(
         run(['node', CREATE, 'site', '--template', template], { cwd }).exitCode,
@@ -154,7 +158,12 @@ describe('the templates', () => {
       // Depend on the packed Nexo
       const manifestPath = join(project, 'package.json')
       const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
-      expect(manifest.dependencies['@nexoamigos/nexo']).toBe('^0.1.0')
+      // the Nexo this repo releases: once its version goes up, this fails
+      // until the templates ask for the new one
+      const nexoVersion = JSON.parse(
+        readFileSync(join(LOCAL_NEXO, 'package.json'), 'utf8'),
+      ).version
+      expect(manifest.dependencies['@nexoamigos/nexo']).toBe(`^${nexoVersion}`)
       manifest.dependencies['@nexoamigos/nexo'] = `file:${nexoTarball}`
       writeFileSync(manifestPath, JSON.stringify(manifest, null, 2))
 
@@ -163,17 +172,14 @@ describe('the templates', () => {
         ['bun', 'install'],
         ['bun', 'run', 'check'],
         ['bun', 'test'],
+        ['bun', 'run', 'build'],
       ]
-      if (template === 'static') steps.push(['bun', 'run', 'build'])
       for (const step of steps) {
         const ran = run(step, { cwd: project })
         // the whole result, so a failure shows the step and what it printed
         expect(ran).toMatchObject({ exitCode: 0 })
       }
-      if (template === 'static')
-        expect(existsSync(join(project, 'dist', 'public', 'index.html'))).toBe(
-          true,
-        )
+      expect(existsSync(join(project, builtFile))).toBe(true)
     },
     PROJECT_STEP_TIMEOUT_MS,
   )

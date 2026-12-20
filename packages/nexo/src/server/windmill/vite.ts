@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url'
-import { packageBuildPlugin, type NexoClientPlugin } from './package-build'
+import { packageBuildPlugin, type NexoBuildPlugin } from './package-build'
 
 /**
  * A Vite plugin for an app that links Nexo from its source: it keeps the
@@ -9,12 +9,12 @@ import { packageBuildPlugin, type NexoClientPlugin } from './package-build'
  * npm comes built: it needs no plugin.
  *
  *   // vite.config.js
- *   import { nexoClient } from '@nexoamigos/nexo/windmill/vite'
- *   export default defineConfig({ plugins: [nexoClient(), sveltekit()] })
+ *   import { buildNexo } from '@nexoamigos/nexo/windmill/vite'
+ *   export default defineConfig({ plugins: [buildNexo(), sveltekit()] })
  */
-export function nexoClient(): NexoClientPlugin {
-  // the package's folder, three up from this file in src/server/windmill/ as from its build in dist/server/windmill/
+export function buildNexo(): NexoBuildPlugin {
+  // the package's folder, three up from this file in src/server/windmill/ as from its build in dist/server/windmill/ (scripts/package.test.ts checks it from dist/)
   return packageBuildPlugin(fileURLToPath(new URL('../../..', import.meta.url)))
 }
 
-export type { NexoClientPlugin }
+export type { NexoBuildPlugin }

@@ -88,7 +88,7 @@ function museum() {
 
 /** A build of the museum into `dist`, its summary line kept quiet. */
 async function built(
-  options: Partial<BuildOptions> = {},
+  options: Pick<BuildOptions, 'out' | 'serviceWorker'> = {},
 ): Promise<BuildSummary> {
   const log = spyOn(console, 'log').mockImplementation(() => {})
   try {
@@ -653,7 +653,6 @@ describe('build', () => {
         static: { dir: join(folder, 'photos'), at: '/photos' },
       }),
       out,
-      entry: join(folder, 'src', 'main.ts'),
       target: 'static',
     })
     log.mockRestore()
@@ -723,14 +722,13 @@ describe('targets', () => {
   /** A static build of the site into a folder of its own. */
   async function builtStatic(
     out: string,
-    options: Partial<BuildOptions> = {},
+    options: Pick<BuildOptions, 'host'> = {},
   ): Promise<void> {
     const log = spyOn(console, 'log').mockImplementation(() => {})
     try {
       await build({
         server: site(),
         out: join(folder, out),
-        entry: join(folder, 'src', 'main.ts'),
         assets: ['/fonts/body.woff2', '/media/a.png'],
         origin: 'https://museo.mx',
         target: 'static',
@@ -756,6 +754,23 @@ describe('targets', () => {
   ]
 
   const A_YEAR = 'public, max-age=31536000, immutable'
+
+  test("an entry goes with 'server' and 'binary', which run it, and a host only with 'static'", () => {
+    const entry = join(folder, 'src', 'main.ts')
+    const typed = () => {
+      void build({ server: site(), entry })
+      void build({ server: site(), entry, target: 'binary' })
+      void build({ server: site(), target: 'static' })
+      // @ts-expect-error a static site runs no server: nothing would read it
+      void build({ server: site(), entry, target: 'static' })
+      // @ts-expect-error the server starts from it
+      void build({ server: site() })
+      void build({ server: site(), target: 'static', host: 'netlify' })
+      // @ts-expect-error a server sends its own headers and redirects: no host's files
+      void build({ server: site(), entry, host: 'netlify' })
+    }
+    void typed
+  })
 
   test("'static' writes public/ and the manifest, and no server", async () => {
     await builtStatic('static-dist')
@@ -1040,7 +1055,6 @@ describe('targets', () => {
           },
         }),
         out: join(folder, 'report-only-host-dist'),
-        entry: join(folder, 'src', 'main.ts'),
         target: 'static',
         host: 'netlify',
       }),
@@ -1053,7 +1067,6 @@ describe('targets', () => {
     const failed = build({
       server: site('<a href="/search">search</a>'),
       out: join(folder, 'static-broken'),
-      entry: join(folder, 'src', 'main.ts'),
       assets: ['/fonts/body.woff2', '/media/a.png'],
       target: 'static',
     })
@@ -1146,6 +1159,7 @@ describe('targets', () => {
     }))
 
     await expect(
+      // @ts-expect-error the types refuse it; this is a build from JavaScript
       build({ server: site(), entry, host: 'netlify' }),
     ).rejects.toThrow(
       "windmill: build: host writes a static host's files; build with target: 'static'",
@@ -1153,7 +1167,6 @@ describe('targets', () => {
     await expect(
       build({
         server: keep({ router }),
-        entry,
         target: 'static',
         host: 'netlify',
         out: join(folder, 'function-dist'),
@@ -1170,7 +1183,6 @@ describe('targets', () => {
           }),
           static: many,
         }),
-        entry,
         target: 'static',
         host: 'cloudflare',
         out: join(folder, 'many-dist'),
@@ -1191,7 +1203,6 @@ describe('targets', () => {
     await expect(
       build({
         server: keep({ router: perHost }),
-        entry,
         target: 'static',
         host: 'vercel',
         origin: 'https://museo.mx',
@@ -1204,7 +1215,6 @@ describe('targets', () => {
     await expect(
       build({
         server: site(),
-        entry,
         target: 'static',
         host: 'netlify',
         out: join(folder, 'own-dist'),
@@ -1217,7 +1227,6 @@ describe('targets', () => {
   })
 
   test("over a host's number of redirects fails the build: Cloudflare 2,000 static and 100 with a param or *, Vercel 2,048", async () => {
-    const entry = join(folder, 'src', 'main.ts')
     const withRedirects = (fixed: number, dynamic: number) => {
       const router = boat().get('/', {
         page: () => html('home'),
@@ -1233,7 +1242,6 @@ describe('targets', () => {
     ) =>
       build({
         server,
-        entry,
         target: 'static',
         host,
         out: join(folder, `redirects-${host}-dist`),
@@ -1253,7 +1261,6 @@ describe('targets', () => {
       await build({
         server: site('<a href="/en/about-us">us</a><a href="/old/x">old</a>'),
         out: join(folder, 'redirect-link-dist'),
-        entry: join(folder, 'src', 'main.ts'),
         assets: ['/fonts/body.woff2', '/media/a.png'],
         target: 'static',
         host: 'netlify',
@@ -1266,7 +1273,6 @@ describe('targets', () => {
       build({
         server: site('<a href="/en/about-us">us</a>'),
         out: join(folder, 'redirect-link-bare-dist'),
-        entry: join(folder, 'src', 'main.ts'),
         assets: ['/fonts/body.woff2', '/media/a.png'],
         target: 'static',
       }),
@@ -1287,7 +1293,6 @@ describe('targets', () => {
       build({
         server: keep({ router }),
         out: join(folder, 'empty-param-dist'),
-        entry: join(folder, 'src', 'main.ts'),
         target: 'static',
         host: 'netlify',
       }),
@@ -1451,7 +1456,6 @@ describe('serviceWorker', () => {
         await build({
           server: keep({ router: router() }),
           out,
-          entry: join(folder, 'src', 'main.ts'),
           target: 'static',
           host,
           serviceWorker: entry,

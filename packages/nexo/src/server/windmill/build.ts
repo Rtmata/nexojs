@@ -86,11 +86,53 @@ export interface ClientOptions {
   sourcemap?: 'none' | 'external' | 'linked'
 }
 
-export interface BuildOptions {
+/**
+ * What `build` takes: what every target takes, and an `entry` for the
+ * targets that run one, `'server'` and `'binary'`.
+ */
+export type BuildOptions = OptionsOfEveryTarget &
+  (
+    | {
+        /**
+         * What the build makes to run on:
+         * - `'server'` (the default): the entry bundled for Bun, `server/index.js`.
+         * - `'binary'`: one executable, `server/<name>` (the name in the nearest
+         *   `package.json` above the entry, without its scope), with `public/` and
+         *   the manifest inside it; it loads no `.env`. `public/` is written too,
+         *   for a CDN.
+         */
+        target?: 'server' | 'binary'
+        /** The production entry (`'./src/main.ts'`), what `target` runs. */
+        entry: string
+        /** None: a server sends its own headers and redirects. */
+        host?: never
+      }
+    | {
+        /**
+         * No server: `public/` is the whole site, for a static host. A link
+         * only the server would answer is broken (a declared redirect too,
+         * unless `host` writes it for the host).
+         */
+        target: 'static'
+        /** None: a static site runs nothing. */
+        entry?: never
+        /**
+         * The static host whose own files are written into `public/`: the
+         * headers keep would send (its security headers and what a page's
+         * `<meta>` can't carry of the policy, each static folder's cache rule,
+         * a year for everything under `/_built/`), the declared redirects, and
+         * each language's not-found page. Cloudflare's `_headers` and
+         * `_redirects`, Netlify's, or Vercel's `vercel.json`. A host's limits
+         * are checked: Cloudflare's 100 header rules and 2,000 redirects (100
+         * with a param or `*`), Vercel's 2,048 redirects.
+         */
+        host?: Host
+      }
+  )
+
+interface OptionsOfEveryTarget {
   /** The app's server: keep's, as `main.ts` and `dev.ts` use it. */
   server: BuildServer
-  /** The production entry (`'./src/main.ts'`), bundled for Bun as `server/index.js`. */
-  entry: string
   /** The folder the build writes, `public/` and `server/` in it: `'dist'` by default. */
   out?: string
   /**
@@ -110,29 +152,6 @@ export interface BuildOptions {
   origin?: string
   /** How the scripts are bundled; see `ClientOptions`. */
   client?: ClientOptions
-  /**
-   * What the build makes to run on:
-   * - `'server'` (the default): the entry bundled for Bun, `server/index.js`.
-   * - `'binary'`: one executable, `server/<name>` (the name in the nearest
-   *   `package.json` above the entry, without its scope), with `public/` and
-   *   the manifest inside it; it loads no `.env`. `public/` is written too,
-   *   for a CDN.
-   * - `'static'`: no server: `public/` is the whole site, for a static host.
-   *   A link only the server would answer is broken (a declared redirect
-   *   too, unless `host` writes it for the host).
-   */
-  target?: 'server' | 'binary' | 'static'
-  /**
-   * With `target: 'static'`, the static host whose own files are written
-   * into `public/`: the headers keep would send (its security headers and
-   * what a page's `<meta>` can't carry of the policy, each static folder's
-   * cache rule, a year for everything under `/_built/`), the declared
-   * redirects, and each language's not-found page. Cloudflare's `_headers`
-   * and `_redirects`, Netlify's, or Vercel's `vercel.json`. A host's
-   * limits are checked: Cloudflare's 100 header rules and 2,000 redirects
-   * (100 with a param or `*`), Vercel's 2,048 redirects.
-   */
-  host?: Host
   /**
    * The app's service worker (`'./src/service-worker.ts'`), bundled for
    * the browser at `/sw.js`: one classic script, never hashed (the page
@@ -203,11 +222,11 @@ const VERCEL_REDIRECTS = 2048
  *   await build({ server, entry: './src/main.ts', assets: ['/style.css'] })
  */
 export async function build(options: BuildOptions): Promise<BuildSummary> {
-  const { server, entry, host, serviceWorker } = options
+  // `target` and `entry` destructured together: checking one narrows the other
+  const { server, target, entry, host, serviceWorker } = options
   const { router, static: folders, scripts, publicEnv } = server.setup
   const out = resolve(options.out ?? 'dist')
   const origin = new URL(options.origin ?? 'http://localhost')
-  const target = options.target ?? 'server'
   if (host !== undefined && target !== 'static')
     throw new Error(
       "windmill: build: host writes a static host's files; build with target: 'static'",
@@ -673,9 +692,9 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
       `windmill: build: ${problems.size} problem${problems.size === 1 ? '' : 's'}; nothing was written:\n${[...problems].map((p) => `  - ${p}`).join('\n')}`,
     )
 
-  // with target 'server', the entry bundled for Bun: what production runs (bun dist/server/index.js)
+  // with target 'server', the default, the entry bundled for Bun: what production runs (bun dist/server/index.js)
   const serverFiles =
-    target === 'server'
+    target === undefined || target === 'server'
       ? await bundleToFiles([entry], {
           target: 'bun',
           naming: {
@@ -810,12 +829,12 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
   for (const [name, text] of hostOutput)
     output.set(join('public', name), { bytes: new TextEncoder().encode(text) })
 
-  // with target 'binary', one executable with public/ and the manifest inside: staged beside out (linked, not copied), compiled there, then linked into server/
-  if (target === 'binary') await mkdir(dirname(out), { recursive: true })
-  const stage =
-    target === 'binary' ? await mkdtemp(join(dirname(out), '.windmill-')) : null
+  let stage: string | null = null
   try {
-    if (stage) {
+    // with target 'binary', one executable with public/ and the manifest inside: staged beside out (linked, not copied), compiled there, then linked into server/
+    if (target === 'binary') {
+      await mkdir(dirname(out), { recursive: true })
+      stage = await mkdtemp(join(dirname(out), '.windmill-'))
       const embedded = join(stage, EMBEDDED_BUILD)
       await writeChanged(embedded, output)
       const executable = await compileExecutable(entry, {

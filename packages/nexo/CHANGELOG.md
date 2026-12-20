@@ -59,12 +59,13 @@ the changes of the review that came before it that a project can notice.
   (`nexo-source`) read the `.ts`; TypeScript, Vite and Node read `dist/` (`types`, `default`). A project that links
   Nexo gets its types from `bun run build` in Nexo's repository (`--watch` while changing Nexo), or reads the `.ts`
   with `"customConditions": ["nexo-source"]` in its `tsconfig.json`; a Vite app keeps `dist/` built with
-  `nexoClient()`. `nexoClient()` no longer adds a condition to Vite; `bun run build:client` is now `bun run build` and
-  writes the `.d.ts` too.
+  `buildNexo()`, which was `nexoClient()` (its type `NexoClientPlugin` is now `NexoBuildPlugin`) and no longer adds a
+  condition to Vite; `bun run build:client` is now `bun run build` and writes the `.d.ts` too.
 - `keep`: the ETag counts milliseconds (Last-Modified stays in seconds); the CSRF cookie is sent only when a handler
   reads `ctx.csrf.token`; a built page asked as `/page.html` or `/index` redirects (308) to its own path; idempotency
   keys belong to a client (its CSRF cookie or its `Authorization` header).
-- `windmill`: the Content Security Policy hashes only inline code that carries the nonce.
+- `windmill`: the Content Security Policy hashes only inline code that carries the nonce. `build` takes an `entry` only
+  with `target: 'server'` or `'binary'`: a build with `target: 'static'` drops its `entry`, which nothing ran.
 - `boat`: client routes are a builder like the server's, `routes().get(path, { load, page })`, and `boat({ routes })`
   takes it; with no not-found page of the app's own, the browser leaves the URL to the server; the scroll position is
   saved when the scroll settles.

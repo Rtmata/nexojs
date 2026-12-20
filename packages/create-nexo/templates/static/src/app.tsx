@@ -7,7 +7,7 @@ import { box } from './styles'
 
 export const home = route('home', '/')
 
-const router = boat().get(home, {
+export const router = boat().get(home, {
   page: (ctx) =>
     render(
       <Page asset={ctx.asset} title="Nexo">

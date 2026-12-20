@@ -8,6 +8,7 @@ import {
   type BrowserType,
   type Page,
 } from 'playwright'
+import { bundleForBrowser } from '../../server/dock/bun'
 
 const engines: [string, BrowserType][] = [
   ['chromium', chromium],
@@ -15,15 +16,9 @@ const engines: [string, BrowserType][] = [
   ['firefox', firefox],
 ]
 
-const entry = new URL('./panel.fixture.tsx', import.meta.url).pathname
-// `nexo-source`: the JSX runtime read from its source, as the code under test, not from dist/
-const built = await Bun.build({
-  entrypoints: [entry],
-  format: 'esm',
-  conditions: ['nexo-source'],
-})
-if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
-const code = await built.outputs[0]!.text()
+const code = await bundleForBrowser(
+  new URL('./panel.fixture.tsx', import.meta.url).pathname,
+)
 
 for (const [name, engine] of engines) {
   // Launched outside any hook or test: when a test times out,

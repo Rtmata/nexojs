@@ -12,6 +12,7 @@ import {
   type BrowserType,
   type Page,
 } from 'playwright'
+import { bundleForBrowser } from '../../server/dock/bun'
 
 const engines: [string, BrowserType][] = [
   ['chromium', chromium],
@@ -19,19 +20,9 @@ const engines: [string, BrowserType][] = [
   ['firefox', firefox],
 ]
 
-async function bundle(): Promise<string> {
-  const entry = new URL('./mount.fixture.tsx', import.meta.url).pathname
-  // `nexo-source`: the JSX runtime read from its source, as the code under test, not from dist/
-  const built = await Bun.build({
-    entrypoints: [entry],
-    format: 'esm',
-    conditions: ['nexo-source'],
-  })
-  if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
-  return built.outputs[0]!.text()
-}
-
-const code = await bundle()
+const code = await bundleForBrowser(
+  new URL('./mount.fixture.tsx', import.meta.url).pathname,
+)
 
 async function open(browser: Browser): Promise<Page> {
   const page = await browser.newPage()

@@ -14,25 +14,16 @@ import {
   type Page,
 } from 'playwright'
 import { bridge } from '../../server/bridge'
+import { bundleForBrowser } from '../../server/dock/bun'
 import { keep } from '../../server/keep'
 import { boat, redirect } from '../../shared/boat'
 import { segmentsOf } from '../../shared/bridge/segment-url'
 import { render, Segment } from '../../shared/omino'
 import { withRules } from '../../shared/omino/with-rules'
 
-const fixture = await bundle()
-
-async function bundle(): Promise<string> {
-  const entry = new URL('./engines.fixture.tsx', import.meta.url).pathname
-  // `nexo-source`: the JSX runtime read from its source, as the code under test, not from dist/
-  const built = await Bun.build({
-    entrypoints: [entry],
-    format: 'esm',
-    conditions: ['nexo-source'],
-  })
-  if (!built.success) throw new AggregateError(built.logs, 'bundle failed')
-  return built.outputs[0]!.text()
-}
+const fixture = await bundleForBrowser(
+  new URL('./engines.fixture.tsx', import.meta.url).pathname,
+)
 
 /** The rule both the mount and the server's segment write: one sheet by name. */
 const RULE = '.ruled { color: rgb(0, 128, 0) }'

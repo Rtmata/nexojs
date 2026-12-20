@@ -29,7 +29,7 @@ const USAGE = 'usage: bun create nexo <folder> [--template web|static]'
 
 // npm's rule for a package's name, which the folder's name becomes: lowercase,
 // no spaces, nothing a URL would have to escape, not starting with a dot or an underscore.
-const PACKAGE_NAME = /^[a-z0-9~-][a-z0-9._~-]*$/
+const PACKAGE_NAME = /^[a-z0-9-][a-z0-9._-]*$/
 const PACKAGE_NAME_MAX_LENGTH = 214
 
 /**
@@ -44,8 +44,11 @@ function fail(message) {
 /** Asks for a template until the answer is one, or `null` when the input ends first. */
 async function askTemplate() {
   console.log('Which template?')
-  for (const [name, what] of Object.entries(TEMPLATES))
-    console.log(`  ${name.padEnd(7)} ${what}`)
+  // the descriptions in one column, past the longest name
+  const nameWidth =
+    Math.max(...Object.keys(TEMPLATES).map((name) => name.length)) + 1
+  for (const [templateName, description] of Object.entries(TEMPLATES))
+    console.log(`  ${templateName.padEnd(nameWidth)} ${description}`)
   const lines = createInterface({
     input: process.stdin,
     output: process.stdout,
@@ -82,16 +85,19 @@ if (extra.length > 0)
   fail(`one folder at a time, got ${parsed.positionals.join(', ')}\n${USAGE}`)
 
 // The folder: new or empty, and its name a package name
-const target = resolve(folder)
-const name = basename(target)
-if (!PACKAGE_NAME.test(name) || name.length > PACKAGE_NAME_MAX_LENGTH)
-  fail(
-    `"${name}" can't be a package's name: use lowercase letters, digits, "-", "." or "_" (not first), as "my-app"`,
-  )
+const projectPath = resolve(folder)
+const packageName = basename(projectPath)
 if (
-  existsSync(target) &&
-  !(statSync(target).isDirectory() && readdirSync(target).length === 0)
+  !PACKAGE_NAME.test(packageName) ||
+  packageName.length > PACKAGE_NAME_MAX_LENGTH
 )
+  fail(
+    `"${packageName}" can't be a package's name: use lowercase letters, digits, "-", "." or "_" (not first), as "my-app"`,
+  )
+const isNewOrEmpty =
+  !existsSync(projectPath) ||
+  (statSync(projectPath).isDirectory() && readdirSync(projectPath).length === 0)
+if (!isNewOrEmpty)
   fail(`${folder} already exists: pick a new folder or an empty one`)
 
 // The template
@@ -103,14 +109,14 @@ if (!Object.hasOwn(TEMPLATES, template))
   )
 
 // The copy, with its name
-cpSync(join(import.meta.dirname, 'templates', template), target, {
+cpSync(join(import.meta.dirname, 'templates', template), projectPath, {
   recursive: true,
 })
 // npm leaves every .gitignore out of a package, so the templates carry it as _gitignore
-renameSync(join(target, '_gitignore'), join(target, '.gitignore'))
-const manifestPath = join(target, 'package.json')
+renameSync(join(projectPath, '_gitignore'), join(projectPath, '.gitignore'))
+const manifestPath = join(projectPath, 'package.json')
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
-manifest.name = name
+manifest.name = packageName
 writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
 
 console.log(`

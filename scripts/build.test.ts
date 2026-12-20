@@ -1,5 +1,7 @@
 import { afterAll, describe, expect, test } from 'bun:test'
 import {
+  chmodSync,
+  existsSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -14,7 +16,6 @@ import {
 } from '../packages/nexo/src/server/windmill/package-build'
 
 const PACKAGE = resolve(import.meta.dir, '../packages/nexo')
-const entries = () => packageModules(PACKAGE)
 
 const out = mkdtempSync(join(tmpdir(), 'nexo-dist-'))
 afterAll(() => rmSync(out, { recursive: true, force: true }))
@@ -37,7 +38,7 @@ describe('the package build', () => {
     expect(build.exitCode).toBe(0)
     const js = files(out, '.js')
     const types = files(out, '.d.ts')
-    for (const source of await entries()) {
+    for (const source of await packageModules(PACKAGE)) {
       const built = join(out, source.replace('./src/', '').replace(/\.ts$/, ''))
       expect(js).toContain(`${built}.js`)
       expect(types).toContain(`${built}.d.ts`)
@@ -51,7 +52,7 @@ describe('the package build', () => {
 
   test('the list is the exports map: every subpath, every piece', async () => {
     const pkg = await Bun.file(join(PACKAGE, 'package.json')).json()
-    const listed = await entries()
+    const listed = await packageModules(PACKAGE)
     expect(listed.length).toBeGreaterThan(Object.keys(pkg.exports).length) // patterns grow into pieces
     expect(listed).toContain('./src/client/boat/index.ts')
     expect(listed).toContain('./src/client/panel/pieces/tabs.ts')
@@ -77,6 +78,58 @@ describe('the package build', () => {
       expect(target['nexo-source']).toBe(target.bun)
       expect(target.types).toBe(`${built}.d.ts`)
       expect(target.default).toBe(`${built}.js`)
+    }
+  })
+
+  test('inside the repository it empties no --outdir but one in packages/nexo/dist', () => {
+    // a folder of its own in the repository, in place of src/ or .git: what a mistyped --outdir would take
+    const kept = mkdtempSync(join(PACKAGE, '../../.build-test-'))
+    try {
+      writeFileSync(join(kept, 'mine.ts'), '')
+      const build = Bun.spawnSync([
+        'bun',
+        resolve(import.meta.dir, 'build.ts'),
+        `--outdir=${kept}`,
+      ])
+      expect(build.exitCode).not.toBe(0)
+      expect(build.stderr.toString()).toContain(`--outdir=${kept}`)
+      expect(existsSync(join(kept, 'mine.ts'))).toBe(true)
+    } finally {
+      rmSync(kept, { recursive: true, force: true })
+    }
+  })
+
+  test('with --watch, a first build that fails says so and keeps watching', async () => {
+    // a folder no one may write in: building into it fails
+    const locked = mkdtempSync(join(tmpdir(), 'nexo-locked-'))
+    chmodSync(locked, 0o555)
+    const watching = Bun.spawn(
+      [
+        'bun',
+        resolve(import.meta.dir, 'build.ts'),
+        '--watch',
+        `--outdir=${join(locked, 'dist')}`,
+      ],
+      { stdout: 'pipe', stderr: 'ignore' },
+    )
+    try {
+      const reader = watching.stdout
+        .pipeThrough(new TextDecoderStream())
+        .getReader()
+      let said = ''
+      while (!said.includes('bun build failed')) {
+        const { value, done } = await reader.read()
+        if (done) break
+        said += value
+      }
+      expect(said).toContain('bun build failed')
+      await Bun.sleep(300)
+      expect(watching.exitCode).toBeNull()
+    } finally {
+      watching.kill()
+      await watching.exited
+      chmodSync(locked, 0o755)
+      rmSync(locked, { recursive: true, force: true })
     }
   })
 })

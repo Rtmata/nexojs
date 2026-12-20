@@ -43,6 +43,7 @@ export interface BridgeHooks {
   onRequest: (ctx: Context) => Promise<Response> | undefined
 }
 
+// in src/, from this file in src/server/bridge/ as from its build in dist/server/bridge/: the script is bundled from its .ts, which dist/ doesn't have (scripts/package.test.ts checks it from dist/)
 const CLIENT_ENTRY = fileURLToPath(
-  new URL('../../client/bridge/served.ts', import.meta.url),
+  new URL('../../../src/client/bridge/served.ts', import.meta.url),
 )

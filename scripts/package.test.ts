@@ -2,12 +2,16 @@
  * The package as npm gets it: `npm pack` (its `prepack` builds `dist/`),
  * unpacked into an app's `node_modules`. Every subpath's build exports
  * the names its source does, loaded where it runs: the server's and the
- * shared ones in Bun, the client's and the shared ones in Chromium. And an
+ * shared ones in Bun, the client's and the shared ones in Chromium; the
+ * modules that find the package's files from their own place (windmill's
+ * Vite plugin, bridge's served script) find them from `dist/` too. And an
  * app that takes the default condition type-checks against the `.d.ts`
- * alone, and its JSX runs on Node from `dist/` as on Bun from `src/`.
+ * alone, with a bundler's resolution or Node's, and its JSX runs on Node
+ * from `dist/` as on Bun from `src/`.
  */
 import { afterAll, describe, expect, test } from 'bun:test'
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -45,8 +49,8 @@ run(['mv', 'package', 'nexo'], scope)
 const nexo = join(scope, 'nexo')
 symlinkSync(join(ROOT, 'node_modules/@types'), join(app, 'node_modules/@types'))
 
-/** Every subpath's `[source, build]`, a pattern's pieces each on its own, as in the packed package.json. */
 const pkg = await Bun.file(join(nexo, 'package.json')).json()
+/** Every subpath's `[source, build]`, a pattern's pieces each on its own, as in the packed package.json. */
 const entries = Object.values(
   pkg.exports as Record<string, ExportTarget>,
 ).flatMap((target): [string, string][] => {
@@ -59,14 +63,16 @@ const entries = Object.values(
   })
 })
 
-/** The names each entry exports in Bun, sorted, by its source; `file` says which of its two files is loaded. */
+/** The names each entry exports in Bun, sorted, by its source; `pathOf` says which of its two files is loaded. */
 async function namesInBun(
   list: [string, string][],
-  file: (entry: [string, string]) => string,
+  pathOf: (entry: [string, string]) => string,
 ) {
   const names: Record<string, string[]> = {}
   for (const entry of list)
-    names[entry[0]] = Object.keys(await import(join(nexo, file(entry)))).sort()
+    names[entry[0]] = Object.keys(
+      await import(join(nexo, pathOf(entry))),
+    ).sort()
   return names
 }
 
@@ -127,6 +133,21 @@ describe('the packed package', () => {
       files.stop(true)
     }
   })
+
+  test('from dist/, bridge() bundles its served script, which only src/ has', async () => {
+    const { bridge } = await import(join(nexo, 'dist/server/bridge/index.js'))
+    await bridge().onStart()
+  })
+
+  test('from dist/, buildNexo() builds the package it is in', async () => {
+    const { buildNexo } = await import(
+      join(nexo, 'dist/server/windmill/vite.js')
+    )
+    const boat = join(nexo, 'dist/shared/boat/index.js')
+    rmSync(boat)
+    await buildNexo().buildStart()
+    expect(existsSync(boat)).toBe(true)
+  }, 30_000)
 })
 
 describe('an app on the default condition', () => {
@@ -160,6 +181,13 @@ describe('an app on the default condition', () => {
     }),
   )
   writeFileSync(
+    join(app, 'tsconfig.nodenext.json'),
+    JSON.stringify({
+      extends: './tsconfig.json',
+      compilerOptions: { module: 'NodeNext', moduleResolution: 'NodeNext' },
+    }),
+  )
+  writeFileSync(
     join(app, 'src/every.ts'),
     `${imports.join('\n')}
 import { tabs } from '@nexoamigos/nexo/panel/tabs'
@@ -190,6 +218,10 @@ console.log(await page.text())
     expect(files).toContain(join(nexo, 'dist/shared/omino/jsx-runtime.d.ts'))
     expect(files).not.toContain(join(nexo, 'src/'))
     run([TSC, '-p', '.', '--noEmit'], app)
+  })
+
+  test("TypeScript checks it with Node's resolution too, nodenext, the .d.ts themselves too", () => {
+    run([TSC, '-p', 'tsconfig.nodenext.json', '--noEmit'], app)
   })
 
   test('its JSX runs on Node from dist/, and on Bun from src/, alike', () => {
