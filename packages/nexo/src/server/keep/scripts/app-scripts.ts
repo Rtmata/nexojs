@@ -4,7 +4,7 @@ import type { Context } from '../../../shared/http/types'
 import type { KeepRouter } from '../keep'
 import { isFile } from '../static/safe-folder'
 import type { StaticFolders } from '../static/static-folders'
-import { ClientScript } from '../../scripts/client-script'
+import { ClientScript } from './client-script'
 
 /** One browser script of the app: the file it starts from, and the exact URL path it is served at. */
 export interface ScriptEntry {
@@ -18,18 +18,20 @@ export type ScriptOption = ScriptEntry | readonly ScriptEntry[]
 interface Served {
   entry: string
   at: string
+  /** Brought by a hook (`server.use({ scripts })`): Nexo's own may be under `/_nexo/`. */
+  isFromHook: boolean
   script: ClientScript | null
 }
 
 /**
- * The app's browser scripts, each bundled once — when the server starts,
- * or at the first request for it — and answered before the router, at
- * exactly its path. Not before: a server listening on a build serves the
+ * The app's browser scripts and its hooks', each bundled once — when the
+ * server starts, or at the first request for it — and answered before the
+ * router, at exactly its path. Not before: a server listening on a build serves the
  * built scripts instead, and bundles nothing.
  */
 export class AppScripts {
   readonly #publicEnv?: Readonly<Record<string, string>>
-  readonly #served: readonly Served[]
+  readonly #served: Served[]
 
   /** `publicEnv`: written into every bundle as `__nexoPublicEnv` (see `bundleForBrowser`). */
   constructor(
@@ -39,7 +41,12 @@ export class AppScripts {
     this.#publicEnv = publicEnv
     const list =
       option === undefined ? [] : Array.isArray(option) ? option : [option]
-    this.#served = list.map(servedOf)
+    this.#served = list.map((each) => servedOf(each, false))
+  }
+
+  /** A hook's scripts, after the app's own. */
+  addFromHook(entries: readonly ScriptEntry[]): void {
+    this.#served.push(...entries.map((each) => servedOf(each, true)))
   }
 
   /** Each script's entry file and path, as given: what a build bundles. */
@@ -67,7 +74,7 @@ export class AppScripts {
    * then waits for every bundle, so a broken one stops the start.
    */
   async start(router: KeepRouter, folders: StaticFolders): Promise<void> {
-    for (const [index, { entry, at }] of this.#served.entries()) {
+    for (const [index, { entry, at, isFromHook }] of this.#served.entries()) {
       const what = `scripts at "${at}" (${entry})`
 
       // Two scripts at one path: only the first would ever answer.
@@ -77,8 +84,8 @@ export class AppScripts {
           `keep: ${what} and scripts at "${at}" (${twin.entry}) share a path; give one another path`,
         )
 
-      // Nexo serves its own scripts and streams there.
-      if (isNexoPath(at))
+      // Nexo serves its own scripts and streams there: only a hook's script (bridge's) goes there.
+      if (isNexoPath(at) && !isFromHook)
         throw new Error(
           `keep: ${what} is under "${NEXO_PREFIX}", which is Nexo's own; give it another path`,
         )
@@ -105,10 +112,10 @@ export class AppScripts {
 }
 
 /** One `scripts` entry, not bundled yet, or a clear error for anything else. */
-function servedOf(option: ScriptEntry): Served {
+function servedOf(option: ScriptEntry, isFromHook: boolean): Served {
   const { entry, at } = (option ?? {}) as Partial<ScriptEntry>
   if (typeof entry === 'string' && typeof at === 'string' && at.startsWith('/'))
-    return { entry, at, script: null }
+    return { entry, at, isFromHook, script: null }
   throw new Error(
     `keep: scripts takes { entry, at } ({ entry: './src/client.ts', at: '/app.js' }), not ${JSON.stringify(option)}`,
   )

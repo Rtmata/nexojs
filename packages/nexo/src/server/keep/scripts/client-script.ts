@@ -1,5 +1,5 @@
-import { matches } from '../../shared/http/etag'
-import { bundleForBrowser } from '../dock/bun'
+import { matches } from '../../../shared/http/etag'
+import { bundleForBrowser } from '../../dock/bun'
 
 interface Built {
   text: string

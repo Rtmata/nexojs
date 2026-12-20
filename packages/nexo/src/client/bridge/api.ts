@@ -8,17 +8,16 @@ import { swapperFor, type Swapper } from './swapper'
 /**
  * bridge from a script, with the attributes' own words (see
  * `VisitOptions`): what a link or form does, asked for by hand. The page
- * gets these as exports of the script it already loads:
- *
- *   import { visit, reload, prefetch } from '/_nexo/bridge.js'
- *   await visit('/es/arcade/anio/1985', { target: 'shelves', history: 'push' })
- *
- * An import map lets the page write the package name instead, the one
- * TypeScript knows the types by:
+ * gets these as exports of the script it already loads, through an
+ * import map that sends the package name, the one TypeScript knows the
+ * types by, to that script (`ctx.asset`: its hashed URL in production):
  *
  *   <script type="importmap">
- *     { "imports": { "@nexoamigos/nexo/bridge/client": "/_nexo/bridge.js" } }
+ *     {JSON.stringify({ imports: { '@nexoamigos/nexo/bridge/client': ctx.asset('/_nexo/bridge.js') } })}
  *   </script>
+ *
+ *   import { visit, reload, prefetch } from '@nexoamigos/nexo/bridge/client'
+ *   await visit('/es/arcade/anio/1985', { target: 'shelves', history: 'push' })
  */
 export class Api {
   readonly #session: Session

@@ -36,6 +36,10 @@ function run(command: string[], cwd: string): string {
   return done.stdout.toString()
 }
 
+// a file of an earlier build in dist/: the build empties it first, so it is never packed
+mkdirSync(join(ROOT, 'packages/nexo/dist'), { recursive: true })
+writeFileSync(join(ROOT, 'packages/nexo/dist/left-over.js'), '')
+
 // the tarball, unpacked where an app would have it
 const work = mkdtempSync(join(tmpdir(), 'nexo-package-'))
 afterAll(() => rmSync(work, { recursive: true, force: true }))
@@ -84,7 +88,7 @@ const inBrowser = entries.filter(
 )
 
 describe('the packed package', () => {
-  test('it holds the .js and the .d.ts of every subpath, and no test, fixture or bench', () => {
+  test('it holds the .js and the .d.ts of every subpath, and no test, fixture, bench or file of an earlier build', () => {
     const files = readdirSync(nexo, { recursive: true, encoding: 'utf8' })
     for (const [, built] of entries) {
       expect(files).toContain(built.slice(2))
@@ -93,6 +97,7 @@ describe('the packed package', () => {
     expect(
       files.filter((f) => /\.(test|fixture|bench)\.|\/fixtures\//.test(f)),
     ).toEqual([])
+    expect(files).not.toContain('dist/left-over.js')
     expect(files).toContain('CHANGELOG.md')
     expect(files).toContain('LICENSE')
   })
@@ -134,19 +139,25 @@ describe('the packed package', () => {
     }
   })
 
-  test('from dist/, bridge() bundles its served script, which only src/ has', async () => {
+  test("from dist/, bridge()'s script is found where only src/ has it, and keep serves it", async () => {
     const { bridge } = await import(join(nexo, 'dist/server/bridge/index.js'))
-    await bridge().onStart()
+    const { keep } = await import(join(nexo, 'dist/server/keep/index.js'))
+    const { boat } = await import(join(nexo, 'dist/shared/boat/index.js'))
+    const server = keep({ router: boat() }).use(bridge())
+    const script = await server.fetch(
+      new Request('http://museo.test/_nexo/bridge.js'),
+    )
+    expect(script.status).toBe(200)
   })
 
   test('from dist/, buildNexo() builds the package it is in', async () => {
     const { buildNexo } = await import(
       join(nexo, 'dist/server/windmill/vite.js')
     )
-    const boat = join(nexo, 'dist/shared/boat/index.js')
-    rmSync(boat)
+    const builtBoatIndex = join(nexo, 'dist/shared/boat/index.js')
+    rmSync(builtBoatIndex)
     await buildNexo().buildStart()
-    expect(existsSync(boat)).toBe(true)
+    expect(existsSync(builtBoatIndex)).toBe(true)
   }, 30_000)
 })
 

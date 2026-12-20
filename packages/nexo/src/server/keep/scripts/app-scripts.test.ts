@@ -169,6 +169,26 @@ describe('keep({ scripts })', () => {
       )
   })
 
+  test("a hook's scripts are the server's too: in setup.scripts when read, served, and under /_nexo/ as Nexo's own", async () => {
+    const server = keep({ router: boat(), scripts: { entry, at: '/app.js' } })
+    const setup = server.setup
+    server.use({ scripts: [{ entry: other, at: '/_nexo/admin.js' }] })
+    expect(setup.scripts).toEqual([
+      { entry, at: '/app.js' },
+      { entry: other, at: '/_nexo/admin.js' },
+    ])
+    expect(await (await get(server, '/_nexo/admin.js')).text()).toContain(
+      'admin',
+    )
+    const log = spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      await server.listen(0)
+      await server.stop()
+    } finally {
+      log.mockRestore()
+    }
+  })
+
   test('an entry without a path says what it takes', () => {
     const scripts = { entry } as never
     expect(() => keep({ router: boat(), scripts })).toThrow(

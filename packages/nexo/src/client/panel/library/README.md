@@ -47,7 +47,7 @@ const panels = registry({ dialog, feed, focusgroup, tabs })
 arrivals((segment, run) => attach(segment, panels, run), { signal })
 ```
 
-`arrivals` needs bridge started in the same script: through an import map that sends `@nexoamigos/nexo/bridge/client` to the served `/_nexo/bridge.js`, or by calling `start({ signal })` in your own entry (see bridge's README). Without bridge, attach once: `attach(document.body, panels, { signal })`.
+`arrivals` needs bridge started in the same script: through an import map that sends `@nexoamigos/nexo/bridge/client` to bridge's script (`ctx.asset('/_nexo/bridge.js')`), or by calling `start({ signal })` in your own entry (see bridge's README). Without bridge, attach once: `attach(document.body, panels, { signal })`.
 
 Gap bridges fill in what an engine lacks today and are marked for removal when support lands.
 

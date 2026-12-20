@@ -11,7 +11,7 @@ export type {
   StaticOption,
 } from './keep'
 export { files } from './files'
-export { ClientScript } from '../scripts/client-script'
+export { ClientScript } from './scripts/client-script'
 export { bundleForBrowser } from '../dock/bun'
 export { CSRF_FIELD, CSRF_HEADER } from './csrf'
 export type { CsrfOptions } from './csrf'

@@ -94,7 +94,7 @@ function pageOf(which: 'a' | 'b', ctx: Context) {
         <style nonce={ctx.nonce}>{'.both-own { padding-top: 4px }'}</style>
         <script
           type="module"
-          src="/_nexo/bridge.js"
+          src={ctx.asset('/_nexo/bridge.js')}
           nonce={ctx.nonce}
           data-bridge-track
         />

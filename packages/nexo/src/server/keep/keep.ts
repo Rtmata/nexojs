@@ -91,7 +91,7 @@ export interface ServerSetup {
     readonly at: string
     readonly cache: CacheOption | undefined
   }[]
-  /** The browser scripts: each entry file and the path it answers at. */
+  /** The browser scripts, the hooks' too (`use()`): each entry file and the path it answers at. */
   readonly scripts: readonly ScriptEntry[]
   /** What the scripts carry as `__nexoPublicEnv`: `env.public`, or nothing. */
   readonly publicEnv: Readonly<Record<string, string>>
@@ -235,7 +235,8 @@ export interface Server {
   /**
    * Wrap every request with a middleware, or with `{ onRequest, onResponse }`
    * hooks. The first one added is the outermost. Hooks may also bring an
-   * `onStart`, run by `listen()` before the port opens.
+   * `onStart`, run by `listen()` before the port opens, and `scripts`,
+   * served and built as the app's own.
    */
   use(middleware: Middleware | Hooks): Server
   /** Answer a single request. Needs no network: handy for tests, and how a build renders a page (see `FetchOptions`). */
@@ -298,6 +299,7 @@ interface ListenSetup {
 class KeepServer implements Server {
   readonly #router: KeepRouter
   readonly #folders: StaticFolders
+  readonly #scripts: AppScripts
   /** Development's way until a `listen()` takes its options. */
   #listenSetup: ListenSetup
   /** From the moment `stop()` begins: health answers 503. */
@@ -338,6 +340,7 @@ class KeepServer implements Server {
       ...safeguards(options, { builtPage, builtHashes, answeredRouteless }),
     )
     const scripts = new AppScripts(options.scripts, options.env?.public)
+    this.#scripts = scripts
     this.setup = Object.freeze({
       router: this.#router,
       static: this.#folders.mounts.map(({ dir, at, cache }) => ({
@@ -345,7 +348,10 @@ class KeepServer implements Server {
         at,
         cache,
       })),
-      scripts: scripts.entries,
+      // read when asked: a hook's scripts come with use(), after keep()
+      get scripts() {
+        return scripts.entries
+      },
       publicEnv: options.env?.public ?? {},
     })
     // with a build, its public folder serves the scripts it bundled: nothing to bundle here
@@ -374,6 +380,7 @@ class KeepServer implements Server {
   #useHooks(added: Hooks): void {
     this.#middlewares.push(hooks(added))
     if (added.onStart) this.#startups.push(added.onStart)
+    if (added.scripts) this.#scripts.addFromHook(added.scripts)
   }
 
   fetch(request: Request, options: FetchOptions = {}): Promise<Response> {

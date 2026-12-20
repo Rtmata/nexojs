@@ -1,6 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test'
 import {
-  chmodSync,
   existsSync,
   mkdtempSync,
   readdirSync,
@@ -28,8 +27,7 @@ function files(dir: string, extension: string): string[] {
 }
 
 describe('the package build', () => {
-  test('every subpath gets its .js and its .d.ts, shared code once, and no file of an earlier build is left', async () => {
-    writeFileSync(join(out, 'left-over.js'), '')
+  test('every subpath gets its .js and its .d.ts, shared code once', async () => {
     const build = Bun.spawnSync([
       'bun',
       resolve(import.meta.dir, 'build.ts'),
@@ -43,7 +41,6 @@ describe('the package build', () => {
       expect(js).toContain(`${built}.js`)
       expect(types).toContain(`${built}.d.ts`)
     }
-    expect(js).not.toContain(join(out, 'left-over.js'))
     const defining = js.filter(
       (f) => /class OminoElement\s*\{/.test(readFileSync(f, 'utf8')), // omino's JSX element class, shared by every entry
     )
@@ -81,9 +78,9 @@ describe('the package build', () => {
     }
   })
 
-  test('inside the repository it empties no --outdir but one in packages/nexo/dist', () => {
-    // a folder of its own in the repository, in place of src/ or .git: what a mistyped --outdir would take
-    const kept = mkdtempSync(join(PACKAGE, '../../.build-test-'))
+  test('it empties no --outdir but packages/nexo/dist: another must be new or empty', () => {
+    // a folder of someone's own, outside the repository: what a mistyped --outdir would take
+    const kept = mkdtempSync(join(tmpdir(), 'nexo-kept-'))
     try {
       writeFileSync(join(kept, 'mine.ts'), '')
       const build = Bun.spawnSync([
@@ -100,15 +97,16 @@ describe('the package build', () => {
   })
 
   test('with --watch, a first build that fails says so and keeps watching', async () => {
-    // a folder no one may write in: building into it fails
-    const locked = mkdtempSync(join(tmpdir(), 'nexo-locked-'))
-    chmodSync(locked, 0o555)
+    // a folder that can't be made, under a file: building into it fails, for root too
+    const holder = mkdtempSync(join(tmpdir(), 'nexo-holder-'))
+    const file = join(holder, 'file')
+    writeFileSync(file, '')
     const watching = Bun.spawn(
       [
         'bun',
         resolve(import.meta.dir, 'build.ts'),
         '--watch',
-        `--outdir=${join(locked, 'dist')}`,
+        `--outdir=${join(file, 'dist')}`,
       ],
       { stdout: 'pipe', stderr: 'ignore' },
     )
@@ -128,8 +126,7 @@ describe('the package build', () => {
     } finally {
       watching.kill()
       await watching.exited
-      chmodSync(locked, 0o755)
-      rmSync(locked, { recursive: true, force: true })
+      rmSync(holder, { recursive: true, force: true })
     }
   })
 })

@@ -1,4 +1,5 @@
 import type { Context, Handler } from '../../shared/http/types'
+import type { ScriptEntry } from './scripts/app-scripts'
 
 /**
  * A middleware is a function that wraps a handler and returns a new one.
@@ -24,12 +25,18 @@ export interface Hooks {
     ctx: Context,
     response: Response,
   ) => Response | Promise<Response>
+  /**
+   * Browser scripts the hooks bring, served and built as the app's own
+   * `scripts` are, under `/_nexo/` too (Nexo's own: bridge's
+   * `/_nexo/bridge.js`). The page names each one with `ctx.asset(at)`.
+   */
+  scripts?: readonly ScriptEntry[]
 }
 
 /**
  * Build a middleware from named hooks — a shortcut for the common
  * "before / after" case. It is just a `Middleware`; read it to see how.
- * `onStart` is not part of it: the server runs that one itself.
+ * `onStart` and `scripts` are not part of it: the server takes those itself.
  *
  *   server.use(hooks({
  *     onRequest: (ctx) => (ctx.url.pathname === '/health' ? new Response('ok') : undefined),

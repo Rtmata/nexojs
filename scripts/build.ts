@@ -3,24 +3,29 @@
  * the `.js` of every subpath (the same build `buildNexo()`, windmill/vite,
  * runs when an app's Vite starts, from
  * packages/nexo/src/server/windmill/package-build.ts) and the `.d.ts`
- * beside it, from TypeScript. The folder is emptied first, so no file of an
- * earlier build is left to be packed. `prepack` runs it.
+ * beside it, from TypeScript. packages/nexo/dist is emptied first, so no
+ * file of an earlier build is left to be packed. `prepack` runs it.
  *
  *   bun run build                     once, into packages/nexo/dist
  *   bun run build --watch             again on every change, until Ctrl+C
- *   bun run build --outdir=<folder>   somewhere else
+ *   bun run build --outdir=<folder>   somewhere else, a new or empty folder
  */
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import {
   buildPackage,
   watchPackage,
 } from '../packages/nexo/src/server/windmill/package-build'
 import { whenAskedToStop } from '../packages/nexo/src/server/windmill/stop'
 
-const REPO = resolve(import.meta.dir, '..')
-const PACKAGE = join(REPO, 'packages/nexo')
-const TSC = join(REPO, 'node_modules/.bin/tsc')
+const PACKAGE = resolve(import.meta.dir, '../packages/nexo')
+const TSC = resolve(import.meta.dir, '../node_modules/.bin/tsc')
 const OUTDIR_FLAG = '--outdir='
 
 // relative to the package, where bun build and tsc run; absoluteOutdir is the same folder from anywhere
@@ -28,12 +33,6 @@ const outdir =
   Bun.argv.find((a) => a.startsWith(OUTDIR_FLAG))?.slice(OUTDIR_FLAG.length) ??
   'dist'
 const absoluteOutdir = resolve(PACKAGE, outdir)
-
-/** Whether `path` is `folder` or somewhere inside it. */
-function isWithin(folder: string, path: string): boolean {
-  const way = relative(folder, path)
-  return way !== '..' && !way.startsWith(`..${sep}`) && !isAbsolute(way)
-}
 
 /** A relative import in a `.d.ts`: `from './x'`, `import('./x')`, `import('..')`. */
 const RELATIVE_IMPORT =
@@ -64,8 +63,14 @@ function withJsExtensions(declarations: string, folder: string): string {
     .join('\n')
 }
 
-/** The `.d.ts` of every source file into `outdir`, imports Node resolves; says whether TypeScript emitted them without errors. */
-function buildTypes(): boolean {
+/** After each `bun build`: the `.d.ts` if it built, and what came of both, said. Says whether both did. */
+function afterBuild(code: number): boolean {
+  if (code !== 0) {
+    console.log(`bun build failed (exit ${code})`)
+    return false
+  }
+
+  // the .d.ts of every source file, from tsc, their imports as Node's resolution (nodenext) asks for them
   const tsc = Bun.spawnSync(
     [TSC, '-p', 'tsconfig.build.json', '--outDir', outdir],
     { cwd: PACKAGE, stdout: 'inherit', stderr: 'inherit' },
@@ -75,30 +80,19 @@ function buildTypes(): boolean {
     const declarations = readFileSync(file, 'utf8')
     writeFileSync(file, withJsExtensions(declarations, dirname(file)))
   }
-  return tsc.exitCode === 0
-}
 
-/** After each `bun build`: the `.d.ts` if it built, and what came of both, said. Says whether both did. */
-function afterBuild(code: number): boolean {
-  if (code !== 0) {
-    console.log(`bun build failed (exit ${code})`)
-    return false
-  }
-  const typed = buildTypes()
+  const typed = tsc.exitCode === 0
   console.log(typed ? 'built' : 'built; tsc found errors (above)')
   return typed
 }
 
-// emptied first, so in the repository only packages/nexo/dist or a folder in it (a mistyped --outdir can't take src/ or .git), and never a folder holding the repository
-if (
-  isWithin(absoluteOutdir, REPO) ||
-  (isWithin(REPO, absoluteOutdir) &&
-    !isWithin(join(PACKAGE, 'dist'), absoluteOutdir))
-)
+// only packages/nexo/dist is emptied; any other --outdir must be new or empty, as windmill's build asks, so a mistyped one deletes nothing
+if (absoluteOutdir === join(PACKAGE, 'dist'))
+  rmSync(absoluteOutdir, { recursive: true, force: true })
+else if (existsSync(absoluteOutdir) && readdirSync(absoluteOutdir).length > 0)
   throw new Error(
-    `build: --outdir=${outdir} won't be emptied: in the repository only packages/nexo/dist or a folder in it is`,
+    `build: --outdir=${outdir} holds files; give a new or empty folder (only packages/nexo/dist is emptied first)`,
   )
-rmSync(absoluteOutdir, { recursive: true, force: true })
 
 const built = afterBuild(await buildPackage(PACKAGE, { outdir, output: 'all' }))
 // with --watch, a first build that fails is one more failed build: the next change tries again

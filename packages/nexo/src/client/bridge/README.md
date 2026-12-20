@@ -10,7 +10,7 @@ const router = boat().get('/shelf/:n', (ctx) =>
   render(
     <html>
       <head>
-        <script type="module" src="/_nexo/bridge.js" />
+        <script type="module" src={ctx.asset('/_nexo/bridge.js')} />
       </head>
       <body>
         <h1>Arcade</h1>
@@ -39,19 +39,21 @@ A click on "next" asks for the second URL and replaces only the shelf; the headi
 import { bridge, segmentsOf } from '@nexoamigos/nexo/bridge'
 import { render, Segment } from '@nexoamigos/nexo/omino'
 
-keep({ router }).use(bridge())                                  // serves /_nexo/bridge.js
+keep({ router }).use(bridge())                                  // brings its script, /_nexo/bridge.js
 router.get('/shelf/:n', (ctx) => render(<Shelf />, { only: segmentsOf(ctx.url) }))
 ```
 
 ```tsx
 // page
-<script type="module" src="/_nexo/bridge.js" data-bridge-track />
+<script type="module" src={ctx.asset('/_nexo/bridge.js')} data-bridge-track />
 <Segment name="shelf">…links and forms…</Segment>
 ```
 
+`bridge()` brings its script to the server's own: keep serves it as it serves the app's `scripts` (bundled when the server starts, and a broken one stops the start), and windmill's build builds it with them, under a hashed name, with its `integrity` on a built page. So the page names it as any script, with `ctx.asset('/_nexo/bridge.js')`: the path itself in development, the build's URL in production. A built page that writes the path itself stops the build: in production only `ctx.asset`'s URL exists.
+
 **Start bridge once per page, in one script.** A page with no script of its own loads the served `/_nexo/bridge.js`, which starts bridge for the page's life. A page that uses bridge from its own code (`visit`, `arrivals`) does one of two things:
 
-- an import map that sends `@nexoamigos/nexo/bridge/client` to `/_nexo/bridge.js`, so the served script and your code are one module and one bridge;
+- an import map that sends `@nexoamigos/nexo/bridge/client` to `ctx.asset('/_nexo/bridge.js')`, so the served script and your code are one module and one bridge;
 - or a bundled client entry that calls `start({ signal })` itself, and no served script.
 
 Importing `bridge/client` starts nothing. While bridge runs, `<html>` carries `data-bridge-started`, so a second `start` from any script throws. `visit`, `reload`, `prefetch` and `arrivals` in a script where bridge isn't started throw, saying how to start it.
@@ -125,7 +127,7 @@ An element with `data-bridge-persist` and an `id` is carried over when the incom
 The script the page loads exports the same thing links do, with the attributes' own words:
 
 ```ts
-import { visit, reload, prefetch } from '/_nexo/bridge.js'
+import { visit, reload, prefetch } from '@nexoamigos/nexo/bridge/client' // through the page's import map, below
 
 await visit('/es/arcade/anio/1985', {
   target: 'shelves',
@@ -136,11 +138,15 @@ await reload('counter') // this page again, that segment
 await prefetch('/es/arcade', { target: '_top' })
 ```
 
-`visit` resolves once the content is in and rejects when bridge stopped (a cancelled event, a later request, its `signal`, even while it waits for a prefetch it joined) or left the page to the browser; `prefetch` rejects on a wrong option, as `visit` does, and asks at low priority. Without `target`, a visit is the whole page; with `from: element`, it behaves like a link placed there. What you leave out is read from the markup around `from` (the body by default), as a link there would read it, so site-wide attributes on `<html>` count; `null` says none on purpose (`history: null` records nothing, `fail: null` shows errors in the target), whatever the markup says. An import map lets the page write the package name TypeScript knows:
+`visit` resolves once the content is in and rejects when bridge stopped (a cancelled event, a later request, its `signal`, even while it waits for a prefetch it joined) or left the page to the browser; `prefetch` rejects on a wrong option, as `visit` does, and asks at low priority. Without `target`, a visit is the whole page; with `from: element`, it behaves like a link placed there. What you leave out is read from the markup around `from` (the body by default), as a link there would read it, so site-wide attributes on `<html>` count; `null` says none on purpose (`history: null` records nothing, `fail: null` shows errors in the target), whatever the markup says. The page's import map sends the package name TypeScript knows to the script the page loads:
 
-```html
+```tsx
 <script type="importmap">
-  { "imports": { "@nexoamigos/nexo/bridge/client": "/_nexo/bridge.js" } }
+  {JSON.stringify({
+    imports: {
+      '@nexoamigos/nexo/bridge/client': ctx.asset('/_nexo/bridge.js'),
+    },
+  })}
 </script>
 ```
 

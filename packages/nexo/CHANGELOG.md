@@ -73,7 +73,9 @@ the changes of the review that came before it that a project can notice.
   the document when its last user ends (values that change go in a CSS custom property); style objects refuse `;` and
   accept `!important`; CSS values are read with the CSS Syntax tokenizer.
 - `bridge`: same-origin only; it updates the title, keeps `<style media>` and resolves relative sheets; its events are
-  declared in the global event map.
+  declared in the global event map. Its script is built with the app's (a `keep` hook may bring `scripts`), so the
+  page names it with `ctx.asset('/_nexo/bridge.js')`, as any script: it runs from a build, `'binary'` included, and
+  under `'strict-dynamic'`.
 - `panel`: `emit` is public in `panel/core`, and events are typed by their name; `json(fallback, check)` requires its
   check; selector errors are thrown when the panel is defined; confirm-on-hold's `armed` param is now `prompt`;
   carousel has a `position` param (`'{n} of {total}'`) for its slides' labels; toast has an `actions` param;

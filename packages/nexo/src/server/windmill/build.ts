@@ -231,6 +231,10 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
     throw new Error(
       "windmill: build: host writes a static host's files; build with target: 'static'",
     )
+  if (target !== 'static' && entry === undefined)
+    throw new Error(
+      "windmill: build: target 'server' and 'binary' run an entry; pass entry: './src/main.ts'",
+    )
   // a folder at /_built would mix with the hashed files, and a cache rule at / would cover the pages too
   for (const folder of folders) {
     if (`${folder.at}/`.startsWith(HASHED_FOLDER))

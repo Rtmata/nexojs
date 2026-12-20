@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { brotliCompressSync, brotliDecompressSync } from 'node:zlib'
 import { boat, notFound, route } from '../../shared/boat'
+import { bridge } from '../bridge'
 import { keep } from '../keep/keep'
 import { build, type BuildOptions, type BuildSummary } from './build'
 import { image } from './image'
@@ -757,6 +758,7 @@ describe('targets', () => {
 
   test("an entry goes with 'server' and 'binary', which run it, and a host only with 'static'", () => {
     const entry = join(folder, 'src', 'main.ts')
+    // Types only: never called; tsc checks each call and each @ts-expect-error
     const typed = () => {
       void build({ server: site(), entry })
       void build({ server: site(), entry, target: 'binary' })
@@ -770,6 +772,18 @@ describe('targets', () => {
       void build({ server: site(), entry, host: 'netlify' })
     }
     void typed
+  })
+
+  test("from JavaScript, 'server' or 'binary' without an entry fails before building anything, saying to pass one", async () => {
+    const out = join(folder, 'no-entry-dist')
+    for (const target of [undefined, 'binary'] as const)
+      await expect(
+        // @ts-expect-error the types refuse it; this is a build from JavaScript
+        build({ server: site(), target, out }),
+      ).rejects.toThrow(
+        "windmill: build: target 'server' and 'binary' run an entry; pass entry: './src/main.ts'",
+      )
+    expect(await stat(out).catch(() => null)).toBeNull()
   })
 
   test("'static' writes public/ and the manifest, and no server", async () => {
@@ -1376,6 +1390,89 @@ describe('targets', () => {
       await running.exited
     }
   }, 60_000)
+
+  test("bridge's script is built with the app's: 'server' and 'binary' serve it at the URL ctx.asset gives, bundling nothing from Nexo's src/", async () => {
+    const app = join(folder, 'bridged')
+    const source = (path: string) =>
+      JSON.stringify(join(import.meta.dir, '..', '..', path))
+    await put(join(app, 'package.json'), '{ "name": "bridged" }')
+    await put(
+      join(app, 'src', 'server.ts'),
+      `import { boat } from ${source('shared/boat')}\n` +
+        `import { keep } from ${source('server/keep/keep')}\n` +
+        `import { bridge } from ${source('server/bridge')}\n` +
+        `const page = (body: string) => new Response('<!doctype html>' + body, { headers: { 'content-type': 'text/html; charset=utf-8' } })\n` +
+        `const router = boat().get('/', { page: (ctx) => page('<script type="module" src="' + ctx.asset('/_nexo/bridge.js') + '"></script>'), prerender: true })\n` +
+        `export const server = keep({ router }).use(bridge())\n`,
+    )
+    await put(
+      join(app, 'src', 'main.ts'),
+      `import { server } from './server'\nawait server.listen(0, { built: './dist-' + process.argv[2] })\n`,
+    )
+    const { server } = await import(join(app, 'src', 'server.ts'))
+
+    for (const target of ['server', 'binary'] as const) {
+      const out = join(app, `dist-${target}`)
+      const log = spyOn(console, 'log').mockImplementation(() => {})
+      try {
+        await build({ server, entry: join(app, 'src', 'main.ts'), out, target })
+      } finally {
+        log.mockRestore()
+      }
+      const { assets } = JSON.parse(
+        await readFile(join(out, 'server', 'manifest.json'), 'utf8'),
+      )
+      const command =
+        target === 'server'
+          ? ['bun', join(out, 'server', 'index.js'), target]
+          : [join(out, 'server', 'bridged'), target]
+      const running = Bun.spawn(command, {
+        cwd: app,
+        stdout: 'pipe',
+        stderr: 'pipe',
+      })
+      try {
+        let said = ''
+        const reader = running.stdout.getReader()
+        while (!/listening on (\S+)/.test(said)) {
+          const { value, done } = await reader.read()
+          if (done) break
+          said += new TextDecoder().decode(value)
+        }
+        // ended without listening: what it said on stderr is why
+        if (!said.includes('listening on'))
+          throw new Error(await new Response(running.stderr).text())
+        const url = /listening on (\S+)/.exec(said)![1]!
+        const home = await (await fetch(url)).text()
+        const script = await fetch(new URL(assets['/_nexo/bridge.js'], url))
+
+        expect(assets['/_nexo/bridge.js']).toMatch(/^\/_built\/.*\.js$/)
+        expect(home).toContain(`src="${assets['/_nexo/bridge.js']}"`)
+        expect(script.status).toBe(200)
+        expect(script.headers.get('cache-control')).toContain('immutable')
+      } finally {
+        running.kill()
+        await running.exited
+      }
+    }
+  }, 120_000)
+
+  test("a built page that writes bridge's script at /_nexo/bridge.js stops the build: in production only ctx.asset's URL exists", async () => {
+    const router = boat().get('/', {
+      page: () =>
+        html('<script type="module" src="/_nexo/bridge.js"></script>'),
+      prerender: true,
+    })
+    await expect(
+      build({
+        server: keep({ router }).use(bridge()),
+        target: 'static',
+        out: join(folder, 'fixed-bridge-dist'),
+      }),
+    ).rejects.toThrow(
+      "http://localhost/ links /_nexo/bridge.js, a script's path in development only; write ctx.asset('/_nexo/bridge.js')",
+    )
+  })
 })
 
 describe('serviceWorker', () => {
