@@ -4,6 +4,7 @@ import type { Context } from '../../../shared/http/types'
 import type { KeepRouter } from '../keep'
 import { isFile } from '../static/safe-folder'
 import type { StaticFolders } from '../static/static-folders'
+import { samePathError } from '../../scripts/script-paths'
 import { ClientScript } from './client-script'
 
 /** One browser script of the app: the file it starts from, and the exact URL path it is served at. */
@@ -72,8 +73,8 @@ export class AppScripts {
    * then waits for every bundle, so a broken one stops the start.
    */
   async start(router: KeepRouter, folders: StaticFolders): Promise<void> {
-    const shared = sharedPathOf(this.#served)
-    if (shared) throw new Error(`keep: ${shared}`)
+    const clash = samePathError(this.#served)
+    if (clash) throw new Error(`keep: ${clash}`)
     for (const { entry, at, isFromHook } of this.#served) {
       const what = `scripts at "${at}" (${entry})`
 
@@ -104,34 +105,18 @@ export class AppScripts {
   }
 }
 
-/**
- * Why the scripts can't all be served when two share a path — only the
- * first would ever answer, and a page names only one — or nothing. keep's
- * start and windmill's build both refuse them with it.
- */
-export function sharedPathOf(
-  scripts: readonly ScriptEntry[],
-): string | undefined {
-  for (const [index, { entry, at }] of scripts.entries()) {
-    const twin = scripts.slice(0, index).find((s) => s.at === at)
-    if (twin)
-      return `scripts at "${at}" (${entry}) and scripts at "${at}" (${twin.entry}) share a path; give one another path`
-  }
-  return undefined
-}
-
 /** A `scripts` option, one entry or a list, as scripts not bundled yet. */
 function servedListOf(option: ScriptOption, isFromHook: boolean): Served[] {
-  const list = Array.isArray(option) ? option : [option]
+  const list: readonly ScriptEntry[] = Array.isArray(option) ? option : [option]
   return list.map((each) => servedOf(each, isFromHook))
 }
 
 /** One `scripts` entry, not bundled yet, or a clear error for anything else. */
-function servedOf(option: ScriptEntry, isFromHook: boolean): Served {
-  const { entry, at } = (option ?? {}) as Partial<ScriptEntry>
+function servedOf(given: ScriptEntry, isFromHook: boolean): Served {
+  const { entry, at } = (given ?? {}) as Partial<ScriptEntry>
   if (typeof entry === 'string' && typeof at === 'string' && at.startsWith('/'))
     return { entry, at, isFromHook, script: null }
   throw new Error(
-    `keep: scripts takes { entry, at } ({ entry: './src/client.ts', at: '/app.js' }), not ${JSON.stringify(option)}`,
+    `keep: scripts takes { entry, at } ({ entry: './src/client.ts', at: '/app.js' }), not ${JSON.stringify(given)}`,
   )
 }

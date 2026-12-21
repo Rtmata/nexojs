@@ -26,7 +26,7 @@ import { cacheControlOf, type CacheOption } from '../http/cache-control'
 import type { PageHashes } from '../http/csp'
 import { PLAIN_COOKIE, SECURE_COOKIE } from '../http/csrf-cookie'
 import { compressible, contentType } from '../http/mime'
-import { sharedPathOf } from '../keep/scripts/app-scripts'
+import { samePathError } from '../scripts/script-paths'
 import {
   CLOUDFLARE_HEADER_RULES,
   hostFiles,
@@ -236,8 +236,8 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
     throw new Error(
       "windmill: build: target 'server' and 'binary' run an entry; pass entry: './src/main.ts'",
     )
-  const shared = sharedPathOf(scripts)
-  if (shared) throw new Error(`windmill: build: ${shared}`)
+  const clash = samePathError(scripts)
+  if (clash) throw new Error(`windmill: build: ${clash}`)
   // a folder at /_built would mix with the hashed files, and a cache rule at / would cover the pages too
   for (const folder of folders) {
     if (`${folder.at}/`.startsWith(HASHED_FOLDER))
