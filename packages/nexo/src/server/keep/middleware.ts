@@ -1,5 +1,5 @@
 import type { Context, Handler } from '../../shared/http/types'
-import type { ScriptEntry } from './scripts/app-scripts'
+import type { ScriptOption } from './scripts/app-scripts'
 
 /**
  * A middleware is a function that wraps a handler and returns a new one.
@@ -26,11 +26,12 @@ export interface Hooks {
     response: Response,
   ) => Response | Promise<Response>
   /**
-   * Browser scripts the hooks bring, served and built as the app's own
-   * `scripts` are, under `/_nexo/` too (Nexo's own: bridge's
-   * `/_nexo/bridge.js`). The page names each one with `ctx.asset(at)`.
+   * Browser scripts the hooks bring, one or a list, served and built as
+   * the app's own `scripts` are. Their `at` may be under `/_nexo/` (Nexo's
+   * own, as bridge's `/_nexo/bridge.js`), which the app's own may not. The
+   * page names each one with `ctx.asset(at)`.
    */
-  scripts?: readonly ScriptEntry[]
+  scripts?: ScriptOption
 }
 
 /**

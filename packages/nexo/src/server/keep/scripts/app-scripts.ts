@@ -26,8 +26,8 @@ interface Served {
 /**
  * The app's browser scripts and its hooks', each bundled once — when the
  * server starts, or at the first request for it — and answered before the
- * router, at exactly its path. Not before: a server listening on a build serves the
- * built scripts instead, and bundles nothing.
+ * router, at exactly its path. With a build, none of this: keep serves the
+ * scripts the build bundled from its public folder, and bundles nothing.
  */
 export class AppScripts {
   readonly #publicEnv?: Readonly<Record<string, string>>
@@ -39,14 +39,12 @@ export class AppScripts {
     publicEnv?: Readonly<Record<string, string>>,
   ) {
     this.#publicEnv = publicEnv
-    const list =
-      option === undefined ? [] : Array.isArray(option) ? option : [option]
-    this.#served = list.map((each) => servedOf(each, false))
+    this.#served = option === undefined ? [] : servedListOf(option, false)
   }
 
   /** A hook's scripts, after the app's own. */
-  addFromHook(entries: readonly ScriptEntry[]): void {
-    this.#served.push(...entries.map((each) => servedOf(each, true)))
+  addFromHook(option: ScriptOption): void {
+    this.#served.push(...servedListOf(option, true))
   }
 
   /** Each script's entry file and path, as given: what a build bundles. */
@@ -74,15 +72,10 @@ export class AppScripts {
    * then waits for every bundle, so a broken one stops the start.
    */
   async start(router: KeepRouter, folders: StaticFolders): Promise<void> {
-    for (const [index, { entry, at, isFromHook }] of this.#served.entries()) {
+    const shared = sharedPathOf(this.#served)
+    if (shared) throw new Error(`keep: ${shared}`)
+    for (const { entry, at, isFromHook } of this.#served) {
       const what = `scripts at "${at}" (${entry})`
-
-      // Two scripts at one path: only the first would ever answer.
-      const twin = this.#served.slice(0, index).find((s) => s.at === at)
-      if (twin)
-        throw new Error(
-          `keep: ${what} and scripts at "${at}" (${twin.entry}) share a path; give one another path`,
-        )
 
       // Nexo serves its own scripts and streams there: only a hook's script (bridge's) goes there.
       if (isNexoPath(at) && !isFromHook)
@@ -109,6 +102,28 @@ export class AppScripts {
     }
     await Promise.all(this.#served.map((s) => this.#bundled(s).ready()))
   }
+}
+
+/**
+ * Why the scripts can't all be served when two share a path — only the
+ * first would ever answer, and a page names only one — or nothing. keep's
+ * start and windmill's build both refuse them with it.
+ */
+export function sharedPathOf(
+  scripts: readonly ScriptEntry[],
+): string | undefined {
+  for (const [index, { entry, at }] of scripts.entries()) {
+    const twin = scripts.slice(0, index).find((s) => s.at === at)
+    if (twin)
+      return `scripts at "${at}" (${entry}) and scripts at "${at}" (${twin.entry}) share a path; give one another path`
+  }
+  return undefined
+}
+
+/** A `scripts` option, one entry or a list, as scripts not bundled yet. */
+function servedListOf(option: ScriptOption, isFromHook: boolean): Served[] {
+  const list = Array.isArray(option) ? option : [option]
+  return list.map((each) => servedOf(each, isFromHook))
 }
 
 /** One `scripts` entry, not bundled yet, or a clear error for anything else. */

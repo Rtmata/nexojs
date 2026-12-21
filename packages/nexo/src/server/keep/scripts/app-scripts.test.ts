@@ -189,6 +189,14 @@ describe('keep({ scripts })', () => {
     }
   })
 
+  test("a hook's scripts take one entry as keep's do, without a list", async () => {
+    const server = keep({ router: boat() })
+    server.use({ scripts: { entry: other, at: '/_nexo/admin.js' } })
+    expect(await (await get(server, '/_nexo/admin.js')).text()).toContain(
+      'admin',
+    )
+  })
+
   test('an entry without a path says what it takes', () => {
     const scripts = { entry } as never
     expect(() => keep({ router: boat(), scripts })).toThrow(

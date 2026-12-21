@@ -1446,7 +1446,7 @@ describe('targets', () => {
         const home = await (await fetch(url)).text()
         const script = await fetch(new URL(assets['/_nexo/bridge.js'], url))
 
-        expect(assets['/_nexo/bridge.js']).toMatch(/^\/_built\/.*\.js$/)
+        expect(assets['/_nexo/bridge.js']).toMatch(/^\/_built\/[^/]+\.js$/)
         expect(home).toContain(`src="${assets['/_nexo/bridge.js']}"`)
         expect(script.status).toBe(200)
         expect(script.headers.get('cache-control')).toContain('immutable')
@@ -1471,6 +1471,45 @@ describe('targets', () => {
       }),
     ).rejects.toThrow(
       "http://localhost/ links /_nexo/bridge.js, a script's path in development only; write ctx.asset('/_nexo/bridge.js')",
+    )
+  })
+
+  test("the app's script and bridge's, from Nexo's folder outside the app, are named right under /_built/: no folder of the disk reaches their URLs", async () => {
+    const router = boat().get('/', {
+      page: (ctx) =>
+        html(
+          `<script type="module" src="${ctx.asset('/app.js')}"></script>` +
+            `<script type="module" src="${ctx.asset('/_nexo/bridge.js')}"></script>`,
+        ),
+      prerender: true,
+    })
+    const scripts = { entry: join(folder, 'src', 'client.ts'), at: '/app.js' }
+    const out = join(folder, 'flat-dist')
+    const log = spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      await build({
+        server: keep({ router, scripts }).use(bridge()),
+        target: 'static',
+        out,
+      })
+    } finally {
+      log.mockRestore()
+    }
+    const { assets } = JSON.parse(
+      await readFile(join(out, 'server', 'manifest.json'), 'utf8'),
+    )
+
+    expect(assets['/app.js']).toMatch(/^\/_built\/[^/]+\.js$/)
+    expect(assets['/_nexo/bridge.js']).toMatch(/^\/_built\/[^/]+\.js$/)
+  })
+
+  test("two scripts at one path stop the build, a hook's too: the page could name only one", async () => {
+    const server = keep({ router: boat() }).use(bridge()).use(bridge())
+    const { entry } = server.setup.scripts[0]!
+    await expect(
+      build({ server, target: 'static', out: join(folder, 'twin-dist') }),
+    ).rejects.toThrow(
+      `windmill: build: scripts at "/_nexo/bridge.js" (${entry}) and scripts at "/_nexo/bridge.js" (${entry}) share a path; give one another path`,
     )
   })
 })

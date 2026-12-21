@@ -26,6 +26,7 @@ import { cacheControlOf, type CacheOption } from '../http/cache-control'
 import type { PageHashes } from '../http/csp'
 import { PLAIN_COOKIE, SECURE_COOKIE } from '../http/csrf-cookie'
 import { compressible, contentType } from '../http/mime'
+import { sharedPathOf } from '../keep/scripts/app-scripts'
 import {
   CLOUDFLARE_HEADER_RULES,
   hostFiles,
@@ -235,6 +236,8 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
     throw new Error(
       "windmill: build: target 'server' and 'binary' run an entry; pass entry: './src/main.ts'",
     )
+  const shared = sharedPathOf(scripts)
+  if (shared) throw new Error(`windmill: build: ${shared}`)
   // a folder at /_built would mix with the hashed files, and a cache rule at / would cover the pages too
   for (const folder of folders) {
     if (`${folder.at}/`.startsWith(HASHED_FOLDER))
@@ -289,10 +292,11 @@ export async function build(options: BuildOptions): Promise<BuildSummary> {
       scripts.map((script) => script.entry),
       {
         target: 'browser',
+        // no [dir]: Bun counts it from the entries' common folder, which a hook's script from outside the app (bridge's) widens to node_modules or the disk's own folders; the hash keeps names apart
         naming: {
-          entry: `${BUILT}/[dir]/[name]-[hash].[ext]`,
+          entry: `${BUILT}/[name]-[hash].[ext]`,
           chunk: `${BUILT}/chunk-[hash].[ext]`,
-          asset: `${BUILT}/[dir]/[name]-[hash].[ext]`,
+          asset: `${BUILT}/[name]-[hash].[ext]`,
         },
         minify: client.minify,
         splitting: client.splitting,

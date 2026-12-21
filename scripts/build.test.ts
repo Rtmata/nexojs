@@ -78,7 +78,25 @@ describe('the package build', () => {
     }
   })
 
-  test('it empties no --outdir but packages/nexo/dist: another must be new or empty', () => {
+  test('an --outdir that holds an earlier build is built into again, the earlier one replaced', () => {
+    const again = mkdtempSync(join(tmpdir(), 'nexo-again-'))
+    const buildInto = () =>
+      Bun.spawnSync([
+        'bun',
+        resolve(import.meta.dir, 'build.ts'),
+        `--outdir=${again}`,
+      ])
+    try {
+      expect(buildInto().exitCode).toBe(0)
+      writeFileSync(join(again, 'server', 'gone.js'), '') // a module an earlier build had
+      expect(buildInto().exitCode).toBe(0)
+      expect(existsSync(join(again, 'server', 'gone.js'))).toBe(false)
+    } finally {
+      rmSync(again, { recursive: true, force: true })
+    }
+  })
+
+  test('an --outdir that holds other files is refused, nothing in it deleted', () => {
     // a folder of someone's own, outside the repository: what a mistyped --outdir would take
     const kept = mkdtempSync(join(tmpdir(), 'nexo-kept-'))
     try {

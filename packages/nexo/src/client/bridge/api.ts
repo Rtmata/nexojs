@@ -12,7 +12,7 @@ import { swapperFor, type Swapper } from './swapper'
  * import map that sends the package name, the one TypeScript knows the
  * types by, to that script (`ctx.asset`: its hashed URL in production):
  *
- *   <script type="importmap">
+ *   <script type="importmap" nonce={ctx.nonce}>
  *     {JSON.stringify({ imports: { '@nexoamigos/nexo/bridge/client': ctx.asset('/_nexo/bridge.js') } })}
  *   </script>
  *

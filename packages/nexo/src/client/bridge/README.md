@@ -141,7 +141,7 @@ await prefetch('/es/arcade', { target: '_top' })
 `visit` resolves once the content is in and rejects when bridge stopped (a cancelled event, a later request, its `signal`, even while it waits for a prefetch it joined) or left the page to the browser; `prefetch` rejects on a wrong option, as `visit` does, and asks at low priority. Without `target`, a visit is the whole page; with `from: element`, it behaves like a link placed there. What you leave out is read from the markup around `from` (the body by default), as a link there would read it, so site-wide attributes on `<html>` count; `null` says none on purpose (`history: null` records nothing, `fail: null` shows errors in the target), whatever the markup says. The page's import map sends the package name TypeScript knows to the script the page loads:
 
 ```tsx
-<script type="importmap">
+<script type="importmap" nonce={ctx.nonce}>
   {JSON.stringify({
     imports: {
       '@nexoamigos/nexo/bridge/client': ctx.asset('/_nexo/bridge.js'),

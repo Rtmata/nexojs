@@ -59,7 +59,7 @@ dist/
 What it does, in order:
 
 - **Every file the build names by a hash** of its bytes goes under `/_built/`: the scripts and their chunks, the stylesheets and the files their `url()`s name, the copies of `assets`, the image variants. A hashed file changes name when its bytes change, so one rule keeps everything under `/_built/` a year, in keep and in a static host's files alike. That path is the build's: a static folder mounted there, or with files there, stops the build.
-- **The scripts** keep would bundle, the ones its hooks bring included (bridge's `/_nexo/bridge.js`), are bundled together, for the browser, under hashed names, with the public env's values as keep writes them in development. The chunks a script imports at once, at any depth, go into the manifest, and the page asks for them with `ctx.preloads`, so the browser fetches them with the script instead of after it:
+- **The scripts** keep would bundle, the ones its hooks bring included (bridge's `/_nexo/bridge.js`), are bundled together, for the browser, each named by its entry file and a hash right under `/_built/` (no folder of the disk reaches a URL), with the public env's values as keep writes them in development. Two scripts at one path stop the build, as they stop keep's start. The chunks a script imports at once, at any depth, go into the manifest, and the page asks for them with `ctx.preloads`, so the browser fetches them with the script instead of after it:
 
   ```tsx
   ;<script type="module" src={ctx.asset('/app.js')}></script>

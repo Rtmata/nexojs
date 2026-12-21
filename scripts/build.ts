@@ -3,12 +3,12 @@
  * the `.js` of every subpath (the same build `buildNexo()`, windmill/vite,
  * runs when an app's Vite starts, from
  * packages/nexo/src/server/windmill/package-build.ts) and the `.d.ts`
- * beside it, from TypeScript. packages/nexo/dist is emptied first, so no
- * file of an earlier build is left to be packed. `prepack` runs it.
+ * beside it, from TypeScript. An earlier build in the folder is emptied
+ * first, so none of its files is left to be packed. `prepack` runs it.
  *
  *   bun run build                     once, into packages/nexo/dist
  *   bun run build --watch             again on every change, until Ctrl+C
- *   bun run build --outdir=<folder>   somewhere else, a new or empty folder
+ *   bun run build --outdir=<folder>   somewhere else: a new or empty folder, or an earlier build
  */
 import {
   existsSync,
@@ -63,7 +63,7 @@ function withJsExtensions(declarations: string, folder: string): string {
     .join('\n')
 }
 
-/** After each `bun build`: the `.d.ts` if it built, and what came of both, said. Says whether both did. */
+/** After each `bun build`: when it succeeded, writes the `.d.ts` with tsc and prints how both went. Returns whether both succeeded. */
 function afterBuild(code: number): boolean {
   if (code !== 0) {
     console.log(`bun build failed (exit ${code})`)
@@ -86,12 +86,14 @@ function afterBuild(code: number): boolean {
   return typed
 }
 
-// only packages/nexo/dist is emptied; any other --outdir must be new or empty, as windmill's build asks, so a mistyped one deletes nothing
-if (absoluteOutdir === join(PACKAGE, 'dist'))
-  rmSync(absoluteOutdir, { recursive: true, force: true })
+// emptied when it is packages/nexo/dist or holds an earlier build (keep's module, which every build writes); any other folder with files is refused, so a mistyped --outdir deletes nothing
+const mayEmpty =
+  absoluteOutdir === join(PACKAGE, 'dist') ||
+  existsSync(join(absoluteOutdir, 'server', 'keep', 'index.js'))
+if (mayEmpty) rmSync(absoluteOutdir, { recursive: true, force: true })
 else if (existsSync(absoluteOutdir) && readdirSync(absoluteOutdir).length > 0)
   throw new Error(
-    `build: --outdir=${outdir} holds files; give a new or empty folder (only packages/nexo/dist is emptied first)`,
+    `build: --outdir=${outdir} holds files but no build; give a new or empty folder, or one an earlier build wrote`,
   )
 
 const built = afterBuild(await buildPackage(PACKAGE, { outdir, output: 'all' }))
