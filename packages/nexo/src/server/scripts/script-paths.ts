@@ -3,7 +3,7 @@
  * would ever answer, and a page names only one. `undefined` when every path
  * is its own. keep's start and windmill's build both throw it.
  */
-export function samePathError(
+export function samePathProblem(
   scripts: readonly { readonly entry: string; readonly at: string }[],
 ): string | undefined {
   for (const [index, { entry, at }] of scripts.entries()) {

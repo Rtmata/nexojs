@@ -1,4 +1,5 @@
-import { FILTER_POSITION, type Filter, type FilterPlan } from '../line/nodes'
+import type { Filter, FilterPlan } from '../line/nodes'
+import { FILTER_POSITION } from '../shaders/filter-position'
 import { filterBase, type FilterOptions } from './filter'
 
 /** Fast approximate antialiasing, as PixiJS v7's `FXAAFilter`: nothing to set but a filter's own settings. */

@@ -1,9 +1,5 @@
-import {
-  FILTER_POSITION,
-  type ColorSource,
-  type Filter,
-  type FilterPlan,
-} from '../line/nodes'
+import type { ColorSource, Filter, FilterPlan } from '../line/nodes'
+import { FILTER_POSITION } from '../shaders/filter-position'
 import { rgb } from '../color/css'
 import { filterBase, type FilterOptions } from './filter'
 import { shown } from './point'

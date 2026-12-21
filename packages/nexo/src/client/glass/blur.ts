@@ -1,9 +1,5 @@
-import {
-  FILTER_POSITION,
-  type Filter,
-  type FilterPass,
-  type FilterPlan,
-} from '../line/nodes'
+import type { Filter, FilterPass, FilterPlan } from '../line/nodes'
+import { FILTER_POSITION } from '../shaders/filter-position'
 import { filterBase, type FilterOptions } from './filter'
 import { shown } from './point'
 

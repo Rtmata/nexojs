@@ -5,7 +5,7 @@ import { program, type Program } from './program'
 import { render, type UniformValue } from './render'
 import type { BlendMode, Stencil } from './state'
 import type { Texture } from './texture'
-import { FILTER_POSITION } from '../line/nodes'
+import { FILTER_POSITION } from '../shaders/filter-position'
 
 /** A width and a height, in pixels. */
 export interface Size {

@@ -1,10 +1,5 @@
-import {
-  FILTER_POSITION,
-  type Filter,
-  type FilterPlan,
-  type Placement,
-  type TextureLike,
-} from '../line/nodes'
+import type { Filter, FilterPlan, Placement, TextureLike } from '../line/nodes'
+import { FILTER_POSITION } from '../shaders/filter-position'
 import { filterBase, type FilterOptions } from './filter'
 import { pairOf } from './point'
 

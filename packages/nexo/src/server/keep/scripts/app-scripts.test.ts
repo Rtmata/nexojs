@@ -203,4 +203,11 @@ describe('keep({ scripts })', () => {
       "keep: scripts takes { entry, at } ({ entry: './src/client.ts', at: '/app.js' })",
     )
   })
+
+  test('a null in the list says what it takes', () => {
+    const scripts = [null] as never
+    expect(() => keep({ router: boat(), scripts })).toThrow(
+      "keep: scripts takes { entry, at } ({ entry: './src/client.ts', at: '/app.js' }), not null",
+    )
+  })
 })

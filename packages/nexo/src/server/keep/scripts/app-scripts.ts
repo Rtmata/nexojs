@@ -4,7 +4,7 @@ import type { Context } from '../../../shared/http/types'
 import type { KeepRouter } from '../keep'
 import { isFile } from '../static/safe-folder'
 import type { StaticFolders } from '../static/static-folders'
-import { samePathError } from '../../scripts/script-paths'
+import { samePathProblem } from '../../scripts/script-paths'
 import { ClientScript } from './client-script'
 
 /** One browser script of the app: the file it starts from, and the exact URL path it is served at. */
@@ -73,8 +73,8 @@ export class AppScripts {
    * then waits for every bundle, so a broken one stops the start.
    */
   async start(router: KeepRouter, folders: StaticFolders): Promise<void> {
-    const clash = samePathError(this.#served)
-    if (clash) throw new Error(`keep: ${clash}`)
+    const problem = samePathProblem(this.#served)
+    if (problem) throw new Error(`keep: ${problem}`)
     for (const { entry, at, isFromHook } of this.#served) {
       const what = `scripts at "${at}" (${entry})`
 
@@ -112,8 +112,8 @@ function servedListOf(option: ScriptOption, isFromHook: boolean): Served[] {
 }
 
 /** One `scripts` entry, not bundled yet, or a clear error for anything else. */
-function servedOf(given: ScriptEntry, isFromHook: boolean): Served {
-  const { entry, at } = (given ?? {}) as Partial<ScriptEntry>
+function servedOf(given: unknown, isFromHook: boolean): Served {
+  const { entry, at } = (given ?? {}) as { entry?: unknown; at?: unknown }
   if (typeof entry === 'string' && typeof at === 'string' && at.startsWith('/'))
     return { entry, at, isFromHook, script: null }
   throw new Error(
