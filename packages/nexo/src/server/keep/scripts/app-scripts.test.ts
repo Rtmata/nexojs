@@ -241,7 +241,7 @@ describe('keep({ scripts })', () => {
   test('a path ending in a slash says the one to write', () => {
     const scripts = { entry, at: '/app.js/' }
     expect(() => keep({ router: boat(), scripts })).toThrow(
-      `keep: scripts at "/app.js/" ends in a slash, which no other path keep answers does (routes and static files redirect it away); write at: '/app.js'`,
+      `keep: scripts at "/app.js/" ends in a slash; keep redirects such paths away for routes and static files, so write at: '/app.js'`,
     )
   })
 
