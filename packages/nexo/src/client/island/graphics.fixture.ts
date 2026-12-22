@@ -89,21 +89,17 @@ async function asBrowser(file: string) {
   return { most, mean: sum / drawn.length, reported }
 }
 
+/** The surface raw GL lines and island's pixel lines are drawn on, in pixels. */
+const [LINES_WIDTH, LINES_HEIGHT] = [400, 300]
+
 /**
- * Pixi's pixel-line grid (11 + 11 lines, 10 apart) at `scale`, its
- * corner at (ox, oy), drawn as a 400 × 300 smooth surface draws it with
- * raw GL lines (what Pixi's pixel lines are) and with island's pixel
- * line: how many pixels differ, and by how much at most.
+ * Segments (x0, y0, x1, y1, in pixels from the top left) drawn as raw GL
+ * LINES, white over black, on a smooth surface: its pixels as readPixels
+ * gives them, rows from the bottom.
  */
-function pixelLineAgainstGl(scale: number, ox: number, oy: number) {
-  const [width, height] = [400, 300]
-  const ends: number[] = []
-  for (let i = 0; i < 11; i++)
-    ends.push(i * 10, 0, i * 10, 100, 0, i * 10, 100, i * 10)
-  const onScreen = ends.map((v, i) => (i % 2 ? oy : ox) + v * scale)
-  // raw GL: the same segments as LINES, white over black, on a smooth surface
+function glLines(segments: readonly number[]): Uint8Array {
   const raw = document.createElement('canvas')
-  Object.assign(raw, { width, height })
+  Object.assign(raw, { width: LINES_WIDTH, height: LINES_HEIGHT })
   const gl = raw.getContext('webgl2', { antialias: true })!
   const shader = (type: number, source: string) => {
     const made = gl.createShader(type)!
@@ -133,7 +129,7 @@ void main() { color = vec4(1); }`,
   gl.linkProgram(program)
   gl.useProgram(program)
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(onScreen), gl.STATIC_DRAW)
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(segments), gl.STATIC_DRAW)
   gl.enableVertexAttribArray(0)
   gl.bindAttribLocation(program, 0, 'p')
   gl.vertexAttribPointer(
@@ -144,12 +140,39 @@ void main() { color = vec4(1); }`,
     0,
     0,
   )
-  gl.uniform2f(gl.getUniformLocation(program, 'size'), width, height)
+  gl.uniform2f(
+    gl.getUniformLocation(program, 'size'),
+    LINES_WIDTH,
+    LINES_HEIGHT,
+  )
   gl.clearColor(0, 0, 0, 1)
   gl.clear(gl.COLOR_BUFFER_BIT)
-  gl.drawArrays(gl.LINES, 0, onScreen.length / 2)
-  const lines = new Uint8Array(width * height * 4)
-  gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, lines)
+  gl.drawArrays(gl.LINES, 0, segments.length / 2)
+  const lines = new Uint8Array(LINES_WIDTH * LINES_HEIGHT * 4)
+  gl.readPixels(
+    0,
+    0,
+    LINES_WIDTH,
+    LINES_HEIGHT,
+    gl.RGBA,
+    gl.UNSIGNED_BYTE,
+    lines,
+  )
+  return lines
+}
+
+/**
+ * Pixi's pixel-line grid (11 + 11 lines, 10 apart) at `scale`, its
+ * corner at (ox, oy), drawn as a smooth surface draws it with raw GL
+ * lines (what Pixi's pixel lines are) and with island's pixel line: how
+ * many pixels differ, and by how much at most.
+ */
+function pixelLineAgainstGl(scale: number, ox: number, oy: number) {
+  const [width, height] = [LINES_WIDTH, LINES_HEIGHT]
+  const ends: number[] = []
+  for (let i = 0; i < 11; i++)
+    ends.push(i * 10, 0, i * 10, 100, 0, i * 10, 100, i * 10)
+  const lines = glLines(ends.map((v, i) => (i % 2 ? oy : ox) + v * scale))
   // island: the same grid as one pixel line, the node placed and grown
   const canvas = document.createElement('canvas')
   Object.assign(canvas, { width, height })
@@ -184,6 +207,19 @@ void main() { color = vec4(1); }`,
 }
 
 ;(window as any).graphicsTest = {
+  /**
+   * Whether this GL's smooth lines light the row under a 64-pixel tile's
+   * edge. Mesa's software renderer (llvmpipe), which draws in such tiles,
+   * leaves it dark: lines 64.3, 128.3, 192.3 and 256.3 pixels from the
+   * bottom light none of the row under them, where lines 32.3, 96.3,
+   * 160.3 and 224.3 light a quarter of it, as a GPU lights all eight
+   * (measured). There its lines are no oracle for a pixel line.
+   */
+  glLinesLightTileEdges() {
+    // 235.7 from the top is 64.3 from the bottom: its edge reaches 0.2 into row 63
+    const lines = glLines([20, 235.7, 270, 235.7])
+    return lines[(63 * LINES_WIDTH + 100) * 4]! > 0
+  },
   /**
    * Pixi's pixel-line grid at scales its example sweeps, on and off
    * whole pixels, every line inside the surface (a GL line whose centre
