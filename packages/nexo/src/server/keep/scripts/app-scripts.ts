@@ -113,21 +113,29 @@ function servedOf(given: unknown, isFromHook: boolean): Served {
   // A path on this server: one that names another host ('//host/…', '/\host/…') is not.
   const url =
     typeof at === 'string' && at.startsWith('/')
-      ? URL.parse(at, 'http://x')
+      ? URL.parse(at, THIS_SERVER)
       : null
   if (
     typeof entry === 'string' &&
     typeof at === 'string' &&
-    url?.host === 'x'
+    url?.origin === THIS_SERVER
   ) {
     // `at` is compared with the request's pathname, which the browser sends
     // encoded, without dot segments, a query or a hash.
-    if (url.pathname === at) return { entry, at, isFromHook, script: null }
-    throw new Error(
-      `keep: scripts at "${at}" is not a path as the browser sends it; it sends "${url.pathname}", so write at: '${url.pathname}'`,
-    )
+    if (url.pathname !== at)
+      throw new Error(
+        `keep: scripts at "${at}" is not a path as the browser sends it; it sends "${url.pathname}", so write at: '${url.pathname}'`,
+      )
+    if (at !== '/' && at.endsWith('/'))
+      throw new Error(
+        `keep: scripts at "${at}" ends in a slash, which keep redirects away; write at: '${at.replace(/\/+$/, '')}'`,
+      )
+    return { entry, at, isFromHook, script: null }
   }
   throw new Error(
     `keep: scripts takes { entry, at } ({ entry: './src/client.ts', at: '/app.js' }), not ${JSON.stringify(given)}`,
   )
 }
+
+/** The base `at` is read against: a reserved name (`.invalid`) no `at` can mean by chance. */
+const THIS_SERVER = 'http://nexo.invalid'
