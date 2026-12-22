@@ -204,13 +204,27 @@ describe('keep({ scripts })', () => {
     )
   })
 
-  test('a path with a query or a hash says what it takes, as no pathname has one', () => {
-    for (const at of ['/app.js?v=1', '/app.js#top']) {
+  test('a path the browser never sends as written says the one it sends', () => {
+    const sent = {
+      '/app.js?v=1': '/app.js',
+      '/app.js#top': '/app.js',
+      '/café.js': '/caf%C3%A9.js',
+      '/mi app.js': '/mi%20app.js',
+      '/a/../app.js': '/app.js',
+    }
+    for (const [at, pathname] of Object.entries(sent)) {
       const scripts = { entry, at }
       expect(() => keep({ router: boat(), scripts })).toThrow(
-        "keep: scripts takes { entry, at } ({ entry: './src/client.ts', at: '/app.js' })",
+        `keep: scripts at "${at}" is not a path as the browser sends it; it sends "${pathname}", so write at: '${pathname}'`,
       )
     }
+  })
+
+  test("a path starting with '//' names another host: it says what it takes", () => {
+    const scripts = { entry, at: '//cdn.example/app.js' }
+    expect(() => keep({ router: boat(), scripts })).toThrow(
+      `keep: scripts takes { entry, at } ({ entry: './src/client.ts', at: '/app.js' }), not ${JSON.stringify(scripts)}`,
+    )
   })
 
   test('a null in the list says what it takes', () => {

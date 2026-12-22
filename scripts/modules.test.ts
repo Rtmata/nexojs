@@ -16,16 +16,24 @@ const MODULES = new Set(
   Object.keys(pkg.exports).map((key) => key.slice(2).split('/')[0]!),
 )
 
+/** A line or block comment, which may sit between a static import's braces. */
+const COMMENT = String.raw`//[^\n]*|/\*[\s\S]*?\*/`
 /**
- * Every import or re-export with a path: static, side-effect only and
- * dynamic, comments in its braces included. A static one starts its line,
- * so the examples in doc comments (` *   import ... from`) are not taken.
+ * `import ... from` and `export ... from`. It starts its line, as a
+ * side-effect import does, so the examples in doc comments
+ * (` *   import ... from`) are not taken.
  */
-const IMPORT =
-  /(?:^[ \t]*(?:import|export)(?<typeOnly>\s+type\b)?\s+(?:[\w\s{},*$]|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*?\bfrom|^[ \t]*import|\bimport\s*\()\s*(?<quote>['"])(?<specifier>.+?)\k<quote>/gm
+const STATIC = String.raw`^[ \t]*(?:import|export)(?<typeOnly>\s+type\b)?\s+(?:[\w\s{},*$]|${COMMENT})*?\bfrom`
+const SIDE_EFFECT = String.raw`^[ \t]*import`
+const DYNAMIC = String.raw`\bimport\s*\(`
+/** Every import or re-export with a path, in any of the three forms. */
+const IMPORT = new RegExp(
+  String.raw`(?:${STATIC}|${SIDE_EFFECT}|${DYNAMIC})\s*(?<quote>['"])(?<specifier>.+?)\k<quote>`,
+  'gm',
+)
 
 /** How files of the package import each other by its name, as Bun resolves it from inside. */
-const PACKAGE = '@nexoamigos/nexo/'
+const PACKAGE_PREFIX = '@nexoamigos/nexo/'
 
 /** The module a file under `src/` belongs to, or null for shared internals. */
 function moduleOf(file: string): string | null {
@@ -62,7 +70,8 @@ function crossingsOf(relativeFile: string, text: string): string[] {
     }
     // node:, bun: and other packages reach no module
     let to: string | null = null
-    if (specifier.startsWith(PACKAGE)) to = specifier.split('/')[2]!
+    if (specifier.startsWith(PACKAGE_PREFIX))
+      to = specifier.slice(PACKAGE_PREFIX.length).split('/')[0]!
     if (specifier.startsWith('.'))
       to = moduleOf(resolve(dirname(file), specifier))
     if (to === null || to === from) continue
@@ -98,6 +107,20 @@ test('an import with comments between its braces is still seen', () => {
   const blockComment = "import { /* c */ a } from '../cable/x'"
   expect(crossingsOf(blur, lineComment)).toEqual([`${blur} imports ../cable/x`])
   expect(crossingsOf(blur, blockComment)).toEqual([
+    `${blur} imports ../cable/x`,
+  ])
+})
+
+test('a re-export, a side-effect import and a dynamic import are seen too', () => {
+  const blur = 'client/glass/blur.ts'
+  const text = [
+    "export { a } from '../cable/x'",
+    "import '../cable/x'",
+    "const b = await import('../cable/x')",
+  ].join('\n')
+  expect(crossingsOf(blur, text)).toEqual([
+    `${blur} imports ../cable/x`,
+    `${blur} imports ../cable/x`,
     `${blur} imports ../cable/x`,
   ])
 })
