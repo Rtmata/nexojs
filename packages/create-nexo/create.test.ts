@@ -122,12 +122,17 @@ describe('create-nexo', () => {
 // packages/nexo packed as npm would publish it: built as `prepack` builds
 // it, and only the files the package lists.
 test('npm publishes its package.json as written, its bin kept', () => {
-  // npm drops a bin it reads as invalid ('./index.js') and only warns
-  const published = run(['npm', 'publish', '--dry-run', '--ignore-scripts'], {
-    cwd: import.meta.dir,
-  })
-  expect(published.exitCode).toBe(0)
-  expect(published.output).not.toContain('auto-corrected')
+  // npm fixes at publish what `npm pkg fix` fixes, and drops a bin it reads as
+  // invalid ('./index.js') with only a warning; asked on a copy, so the answer
+  // doesn't hang on which versions the registry already has
+  const copy = mkdtempSync(join(scratch, 'package-'))
+  for (const file of ['package.json', 'index.js'])
+    writeFileSync(join(copy, file), readFileSync(join(import.meta.dir, file)))
+  const fixed = run(['npm', 'pkg', 'fix'], { cwd: copy })
+  expect(fixed.exitCode).toBe(0)
+  expect(readFileSync(join(copy, 'package.json'), 'utf8')).toBe(
+    readFileSync(join(import.meta.dir, 'package.json'), 'utf8'),
+  )
 })
 
 describe('the templates', () => {
