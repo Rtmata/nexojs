@@ -241,16 +241,19 @@ describe('keep({ scripts })', () => {
   test('a path ending in a slash says the one to write', () => {
     const scripts = { entry, at: '/app.js/' }
     expect(() => keep({ router: boat(), scripts })).toThrow(
-      `keep: scripts at "/app.js/" ends in a slash, which keep redirects away; write at: '/app.js'`,
+      `keep: scripts at "/app.js/" ends in a slash, which no other path keep answers does (routes and static files redirect it away); write at: '/app.js'`,
+    )
+  })
+
+  test('a path the browser sends otherwise, ending in a slash, says the one to write', () => {
+    const scripts = { entry, at: '/app.js/?v=2' }
+    expect(() => keep({ router: boat(), scripts })).toThrow(
+      `keep: scripts at "/app.js/?v=2" is not a path as the browser sends it; it sends "/app.js/", so write at: '/app.js'`,
     )
   })
 
   test("a path naming another host ('//', '/\\') says what it takes", () => {
-    for (const at of [
-      '//cdn.example/app.js',
-      '/\\cdn.example/app.js',
-      '//x/app.js',
-    ]) {
+    for (const at of ['//cdn.example/app.js', '/\\cdn.example/app.js']) {
       const scripts = { entry, at }
       expect(() => keep({ router: boat(), scripts })).toThrow(
         `keep: scripts takes { entry, at } ({ entry: './src/client.ts', at: '/app.js' }), not ${JSON.stringify(scripts)}`,

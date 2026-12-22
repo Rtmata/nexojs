@@ -121,14 +121,16 @@ function servedOf(given: unknown, isFromHook: boolean): Served {
     url?.origin === THIS_SERVER
   ) {
     // `at` is compared with the request's pathname, which the browser sends
-    // encoded, without dot segments, a query or a hash.
+    // encoded, without dot segments, a query or a hash; and no other path
+    // keep answers ends in a slash (routes and static files redirect it away).
+    const path = url.pathname.replace(/\/+$/, '') || '/'
     if (url.pathname !== at)
       throw new Error(
-        `keep: scripts at "${at}" is not a path as the browser sends it; it sends "${url.pathname}", so write at: '${url.pathname}'`,
+        `keep: scripts at "${at}" is not a path as the browser sends it; it sends "${url.pathname}", so write at: '${path}'`,
       )
-    if (at !== '/' && at.endsWith('/'))
+    if (path !== at)
       throw new Error(
-        `keep: scripts at "${at}" ends in a slash, which keep redirects away; write at: '${at.replace(/\/+$/, '')}'`,
+        `keep: scripts at "${at}" ends in a slash, which no other path keep answers does (routes and static files redirect it away); write at: '${path}'`,
       )
     return { entry, at, isFromHook, script: null }
   }
