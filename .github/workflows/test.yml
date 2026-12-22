@@ -28,6 +28,19 @@ jobs:
           bun-version: ${{ steps.bun.outputs.version }}
       - run: bun install --frozen-lockfile
       - run: bunx playwright install --with-deps chromium firefox webkit
+      # Firefox sounds only through a PulseAudio server, and the runner has no audio
+      # server: without one its AudioContext never runs. PipeWire's, as Ubuntu's desktop
+      # has (PulseAudio's own holds Chromium's audio clock still for its first 1.4 s),
+      # playing into a null sink: the runner has no sound card. Each logs to a file, not to
+      # this step's output: tied to it, WirePlumber was gone before the tests reached audio
+      - run: |
+          sudo apt-get install -y --no-install-recommends pipewire pipewire-pulse wireplumber pulseaudio-utils
+          nohup pipewire > "$RUNNER_TEMP/pipewire.log" 2>&1 &
+          timeout 10 sh -c 'until [ -S "$XDG_RUNTIME_DIR/pipewire-0" ]; do sleep 0.2; done'
+          nohup wireplumber > "$RUNNER_TEMP/wireplumber.log" 2>&1 &
+          nohup pipewire-pulse > "$RUNNER_TEMP/pipewire-pulse.log" 2>&1 &
+          timeout 10 sh -c 'until pactl info > /dev/null 2>&1; do sleep 0.2; done'
+          pactl load-module module-null-sink sink_name=silence
       - run: bun run check
       - run: bun run format:check
       # the browser tests open headed windows: xvfb gives them a display
