@@ -128,6 +128,14 @@ describe('keep({ scripts })', () => {
     )
   })
 
+  test('a route written for the decoded path stops the start: the router reads URLs decoded', async () => {
+    const router = boat().get('/café.js', () => new Response('route'))
+    const scripts = { entry, at: '/caf%C3%A9.js' }
+    await expect(started({ router, scripts })).rejects.toThrow(
+      `keep: scripts at "/caf%C3%A9.js" (${entry}) and the route GET /café.js share a path; give one another path`,
+    )
+  })
+
   test('a route that only matches the path does not: the script answers first', async () => {
     const router = boat()
       .get('/:slug', () => new Response('slug'))
@@ -145,6 +153,16 @@ describe('keep({ scripts })', () => {
       started({ router: boat(), static: folder, scripts }),
     ).rejects.toThrow(
       `keep: scripts at "/app.js" (${entry}) and the static file ${join(folder, 'app.js')} share a path; give one another path`,
+    )
+  })
+
+  test('a static file at the decoded path stops the start: files are found decoded', async () => {
+    await writeFile(join(folder, 'café.js'), 'on disk')
+    const scripts = { entry, at: '/caf%C3%A9.js' }
+    await expect(
+      started({ router: boat(), static: folder, scripts }),
+    ).rejects.toThrow(
+      `keep: scripts at "/caf%C3%A9.js" (${entry}) and the static file ${join(folder, 'café.js')} share a path; give one another path`,
     )
   })
 
@@ -220,11 +238,13 @@ describe('keep({ scripts })', () => {
     }
   })
 
-  test("a path starting with '//' names another host: it says what it takes", () => {
-    const scripts = { entry, at: '//cdn.example/app.js' }
-    expect(() => keep({ router: boat(), scripts })).toThrow(
-      `keep: scripts takes { entry, at } ({ entry: './src/client.ts', at: '/app.js' }), not ${JSON.stringify(scripts)}`,
-    )
+  test("a path naming another host ('//', '/\\') says what it takes", () => {
+    for (const at of ['//cdn.example/app.js', '/\\cdn.example/app.js']) {
+      const scripts = { entry, at }
+      expect(() => keep({ router: boat(), scripts })).toThrow(
+        `keep: scripts takes { entry, at } ({ entry: './src/client.ts', at: '/app.js' }), not ${JSON.stringify(scripts)}`,
+      )
+    }
   })
 
   test('a null in the list says what it takes', () => {

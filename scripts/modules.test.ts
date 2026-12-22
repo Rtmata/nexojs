@@ -16,19 +16,20 @@ const MODULES = new Set(
   Object.keys(pkg.exports).map((key) => key.slice(2).split('/')[0]!),
 )
 
-/** A line or block comment, which may sit between a static import's braces. */
+/** A line or block comment, which may sit between an import's braces. */
 const COMMENT = String.raw`//[^\n]*|/\*[\s\S]*?\*/`
 /**
- * `import ... from` and `export ... from`. It starts its line, as a
- * side-effect import does, so the examples in doc comments
- * (` *   import ... from`) are not taken.
+ * `import ... from` and `export ... from`. It starts its line, so the
+ * examples in doc comments (` *   import ... from`) are not taken.
  */
-const STATIC = String.raw`^[ \t]*(?:import|export)(?<typeOnly>\s+type\b)?\s+(?:[\w\s{},*$]|${COMMENT})*?\bfrom`
+const WITH_FROM = String.raw`^[ \t]*(?:import|export)(?<typeOnly>\s+type\b)?\s+(?:[\w\s{},*$]|${COMMENT})*?\bfrom`
+/** `import '...'`, also at the start of its line. */
 const SIDE_EFFECT = String.raw`^[ \t]*import`
+/** `import('...')`, anywhere. */
 const DYNAMIC = String.raw`\bimport\s*\(`
 /** Every import or re-export with a path, in any of the three forms. */
 const IMPORT = new RegExp(
-  String.raw`(?:${STATIC}|${SIDE_EFFECT}|${DYNAMIC})\s*(?<quote>['"])(?<specifier>.+?)\k<quote>`,
+  String.raw`(?:${WITH_FROM}|${SIDE_EFFECT}|${DYNAMIC})\s*(?<quote>['"])(?<specifier>.+?)\k<quote>`,
   'gm',
 )
 

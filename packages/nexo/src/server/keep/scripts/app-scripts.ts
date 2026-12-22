@@ -1,8 +1,6 @@
-import { join } from 'node:path'
 import { isNexoPath, NEXO_PREFIX } from '../../../shared/http/nexo-paths'
 import type { Context } from '../../../shared/http/types'
 import type { KeepRouter } from '../keep'
-import { isFile } from '../static/safe-folder'
 import type { StaticFolders } from '../static/static-folders'
 import { samePathProblem } from '../../scripts/script-paths'
 import { ClientScript } from './client-script'
@@ -84,22 +82,20 @@ export class AppScripts {
           `keep: ${what} is under "${NEXO_PREFIX}", which is Nexo's own; give it another path`,
         )
 
-      // A route written for this path would never answer; one that only matches it ('/:slug', '/*') is meant to.
-      const route = router.match('GET', at)?.route
-      if (route?.pattern?.path === at)
+      // A route written for this path (it takes no params from it) would never answer; one that only
+      // matches it ('/:slug', '/*') is meant to. The router reads `at` decoded: '/café.js' is written for '/caf%C3%A9.js'.
+      const match = router.match('GET', at)
+      if (match?.route.pattern && Object.keys(match.params).length === 0)
         throw new Error(
-          `keep: ${what} and the route GET ${at} share a path; give one another path`,
+          `keep: ${what} and the route GET ${match.route.pattern.path} share a path; give one another path`,
         )
 
       // A file served at this path would never be.
-      for (const mount of folders.mounts) {
-        if (!mount.covers(at)) continue
-        const file = join(mount.dir, mount.relativeOf(at))
-        if (await isFile(file))
-          throw new Error(
-            `keep: ${what} and the static file ${file} share a path; give one another path`,
-          )
-      }
+      const file = await folders.locate(at)
+      if (file)
+        throw new Error(
+          `keep: ${what} and the static file ${file} share a path; give one another path`,
+        )
     }
     await Promise.all(this.#served.map((s) => this.#bundled(s).ready()))
   }
@@ -114,18 +110,21 @@ function servedListOf(option: ScriptOption, isFromHook: boolean): Served[] {
 /** One `scripts` entry, not bundled yet, or a clear error for anything else. */
 function servedOf(given: unknown, isFromHook: boolean): Served {
   const { entry, at } = (given ?? {}) as { entry?: unknown; at?: unknown }
+  // A path on this server: one that names another host ('//host/…', '/\host/…') is not.
+  const url =
+    typeof at === 'string' && at.startsWith('/')
+      ? URL.parse(at, 'http://x')
+      : null
   if (
     typeof entry === 'string' &&
     typeof at === 'string' &&
-    at.startsWith('/') &&
-    !at.startsWith('//') // '//host/…' names another host, not a path
+    url?.host === 'x'
   ) {
     // `at` is compared with the request's pathname, which the browser sends
     // encoded, without dot segments, a query or a hash.
-    const pathname = new URL(at, 'http://x').pathname
-    if (pathname === at) return { entry, at, isFromHook, script: null }
+    if (url.pathname === at) return { entry, at, isFromHook, script: null }
     throw new Error(
-      `keep: scripts at "${at}" is not a path as the browser sends it; it sends "${pathname}", so write at: '${pathname}'`,
+      `keep: scripts at "${at}" is not a path as the browser sends it; it sends "${url.pathname}", so write at: '${url.pathname}'`,
     )
   }
   throw new Error(

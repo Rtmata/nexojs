@@ -14,7 +14,7 @@ This guide describes how Nexo's code is written. It applies to every module.
    - `src/server/<topic>/`, when they need the server: for example `http/csp.ts` (the policy keep sends and windmill's build writes into a page) and `scripts/script-paths.ts` (the error keep and windmill's build give for two scripts at one path).
    - `src/client/<topic>/`, when they need a browser: for example `settle/` (the marks of an element coming and going, which omino, bridge, theater and panel share), `color/` (a color read into four numbers, which island, glass and cable share) and `shaders/` (the shader text of the filter contract, `FILTER_POSITION`; line re-exports it, and cable and glass start their vertices with it).
 
-   These are examples, not the whole list: `scripts/modules.test.ts` is what decides, for every file under `src/`, by imports by path and by the package's name, and by the JSX runtime a `.tsx` file brings in.
+   These are examples, not the whole list. `scripts/modules.test.ts` checks the rule on every file under `src/` that the package ships: its imports (side-effect ones too), re-exports and dynamic imports, by relative path or by the package's name, and the JSX runtime a `.tsx` file brings in.
 
 7. **Explicit runtime boundaries.** Code that only runs on the server lives in `src/server/`; code that runs anywhere in `src/shared/`. Code that needs a browser lives in `src/client/`. Bun-specific code lives only in `src/server/dock/`.
 
