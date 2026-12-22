@@ -114,7 +114,12 @@ function servedListOf(option: ScriptOption, isFromHook: boolean): Served[] {
 /** One `scripts` entry, not bundled yet, or a clear error for anything else. */
 function servedOf(given: unknown, isFromHook: boolean): Served {
   const { entry, at } = (given ?? {}) as { entry?: unknown; at?: unknown }
-  if (typeof entry === 'string' && typeof at === 'string' && at.startsWith('/'))
+  // `at` is compared with a pathname, which never has a query or a hash.
+  if (
+    typeof entry === 'string' &&
+    typeof at === 'string' &&
+    /^\/[^?#]*$/.test(at)
+  )
     return { entry, at, isFromHook, script: null }
   throw new Error(
     `keep: scripts takes { entry, at } ({ entry: './src/client.ts', at: '/app.js' }), not ${JSON.stringify(given)}`,

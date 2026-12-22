@@ -45,7 +45,7 @@ controller.abort()
 
 Every piece has its own import path: `@nexoamigos/nexo/cable/cable`, `cable/texture`, `cable/batch`, `cable/render`, … The index `@nexoamigos/nexo/cable` lists them all. Nothing runs at import: `cable(canvas, { signal })` starts a context.
 
-cable imports no other module's code; it takes a few types from line (`FilterPlan`, `Rect`, `AdvancedBlendMode`) with `import type`; its default pass vertex starts with `FILTER_POSITION`, the shader text glass's own vertices share and line exports, taken from an internal folder rather than from line (a string, no code). island draws with it without importing it either: `renderer(gpu, { backend: cable })` takes the whole module as a value (`import * as cable`), and cable meets island's `QuadBackend` shape as it is.
+cable imports no other module's code; it takes a few types from line (`FilterPlan`, `Rect`, `AdvancedBlendMode`) with `import type`. Its default pass vertex starts with `FILTER_POSITION`, the shader text every filter vertex shares (a string, no code). cable takes it from an internal folder, as glass does; line exports it for filters of your own. island draws with it without importing it either: `renderer(gpu, { backend: cable })` takes the whole module as a value (`import * as cable`), and cable meets island's `QuadBackend` shape as it is.
 
 ## cable and fitCanvas
 

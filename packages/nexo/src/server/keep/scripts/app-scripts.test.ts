@@ -204,6 +204,15 @@ describe('keep({ scripts })', () => {
     )
   })
 
+  test('a path with a query or a hash says what it takes, as no pathname has one', () => {
+    for (const at of ['/app.js?v=1', '/app.js#top']) {
+      const scripts = { entry, at }
+      expect(() => keep({ router: boat(), scripts })).toThrow(
+        "keep: scripts takes { entry, at } ({ entry: './src/client.ts', at: '/app.js' })",
+      )
+    }
+  })
+
   test('a null in the list says what it takes', () => {
     const scripts = [null] as never
     expect(() => keep({ router: boat(), scripts })).toThrow(

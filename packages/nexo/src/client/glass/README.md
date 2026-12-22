@@ -57,7 +57,7 @@ controller.abort()
 
 Every filter has its own import path: `@nexoamigos/nexo/glass/blur`, `glass/crt`, `glass/filter`, … The index `@nexoamigos/nexo/glass` lists them all. Nothing runs at import.
 
-glass imports no other module's code; its filters have line's `Filter` shape (`import type`), and the vertex shaders it writes start with line's `FILTER_POSITION`, the shader text every filter vertex shares. It draws nothing itself: island, given cable as its backend, runs a node's filters with cable's `applyFilters`. So glass carries no WebGL calls, only shader text and plain fields.
+glass imports no other module's code; its filters have line's `Filter` shape (`import type`), and the vertex shaders it writes start with `FILTER_POSITION`, the shader text every filter vertex shares, which line exports and glass takes from an internal folder (a string, no code). It draws nothing itself: island, given cable as its backend, runs a node's filters with cable's `applyFilters`. So glass carries no WebGL calls, only shader text and plain fields.
 
 ## How a filter works
 
