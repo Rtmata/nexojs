@@ -121,6 +121,15 @@ describe('create-nexo', () => {
 // built. Nexo isn't on npm yet, so the project installs this repo's
 // packages/nexo packed as npm would publish it: built as `prepack` builds
 // it, and only the files the package lists.
+test('npm publishes its package.json as written, its bin kept', () => {
+  // npm drops a bin it reads as invalid ('./index.js') and only warns
+  const published = run(['npm', 'publish', '--dry-run', '--ignore-scripts'], {
+    cwd: import.meta.dir,
+  })
+  expect(published.exitCode).toBe(0)
+  expect(published.output).not.toContain('auto-corrected')
+})
+
 describe('the templates', () => {
   let nexoTarball = ''
   beforeAll(() => {
