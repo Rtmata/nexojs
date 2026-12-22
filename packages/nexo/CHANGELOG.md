@@ -4,7 +4,7 @@ Every notable change to `@nexoamigos/nexo`. The format follows [Keep a Changelog
 and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html): while the major version is 0, a minor
 version may change the API.
 
-## [0.1.0] - 2026-12-19
+## [0.1.0] - 2026-12-21
 
 The first version on npm.
 
